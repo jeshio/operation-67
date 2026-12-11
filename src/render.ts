@@ -1,6 +1,8 @@
 import { SECTOR, STATION_STRUCTURES } from './sector';
 import { RaceView } from './race-view';
-import { RaceHolidayView } from './race-holiday-view';
+import { activeHoliday } from './holiday';
+import { HolidayView } from './holiday-view';
+import { buildHolidayScenery } from './holiday-scenery';
 import { RaceBossView } from './race-boss-view';
 import { isRaceBossKind } from './race-boss';
 import { ArtilleryView } from './artillery-view';
@@ -100,7 +102,7 @@ export class GameRenderer {
   private yardWorld = new THREE.Group();
   private sectorWorld = new THREE.Group();
   private raceView?: RaceView;
-  private raceHolidayView?: RaceHolidayView;
+  private holidayView:HolidayView;
   private raceBossViews=new Map<number,RaceBossView>();
   private artilleryView=new ArtilleryView();
   private sectorPreview?: THREE.Mesh;
@@ -110,7 +112,7 @@ export class GameRenderer {
   private particles: Particle[] = []; private particleMat = mat(0xffb349, { emissive: 0xff9529, emissiveIntensity: 0.4 });
   private shotMaterial = new THREE.MeshBasicMaterial({ color: 0xffe5a4 }); private enemyShotMaterial = new THREE.MeshBasicMaterial({ color: 0xff594e }); private powerShotMaterial = new THREE.MeshBasicMaterial({ color: 0x91fff5 });
   private trackMesh: THREE.InstancedMesh; private trackIndex = 0; private trackTimer = 0; private lastPlayer = { x: 0, z: 0 }; private lastLev = { x: 0, z: 0 };
-  private scratch = new THREE.Object3D(); private snow: THREE.InstancedMesh; private flakes: THREE.Vector3[] = []; private auroras: THREE.Mesh[] = [];
+  private scratch = new THREE.Object3D(); private auroras: THREE.Mesh[] = [];
   private doorLeft: THREE.Mesh; private doorRight: THREE.Mesh; private clock = 0;
   private particlePool: THREE.Mesh[] = [];
   private smokeMat = new THREE.MeshBasicMaterial({ color: 0x50616a, transparent: true, opacity: 0.36, depthWrite: false });
@@ -155,8 +157,11 @@ export class GameRenderer {
     const sign = label('АНГАР 67', '#ffca77', '#1a3441', 4.2, 0.8); sign.position.set(0, 4.05, 0); hangar.add(sign); this.coopWorld.add(hangar);
     this.trackMesh = new THREE.InstancedMesh(boxGeometry, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45 }), C.limits.tracks);
     this.trackMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.trackMesh.frustumCulled = false; this.clearTracks(); this.scene.add(this.trackMesh);
-    this.snow = new THREE.InstancedMesh(sphereGeometry, new THREE.MeshBasicMaterial({ color: 0xe1f7ff, transparent: true, opacity: 0.55 }), 120); this.snow.frustumCulled = false;
-    for (let i = 0; i < 120; i++) this.flakes.push(new THREE.Vector3(Math.random() * 54 - 27, Math.random() * 18 + 1, Math.random() * 44 - 22)); this.scene.add(this.snow);
+    buildHolidayScenery(this.coopWorld,'coop');
+    buildHolidayScenery(this.yardWorld,'intercept');
+    buildHolidayScenery(this.sectorWorld,'sector');
+    this.holidayView=new HolidayView();
+    this.scene.add(this.holidayView.root);
     this.resize();
   }
   clearTracks() { for (let i = 0; i < C.limits.tracks; i++) { this.scratch.position.set(0, -10, 0); this.scratch.scale.set(0, 0, 0); this.scratch.updateMatrix(); this.trackMesh.setMatrixAt(i, this.scratch.matrix); } this.trackMesh.instanceMatrix.needsUpdate = true; this.trackIndex = 0; }
@@ -561,15 +566,14 @@ export class GameRenderer {
     this.cameraRig.update(focus,sim.phase,delta,this.reducedMotion,sim.previousPhase,sim.pvp?sim.arenaBounds:undefined);
     const raceOnField=!!sim.race&&sim.phase!=='menu';
     this.yardWorld.visible=!!sim.intercept;this.sectorWorld.visible=!!sim.sector;this.coopWorld.visible=!sim.pvp||!!sim.race&&!raceOnField;
+    const holiday=sim.phase==='playing'?activeHoliday(sim.holiday,sim.elapsed):undefined;
+    const drivers=holiday?(sim.allies??[sim.player]).map(tank=>({...tank,...this.motion.sample(tank,alpha,!moving)})):[];
+    this.holidayView.update(holiday,sim.elapsed,delta,focus,this.camera,drivers,sim.race,this.mobile,this.reducedMotion);
     if(sim.race&&raceOnField){
       if(!this.raceView){this.raceView=new RaceView(decal);this.scene.add(this.raceView.root);}
-      if(!this.raceHolidayView){this.raceHolidayView=new RaceHolidayView();this.scene.add(this.raceHolidayView.root);}
-      this.raceHolidayView.root.visible=true;
-      this.raceHolidayView.update(sim.race,sim.elapsed,focus,this.camera,(sim.allies??[sim.player]).map(tank=>({...tank,...this.motion.sample(tank,alpha,!moving)})),this.mobile,this.reducedMotion);
       this.raceView.render(sim.race,sim.elapsed,sim.hazards,sim.enemies,dt,this.reducedMotion);
     }else{
       if(this.raceView)this.raceView.root.visible=false;
-      if(this.raceHolidayView)this.raceHolidayView.root.visible=false;
     }
     if(this.sectorPreview){
       this.sectorPreview.visible=!!sim.sector&&sim.phase==='playing'&&sim.sector.switchAt-sim.elapsed<=SECTOR.previewTime;
@@ -707,11 +711,6 @@ export class GameRenderer {
       }
       this.trackMesh.instanceMatrix.needsUpdate = true;
       if (this.trackMesh.instanceColor) this.trackMesh.instanceColor.needsUpdate = true;
-    }
-    this.snow.visible=!raceOnField;
-    if(this.snow.visible){
-      for (let i = 0; i < this.flakes.length; i++) { const p = this.flakes[i]; if (!this.reducedMotion) { p.y -= delta * (0.5 + i % 4 * 0.1); p.x += delta * 0.15; if (p.y < 0) p.y = 18; } this.scratch.position.copy(p); this.scratch.scale.setScalar(0.035 + i % 3 * 0.015); this.scratch.updateMatrix(); this.snow.setMatrixAt(i, this.scratch.matrix); }
-      this.snow.instanceMatrix.needsUpdate = true;
     }
     this.auroras.forEach((a, i) => { a.position.y = this.reducedMotion ? 0 : Math.sin(this.clock * 0.2 + i) * 0.5; });
     this.shake = Math.max(0, this.shake - delta * 1.2);

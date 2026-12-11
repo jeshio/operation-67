@@ -3,6 +3,7 @@ export const HOLIDAY = {
   interval: { min:41, max:64 },
   armor: 22,
   cartBoost: 1.65,
+  driveBoost: 1.30,
   rapidBoost: 2,
   snowSpeed: .75,
   flyover: 4.8,
@@ -13,6 +14,7 @@ export const HOLIDAY_EFFECTS = {
   repair: { title:'Подарки Санты', detail:'+22 брони и щит', duration:16, color:'#87ffbd' },
   rapid: { title:'Праздничный залп', detail:'Скорострельность до ×2', duration:18, color:'#ffb551' },
   express: { title:'Снежный экспресс', detail:'Скорость тележек до +65%', duration:20, color:'#55f0ff' },
+  tailwind: { title:'Попутный ветер', detail:'Скорость танков до +30%', duration:20, color:'#55f0ff' },
   blizzard: { title:'Метель', detail:'Скорость танков до −25%', duration:18, color:'#b6c4ff' },
 } as const;
 
@@ -42,7 +44,7 @@ export function holidayShield(event:HolidayEvent|undefined,elapsed:number,tank:{
   return event?.effect==='repair'&&event.shielded[tank.id]===(tank.controlEpoch??0) ? holidayStrength(event,elapsed) : 0;
 }
 
-export function chooseHoliday(previous:HolidayEffect|undefined,random:number) {
-  const effects=(Object.keys(HOLIDAY_EFFECTS) as HolidayEffect[]).filter(effect=>effect!==previous);
+export function chooseHoliday(previous:HolidayEffect|undefined,random:number,race:boolean) {
+  const effects=(['repair','rapid',race?'express':'tailwind','blizzard'] as const).filter(effect=>effect!==previous);
   return effects[Math.floor(random*effects.length)];
 }

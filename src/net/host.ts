@@ -20,7 +20,7 @@ export class HostSimulation {
     const previous=assignment.checkpoint?.simulation;
     const mode=assignment.battleMode??(previous?.race?'race':previous?.sector?'sector':previous?.intercept?'intercept':'coop');
     const seed=Array.from(assignment.matchId).reduce((hash,c)=>Math.imul(hash,31)+c.charCodeAt(0)|0, assignment.round);
-    this.sim=mode==='race'?new RaceSimulation(seed):mode==='sector'?new SectorSimulation(seed):mode==='intercept'?new InterceptSimulation(seed):new CoopSimulation();
+    this.sim=mode==='race'?new RaceSimulation(seed):mode==='sector'?new SectorSimulation(seed):mode==='intercept'?new InterceptSimulation(seed):new CoopSimulation(undefined,seed);
     const available=assignment.checkpoint;
     const cp=available?.round===assignment.round?available:null;
     if(cp)this.sim.importCheckpoint(cp.simulation);

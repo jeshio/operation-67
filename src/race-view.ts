@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RACE, RACE_COLORS, gateOpen, raceGatePoint, raceSwitch, railPoint, railYaw, type RaceState } from './race';
 import { buildRaceScenery, raceBox, raceCylinder, racePaint, type RaceDecal } from './race-scenery';
-import { buildRaceHolidayScenery } from './race-holiday-scenery';
+import { buildHolidayScenery } from './holiday-scenery';
 import { RACE_DISTRICT_BOUNDS } from './race-map';
 import type { Simulation } from './simulation';
 
@@ -49,7 +49,7 @@ export class RaceView {
   constructor(decal:RaceDecal){
     buildRaceScenery(this.root,decal);
     this.buildRails();
-    buildRaceHolidayScenery(this.root);
+    buildHolidayScenery(this.root,'race');
     this.root.add(this.clamp,...this.platforms);
     this.root.visible=false;
   }

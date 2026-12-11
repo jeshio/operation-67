@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { activeHoliday, holidayStrength, HOLIDAY } from './holiday';
-import { RaceHolidayEffects } from './race-holiday-effects';
+import { holidayStrength, HOLIDAY, type HolidayEvent } from './holiday';
+import { HolidayEffects } from './holiday-effects';
 import { raceBox, racePaint } from './race-scenery';
 import type { RaceState } from './race';
 import type { Point, Tank } from './simulation';
@@ -102,7 +102,7 @@ function flakeTexture(){
 }
 const wrap=(value:number,length:number)=>value-length*Math.floor(value/length);
 
-export class RaceHolidayView {
+export class HolidayView {
   readonly root=new THREE.Group();
   private pixels=new Float32Array(flakeCount*3);
   private seeds=Array.from({length:flakeCount},(_,i)=>({
@@ -112,7 +112,7 @@ export class RaceHolidayView {
   private snowMaterial=new THREE.PointsMaterial({color:0xffffff,map:flakeTexture(),size:3.4,sizeAttenuation:false,
     transparent:true,opacity:.83,depthWrite:false,toneMapped:false});
   private santa=sleigh();
-  private effects=new RaceHolidayEffects();
+  private effects=new HolidayEffects();
   private trail=new THREE.InstancedMesh(sparkGeometry,new THREE.MeshBasicMaterial({color:0xffdea6,toneMapped:false}),sparkCount);
   private matrix=new THREE.Object3D();
   private cameraRight=new THREE.Vector3();
@@ -120,7 +120,6 @@ export class RaceHolidayView {
   private snowTime=0;
   private snowX=0;
   private snowY=0;
-  private lastTime=0;
 
   constructor(){
     const attribute=new THREE.BufferAttribute(this.pixels,3).setUsage(THREE.DynamicDrawUsage);
@@ -134,13 +133,11 @@ export class RaceHolidayView {
     this.root.add(snow,this.santa.rig,this.trail,this.effects.root);
   }
 
-  update(race:RaceState,time:number,focus:Point,camera:THREE.OrthographicCamera,drivers:readonly Tank[],mobile:boolean,reducedMotion:boolean){
-    const event=activeHoliday(race.holiday,time);
+  update(event:HolidayEvent|undefined,time:number,delta:number,focus:Point,camera:THREE.OrthographicCamera,drivers:readonly Tank[],race:RaceState|undefined,mobile:boolean,reducedMotion:boolean){
     this.effects.update(event,time,race,drivers,mobile,reducedMotion);
     const storm=event?.effect==='blizzard'?holidayStrength(event,time):0;
     const count=Math.round(reducedMotion?175+90*storm:mobile?380+200*storm:530+(flakeCount-530)*storm);
-    const dt=reducedMotion?0:Math.min(.1,Math.max(0,time-this.lastTime));
-    this.lastTime=time;
+    const dt=reducedMotion?0:delta;
     this.snowTime+=dt;
     this.snowX+=dt*(.61+5.25*storm);
     this.snowY+=dt*(1+.66*storm);

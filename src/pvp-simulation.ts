@@ -41,6 +41,7 @@ export abstract class PvpSimulation extends CoopSimulation {
   }
 
   protected stepDrivers(present: Member[], inputs: Map<number, Input>, dt: number, waiting: readonly number[] = []) {
+    this.advanceCrewHoliday(present);
     for (const member of present) {
       member.shield = Math.max(0, member.shield - dt);
       const respawn = this.respawns[member.id];

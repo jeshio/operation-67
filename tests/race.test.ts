@@ -16,8 +16,12 @@ import { HEAVY_SHELL, isHeavyShell } from '../src/weapons';
 import { boxesOverlap, raceBossHull } from '../src/tank-shape';
 
 const dt = 1 / 60;
+class RaceFixture extends RaceSimulation {
+  santaRoll?:number;
+  protected override holidayRandom(salt:number){return this.santaRoll??super.holidayRandom(salt);}
+}
 function fixture(count = 2, seed = 67) {
-  const sim = new RaceSimulation(seed);
+  const sim = new RaceFixture(seed);
   const players = Array.from({length:count}, (_, index) => sim.addMember(-index-1, `Игрок ${index+1}`,index));
   sim.start();
   const step = (seconds = dt) => { for (let tick = 0; tick < Math.round(seconds / dt); tick++) sim.updateAll(dt, new Map()); };
@@ -489,14 +493,14 @@ test('race snapshots retain gates, bosses, cart positions and assignments throug
 
 test('Santa repairs living drivers once and the next visit has a different effect',()=>{
   const {sim,players:[a,b,dead],step}=fixture(3);
-  assert(sim.race.holiday.nextAt>=HOLIDAY.first.min&&sim.race.holiday.nextAt<=HOLIDAY.first.max);
+  assert(sim.holiday.nextAt>=HOLIDAY.first.min&&sim.holiday.nextAt<=HOLIDAY.first.max);
   a.tank.hp=50;b.tank.hp=90;dead.tank.hp=0;
-  sim.random=()=>0;
+  sim.santaRoll=0;
   step();
-  assert.equal(sim.race.holiday.event,null);
-  sim.elapsed=sim.race.holiday.nextAt;
+  assert.equal(sim.holiday.event,null);
+  sim.elapsed=sim.holiday.nextAt;
   step();
-  const holiday=sim.race.holiday, first=holiday.event!;
+  const holiday=sim.holiday, first=holiday.event!;
   assert.equal(first.effect,'repair');
   assert.equal(a.tank.hp,72);
   assert.equal(b.tank.hp,b.tank.maxHp);
@@ -528,36 +532,37 @@ test('holiday effects ease back to normal movement, fire rate and cart speed nea
   const {sim,players:[driver],step,ready}=fixture(1);
   const lane=ready(0,RACE.start+1),cart=sim.race.carts[lane];
   const start=cart.x;
-  sim.race.holiday.event={effect:'express',from:0,until:HOLIDAY_EFFECTS.express.duration};
+  sim.holiday.nextAt=160;
+  sim.holiday.event={effect:'express',from:0,until:HOLIDAY_EFFECTS.express.duration};
   step(.35);
   assert(Math.abs(cart.x-start-.35*RACE.speed*HOLIDAY.cartBoost)<1e-8);
   const boosted=cart.x;
-  sim.elapsed=sim.race.holiday.event.until-HOLIDAY.fade/2-dt;
+  sim.elapsed=sim.holiday.event.until-HOLIDAY.fade/2-dt;
   step();
   assert(Math.abs(cart.x-boosted-dt*RACE.speed*(1+.5*(HOLIDAY.cartBoost-1)))<1e-8);
-  sim.elapsed=sim.race.holiday.event.until;
+  sim.elapsed=sim.holiday.event.until;
   const after=cart.x;
   step(.35);
   assert(Math.abs(cart.x-after-.35*RACE.speed)<1e-8);
 
   Object.assign(driver.tank,{x:-205,z:0});
   const aim={x:-199,z:0}, fire={...emptyInput(),aim,fire:true}, move={...emptyInput(),aim,x:1};
-  sim.race.holiday.event={effect:'rapid',from:sim.elapsed,until:sim.elapsed+HOLIDAY_EFFECTS.rapid.duration};
+  sim.holiday.event={effect:'rapid',from:sim.elapsed,until:sim.elapsed+HOLIDAY_EFFECTS.rapid.duration};
   sim.updateAll(dt,new Map([[driver.id,fire]]));
   assert.equal(driver.tank.cooldown,C.player.cooldown/2);
-  sim.elapsed=sim.race.holiday.event.until-HOLIDAY.fade/2-dt;
+  sim.elapsed=sim.holiday.event.until-HOLIDAY.fade/2-dt;
   driver.tank.cooldown=0;
   sim.updateAll(dt,new Map([[driver.id,fire]]));
   assert(Math.abs(driver.tank.cooldown-C.player.cooldown/1.5)<1e-8);
-  sim.race.holiday.event={effect:'blizzard',from:sim.elapsed,until:sim.elapsed+HOLIDAY_EFFECTS.blizzard.duration};
+  sim.holiday.event={effect:'blizzard',from:sim.elapsed,until:sim.elapsed+HOLIDAY_EFFECTS.blizzard.duration};
   const before=driver.tank.x;
   sim.updateAll(dt,new Map([[driver.id,move]]));
   assert(Math.abs(driver.tank.x-before-C.player.speed*HOLIDAY.snowSpeed*dt)<1e-8);
   const clearing=driver.tank.x;
-  sim.elapsed=sim.race.holiday.event.until-HOLIDAY.fade/2-dt;
+  sim.elapsed=sim.holiday.event.until-HOLIDAY.fade/2-dt;
   sim.updateAll(dt,new Map([[driver.id,move]]));
   assert(Math.abs(driver.tank.x-clearing-C.player.speed*(1+.5*(HOLIDAY.snowSpeed-1))*dt)<1e-8);
-  sim.elapsed=sim.race.holiday.event.until;
+  sim.elapsed=sim.holiday.event.until;
   const clear=driver.tank.x;
   sim.updateAll(dt,new Map([[driver.id,move]]));
   assert(Math.abs(driver.tank.x-clear-C.player.speed*dt)<1e-8);
@@ -568,25 +573,24 @@ test('active holiday events survive authority handoff and malformed effects are 
   const assignment={matchId:'race-holiday',round:1,hostEpoch:1,host:-1,nonce:'one',checkpoint:null,players,battleMode:'race' as const};
   const host=new HostSimulation();host.load(assignment);
   assert(host.sim instanceof RaceSimulation);
-  host.sim.random=()=>.9;
-  host.sim.elapsed=host.sim.race.holiday.nextAt;
+  host.sim.elapsed=host.sim.holiday.nextAt;
   host.step(10);
-  const snapshot=host.snapshot(), checkpoint=host.checkpoint(), holiday=host.sim.race.holiday;
-  assert.equal(holiday.event?.effect,'blizzard');
-  assert(snapshot.events.some(e=>e.type==='holiday'&&e.holiday==='blizzard'));
+  const snapshot=host.snapshot(), checkpoint=host.checkpoint(), holiday=host.sim.holiday;
+  assert(holiday.event);
+  assert(snapshot.events.some(e=>e.type==='holiday'&&e.holiday===holiday.event?.effect));
   assert(validSnapshot(snapshot,assignment));
   assert(validCheckpoint(checkpoint,assignment));
   const forged=structuredClone(snapshot);
-  forged.state.race!.holiday.event!.until+=300;
+  forged.state.holiday.event!.until+=300;
   assert(!validSnapshot(forged,assignment));
   const forgedShield=structuredClone(snapshot);
-  const timing=forgedShield.state.race!.holiday.event!;
-  forgedShield.state.race!.holiday.event={effect:'repair',from:timing.from,until:timing.from+HOLIDAY_EFFECTS.repair.duration,shielded:{[-1]:0}};
+  const timing=forgedShield.state.holiday.event!;
+  forgedShield.state.holiday.event={effect:'repair',from:timing.from,until:timing.from+HOLIDAY_EFFECTS.repair.duration,shielded:{[-1]:0}};
   assert(validSnapshot(forgedShield,assignment));
-  forgedShield.state.race!.holiday.event.shielded[-1]=-4;
+  forgedShield.state.holiday.event.shielded[-1]=-4;
   assert(!validSnapshot(forgedShield,assignment));
   const resumed=new HostSimulation();resumed.load({...assignment,checkpoint,host:-2,hostEpoch:2,nonce:'two'});
-  assert.deepEqual(resumed.sim.race?.holiday,holiday);
+  assert.deepEqual(resumed.sim.holiday,holiday);
   resumed.step(20);
   assert(!resumed.snapshot().events.some(e=>e.type==='holiday'));
 });

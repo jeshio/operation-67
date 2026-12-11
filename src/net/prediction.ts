@@ -13,7 +13,7 @@ export class ClientPrediction {
   reconcile(state:BattleState,id:number,ack:number,now:number){
     this.id=id;const data=structuredClone(state);
     const obstacles=data.race&&!data.obstacles.length?raceSnapshotCover(data.race,data.elapsed):data.obstacles;
-    Object.assign(this.sim,{intercept:data.intercept,sector:data.sector,race:data.race,phase:data.phase,wave:data.wave,elapsed:data.elapsed,obstacles,enemies:data.enemies,bullets:[],hazards:data.hazards});
+    Object.assign(this.sim,{intercept:data.intercept,sector:data.sector,race:data.race,holiday:data.holiday,phase:data.phase,wave:data.wave,elapsed:data.elapsed,obstacles,enemies:data.enemies,bullets:[],hazards:data.hazards});
     this.sim.members=new Map(data.players.map(p=>[p.id,p]));this.member=this.sim.members.get(id);
     for(const b of state.bullets)if(b.predictionId)this.ghosts.delete(b.predictionId);
     for(const [key,g] of this.ghosts)if(g.seq<=ack||now-g.at>NET.predictionMs)this.ghosts.delete(key);

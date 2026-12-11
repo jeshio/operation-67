@@ -2,6 +2,7 @@ import type { SectorState } from './sector';
 import type { RaceState } from './race';
 import type { InterceptState } from './intercept';
 import { Simulation, emptyInput, type SimulationCheckpoint, type Tank, type Point, type Input, type Enemy, type Bullet, type GameEvent } from './simulation';
+import { holidayShield, type HolidayState } from './holiday';
 import { CONFIG as C, BALANCE as B, ENEMY_META, type EnemyKind } from './config';
 import { planWave, wavePacing } from './waves';
 import type { Callout } from './announcer';
@@ -17,6 +18,7 @@ export interface Member extends Personal {
   kills:number; damage:number; bestStreak:number; deadWave:number; pendingSpawnHP?:number; dashDirection:Point;
 }
 export interface BattleState {
+  holiday: HolidayState;
   intercept?: InterceptState;
   sector?: SectorState;
   race?: RaceState;
@@ -27,7 +29,7 @@ export interface BattleState {
 export class CoopSimulation extends Simulation {
   members=new Map<number,Member>(); peak=1; private roster=new Set<number>(); private lastStandWave = -1; private deaths = new Set<number>(); tick=0; private eventSequence=0;
   get eventCursor(){return this.eventSequence;}
-  constructor(seed=6702){super(seed);this.network=true;}
+  constructor(seed=6702,holidaySeed=seed){super(seed,holidaySeed);this.network=true;}
   override exportCheckpoint(): CoopCheckpoint {
     return { ...super.exportCheckpoint(), ...(this.intercept&&{intercept:structuredClone(this.intercept)}), ...(this.sector&&{sector:structuredClone(this.sector)}), ...(this.race&&{race:structuredClone(this.race)}), coop: structuredClone({ members: [...this.members.values()], peak: this.peak, roster: [...this.roster], lastStandWave: this.lastStandWave, deaths: [...this.deaths], tick: this.tick, eventSequence: this.eventSequence }) };
   }
@@ -105,8 +107,9 @@ export class CoopSimulation extends Simulation {
   override damagePlayer(amount:number,source?:number,weapon?:string){this.damageTank(this.player,amount,source,weapon);}
   override damageTank(t:Tank,amount:number,source?:number,weapon?:string){
     const m=this.members.get(t.id);if(!m||!m.present||t.hp<=0||amount<=0||this.phase!=='playing')return;
-    if(m.shield>0||m.powerTime>0||m.dashTime>0){this.emit('shield',t,undefined,'roma',{actorId:t.id,source,target:t.id,damage:0,weapon});return;}
-    const damage=Math.min(t.hp,amount);t.hp-=damage;t.lastDamageAt=this.elapsed;m.streak=0;
+    const gift=holidayShield(this.holiday.event??undefined,this.elapsed,t);
+    if(m.shield>0||m.powerTime>0||m.dashTime>0||gift===1){this.emit('shield',t,undefined,'roma',{actorId:t.id,source,target:t.id,damage:0,weapon});return;}
+    const damage=Math.min(t.hp,amount*(1-gift));t.hp-=damage;t.lastDamageAt=this.elapsed;m.streak=0;
     this.emit('hit',t,undefined,'roma',{actorId:t.id,source,target:t.id,damage,weapon,hpAfter:t.hp,maxHp:t.maxHp});
     if(t.hp===0){t.adrenaline=false;t.controlEpoch=(t.controlEpoch??0)+1;this.deaths.add(t.id);m.deadWave=this.wave;m.powerTime=m.charge=m.rapidTime=m.dashTime=m.powerKills=0;this.emit('explode',t,undefined,'roma',{actorId:t.id,target:t.id,tier:'mini'});}
   }
@@ -122,9 +125,12 @@ export class CoopSimulation extends Simulation {
     if(m)this.inPlayer(m,()=>super.updateCapture(dt));
     else{point.status=this.enemies.some(e=>Math.hypot(e.x-point.x,e.z-point.z)<B.capture.radius+C.enemy[e.kind].radius)?'contested':'away';}
   }
+  protected advanceCrewHoliday(members:Iterable<Member>=this.members.values()){
+    if(this.elapsed>=this.holiday.nextAt)this.updateHoliday(Array.from(members).filter(m=>m.present&&m.connected).map(m=>m.tank));
+  }
   updateAll(dt:number,inputs:Map<number,Input>){
     if(this.phase==='dying'){super.update(dt,emptyInput());return;}if(this.phase!=='playing')return;
-    this.tick++;this.elapsed+=dt;this.advanceSupport(dt);this.advanceLoot(dt);
+    this.tick++;this.elapsed+=dt;this.advanceCrewHoliday();this.advanceSupport(dt);this.advanceLoot(dt);
     if(this.targetPlayers().length!==1)for(const t of this.lootParticipants())t.adrenaline=false;
     for(const m of this.members.values())if(m.present){
       m.shield=Math.max(0,m.shield-dt);
@@ -149,7 +155,7 @@ export class CoopSimulation extends Simulation {
     if(!this.capture&&this.remainingToSpawn===0&&!this.enemies.length&&!this.portals.length)this.finishWave();
     this.checkEmergency();
   }
-  state():BattleState{return {...(this.intercept&&{intercept:this.intercept}),...(this.sector&&{sector:this.sector}),...(this.race&&{race:this.race}),phase:this.phase,wave:this.wave,score:this.score,elapsed:this.elapsed,breakTime:this.breakTime,remaining:this.remainingToSpawn,peak:this.peak,players:[...this.members.values()].filter(m=>m.present),enemies:this.enemies,bullets:this.bullets,portals:this.portals,hazards:this.hazards,deliveries:this.deliveries,repairZone:this.repairZone,emergencyReadyAt:this.emergencyReadyAt,lootBatch:this.lootBatch,pickups:this.pickups,obstacles:this.obstacles,capture:this.capture};}
+  state():BattleState{return {...(this.intercept&&{intercept:this.intercept}),...(this.sector&&{sector:this.sector}),...(this.race&&{race:this.race}),holiday:this.holiday,phase:this.phase,wave:this.wave,score:this.score,elapsed:this.elapsed,breakTime:this.breakTime,remaining:this.remainingToSpawn,peak:this.peak,players:[...this.members.values()].filter(m=>m.present),enemies:this.enemies,bullets:this.bullets,portals:this.portals,hazards:this.hazards,deliveries:this.deliveries,repairZone:this.repairZone,emergencyReadyAt:this.emergencyReadyAt,lootBatch:this.lootBatch,pickups:this.pickups,obstacles:this.obstacles,capture:this.capture};}
 }
 
 interface CoopCheckpointData {

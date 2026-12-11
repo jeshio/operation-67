@@ -236,7 +236,7 @@ export class GameUI {
     }
     if (sim.phase !== 'paused' && sim.phase !== 'over') { this.toastTime -= dt; this.dialogueTime -= dt; this.waveTime -= dt; this.achievementTime -= dt; this.damageTime=Math.max(0,this.damageTime-dt);if(!this.damageTime)this.damageFlash=0; this.shieldFlash = Math.max(0, this.shieldFlash - dt * 2); }
     this.show('power-banner',this.toastTime>0&&playing&&!(race&&touch));
-    const holiday=playing?activeHoliday(race?.holiday,sim.elapsed):undefined;
+    const holiday=playing?activeHoliday(sim.holiday,sim.elapsed):undefined;
     this.show('holiday-banner',!!holiday);
     this.show('holiday-glow',!!holiday);
     if(holiday){

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { holidayShield, holidayStrength, HOLIDAY_EFFECTS, type HolidayEvent } from './holiday';
+import { NET } from './net/config';
 import { RACE, railPoint, railYaw, type RaceState } from './race';
 import type { Tank } from './simulation';
 
@@ -9,13 +10,13 @@ const gem=new THREE.OctahedronGeometry(1);
 const streak=new THREE.BoxGeometry(1,1,1);
 const glow=()=>new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,toneMapped:false});
 
-export class RaceHolidayEffects {
+export class HolidayEffects {
   readonly root=new THREE.Group();
   private rim=glow();
   private shell=glow();
   private spark=glow();
   private rail=glow();
-  private auras=RACE.lanes.map(()=>{
+  private auras=Array.from({length:NET.players},()=>{
     const root=new THREE.Group(), base=new THREE.Mesh(ring,this.rim), halo=new THREE.Mesh(ring,this.spark);
     base.rotation.x=halo.rotation.x=-Math.PI/2;
     base.position.y=.17;
@@ -37,7 +38,7 @@ export class RaceHolidayEffects {
     return {root,bolts,head};
   });
 
-  update(event:HolidayEvent|undefined,time:number,race:RaceState,drivers:readonly Tank[],mobile:boolean,reducedMotion:boolean){
+  update(event:HolidayEvent|undefined,time:number,race:RaceState|undefined,drivers:readonly Tank[],mobile:boolean,reducedMotion:boolean){
     const effect=event?.effect;
     this.root.visible=effect!==undefined&&effect!=='blizzard';
     if(!this.root.visible||!event)return;
@@ -45,7 +46,7 @@ export class RaceHolidayEffects {
     const pulse=reducedMotion?1:.5+.5*Math.sin(age*5);
     const color=HOLIDAY_EFFECTS[event.effect].color;
     this.rim.color.set(color);
-    this.spark.color.set(effect==='repair'?0xf0ffb3:0xffe6a1);
+    this.spark.color.set(effect==='repair'?0xf0ffb3:effect==='tailwind'?0xb2f6ff:0xffe6a1);
     this.shell.color.set(color);
     this.rail.color.set(color);
     this.rim.opacity=(.68+.26*pulse)*level;
@@ -64,15 +65,24 @@ export class RaceHolidayEffects {
       aura.halo.position.y=.35+(1-pulse)*.92;
       for(const [i,spark] of aura.sparks.entries()){
         spark.visible=!mobile||i%2===0;
-        const angle=i*Math.PI/4+(reducedMotion?0:age*(effect==='rapid'?2.9:1.75));
-        spark.position.set(Math.cos(angle)*1.71,.86+Math.sin(angle*2)*.49,Math.sin(angle)*1.71);
-        spark.scale.set(.12,.22,.12);
+        if(effect==='tailwind'){
+          const wake=(i*.39+(reducedMotion?0:age*4.8))%2.8;
+          const yaw=tank.bodyAngle, side=i%2?.83:-.83;
+          spark.position.set(Math.cos(yaw)*side-Math.sin(yaw)*wake,.25+(i%3)*.17,-Math.sin(yaw)*side-Math.cos(yaw)*wake);
+          spark.rotation.y=yaw;
+          spark.scale.set(.092,.074,.41);
+        }else{
+          const angle=i*Math.PI/4+(reducedMotion?0:age*(effect==='rapid'?2.9:1.75));
+          spark.position.set(Math.cos(angle)*1.71,.86+Math.sin(angle*2)*.49,Math.sin(angle)*1.71);
+          spark.rotation.y=angle;
+          spark.scale.set(.12,.22,.12);
+        }
       }
     }
     for(const [slot,line] of this.lines.entries()){
-      const cart=race.carts[slot];
-      line.root.visible=effect==='express'&&cart.active;
-      if(!line.root.visible)continue;
+      const cart=race?.carts[slot];
+      line.root.visible=effect==='express'&&!!cart?.active;
+      if(!line.root.visible||!cart)continue;
       const point=railPoint(slot,cart.x);
       line.head.position.set(point.x,.21,point.z);
       line.head.scale.setScalar(2.07+.35*pulse);

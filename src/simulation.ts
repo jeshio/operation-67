@@ -1,4 +1,4 @@
-import { activeHoliday, holidayStrength, HOLIDAY, type HolidayEffect } from './holiday';
+import { activeHoliday, chooseHoliday, holidayShield, holidayStrength, HOLIDAY, HOLIDAY_EFFECTS, type HolidayEffect, type HolidayState } from './holiday';
 import { SECTOR, type SectorState } from './sector';
 import { RACE, type RaceState } from './race';
 import { INTERCEPT, type InterceptState } from './intercept';
@@ -49,13 +49,15 @@ export class Simulation {
   intercept?: InterceptState;
   sector?: SectorState;
   race?: RaceState;
+  holiday:HolidayState={nextAt:HOLIDAY.first.min,event:null};
   hazards: Hazard[] = []; pickups: Pickup[] = []; capture: Capture | null = null; wavePlan: WavePlan = planWave(1);
   wave = 0; score = 0; elapsed = 0; charge = 0; powerTime = 0; healTimer = 0;
   breakTime = 0; spawnTimer = 0; remainingToSpawn = 0; spawnIndex = 0; introTime = 0;
   dashTime = 0; dashCooldown = 0; rapidTime = 0; deathTime = 0; streak = 0; powerKills = 0; regularKills = 0;
   protected dashDirection: Point = { x: 0, z: 1 }; protected dropIndex = 0;
   moved = 0; fired = 0; kills = 0; protected nextId = 2; private seed: number; private levPath: Point[] = []; private levPathTimer = 0;
-  constructor(seed = 6702) { this.seed = seed; }
+  private holidaySeed:number;
+  constructor(seed = 6702,holidaySeed=seed) { this.seed=seed;this.holidaySeed=holidaySeed; }
   /** Complete simulation data, captured only between fixed steps. No renderer or transport state. */
   exportCheckpoint() {
     return structuredClone({ version: 1 as const, core: {
@@ -80,6 +82,8 @@ export class Simulation {
       wave: this.wave,
       score: this.score,
       elapsed: this.elapsed,
+      holiday: this.holiday,
+      holidaySeed: this.holidaySeed,
       charge: this.charge,
       powerTime: this.powerTime,
       healTimer: this.healTimer,
@@ -130,6 +134,8 @@ export class Simulation {
     this.wave = data.wave;
     this.score = data.score;
     this.elapsed = data.elapsed;
+    this.holiday = data.holiday;
+    this.holidaySeed = data.holidaySeed;
     this.charge = data.charge;
     this.powerTime = data.powerTime;
     this.healTimer = data.healTimer;
@@ -165,11 +171,39 @@ export class Simulation {
     this.wave = this.score = this.elapsed = this.charge = this.powerTime = this.healTimer = this.breakTime = this.spawnTimer = this.remainingToSpawn = this.spawnIndex = this.introTime = this.moved = this.fired = this.kills = 0;
     this.dashTime = this.dashCooldown = this.rapidTime = this.deathTime = this.streak = this.powerKills = this.regularKills = this.dropIndex = 0;
     this.nextId = 2; this.levPath = []; this.levPathTimer = 0; this.wavePlan = planWave(1); this.phase = intro ? 'intro' : 'playing';
+    this.holiday={nextAt:HOLIDAY.first.min+this.holidayRandom(0)*(HOLIDAY.first.max-HOLIDAY.first.min),event:null};
     if (!intro) this.beginWave();
   }
   skipIntro() { if (this.phase !== 'intro') return; this.player.z = 7; this.lev.z = 9; this.introTime = 6.5; this.phase = 'playing'; this.beginWave(); }
   pause() { if (this.phase === 'playing' || this.phase === 'intro' || this.phase === 'dying') { this.previousPhase = this.phase; this.phase = 'paused'; } }
   resume() { if (this.phase === 'paused') this.phase = this.previousPhase; }
+  protected holidayRandom(salt:number) {
+    // Santa's draws leave the wave and map RNG stream intact.
+    let value=Math.imul(this.holidaySeed,0x9e3779b9)^this.seed^Math.floor(this.elapsed*60)^Math.imul(salt+1,0x9e3779b9);
+    value=Math.imul(value^(value>>>16),0x21f0aaad);
+    value=Math.imul(value^(value>>>15),0x735a2d97);
+    return ((value^(value>>>15))>>>0)/4294967296;
+  }
+  protected updateHoliday(tanks:readonly Tank[]) {
+    const holiday=this.holiday;
+    if(this.elapsed<holiday.nextAt)return;
+    const living=tanks.filter(tank=>tank.hp>0);
+    if(!living.length)return;
+    const effect=chooseHoliday(holiday.event?.effect,this.holidayRandom(1),!!this.race);
+    const timing={from:this.elapsed,until:this.elapsed+HOLIDAY_EFFECTS[effect].duration};
+    holiday.nextAt=this.elapsed+HOLIDAY.interval.min+this.holidayRandom(2)*(HOLIDAY.interval.max-HOLIDAY.interval.min);
+    if(effect==='repair'){
+      const shielded:Record<number,number>={};
+      for(const tank of living){
+        tank.hp=Math.min(tank.maxHp,tank.hp+HOLIDAY.armor);
+        shielded[tank.id]=tank.controlEpoch??0;
+      }
+      holiday.event={effect,...timing,shielded};
+    }else{
+      holiday.event={effect,...timing};
+    }
+    this.emit('holiday',living[0],undefined,undefined,{holiday:effect});
+  }
   beginWave() {
     this.wave++; this.wavePlan = planWave(this.wave); this.spawnIndex = 0; this.remainingToSpawn = this.wavePlan.count; this.spawnTimer = 0; this.breakTime = 0;
     this.capture = this.wavePlan.captureIndex === null ? null : { ...POINTS[this.wavePlan.captureIndex], progress: 0, hold: 0, duration: captureDuration(this.wave), status: 'away' };
@@ -206,8 +240,9 @@ export class Simulation {
   }
   damagePlayer(amount: number, source?: number, weapon?: string) {
     if (this.phase !== 'playing' || amount <= 0) return;
-    if (this.powerTime > 0 || this.dashTime > 0) { this.emit('shield', this.player, undefined, 'roma', { source, target: 0, weapon, damage: 0 }); return; }
-    const damage = Math.min(this.player.hp, amount); this.player.hp -= damage; this.player.lastDamageAt=this.elapsed; this.streak = 0;
+    const gift=holidayShield(this.holiday.event??undefined,this.elapsed,this.player);
+    if (this.powerTime > 0 || this.dashTime > 0 || gift===1) { this.emit('shield', this.player, undefined, 'roma', { source, target: 0, weapon, damage: 0 }); return; }
+    const damage = Math.min(this.player.hp, amount*(1-gift)); this.player.hp -= damage; this.player.lastDamageAt=this.elapsed; this.streak = 0;
     this.emit('hit', this.player, undefined, 'roma', { damage, source, target: 0, weapon, hpAfter:this.player.hp,maxHp:this.player.maxHp });
     if (this.player.hp === 0) { this.phase = 'dying'; this.stopSupport(); this.deathTime = 0.8; this.emit('explode', this.player, undefined, 'roma', { tier: 'mini' }); }
   }
@@ -597,7 +632,7 @@ export class Simulation {
       if (this.introTime >= 6.5) this.skipIntro(); return;
     }
     if (this.phase !== 'playing') return;
-    this.elapsed += dt;this.advanceSupport(dt);
+    this.elapsed += dt;this.updateHoliday([this.player]);this.advanceSupport(dt);
     this.updateControlled(dt,input);
     this.updateLev(dt);
     this.updatePickups(dt);
@@ -639,9 +674,10 @@ export class Simulation {
       }
     }
     const pushed=advanceKnockback(this.player,dt,C.player.radius,(x,z,r)=>this.walkable(x,z,r));
-    const holiday=activeHoliday(this.race?.holiday,this.elapsed);
+    const holiday=activeHoliday(this.holiday,this.elapsed);
     const holidayLevel=holidayStrength(holiday,this.elapsed);
-    const drivingSpeed=stats.speed*(1-(holiday?.effect==='blizzard'?(1-HOLIDAY.snowSpeed)*holidayLevel:0));
+    const speedBonus=holiday?.effect==='blizzard'?HOLIDAY.snowSpeed-1:holiday?.effect==='tailwind'?HOLIDAY.driveBoost-1:0;
+    const drivingSpeed=stats.speed*(1+speedBonus*holidayLevel);
     const norm = Math.hypot(input.x, input.z), start = { x: this.player.x, z: this.player.z };
     if (!pushed && this.dashTime > 0) this.move(this.player, this.dashDirection.x * B.dash.speed * dt, this.dashDirection.z * B.dash.speed * dt, C.player.radius);
     else if (!pushed && norm) this.move(this.player, input.x / Math.max(1, norm) * drivingSpeed * dt, input.z / Math.max(1, norm) * drivingSpeed * dt, C.player.radius);
