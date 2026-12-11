@@ -8,19 +8,21 @@ const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 export abstract class PvpSimulation extends CoopSimulation {
   protected abstract get respawns(): Record<number, number>;
   protected abstract get spawnPads(): readonly Point[];
+  protected padsFor(_member: Member) { return this.spawnPads; }
+  protected spawnAngle(pad: Point) { return Math.atan2(-pad.x, -pad.z); }
 
   override spawn(member: Member, hp: number) {
     const rivals = this.targetPlayers().filter(tank => tank.id !== member.id);
     const clearance = (pad: Point) => Math.min(...rivals.map(rival => distance(pad, rival)));
-    const pads = [...this.spawnPads].sort((a,b) => clearance(b) - clearance(a));
-    const pad = pads.find(p => clearance(p) >= 2 * C.player.radius
+    const pads = [...this.padsFor(member)].sort((a,b) => clearance(b) - clearance(a));
+    const pad = pads.find(p => this.walkable(p.x, p.z, C.player.radius) && clearance(p) >= 2 * C.player.radius
       && this.enemies.every(enemy => distance(p, enemy) >= C.player.radius + C.enemy[enemy.kind].radius + .5));
     if (!pad) {
       member.tank.hp = 0;
       this.respawns[member.id] ??= this.elapsed;
       return false;
     }
-    const angle = Math.atan2(-pad.x, -pad.z);
+    const angle = this.spawnAngle(pad);
     Object.assign(member.tank, pad, {
       hp, angle, bodyAngle: angle, cooldown: 0, recoil: 0, modules: [], adrenaline: false,
       knockback: undefined, lastDamageAt: this.elapsed, controlEpoch: (member.tank.controlEpoch ?? 0) + 1,

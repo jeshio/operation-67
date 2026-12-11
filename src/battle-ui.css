@@ -104,3 +104,6 @@
 #net-format{display:block;color:#e3f3f7;white-space:pre-line;margin-bottom:3px}
 
 .sector-mode.network-mode .brand b:after{content:"ОПЕРАЦИЯ 67 · ЦАРЬ СЕКТОРА"}
+.race-mode.network-mode .brand b:after{content:"ОПЕРАЦИЯ 67 · ГОНКА ТЕЛЕЖЕК"}
+.race-mode.network-mode .brand .location{font-size:0}
+.race-mode.network-mode .brand .location:after{content:"СЕВЕРНЫЙ РАЗЪЕЗД";font-size:10px}

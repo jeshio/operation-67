@@ -1,4 +1,5 @@
 import { SECTOR, type SectorState } from './sector';
+import { RACE, type RaceState } from './race';
 import { INTERCEPT, type InterceptState } from './intercept';
 import { PROJECTILE, coverHitTime, enemyHitTime, segmentCircle } from './tank-shape';
 import { advanceKnockback, RAM_PUSH, type Knockback } from './knockback';
@@ -40,6 +41,7 @@ export class Simulation {
   enemies: Enemy[] = []; bullets: Bullet[] = []; portals: Portal[] = []; obstacles = makeObstacles(); events: GameEvent[] = [];
   intercept?: InterceptState;
   sector?: SectorState;
+  race?: RaceState;
   hazards: Hazard[] = []; pickups: Pickup[] = []; capture: Capture | null = null; wavePlan: WavePlan = planWave(1);
   wave = 0; score = 0; elapsed = 0; charge = 0; powerTime = 0; healTimer = 0;
   breakTime = 0; spawnTimer = 0; remainingToSpawn = 0; spawnIndex = 0; introTime = 0;
@@ -194,8 +196,8 @@ export class Simulation {
     this.emit('hit', this.player, undefined, 'roma', { damage, source, target: 0, weapon, hpAfter:this.player.hp,maxHp:this.player.maxHp });
     if (this.player.hp === 0) { this.phase = 'dying'; this.stopSupport(); this.deathTime = 0.8; this.emit('explode', this.player, undefined, 'roma', { tier: 'mini' }); }
   }
-  get pvp() { return !!(this.intercept || this.sector); }
-  get arenaBounds() { return this.sector ? SECTOR.arena : this.intercept ? INTERCEPT.arena : C.arena; }
+  get pvp() { return !!(this.intercept || this.sector || this.race); }
+  get arenaBounds() { return this.race ? RACE.arena : this.sector ? SECTOR.arena : this.intercept ? INTERCEPT.arena : C.arena; }
   walkable(x: number, z: number, radius: number) {
     const {halfWidth, halfDepth} = this.arenaBounds;
     return Math.abs(x) <= halfWidth - radius && Math.abs(z) <= halfDepth - radius && !this.obstacles.some(o => circleBox(x, z, radius, o));
@@ -658,8 +660,8 @@ export class Simulation {
       if (this.phase !== 'playing') break;
       b.life -= dt; let hit = false;
       const end={x:b.x+b.vx*dt,z:b.z+b.vz*dt};
-      const teams=b.owner==='enemy'?null:this.intercept?.teams;
-      const side=b.source===undefined?undefined:teams?.sides[b.source];
+      const teams=b.owner==='enemy'?undefined:this.intercept?.teams?.sides ?? (this.race?.teams ? this.race.lanes : undefined);
+      const side=b.source===undefined?undefined:teams?.[b.source];
       // Sweep the complete segment, choosing the nearest surface, not array order.
       // A piercing shot can continue through one tank; cover and shields always stop it.
       for(let pass=0;pass<2&&!hit;pass++) {
@@ -667,7 +669,7 @@ export class Simulation {
         let obstacle:Obstacle|undefined,enemy:Enemy|undefined,player:Tank|undefined;
         for(const o of this.obstacles){const t=coverHitTime(from,end,o);if(t!==undefined&&(!found||t<time)){time=t;found=true;obstacle=o;}}
         if(b.owner==='enemy'||this.pvp)for(const p of this.targetPlayers()){
-          if(p.hp<=0||p.id===b.source||side&&side===teams?.sides[p.id])continue;
+          if(p.hp<=0||p.id===b.source||side!==undefined&&side===teams?.[p.id])continue;
           const t=segmentCircle(from,end,p,C.player.radius+PROJECTILE.radius);
           if(t!==undefined&&(!found||t<time)){time=t;found=true;player=p;obstacle=undefined;}
         }

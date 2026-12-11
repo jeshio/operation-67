@@ -1,4 +1,5 @@
 import { SECTOR } from './sector';
+import { RACE, gateOpen, raceLaneName, raceProgress, raceStop, raceSwitch, railPoint } from './race';
 import { MODULES } from './modules';
 import { UpgradeNotice, MODULE_DETAILS, moduleIcon } from './upgrade-notice';
 import { moduleList } from './module-ui';
@@ -151,8 +152,11 @@ export class GameUI {
         el.querySelector('small')!.textContent=marker.count>1?String(marker.count):'';
       }
     }
-    if((layout.portrait||sim.sector)&&sim.capture && sim.capture.status!=='complete') {
-      const target=renderer.screen(sim.capture);
+    const lane=sim.race?.lanes[sim.localId];
+    const marker=lane!==undefined&&sim.race?railPoint(lane,sim.race.carts[lane].x)
+      :(layout.portrait||sim.sector)&&sim.capture?.status!=='complete'?sim.capture:null;
+    if(marker) {
+      const target=renderer.screen(marker);
       if(!inside(target,layout.free)) {
         // The point uses an inner border so its flag never hides a threat marker.
         const r=layout.free, gap=Math.min(26,(r.bottom-r.top)/4,(r.right-r.left)/4), inner={left:r.left+gap,right:r.right-gap,top:r.top+gap,bottom:r.bottom-gap};
@@ -160,6 +164,31 @@ export class GameUI {
         el.querySelector('i')!.style.transform=`rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
       }
     }
+  }
+  private raceObjective(sim: Simulation, renderer: GameRenderer) {
+    const race=sim.race!, lane=race.lanes[sim.localId];
+    if(lane===undefined||sim.phase!=='playing'){this.show('objective',false);return;}
+    const cart=race.carts[lane], point=railPoint(lane,cart.x), index=raceStop(cart.x), stop=race.stops[index];
+    const near=Math.hypot(sim.player.x-point.x,sim.player.z-point.z)<=RACE.pushRadius;
+    const boss=stop?.bossId!==null&&stop?.bossId!==undefined;
+    const blocked=stop&&cart.x>=RACE.stops[index].x&&!gateOpen(stop,lane,sim.elapsed);
+    this.show('objective',true);
+    this.text('point-name',index<0?'Финиш':RACE.stops[index].name);
+    this.el.objective.dataset.status=boss?(stop.contested?'contested':stop.priority===lane?'hold':'capture'):'away';
+    if(boss){
+      const status=stop.contested?'СТРЕЛКА ОСПАРИВАЕТСЯ':stop.priority===lane?'ВЫЕЗД ЗА ТОБОЙ':stop.priority!==null?`ПРИОРИТЕТ · ${raceLaneName(race,stop.priority)}`:'ЗАХВАТИ СТРЕЛКУ';
+      this.text('point-status',status);
+      this.text('point-help',stop.clamp?.slot===lane?'Попади по Сцепщику, чтобы освободить тележку.':`Победи босса. Удержание стрелки ${RACE.holdTime} с даёт фору.`);
+    }else if(blocked&&stop.openAt!==null){
+      this.text('point-status',`ВОРОТА ЧЕРЕЗ ${Math.ceil(stop.openAt+RACE.priorityTime-sim.elapsed)} С`);
+      this.text('point-help','Встань рядом с тележкой перед открытием.');
+    }else{
+      this.text('point-status',cart.moving?'ТЕЛЕЖКА ЕДЕТ':'ТЕЛЕЖКА СТОИТ');
+      this.text('point-help',near?'Двигайся вдоль своей колеи.':'Подъедь к тележке, чтобы она поехала.');
+    }
+    this.el['point-fill'].style.width=`${boss?stop.hold/RACE.holdTime*100:raceProgress(cart.x)}%`;
+    const target=renderer.screen(boss&&near?raceSwitch(index):point), origin=renderer.screen(sim.player);
+    this.el['point-arrow'].style.transform=`rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
   }
   update(sim: Simulation, dt: number, renderer: GameRenderer) {
     if(sim.phase==='menu')this.refreshRecords();
@@ -200,10 +229,14 @@ export class GameUI {
     this.show('achievement', playing && this.achievementTime > 0 && this.toastTime <= 0);
     this.el['damage-flash'].style.opacity = String(this.damageFlash*Math.min(1,this.damageTime/this.damageDuration)); this.el['shield-flash'].style.opacity = String(this.shieldFlash);
     this.text('streak', String(sim.streak)); this.text('dash-status', sim.dashTime > 0 ? 'РЫВОК!' : sim.dashCooldown > 0 ? `${sim.dashCooldown.toFixed(1)} С` : 'ГОТОВ');
-    const bosses = sim.enemies.filter(e => ENEMY_META[e.kind].tier !== 'regular');
+    const race=sim.race;
+    const bosses = sim.enemies.filter(e => ENEMY_META[e.kind].tier !== 'regular'&&(!race||Math.hypot(e.x-sim.player.x,e.z-sim.player.z)<30));
     this.el['boss-bars'].classList.toggle('crowded', bosses.length > 2);
     this.show('boss-bars', bosses.length > 0 && playing);
-    const bossMarkup = bosses.map(e => `<div class="boss-bar ${ENEMY_META[e.kind].tier}"><div><b>${ENEMY_META[e.kind].name}</b><span>${e.enraged ? 'ФАЗА 2 · ' : ''}${e.state === 'windup' ? 'АТАКА!' : `${Math.ceil(e.hp)} / ${Math.ceil(e.maxHp)}`}</span></div><i><em style="width:${Math.max(0, e.hp / e.maxHp * 100)}%"></em></i></div>`).join('');
+    const bossMarkup = bosses.map(e => {
+      const stop=race?.stops.findIndex(item=>item.bossId===e.id)??-1;
+      return `<div class="boss-bar ${ENEMY_META[e.kind].tier}"><div><b>${RACE.stops[stop]?.boss??ENEMY_META[e.kind].name}</b><span>${e.enraged ? 'ФАЗА 2 · ' : ''}${e.state === 'windup' ? 'АТАКА!' : `${Math.ceil(e.hp)} / ${Math.ceil(e.maxHp)}`}</span></div><i><em style="width:${Math.max(0, e.hp / e.maxHp * 100)}%"></em></i></div>`;
+    }).join('');
     if (bossMarkup!==this.bossMarkup) { this.el['boss-bars'].innerHTML=bossMarkup;this.bossMarkup=bossMarkup; }
     const sector=sim.sector;
     const point = sim.capture; this.show('objective', playing && !!point && point.status !== 'complete');
@@ -226,12 +259,14 @@ export class GameUI {
       const target=renderer.screen(point), origin=renderer.screen(sim.player);
       this.el['point-arrow'].style.transform = `rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
     }
+    if(race)this.raceObjective(sim,renderer);
     const intercept=sim.intercept;
-    this.text('score-label',sector?'КОНТРОЛЬ':intercept?'ДОСТАВКИ':'ОЧКИ');
+    const cart=race?.carts[race.lanes[sim.localId]??-1];
+    this.text('score-label',race?'МАРШРУТ':sector?'КОНТРОЛЬ':intercept?'ДОСТАВКИ':'ОЧКИ');
     this.text('wave',String(sim.wave || 1).padStart(2, '0'));
-    this.text('score',sector?`${Math.floor((sector.control[sim.localId]??0)+1e-8)}/${SECTOR.controlToWin} с`:intercept?`${interceptScore(intercept,sim.localId)}/${INTERCEPT.deliveriesToWin}`:number(sim.score));
+    this.text('score',race?`${cart?raceProgress(cart.x):0}%`:sector?`${Math.floor((sector.control[sim.localId]??0)+1e-8)}/${SECTOR.controlToWin} с`:intercept?`${interceptScore(intercept,sim.localId)}/${INTERCEPT.deliveriesToWin}`:number(sim.score));
     const remainingTime=sector?SECTOR.duration-sim.elapsed:INTERCEPT.duration-sim.elapsed;
-    this.text('time',intercept?.overtime||sector?.overtime?'ОВЕРТАЙМ':formatTime(sim.pvp?Math.max(0,Math.ceil(remainingTime)):sim.elapsed));
+    this.text('time',intercept?.overtime||sector?.overtime?'ОВЕРТАЙМ':formatTime(!race&&sim.pvp?Math.max(0,Math.ceil(remainingTime)):sim.elapsed));
     this.text('hp', String(Math.ceil(sim.player.hp))); this.text('max-hp',String(sim.player.maxHp)); moduleList(this.el['solo-modules'],sim.player.modules??[]); this.el['health-fill'].style.width = `${100*sim.player.hp/sim.player.maxHp}%`; this.el['health-fill'].classList.toggle('low', sim.player.hp/sim.player.maxHp < .35);
     this.text('solo-supply',`Экстренный ремонт с воздуха: ${sim.elapsed>=sim.emergencyReadyAt?'готов':`через ${Math.ceil(sim.emergencyReadyAt-sim.elapsed)} с`}`);
     this.show('adrenaline-status',playing&&!!sim.player.adrenaline&&alive);

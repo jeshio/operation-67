@@ -1,5 +1,6 @@
 import { INTERCEPT } from '../intercept';
 import { SECTOR } from '../sector';
+import { RACE, RACE_TEAMS } from '../race';
 import type { BattleMode } from '../battle-mode';
 import { ENEMY_META } from '../config';
 import { MODULES } from '../modules';
@@ -45,6 +46,20 @@ function sector(v:unknown,context:BattleContext) {
   &&(v.holder===null||playerId(v.holder))&&(v.winner===null||playerId(v.winner))
   &&typeof v.overtime==='boolean'&&time(v.overtimeHold)&&v.overtimeHold<=1;
 }
+function race(v:unknown,context:BattleContext,enemies:Data[]) {
+ if(v===undefined)return context.battleMode!=='race';
+ if(context.battleMode&&context.battleMode!=='race'||!obj(v)||typeof v.teams!=='boolean')return false;
+ const slot=(n:number)=>integer(n)&&(v.teams?RACE_TEAMS.some(lane=>lane===n):n>=0&&n<RACE.lanes.length);
+ const maybeSlot=(n:unknown)=>n===null||typeof n==='number'&&slot(n);
+ if(!record(v.lanes,slot)||!record(v.respawnAt,time)||!maybeSlot(v.winner))return false;
+ if(!list(v.carts,cart=>obj(cart)&&finite(cart.x)&&cart.x>=RACE.start&&cart.x<=RACE.finish&&time(cart.patrolAt)&&typeof cart.moving==='boolean',RACE.lanes.length)
+   ||v.carts.length!==RACE.lanes.length||!Array.isArray(v.stops)||v.stops.length!==RACE.stops.length)return false;
+ return v.stops.every((stop:unknown,index:number)=>obj(stop)
+   &&(stop.bossId===null||integer(stop.bossId)&&stop.openAt===null&&enemies.some(enemy=>enemy.id===stop.bossId&&enemy.kind===RACE.stops[index].kind))
+   &&(stop.openAt===null||time(stop.openAt))&&maybeSlot(stop.priority)&&maybeSlot(stop.holder)
+   &&time(stop.hold)&&stop.hold<=RACE.holdTime&&typeof stop.contested==='boolean'
+   &&(stop.clamp===null||index===1&&stop.bossId!==null&&obj(stop.clamp)&&slot(stop.clamp.slot)&&time(stop.clamp.until)));
+}
 function tank(v:unknown):boolean {
  return point(v)&&nums(v,'id angle bodyAngle hp maxHp cooldown recoil')&&integer(v.id)
   &&optional(v.controlEpoch,n=>integer(n)&&n>=0)&&optional(v.modules,m=>list(m,k=>typeof k==='string'&&Object.hasOwn(MODULES,k),12))
@@ -72,12 +87,12 @@ const events=(v:unknown)=>list(v,e=>point(e)&&typeof e.type==='string'&&optional
 export function validCheckpoint(cp:unknown,context:BattleContext):cp is BattleCheckpoint {
  if(!obj(cp)||cp.version!==1||!matches(cp as BattleCheckpoint,context)||!integer(cp.tick)||cp.tick<0||!integer(cp.eventCursor)||!record(cp.ack,integer)||!record(cp.actions,a=>list(a,integer,128)))return false;
  const c=cp.simulation?.core,p=cp.simulation?.coop;
- if(cp.simulation?.version!==1||!obj(c)||!obj(p)||!world(c,p.members)||!intercept(cp.simulation.intercept,context)||!sector(cp.simulation.sector,context)||!tank(c.player)||!tank(c.lev)||!events(c.events))return false;
+ if(cp.simulation?.version!==1||!obj(c)||!obj(p)||!world(c,p.members)||!intercept(cp.simulation.intercept,context)||!sector(cp.simulation.sector,context)||!race(cp.simulation.race,context,c.enemies)||!tank(c.player)||!tank(c.lev)||!events(c.events))return false;
  if(!nums(c,'charge powerTime healTimer spawnTimer remainingToSpawn spawnIndex introTime dashTime dashCooldown rapidTime deathTime streak powerKills regularKills dropIndex moved fired kills nextId seed levPathTimer emergencyReadyAt')||!point(c.dashDirection)||!list(c.levPath,point,1024)||typeof c.bossWarned!=='boolean'||!['intro','playing','dying'].includes(c.previousPhase))return false;
  const w=c.wavePlan;
  return obj(w)&&nums(w,'wave cycle count')&&(w.captureIndex===null||integer(w.captureIndex))&&list(w.bosses,kind,64)&&list(w.roster,kind,64)
   &&nums(p,'peak lastStandWave tick eventSequence')&&ids(p.roster)&&ids(p.deaths);
 }
 export function validSnapshot(s:unknown,context:BattleContext):s is WorldSnapshot {
- return obj(s)&&s.kind==='snapshot'&&matches(s as WorldSnapshot,context)&&integer(s.tick)&&s.tick>=0&&integer(s.eventCursor)&&record(s.ack,integer)&&world(s.state,s.state?.players)&&intercept(s.state.intercept,context)&&sector(s.state.sector,context)&&events(s.events);
+ return obj(s)&&s.kind==='snapshot'&&matches(s as WorldSnapshot,context)&&integer(s.tick)&&s.tick>=0&&integer(s.eventCursor)&&record(s.ack,integer)&&world(s.state,s.state?.players)&&intercept(s.state.intercept,context)&&sector(s.state.sector,context)&&race(s.state.race,context,s.state.enemies)&&events(s.events);
 }

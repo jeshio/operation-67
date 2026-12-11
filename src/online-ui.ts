@@ -1,4 +1,5 @@
-import { BATTLE_MODES, isBattleMode, type BattleMode } from './battle-mode';
+import { BATTLE_MODES, isBattleMode, minPlayers } from './battle-mode';
+import { RACE, RACE_COLORS, raceLaneName, raceProgress, type RaceState } from './race';
 import { SECTOR } from './sector';
 import { edgePoint, inside, placeNames } from './view';
 import { INTERCEPT, INTERCEPT_SIDES, type InterceptTeams } from './intercept';
@@ -13,7 +14,7 @@ import { SKINS, type BattleState, type Member } from './coop';
 import type { GameEvent } from './simulation';
 import type { GameRenderer } from './render';
 
-const roomModes:BattleMode[]=['coop','intercept','sector'];
+const roomModes=Object.keys(BATTLE_MODES).filter(isBattleMode);
 const entryTitles={friends:'Комната с друзьями',create:'Создать комнату',code:'Войти по коду'};
 
 export class OnlineUI {
@@ -135,7 +136,7 @@ export class OnlineUI {
   get<T extends HTMLElement=HTMLElement>(id:string){return this.refs[id] as T;}
   get blocked(){return this.game.recovering||this.game.needsResume||!this.game.connected||!this.game.room||this.menu||this.game.view.phase!=='playing';}
   toggle(value=!this.menu){this.menu=value;if(!value){this.game.continue();this.actions.gesture();}}
-  destroy(){for(const id of ['net-team','net-feed','net-connection','net-mode-banner'])this.get(id).remove();this.element.remove();document.body.classList.remove('battle-menu-open','intercept-mode','sector-mode','pvp-mode');}
+  destroy(){for(const id of ['net-team','net-feed','net-connection','net-mode-banner'])this.get(id).remove();this.element.remove();document.body.classList.remove('battle-menu-open','intercept-mode','sector-mode','race-mode','pvp-mode');}
   update(events:GameEvent[],renderer:GameRenderer){
     const g=this.game,s=g.state,room=g.room;this.flow.observe(room,g.error);this.paintEntry();const playing=s?.phase==='playing'||s?.phase==='dying';
     if(room&&room.round!==this.savedRound){this.savedRound=room.round;if(!g.needsResume)this.menu=false;}
@@ -146,15 +147,17 @@ export class OnlineUI {
     const modeBanner=this.get('net-mode-banner');
     const bannerParent=overlayOpen?this.get('net-room'):document.getElementById('context-slot')!;
     if(modeBanner.parentElement!==bannerParent)bannerParent.prepend(modeBanner);
-    const intercept=!!s?.intercept, teams=s?.intercept?.teams, sector=s?.sector;
-    const pvp=intercept||!!sector;
+    const intercept=!!s?.intercept, teams=s?.intercept?.teams, sector=s?.sector, race=s?.race;
+    const pvp=intercept||!!sector||!!race;
     const mode=room?.battleMode??'coop';
     const pending=room?.nextMode?BATTLE_MODES[room.nextMode].name:null;
     document.body.classList.toggle('intercept-mode',intercept);
     document.body.classList.toggle('sector-mode',!!sector);
+    document.body.classList.toggle('race-mode',!!race);
     document.body.classList.toggle('pvp-mode',pvp);
     const instructions=pending?`Следующий бой · ${pending}`:s&&playing&&intercept?this.interceptStatus(s):'';
-    const scoreboard=playing&&intercept?(teams?this.teamScoreboard(teams):'Каждый за себя'):'';
+    const scoreboard=playing&&intercept?(teams?this.teamScoreboard(teams):'Каждый за себя')
+      :playing&&race?this.raceScoreboard(race):'';
     const format=this.get('net-format'), objective=this.get('net-objective');
     format.hidden=!scoreboard;modeBanner.hidden=!scoreboard&&!instructions;
     if(format.textContent!==scoreboard)format.textContent=scoreboard;
@@ -171,6 +174,8 @@ export class OnlineUI {
     this.feed=this.feed.filter(e=>e.until>now).slice(-3);this.get('net-feed').textContent=this.feed.map(e=>e.text).join('\n');
     if(!s||!room){if(g.error&&this.flow.stage==='friends')this.get('net-heading').textContent='Комната закрыта';return;}
     const color=(member:Member)=>{
+      const lane=race?.lanes[member.id];
+      if(lane!==undefined)return RACE_COLORS[lane];
       const side=teams?.sides[member.id];
       return side?INTERCEPT_SIDES[side].color:`#${SKINS[member.skin].color.toString(16).padStart(6,'0')}`;
     };
@@ -186,13 +191,15 @@ export class OnlineUI {
     let heading=s.phase==='over'?'Отряд вернулся на базу':playing?'Бой продолжается':'Собираем отряд';
     if(intercept)heading=s.phase==='over'?'Итоги перехвата':playing?'Грузовой двор':'Лобби «Перехвата»';
     if(sector)heading=s.phase==='over'?'Итоги «Царя сектора»':playing?'Радиостанция 67':'Лобби «Царя сектора»';
+    if(race)heading=s.phase==='over'?'Итоги гонки':playing?RACE.name:'Лобби «Гонки тележек»';
     this.get('net-heading').textContent=g.recovering?'Восстанавливаем бой…':heading;
     this.get('net-room-info').textContent=`${room.public?'Общая':'Личная'} комната ${room.code} · ${s.players.length}/4`;
     const ready=room.players.filter(p=>p.present&&p.connected&&p.foreground).length;
     const owner=room.owner===g.id;
     let hint=owner?'':'Ждём, когда создатель начнёт бой.';
     if(playing)hint='Бой продолжается, пока открыто меню.';
-    else if(pvp&&ready<2)hint=s.phase==='over'?'Для реванша нужны два игрока.':sector?'Для старта нужны два игрока.':'Для старта «Перехвата» нужны два игрока.';
+    else if(minPlayers(mode)===2&&ready<2)hint=s.phase==='over'?'Для реванша нужны два игрока.':sector?'Для старта нужны два игрока.':'Для старта «Перехвата» нужны два игрока.';
+    else if(race&&s.phase==='menu')hint=ready===4?'Перед стартом выпадет 2 на 2 или каждый за себя.':'Держись рядом с тележкой. Побеждает первый состав на финише.';
     if(room.countdown!==null)hint=`Начинаем через ${Math.ceil(room.countdown)}…`;
     this.get('net-room-hint').textContent=g.awayMessage||hint;
     this.get('net-switch-mode').hidden=!owner||(!room.round&&room.countdown!==null);
@@ -200,11 +207,11 @@ export class OnlineUI {
     cancel.hidden=!pending;cancel.disabled=g.recovering;
     for(const option of roomModes){
       const button=this.get<HTMLButtonElement>(`net-switch-${option}`);
-      button.hidden=!!pending||mode===option||(option!=='coop'&&ready<2);
+      button.hidden=!!pending||mode===option||ready<minPlayers(option);
       button.disabled=g.recovering;
     }
     const start=this.get<HTMLButtonElement>('net-start');
-    start.hidden=!!playing||!owner||room.countdown!==null||!!pending||(pvp&&ready<2);
+    start.hidden=!!playing||!owner||room.countdown!==null||!!pending||ready<minPlayers(mode);
     start.textContent=s.phase==='over'?(pvp?'Реванш':'Ещё бой'):pvp?`Начать «${BATTLE_MODES[mode].name}»`:'Начать бой';
     this.get('net-back').hidden=!playing;
     start.disabled=(this.get('net-back') as HTMLButtonElement).disabled=g.recovering;
@@ -229,7 +236,7 @@ export class OnlineUI {
     const roster=this.get('net-overlay').hidden?document.getElementById('squad-slot')!:this.get('net-roster');if(team.parentElement!==roster)roster.append(team);
     const dead=g.view.player.hp<=0&&s.phase==='playing';this.get('net-observe').hidden=!dead||this.menu||g.needsResume||g.recovering;this.get('net-watch').hidden=s.players.filter(p=>p.tank.hp>0).length<2;
     const waiting=s.intercept?.waiting.includes(g.id);
-    const timer=s.intercept?.respawnAt[g.id]??sector?.respawnAt[g.id];
+    const timer=s.intercept?.respawnAt[g.id]??sector?.respawnAt[g.id]??race?.respawnAt[g.id];
     this.get('net-observe-note').textContent=pvp?(waiting?'Вступишь после доставки ящика':'Танк вернётся с полной бронёй'):'Вернёшься после завершения волны — с 50 брони';
     this.get('net-watch').textContent=pvp?'Другой игрок →':'Другой напарник →';
     this.get('net-progress').textContent=pvp?(timer===undefined?'':`Возвращение через ${Math.ceil(Math.max(0,timer-s.elapsed))} с`):s.breakTime>0?'Ищем безопасное место для возвращения':s.capture?`Точка: ${Math.max(0,s.capture.duration-s.capture.progress-s.capture.hold).toFixed(1)} с удержания осталось`:`Волна ${s.wave} · осталось врагов: ${s.enemies.length+s.portals.length+s.remaining}`;
@@ -239,12 +246,22 @@ export class OnlineUI {
     moduleList(this.get('net-modules'),s.players.find(p=>p.id===g.id)?.tank.modules??[]);
     const results=this.get('net-results');
     const resultKey=s.phase==='over'?JSON.stringify([
-      room.code,room.round,s.intercept?.winner,s.intercept?.deliveries,sector?.winner,sector?.control,teams,s.score,s.wave,
+      room.code,room.round,s.intercept?.winner,s.intercept?.deliveries,sector?.winner,sector?.control,teams,race?.winner,race?.carts,s.score,s.wave,
       s.players.map(p=>[p.id,p.name,p.kills,Math.round(p.damage),p.bestStreak]),this.records.storage.record,
     ]):'';
     if(s.phase==='over'&&results.dataset.key!==resultKey){
       results.dataset.key=resultKey;results.replaceChildren();
-      if(sector){
+      if(race){
+        const title=document.createElement('h3');
+        const winners=s.players.filter(player=>race.lanes[player.id]===race.winner);
+        title.textContent=race.winner===null?'Ничья на финише':race.teams?`Победа · ${raceLaneName(race,race.winner)}`
+          :winners[0]?`Первым финишировал ${winners[0].name}`:'Тележка на финише';
+        results.append(title);
+        const progress=(id:number)=>raceProgress(race.carts[race.lanes[id]??0].x);
+        for(const player of [...s.players].sort((a,b)=>progress(b.id)-progress(a.id))){
+          const row=document.createElement('p');row.textContent=`${player.name} · ${progress(player.id)}% маршрута`;row.style.color=color(player);results.append(row);
+        }
+      } else if(sector){
         const winner=s.players.find(player=>player.id===sector.winner);
         const title=document.createElement('h3');
         title.textContent=winner?`Победитель · ${winner.name}`:'Матч завершён';
@@ -281,6 +298,12 @@ export class OnlineUI {
       }
     }
     results.hidden=s.phase!=='over';
+  }
+  private raceScoreboard(race:RaceState) {
+    const slots=[...new Set(this.game.state?.players.map(player=>race.lanes[player.id]).filter((slot):slot is number=>slot!==undefined))];
+    const format=race.teams?'2 на 2':slots.length===1?'Одиночная гонка':'Каждый за себя';
+    const progress=slots.sort((a,b)=>a-b).map(slot=>`${raceLaneName(race,slot)} ${raceProgress(race.carts[slot].x)}%`).join(' · ');
+    return `${format}${progress?`\n${progress}`:''}`;
   }
   private teamTally(teams:InterceptTeams) {
     return `${INTERCEPT_SIDES.blue.name} ${teams.scores.blue}:${teams.scores.orange} ${INTERCEPT_SIDES.orange.name}`;

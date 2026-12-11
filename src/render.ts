@@ -1,4 +1,5 @@
 import { SECTOR, STATION_STRUCTURES } from './sector';
+import { RaceView } from './race-view';
 import { INTERCEPT } from './intercept';
 import { fitHud } from './view';
 import { HULL, PROJECTILE, enemyModelScale } from './tank-shape';
@@ -78,6 +79,7 @@ export class GameRenderer {
   private coopWorld = new THREE.Group();
   private yardWorld = new THREE.Group();
   private sectorWorld = new THREE.Group();
+  private raceView?: RaceView;
   private sectorPreview?: THREE.Mesh;
   private stationDish?: THREE.Group;
   private yardCargo = new THREE.Group();
@@ -509,6 +511,11 @@ export class GameRenderer {
     const focus=sim.focus?this.motion.point(sim.focus):playerPose;
     this.cameraRig.update(focus,sim.phase,delta,this.reducedMotion,sim.previousPhase,sim.pvp?sim.arenaBounds:undefined);
     this.yardWorld.visible=!!sim.intercept;this.sectorWorld.visible=!!sim.sector;this.coopWorld.visible=!sim.pvp;
+    if(sim.race){
+      if(!this.raceView){this.raceView=new RaceView(decal);this.scene.add(this.raceView.root);}
+      const slots=new Set((sim.allies??[]).map(tank=>sim.race!.lanes[tank.id]).filter((slot):slot is number=>slot!==undefined));
+      this.raceView.render(sim.race,sim.elapsed,slots,sim.hazards);
+    }else if(this.raceView)this.raceView.root.visible=false;
     if(this.sectorPreview){
       this.sectorPreview.visible=!!sim.sector&&sim.phase==='playing'&&sim.sector.switchAt-sim.elapsed<=SECTOR.previewTime;
       if(sim.sector){
@@ -528,7 +535,7 @@ export class GameRenderer {
     const signature = sim.obstacles.map(o => o.id).join(',');
     if (signature !== this.obstacleSignature) {
       for (const [id, group] of this.obstacleViews) if (!sim.obstacles.some(o => o.id === id)) { this.scene.remove(group); this.obstacleViews.delete(id); }
-      for (const o of sim.obstacles) if (!sim.sector&&!this.obstacleViews.has(o.id)) {
+      for (const o of sim.obstacles) if (!sim.sector&&!sim.race&&!this.obstacleViews.has(o.id)) {
         const group = new THREE.Group(); group.position.set(o.x, 0, o.z);
         if (o.kind === 'cover' && sim.intercept) {
           const height=o.w>=10?2.45:1.55;
