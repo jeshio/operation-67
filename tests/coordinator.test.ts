@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BattleCoordinator } from '../server/coordinator';
 import { HostSimulation } from '../src/net/host';
-import type { BattleMode } from '../src/intercept';
+import type { BattleMode } from '../src/battle-mode';
 import type { HostAssignment } from '../src/protocol';
 function fixture(count=4,isPublic=false,battleMode:BattleMode='coop'){
  let now=10000,closed=false;const messages:{id:number;type:string;data:any}[]=[];

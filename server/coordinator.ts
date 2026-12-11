@@ -1,4 +1,4 @@
-import { isBattleMode, type BattleMode } from '../src/intercept';
+import { isBattleMode, type BattleMode } from '../src/battle-mode';
 import { randomBytes } from 'node:crypto';
 import { NET } from '../src/net/config';
 import { validCheckpoint } from '../src/net/host';
@@ -67,7 +67,7 @@ export class BattleCoordinator {
     if(core.phase==='menu'||core.phase==='over')this.beginCountdown();
     else this.publish();
   }
-  private canPlay(mode?:BattleMode|null){return mode!=='intercept'||this.active().length>=2;}
+  private canPlay(mode?:BattleMode|null){return !mode||mode==='coop'||this.active().length>=2;}
   private roundCore(){
     const checkpoint=this.checkpoints.at(-1);
     return checkpoint?.round===this.info.round?checkpoint.simulation.core:undefined;
@@ -141,7 +141,7 @@ export class BattleCoordinator {
     if(!this.canPlay(mode)&&this.nextRound===null&&(this.info.nextMode||this.countdownAt!==null)){
       this.info.nextMode=null;this.countdownAt=null;this.info.countdown=null;this.publish();
     }
-    if(this.info.public&&this.info.round===0&&this.info.battleMode==='intercept'&&active.length>=2&&
+    if(this.info.public&&this.info.round===0&&this.info.battleMode!=='coop'&&active.length>=2&&
        this.info.stage==='running'&&this.countdownAt===null&&this.nextRound===null)this.beginCountdown();
     const core=this.roundCore();
     if(this.info.nextMode&&this.countdownAt===null&&this.nextRound===null&&this.info.stage==='running'&&core&&

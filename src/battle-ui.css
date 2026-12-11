@@ -93,12 +93,14 @@
 @media(max-height:550px){.touch-mode .upgrade-copy b:before{content:'✓ ';color:var(--module-color)}}
 
 .intercept-mode.network-mode .brand b:after{content:'ОПЕРАЦИЯ 67 · ПЕРЕХВАТ'}
-.intercept-mode #power-panel,.intercept-mode #touch-power,.intercept-mode .streak-stat,.intercept-mode .run-stats>div:first-child{display:none!important}
-.intercept-mode #time{display:block;padding-left:8px;font-size:13px;font-weight:700;white-space:nowrap}
-#net-switch-mode{display:block;width:100%;margin-block:12px}
+.pvp-mode #power-panel,.pvp-mode #touch-power,.pvp-mode .streak-stat,.pvp-mode .run-stats>div:first-child{display:none!important}
+.pvp-mode #time{display:block;padding-left:8px;font-size:13px;font-weight:700;white-space:nowrap}
+#net-switch-mode:not([hidden]){display:grid;gap:6px;margin-block:12px}#net-switch-mode button.secondary-button{width:100%;margin:0}
 #net-mode-banner{padding:7px 10px;border:1px solid #ffcc8750;border-radius:8px;background:#193e4aec;color:#ffe0ac;font:700 12px/1.35 Balsamiq,Arial;text-align:center}
 .net-yard-marker{position:absolute;display:flex;align-items:center;gap:4px;transform:translate(-50%,-50%);padding:4px 7px;border:1px solid #8cebc1;border-radius:8px;background:#153843f5;color:#b0f2d5;font:700 12px/1.2 Balsamiq,Arial;white-space:nowrap;pointer-events:none}
 .net-yard-marker.cargo{color:#ffdc95;border-color:#ffc575;background:#3e372a}
 .net-yard-marker i{display:inline-block;font:inherit}
 
 #net-format{display:block;color:#e3f3f7;white-space:pre-line;margin-bottom:3px}
+
+.sector-mode.network-mode .brand b:after{content:"ОПЕРАЦИЯ 67 · ЦАРЬ СЕКТОРА"}

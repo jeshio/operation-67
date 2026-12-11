@@ -1,3 +1,4 @@
+import { SectorSimulation } from '../sector-simulation';
 import { InterceptSimulation } from '../intercept-simulation';
 import { CoopSimulation } from '../coop';
 import { emptyInput, type Input } from '../simulation';
@@ -15,9 +16,10 @@ export class HostSimulation {
   private events:WorldSnapshot['events']=[];
   load(assignment:HostAssignment) {
     this.context={matchId:assignment.matchId,round:assignment.round,hostEpoch:assignment.hostEpoch};
-    const intercept=assignment.battleMode==='intercept'||assignment.battleMode===undefined&&!!assignment.checkpoint?.simulation.intercept;
+    const previous=assignment.checkpoint?.simulation;
+    const mode=assignment.battleMode??(previous?.sector?'sector':previous?.intercept?'intercept':'coop');
     const seed=Array.from(assignment.matchId).reduce((hash,c)=>Math.imul(hash,31)+c.charCodeAt(0)|0, assignment.round);
-    this.sim=intercept?new InterceptSimulation(seed):new CoopSimulation();
+    this.sim=mode==='sector'?new SectorSimulation(seed):mode==='intercept'?new InterceptSimulation(seed):new CoopSimulation();
     const available=assignment.checkpoint;
     const cp=available?.round===assignment.round?available:null;
     if(cp)this.sim.importCheckpoint(cp.simulation);

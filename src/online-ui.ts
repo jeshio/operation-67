@@ -1,3 +1,5 @@
+import { BATTLE_MODES, isBattleMode, type BattleMode } from './battle-mode';
+import { SECTOR } from './sector';
 import { edgePoint, inside, placeNames } from './view';
 import { INTERCEPT, INTERCEPT_SIDES, type InterceptTeams } from './intercept';
 import { JoinFlow, type JoinIntent } from './join-flow';
@@ -9,6 +11,8 @@ import { NetworkGame } from './network';
 import { SKINS, type BattleState, type Member } from './coop';
 import type { GameEvent } from './simulation';
 import type { GameRenderer } from './render';
+
+const roomModes:BattleMode[]=['coop','intercept','sector'];
 
 export class OnlineUI {
   private refs:Record<string,HTMLElement>={};
@@ -24,8 +28,7 @@ export class OnlineUI {
       <div class="net-room-actions"><button class="secondary-button" type="button" id="net-create">Создать комнату</button>
       <div id="net-create-options" hidden>
       <fieldset class="room-options"><legend>Режим боя</legend>
-      <label class="room-option"><input type="radio" name="room-mode" value="coop" checked> Отряд <small>1–4 игрока · волны и боссы</small></label>
-      <label class="room-option"><input type="radio" name="room-mode" value="intercept"> Перехват <small>2–4 игрока · бой за ящик</small></label>
+      ${roomModes.map(mode=>`<label class="room-option"><input type="radio" name="room-mode" value="${mode}" ${mode==='coop'?'checked':''}> ${BATTLE_MODES[mode].name} <small>${BATTLE_MODES[mode].description}</small></label>`).join('')}
       </fieldset>
       <fieldset class="room-options"><legend>Доступ</legend>
       <label class="room-option"><input type="radio" name="room-kind" value="private" checked> Личная <small>Вход по приглашению</small></label>
@@ -36,7 +39,7 @@ export class OnlineUI {
       </div></div>
       <form id="net-name-form" class="profile-field" novalidate hidden><label for="net-name">Имя над танком</label><input id="net-name" maxlength="16" autocomplete="nickname" placeholder="Например, Лев" enterkeyhint="go" aria-describedby="net-name-error"><small id="net-name-error" class="field-error" role="status"></small><button class="primary-button" type="submit">В бой</button><button id="net-name-back" type="button" class="text-button">Назад</button></form>
       <div id="net-joining" role="status" hidden><div class="joining-symbol" aria-hidden="true">67</div><p>Скоро ты будешь на арене</p></div><div id="net-entry-error" hidden><p id="net-entry-message" role="alert"></p><button id="net-retry" class="primary-button">Попробовать ещё раз</button></div>
-      <div id="net-room" hidden><div class="room-composition"><p id="net-room-info"></p><div id="net-roster"></div><div class="net-two"><button id="net-copy-code">Копировать код</button><button id="net-copy-link">Ссылка другу</button></div></div><p id="net-supply" class="supply-cooldown"></p><details id="net-modules" class="module-list"><summary></summary><ul></ul></details><div id="net-results"></div><p id="net-room-hint"></p><button id="net-switch-mode" class="secondary-button" hidden></button><button id="net-start" class="primary-button">Начать бой</button><button id="net-back" class="secondary-button">Продолжить бой</button></div>
+      <div id="net-room" hidden><div class="room-composition"><p id="net-room-info"></p><div id="net-roster"></div><div class="net-two"><button id="net-copy-code">Копировать код</button><button id="net-copy-link">Ссылка другу</button></div></div><p id="net-supply" class="supply-cooldown"></p><details id="net-modules" class="module-list"><summary></summary><ul></ul></details><div id="net-results"></div><p id="net-room-hint"></p><div id="net-switch-mode" hidden>${roomModes.map(mode=>`<button id="net-switch-${mode}" class="secondary-button" hidden>${BATTLE_MODES[mode].action}</button>`).join('')}<button id="net-cancel-mode" class="secondary-button" hidden>Отменить смену режима</button></div><button id="net-start" class="primary-button">Начать бой</button><button id="net-back" class="secondary-button">Продолжить бой</button></div>
       <p id="net-status" role="status"></p><button id="net-leave" class="text-button">Выйти в главное меню</button></div></div>`;
     root.append(this.element);for(const e of this.element.querySelectorAll<HTMLElement>('[id]'))this.refs[e.id]=e;this.card=this.element.querySelector('.net-card')!;
     this.flow=new JoinFlow(profile,request=>{actions.gesture();game.enter(request);},()=>game.stop());
@@ -49,18 +52,17 @@ export class OnlineUI {
     this.get('net-create').onclick=()=>{this.get('net-create-options').hidden=!this.get('net-create-options').hidden;this.get('net-code-box').hidden=true;};
     this.get('net-confirm-create').onclick=()=>{
       const mode=this.element.querySelector<HTMLInputElement>('[name=room-kind]:checked')?.value==='public'?'public':'private';
-      const battleMode=this.element.querySelector<HTMLInputElement>('[name=room-mode]:checked')?.value==='intercept'?'intercept':'coop';
-      this.requestJoin({mode,battleMode});
+      const selected=this.element.querySelector<HTMLInputElement>('[name=room-mode]:checked')?.value;
+      this.requestJoin({mode,battleMode:isBattleMode(selected)?selected:'coop'});
     };
     this.get('net-code-entry').onclick=()=>{this.get('net-code-box').hidden=!this.get('net-code-box').hidden;this.get('net-create-options').hidden=true;this.get('net-code').focus();};
     this.get('net-join').onclick=joinByCode;this.get('net-code').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();joinByCode();}};this.get('net-settings').onclick=actions.settings;
     this.get('net-leave').onclick=()=>game.leave();this.get('net-start').onclick=()=>{actions.gesture();game.continue();game.start();};this.get('net-back').onclick=()=>this.toggle(false);this.get('net-watch').onclick=()=>game.nextWatch();
-    this.get('net-switch-mode').onclick=()=>{
-      const room=game.room;
-      if(!room)return;
-      game.selectMode(room.nextMode?room.battleMode??'coop':room.battleMode==='intercept'?'coop':'intercept');
+    for(const mode of roomModes)this.get(`net-switch-${mode}`).onclick=()=>{
+      game.selectMode(mode);
       if(game.state?.phase==='playing')this.toggle(false);
     };
+    this.get('net-cancel-mode').onclick=()=>game.selectMode(game.room?.battleMode??'coop');
     const copy=async(text:string)=>{try{await navigator.clipboard.writeText(text);this.copied='Скопировано';this.copiedUntil=performance.now()+5000;}catch{this.copied=text;this.copiedUntil=performance.now()+15000;}};
     this.get('net-copy-code').onclick=()=>void copy(game.room?.code??'');this.get('net-copy-link').onclick=()=>{const u=new URL(location.href);u.search='';u.searchParams.set('room',game.room?.code??'');void copy(u.href);};
     const code=new URLSearchParams(location.search).get('room');if(code){this.get<HTMLInputElement>('net-code').value=code.toUpperCase();this.get('net-code-box').hidden=false;}this.paintEntry();
@@ -89,7 +91,7 @@ export class OnlineUI {
   get<T extends HTMLElement=HTMLElement>(id:string){return this.refs[id] as T;}
   get blocked(){return this.game.recovering||this.game.needsResume||!this.game.connected||!this.game.room||this.menu||this.game.view.phase!=='playing';}
   toggle(value=!this.menu){this.menu=value;if(!value){this.game.continue();this.actions.gesture();}}
-  destroy(){for(const id of ['net-team','net-feed','net-connection','net-mode-banner'])this.get(id).remove();this.element.remove();document.body.classList.remove('battle-menu-open','intercept-mode');}
+  destroy(){for(const id of ['net-team','net-feed','net-connection','net-mode-banner'])this.get(id).remove();this.element.remove();document.body.classList.remove('battle-menu-open','intercept-mode','sector-mode','pvp-mode');}
   update(events:GameEvent[],renderer:GameRenderer){
     const g=this.game,s=g.state,room=g.room;this.flow.observe(room,g.error);this.paintEntry();const playing=s?.phase==='playing'||s?.phase==='dying';
     if(room&&room.round!==this.savedRound){this.savedRound=room.round;if(!g.needsResume)this.menu=false;}
@@ -100,9 +102,13 @@ export class OnlineUI {
     const modeBanner=this.get('net-mode-banner');
     const bannerParent=overlayOpen?this.get('net-room'):document.getElementById('context-slot')!;
     if(modeBanner.parentElement!==bannerParent)bannerParent.prepend(modeBanner);
-    const intercept=!!s?.intercept, teams=s?.intercept?.teams;
-    const pending=room?.nextMode?(room.nextMode==='intercept'?'Перехват':'Отряд'):null;
+    const intercept=!!s?.intercept, teams=s?.intercept?.teams, sector=s?.sector;
+    const pvp=intercept||!!sector;
+    const mode=room?.battleMode??'coop';
+    const pending=room?.nextMode?BATTLE_MODES[room.nextMode].name:null;
     document.body.classList.toggle('intercept-mode',intercept);
+    document.body.classList.toggle('sector-mode',!!sector);
+    document.body.classList.toggle('pvp-mode',pvp);
     const instructions=pending?`Следующий бой · ${pending}`:s&&playing&&intercept?this.interceptStatus(s):'';
     const scoreboard=playing&&intercept?(teams?this.teamScoreboard(teams):'Каждый за себя'):'';
     const format=this.get('net-format'), objective=this.get('net-objective');
@@ -133,29 +139,35 @@ export class OnlineUI {
     for(const label of this.names.values())label.hidden=true;
     if(playing&&!overlayOpen)for(const p of placeNames(tags,renderer.layout.free)){const label=this.names.get(p.id)!;label.hidden=false;label.style.left=`${p.x}px`;label.style.top=`${p.y}px`;label.style.transform='none';}
     if(intercept&&playing&&!overlayOpen)this.yardMarkers(s,renderer);
-    const heading=g.recovering?'Восстанавливаем бой…':intercept?(s.phase==='over'?'Итоги перехвата':playing?'Грузовой двор':'Лобби «Перехвата»'):s.phase==='over'?'Отряд вернулся на базу':playing?'Бой продолжается':'Собираем отряд';
-    this.get('net-heading').textContent=heading;
+    let heading=s.phase==='over'?'Отряд вернулся на базу':playing?'Бой продолжается':'Собираем отряд';
+    if(intercept)heading=s.phase==='over'?'Итоги перехвата':playing?'Грузовой двор':'Лобби «Перехвата»';
+    if(sector)heading=s.phase==='over'?'Итоги «Царя сектора»':playing?'Радиостанция 67':'Лобби «Царя сектора»';
+    this.get('net-heading').textContent=g.recovering?'Восстанавливаем бой…':heading;
     this.get('net-room-info').textContent=`${room.public?'Общая':'Личная'} комната ${room.code} · ${s.players.length}/4`;
     const ready=room.players.filter(p=>p.present&&p.connected&&p.foreground).length;
     const owner=room.owner===g.id;
     let hint=owner?'':'Ждём, когда создатель начнёт бой.';
     if(playing)hint='Бой продолжается, пока открыто меню.';
-    else if(intercept&&ready<2)hint=s.phase==='over'?'Для реванша нужны два игрока.':'Для старта «Перехвата» нужны два игрока.';
+    else if(pvp&&ready<2)hint=s.phase==='over'?'Для реванша нужны два игрока.':sector?'Для старта нужны два игрока.':'Для старта «Перехвата» нужны два игрока.';
     if(room.countdown!==null)hint=`Начинаем через ${Math.ceil(room.countdown)}…`;
     this.get('net-room-hint').textContent=g.awayMessage||hint;
-    const switchMode=this.get<HTMLButtonElement>('net-switch-mode');
-    switchMode.hidden=!owner||(!intercept&&ready<2)||(!room.round&&room.countdown!==null);
-    switchMode.disabled=g.recovering;
-    switchMode.textContent=pending?'Отменить смену режима':intercept?'Играть в отряд':'Играть в «Перехват»';
+    this.get('net-switch-mode').hidden=!owner||(!room.round&&room.countdown!==null);
+    const cancel=this.get<HTMLButtonElement>('net-cancel-mode');
+    cancel.hidden=!pending;cancel.disabled=g.recovering;
+    for(const option of roomModes){
+      const button=this.get<HTMLButtonElement>(`net-switch-${option}`);
+      button.hidden=!!pending||mode===option||(option!=='coop'&&ready<2);
+      button.disabled=g.recovering;
+    }
     const start=this.get<HTMLButtonElement>('net-start');
-    start.hidden=!!playing||!owner||room.countdown!==null||!!pending||(intercept&&ready<2);
-    start.textContent=s.phase==='over'?(intercept?'Реванш':'Ещё бой'):intercept?'Начать «Перехват»':'Начать бой';
+    start.hidden=!!playing||!owner||room.countdown!==null||!!pending||(pvp&&ready<2);
+    start.textContent=s.phase==='over'?(pvp?'Реванш':'Ещё бой'):pvp?`Начать «${BATTLE_MODES[mode].name}»`:'Начать бой';
     this.get('net-back').hidden=!playing;
     start.disabled=(this.get('net-back') as HTMLButtonElement).disabled=g.recovering;
     const team=this.get('net-team');
     const order=(member:Member)=>Number(teams?.sides[member.id]==='orange');
     const members=teams?[...s.players].sort((a,b)=>order(a)-order(b)):s.players;
-    const teamKey=`${intercept}:`+members.map(p=>`${p.id}:${color(p)}:${p.name}:${Math.ceil(p.tank.hp)}:${p.connected}:${s.intercept?.deliveries[p.id]??0}`).join('|');
+    const teamKey=`${mode}:`+members.map(p=>`${p.id}:${color(p)}:${p.name}:${Math.ceil(p.tank.hp)}:${p.connected}:${s.intercept?.deliveries[p.id]??0}:${Math.floor(sector?.control[p.id]??0)}`).join('|');
     if(team.dataset.key!==teamKey){
       team.dataset.key=teamKey;
       team.replaceChildren(...members.map(p=>{
@@ -166,28 +178,40 @@ export class OnlineUI {
         name.textContent=p.name;
         hp.textContent=!p.connected?'Нет связи':p.tank.hp<=0?'Подбит':`${Math.ceil(p.tank.hp)} ♥`;
         if(s.intercept&&!teams)hp.textContent+=` · ${s.intercept.deliveries[p.id]??0}/${INTERCEPT.deliveriesToWin}`;
+        if(sector)hp.textContent+=` · ${Math.floor(sector.control[p.id]??0)} с`;
         line.append(name,hp);return line;
       }));
     }
     const roster=this.get('net-overlay').hidden?document.getElementById('squad-slot')!:this.get('net-roster');if(team.parentElement!==roster)roster.append(team);
     const dead=g.view.player.hp<=0&&s.phase==='playing';this.get('net-observe').hidden=!dead||this.menu||g.needsResume||g.recovering;this.get('net-watch').hidden=s.players.filter(p=>p.tank.hp>0).length<2;
     const waiting=s.intercept?.waiting.includes(g.id);
-    const timer=s.intercept?.respawnAt[g.id];
-    this.get('net-observe-note').textContent=intercept?(waiting?'Вступишь после доставки ящика':'Танк вернётся с полной бронёй'):'Вернёшься после завершения волны — с 50 брони';
-    this.get('net-watch').textContent=intercept?'Другой игрок →':'Другой напарник →';
-    this.get('net-progress').textContent=intercept?(timer===undefined?'':`Возвращение через ${Math.ceil(Math.max(0,timer-s.elapsed))} с`):s.breakTime>0?'Ищем безопасное место для возвращения':s.capture?`Точка: ${Math.max(0,s.capture.duration-s.capture.progress-s.capture.hold).toFixed(1)} с удержания осталось`:`Волна ${s.wave} · осталось врагов: ${s.enemies.length+s.portals.length+s.remaining}`;
+    const timer=s.intercept?.respawnAt[g.id]??sector?.respawnAt[g.id];
+    this.get('net-observe-note').textContent=pvp?(waiting?'Вступишь после доставки ящика':'Танк вернётся с полной бронёй'):'Вернёшься после завершения волны — с 50 брони';
+    this.get('net-watch').textContent=pvp?'Другой игрок →':'Другой напарник →';
+    this.get('net-progress').textContent=pvp?(timer===undefined?'':`Возвращение через ${Math.ceil(Math.max(0,timer-s.elapsed))} с`):s.breakTime>0?'Ищем безопасное место для возвращения':s.capture?`Точка: ${Math.max(0,s.capture.duration-s.capture.progress-s.capture.hold).toFixed(1)} с удержания осталось`:`Волна ${s.wave} · осталось врагов: ${s.enemies.length+s.portals.length+s.remaining}`;
 
-    this.get('net-supply').hidden=this.get('net-modules').hidden=intercept;
+    this.get('net-supply').hidden=this.get('net-modules').hidden=pvp;
     this.get('net-supply').textContent=`Экстренный ремонт с воздуха: ${s.elapsed>=(s.emergencyReadyAt??0)?'готов':`через ${Math.ceil((s.emergencyReadyAt??0)-s.elapsed)} с`}`;
     moduleList(this.get('net-modules'),s.players.find(p=>p.id===g.id)?.tank.modules??[]);
     const results=this.get('net-results');
     const resultKey=s.phase==='over'?JSON.stringify([
-      room.code,room.round,s.intercept?.winner,s.intercept?.deliveries,teams,s.score,s.wave,
+      room.code,room.round,s.intercept?.winner,s.intercept?.deliveries,sector?.winner,sector?.control,teams,s.score,s.wave,
       s.players.map(p=>[p.id,p.name,p.kills,Math.round(p.damage),p.bestStreak]),this.records.storage.record,
     ]):'';
     if(s.phase==='over'&&results.dataset.key!==resultKey){
       results.dataset.key=resultKey;results.replaceChildren();
-      if(s.intercept){
+      if(sector){
+        const winner=s.players.find(player=>player.id===sector.winner);
+        const title=document.createElement('h3');
+        title.textContent=winner?`Победитель · ${winner.name}`:'Матч завершён';
+        results.append(title);
+        const seconds=(id:number)=>sector.control[id]??0;
+        for(const player of [...s.players].sort((a,b)=>seconds(b.id)-seconds(a.id))){
+          const line=document.createElement('p');
+          line.textContent=`${player.name} · ${Math.min(SECTOR.controlToWin,seconds(player.id)).toFixed(1)} с контроля`;
+          results.append(line);
+        }
+      } else if(s.intercept){
         const winner=s.players.find(player=>player.id===s.intercept?.winner);
         const title=document.createElement('h3');
         if(teams?.winner)title.textContent=`Победа · ${INTERCEPT_SIDES[teams.winner].name}`;

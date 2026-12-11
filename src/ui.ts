@@ -1,3 +1,4 @@
+import { SECTOR } from './sector';
 import { MODULES } from './modules';
 import { UpgradeNotice, MODULE_DETAILS, moduleIcon } from './upgrade-notice';
 import { moduleList } from './module-ui';
@@ -138,17 +139,19 @@ export class GameUI {
         el.querySelector('i')!.style.transform=`rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
       }
     }
-    if(!layout.portrait || !playing)return;
+    if(!playing)return;
     const origin=renderer.screen(sim.player);
-    const threats=[...sim.enemies.map(e=>({...renderer.screen(e),id:e.id,boss:ENEMY_META[e.kind].tier!=='regular',attacking:e.state==='windup'||e.state==='execute'||this.shots.has(e.id)||sim.hazards.some(h=>h.source===e.id&&h.delay>0),portal:false})),...sim.portals.map(p=>({...renderer.screen(p),id:p.id,boss:ENEMY_META[p.kind].tier!=='regular',attacking:false,portal:true}))];
-    for(const marker of groupThreats(threats,origin,layout.free)) {
-      const el=this.markerEls[marker.sector];el.hidden=false;el.style.left=`${marker.x}px`;el.style.top=`${marker.y}px`;
-      el.classList.toggle('attacking',marker.attacking);el.classList.toggle('boss',marker.boss);el.classList.toggle('portal',marker.portal);
-      el.querySelector('i')!.style.transform=`rotate(${marker.angle+Math.PI/2}rad)`;
-      el.querySelector('b')!.textContent=marker.boss?'◆':marker.portal?'!':'';
-      el.querySelector('small')!.textContent=marker.count>1?String(marker.count):'';
+    if(layout.portrait){
+      const threats=[...sim.enemies.map(e=>({...renderer.screen(e),id:e.id,boss:ENEMY_META[e.kind].tier!=='regular',attacking:e.state==='windup'||e.state==='execute'||this.shots.has(e.id)||sim.hazards.some(h=>h.source===e.id&&h.delay>0),portal:false})),...sim.portals.map(p=>({...renderer.screen(p),id:p.id,boss:ENEMY_META[p.kind].tier!=='regular',attacking:false,portal:true}))];
+      for(const marker of groupThreats(threats,origin,layout.free)) {
+        const el=this.markerEls[marker.sector];el.hidden=false;el.style.left=`${marker.x}px`;el.style.top=`${marker.y}px`;
+        el.classList.toggle('attacking',marker.attacking);el.classList.toggle('boss',marker.boss);el.classList.toggle('portal',marker.portal);
+        el.querySelector('i')!.style.transform=`rotate(${marker.angle+Math.PI/2}rad)`;
+        el.querySelector('b')!.textContent=marker.boss?'◆':marker.portal?'!':'';
+        el.querySelector('small')!.textContent=marker.count>1?String(marker.count):'';
+      }
     }
-    if(sim.capture && sim.capture.status!=='complete') {
+    if((layout.portrait||sim.sector)&&sim.capture && sim.capture.status!=='complete') {
       const target=renderer.screen(sim.capture);
       if(!inside(target,layout.free)) {
         // The point uses an inner border so its flag never hides a threat marker.
@@ -202,21 +205,33 @@ export class GameUI {
     this.show('boss-bars', bosses.length > 0 && playing);
     const bossMarkup = bosses.map(e => `<div class="boss-bar ${ENEMY_META[e.kind].tier}"><div><b>${ENEMY_META[e.kind].name}</b><span>${e.enraged ? 'ФАЗА 2 · ' : ''}${e.state === 'windup' ? 'АТАКА!' : `${Math.ceil(e.hp)} / ${Math.ceil(e.maxHp)}`}</span></div><i><em style="width:${Math.max(0, e.hp / e.maxHp * 100)}%"></em></i></div>`).join('');
     if (bossMarkup!==this.bossMarkup) { this.el['boss-bars'].innerHTML=bossMarkup;this.bossMarkup=bossMarkup; }
+    const sector=sim.sector;
     const point = sim.capture; this.show('objective', playing && !!point && point.status !== 'complete');
     if (point) {
       const holding = point.progress >= B.capture.capture, remaining = Math.max(0, point.duration - point.progress - point.hold);
       this.text('point-name', point.name); this.el.objective.dataset.status = point.status;
-      this.text('point-status', `${point.status === 'contested' ? 'ОСПАРИВАЕТСЯ' : point.status === 'away' ? 'ДВИГАЙСЯ К ТОЧКЕ' : holding ? 'УДЕРЖАНИЕ' : 'ЗАХВАТ'} · ${remaining.toFixed(1)} С`);
+      if(sector){
+        const shift=Math.max(0,sector.switchAt-sim.elapsed);
+        const holder=sim.allies?.find(tank=>tank.id===sector.holder);
+        const status=point.status==='contested'?'ОСПАРИВАЕТСЯ':holder?.id===sim.localId?'ТЫ ДЕРЖИШЬ ТОЧКУ':holder?`ДЕРЖИТ ${holder.displayName??'ИГРОК'}`:'ТОЧКА СВОБОДНА';
+        this.text('point-status',status);
+        this.text('point-help',shift<=SECTOR.previewTime
+          ? `Следующая — ${SECTOR.sites[sector.nextSite].name} через ${Math.ceil(shift)} с`
+          : `Смена точки через ${Math.ceil(shift)} с`);
+      }else{
+        this.text('point-status', `${point.status === 'contested' ? 'ОСПАРИВАЕТСЯ' : point.status === 'away' ? 'ДВИГАЙСЯ К ТОЧКЕ' : holding ? 'УДЕРЖАНИЕ' : 'ЗАХВАТ'} · ${remaining.toFixed(1)} С`);
+        this.text('point-help', point.status === 'contested' ? 'Убери врагов из круга' : point.status === 'away' ? 'Встань в светящийся круг' : 'Оставайся в круге. Лев прикроет.');
+      }
       this.el['point-fill'].style.width = `${((point.progress + point.hold) / point.duration) * 100}%`;
-      this.text('point-help', point.status === 'contested' ? 'Убери врагов из круга' : point.status === 'away' ? 'Встань в светящийся круг' : 'Оставайся в круге. Лев прикроет.');
       const target=renderer.screen(point), origin=renderer.screen(sim.player);
       this.el['point-arrow'].style.transform = `rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
     }
     const intercept=sim.intercept;
-    this.text('score-label',intercept?'ДОСТАВКИ':'ОЧКИ');
+    this.text('score-label',sector?'КОНТРОЛЬ':intercept?'ДОСТАВКИ':'ОЧКИ');
     this.text('wave',String(sim.wave || 1).padStart(2, '0'));
-    this.text('score',intercept?`${interceptScore(intercept,sim.localId)}/${INTERCEPT.deliveriesToWin}`:number(sim.score));
-    this.text('time',intercept?.overtime?'ОВЕРТАЙМ':formatTime(intercept?Math.max(0,Math.ceil(INTERCEPT.duration-sim.elapsed)):sim.elapsed));
+    this.text('score',sector?`${Math.floor((sector.control[sim.localId]??0)+1e-8)}/${SECTOR.controlToWin} с`:intercept?`${interceptScore(intercept,sim.localId)}/${INTERCEPT.deliveriesToWin}`:number(sim.score));
+    const remainingTime=sector?SECTOR.duration-sim.elapsed:INTERCEPT.duration-sim.elapsed;
+    this.text('time',intercept?.overtime||sector?.overtime?'ОВЕРТАЙМ':formatTime(sim.pvp?Math.max(0,Math.ceil(remainingTime)):sim.elapsed));
     this.text('hp', String(Math.ceil(sim.player.hp))); this.text('max-hp',String(sim.player.maxHp)); moduleList(this.el['solo-modules'],sim.player.modules??[]); this.el['health-fill'].style.width = `${100*sim.player.hp/sim.player.maxHp}%`; this.el['health-fill'].classList.toggle('low', sim.player.hp/sim.player.maxHp < .35);
     this.text('solo-supply',`Экстренный ремонт с воздуха: ${sim.elapsed>=sim.emergencyReadyAt?'готов':`через ${Math.ceil(sim.emergencyReadyAt-sim.elapsed)} с`}`);
     this.show('adrenaline-status',playing&&!!sim.player.adrenaline&&alive);

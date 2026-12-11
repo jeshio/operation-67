@@ -29,7 +29,7 @@ export class GuideView {
       if (active && available[key] && !this.ready[key] && this.lesson.knows(key)) { button.classList.remove('ready-pulse'); void button.offsetWidth; button.classList.add('ready-pulse'); }
     }
     if (active) this.ready = available;
-    if(sim.intercept){this.hide();return;}
+    if(sim.pvp){this.hide();return;}
     const next = this.lesson.update(dt, active, available.dash, available.power);
     if (!next) { this.hide(); return; }
     if (next !== this.last) { this.hide(); this.last = next; this.card.dataset.lesson = next; }

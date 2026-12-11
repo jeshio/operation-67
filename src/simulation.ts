@@ -1,3 +1,4 @@
+import { SECTOR, type SectorState } from './sector';
 import { INTERCEPT, type InterceptState } from './intercept';
 import { PROJECTILE, coverHitTime, enemyHitTime, segmentCircle } from './tank-shape';
 import { advanceKnockback, RAM_PUSH, type Knockback } from './knockback';
@@ -38,6 +39,7 @@ export class Simulation {
   player = tank(0, 0, 7, C.player.hp); lev = tank(1, 2.2, 9, 100);
   enemies: Enemy[] = []; bullets: Bullet[] = []; portals: Portal[] = []; obstacles = makeObstacles(); events: GameEvent[] = [];
   intercept?: InterceptState;
+  sector?: SectorState;
   hazards: Hazard[] = []; pickups: Pickup[] = []; capture: Capture | null = null; wavePlan: WavePlan = planWave(1);
   wave = 0; score = 0; elapsed = 0; charge = 0; powerTime = 0; healTimer = 0;
   breakTime = 0; spawnTimer = 0; remainingToSpawn = 0; spawnIndex = 0; introTime = 0;
@@ -192,7 +194,8 @@ export class Simulation {
     this.emit('hit', this.player, undefined, 'roma', { damage, source, target: 0, weapon, hpAfter:this.player.hp,maxHp:this.player.maxHp });
     if (this.player.hp === 0) { this.phase = 'dying'; this.stopSupport(); this.deathTime = 0.8; this.emit('explode', this.player, undefined, 'roma', { tier: 'mini' }); }
   }
-  get arenaBounds() { return this.intercept ? INTERCEPT.arena : C.arena; }
+  get pvp() { return !!(this.intercept || this.sector); }
+  get arenaBounds() { return this.sector ? SECTOR.arena : this.intercept ? INTERCEPT.arena : C.arena; }
   walkable(x: number, z: number, radius: number) {
     const {halfWidth, halfDepth} = this.arenaBounds;
     return Math.abs(x) <= halfWidth - radius && Math.abs(z) <= halfDepth - radius && !this.obstacles.some(o => circleBox(x, z, radius, o));
@@ -568,7 +571,7 @@ export class Simulation {
   }
   updateControlled(dt: number,input: Input) {
     for (const key of ['powerTime', 'healTimer', 'dashTime', 'dashCooldown', 'rapidTime'] as const) this[key] = Math.max(0, this[key] - dt);
-    if (input.power && !this.intercept) this.activatePower(); if (input.dash) this.activateDash(input);
+    if (input.power && !this.pvp) this.activatePower(); if (input.dash) this.activateDash(input);
     const stats=tankStats(this.player);
     if(hasModule(this.player,'repair')&&this.player.hp>0&&this.elapsed-(this.player.lastDamageAt??0)>=5)this.player.hp=Math.min(this.player.maxHp,this.player.hp+2*dt);
     if(this.dashTime>0&&hasModule(this.player,'ram')){
@@ -663,7 +666,7 @@ export class Simulation {
         const from={x:b.x,z:b.z};let time=1,found=false;
         let obstacle:Obstacle|undefined,enemy:Enemy|undefined,player:Tank|undefined;
         for(const o of this.obstacles){const t=coverHitTime(from,end,o);if(t!==undefined&&(!found||t<time)){time=t;found=true;obstacle=o;}}
-        if(b.owner==='enemy'||this.intercept)for(const p of this.targetPlayers()){
+        if(b.owner==='enemy'||this.pvp)for(const p of this.targetPlayers()){
           if(p.hp<=0||p.id===b.source||side&&side===teams?.sides[p.id])continue;
           const t=segmentCircle(from,end,p,C.player.radius+PROJECTILE.radius);
           if(t!==undefined&&(!found||t<time)){time=t;found=true;player=p;obstacle=undefined;}

@@ -1,14 +1,10 @@
 import type { Obstacle } from './config';
 import type { Point } from './simulation';
 
-export type BattleMode = 'coop' | 'intercept';
-export const isBattleMode = (mode: unknown): mode is BattleMode => mode === 'coop' || mode === 'intercept';
-
 export const INTERCEPT = {
   arena: { halfWidth: 74, halfDepth: 24 },
   duration: 240,
   deliveriesToWin: 3,
-  respawnDelay: 5,
   dropTime: 3,
   warningTime: 2,
   firstSalvo: { min: 6, max: 9 },

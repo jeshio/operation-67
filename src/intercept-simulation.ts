@@ -1,11 +1,12 @@
-import { CoopSimulation, type Member } from './coop';
+import type { Member } from './coop';
+import { PvpSimulation } from './pvp-simulation';
 import { CONFIG as C } from './config';
 import { INTERCEPT, cargoYardCover, type InterceptSide, type InterceptState, type InterceptTeams } from './intercept';
-import { emptyInput, type Enemy, type Input, type Point, type Tank } from './simulation';
+import type { Enemy, Input, Point } from './simulation';
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 
-export class InterceptSimulation extends CoopSimulation {
+export class InterceptSimulation extends PvpSimulation {
   declare intercept: InterceptState;
 
   constructor(seed: number) {
@@ -43,25 +44,8 @@ export class InterceptSimulation extends CoopSimulation {
     this.obstacles = cargoYardCover();
   }
 
-  override spawn(member: Member, hp: number) {
-    const rivals = this.targetPlayers().filter(tank => tank.id !== member.id);
-    // Initial placement and respawns use the same pads. Maximize separation from live rivals.
-    const clearance = (pad: {x:number; z:number}) => Math.min(...rivals.map(rival => distance(pad, rival)));
-    const pads = [...INTERCEPT.spawns].sort((a, b) => clearance(b) - clearance(a));
-    const pad = pads.find(p => clearance(p) >= 2 * C.player.radius
-      && this.enemies.every(enemy => distance(p, enemy) >= C.player.radius + C.enemy[enemy.kind].radius + .5));
-    if (!pad) return false;
-    const angle = Math.atan2(-pad.x, -pad.z);
-    Object.assign(member.tank, pad, {
-      hp, angle, bodyAngle: angle, cooldown: 0, recoil: 0, modules: [], adrenaline: false,
-      knockback: undefined, lastDamageAt: this.elapsed, controlEpoch: (member.tank.controlEpoch ?? 0) + 1,
-    });
-    member.shield = 1.15;
-    member.dashCooldown = member.dashTime = 0;
-    member.deadWave = -1;
-    delete this.intercept.respawnAt[member.id];
-    return true;
-  }
+  protected get respawns() { return this.intercept.respawnAt; }
+  protected get spawnPads() { return INTERCEPT.spawns; }
 
   override addMember(id: number, name: string, skin: number) {
     if (this.phase === 'playing') this.assignSide(id);
@@ -89,12 +73,6 @@ export class InterceptSimulation extends CoopSimulation {
     const previous = teams.sides[id];
     if (previous && sizes[previous] < 2) return;
     teams.sides[id] = sizes.blue <= sizes.orange ? 'blue' : 'orange';
-  }
-
-  override damageTank(tank: Tank, amount: number, source?: number, weapon?: string) {
-    const wasAlive = tank.hp > 0;
-    super.damageTank(tank, amount, source, weapon);
-    if (wasAlive && tank.hp === 0) this.intercept.respawnAt[tank.id] = this.elapsed + INTERCEPT.respawnDelay;
   }
 
   override killEnemy(enemy: Enemy, owner: 'roma' | 'lev' = 'roma', source?: number) {
@@ -210,17 +188,7 @@ export class InterceptSimulation extends CoopSimulation {
     const ready = present.filter(member => member.connected && !match.waiting.includes(member.id)).length;
     if (ready < 2) this.admitWaiting();
 
-    for (const member of present) {
-      member.shield = Math.max(0, member.shield - dt);
-      const respawn = match.respawnAt[member.id];
-      if (member.tank.hp === 0 && member.connected && !match.waiting.includes(member.id) && respawn !== undefined && this.elapsed >= respawn) {
-        this.spawn(member, C.player.hp);
-      }
-      if (member.tank.hp > 0) {
-        const {x,z,angle} = member.tank;
-        this.inPlayer(member, () => this.updateControlled(dt, inputs.get(member.id) ?? { ...emptyInput(), aim: { x: x + Math.sin(angle), z: z + Math.cos(angle) } }));
-      }
-    }
+    this.stepDrivers(present, inputs, dt, match.waiting);
 
     const drill = this.enemies[0];
     if (drill) this.updateDrill(drill, dt);

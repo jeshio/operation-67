@@ -1,4 +1,4 @@
-import type { BattleMode } from './intercept';
+import type { BattleMode } from './battle-mode';
 import { Client, type Room as ClientRoom } from '@colyseus/sdk';
 import { presentEnemies, presentFriendlyBullet } from './combat-view';
 import { OwnShots } from './own-shots';
@@ -221,7 +221,7 @@ export class NetworkGame {
     if(this.needsResume)input={...emptyInput(),aim:input.aim};
     const finite=(n:number)=>Number.isFinite(n)&&Math.abs(n)<=100;
     let aim=input.aim;
-    if(this.view.intercept&&Number.isFinite(aim.x)&&Number.isFinite(aim.z)){
+    if(this.view.pvp&&Number.isFinite(aim.x)&&Number.isFinite(aim.z)){
       const p=this.view.player, dx=aim.x-p.x, dz=aim.z-p.z, factor=20/Math.max(20,Math.hypot(dx,dz));
       aim={x:p.x+dx*factor,z:p.z+dz*factor};
     }
@@ -261,7 +261,7 @@ export class NetworkGame {
     for(let i=1;i<this.frames.length;i++)if(this.frames[i].at>=target){a=this.frames[i-1];b=this.frames[i];break;}
     const alpha=b.at<=a.at?1:Math.max(0,Math.min(1,(target-a.at)/(b.at-a.at)));
     const blend=<T extends {id:number;x:number;z:number;angle?:number;bodyAngle?:number}>(current:T[],before:T[])=>current.map(t=>{const old=before.find(p=>p.id===t.id);if(!old||Math.hypot(t.x-old.x,t.z-old.z)>4)return{...t};return{...t,x:old.x+(t.x-old.x)*alpha,z:old.z+(t.z-old.z)*alpha,angle:t.angle===undefined?undefined:(old.angle??t.angle)+Math.atan2(Math.sin(t.angle-(old.angle??t.angle)),Math.cos(t.angle-(old.angle??t.angle)))*alpha,bodyAngle:t.bodyAngle===undefined?undefined:(old.bodyAngle??t.bodyAngle)+Math.atan2(Math.sin(t.bodyAngle-(old.bodyAngle??t.bodyAngle)),Math.cos(t.bodyAngle-(old.bodyAngle??t.bodyAngle)))*alpha};});
-    const v=this.view;v.intercept=state.intercept;v.obstacles=state.obstacles;v.phase=state.phase;v.wave=state.wave;v.score=state.score;v.elapsed=state.elapsed;v.breakTime=state.breakTime;v.remainingToSpawn=state.remaining;
+    const v=this.view;v.intercept=state.intercept;v.sector=state.sector;v.obstacles=state.obstacles;v.phase=state.phase;v.wave=state.wave;v.score=state.score;v.elapsed=state.elapsed;v.breakTime=state.breakTime;v.remainingToSpawn=state.remaining;
     const elapsed=state.phase==='playing'?Math.min(.05,Math.max(0,(this.now()-this.snapshotAt)/1000)):0;
     const previous=this.frames.at(-2)?.state;
     v.enemies=presentEnemies(state.enemies,previous?.enemies??[],previous?state.elapsed-previous.elapsed:0,elapsed,(x,z,r)=>v.walkable(x,z,r),(a,b,r)=>v.lineOfSight(a,b,r));

@@ -1,4 +1,6 @@
-import { INTERCEPT, type BattleMode } from '../intercept';
+import { INTERCEPT } from '../intercept';
+import { SECTOR } from '../sector';
+import type { BattleMode } from '../battle-mode';
 import { ENEMY_META } from '../config';
 import { MODULES } from '../modules';
 import { matches, type BattleCheckpoint, type Envelope, type WorldSnapshot } from '../protocol';
@@ -26,13 +28,22 @@ function interceptTeams(teams:unknown) {
 }
 function intercept(v:unknown,context:BattleContext) {
  if(v===undefined)return context.battleMode!=='intercept';
- if(context.battleMode==='coop'||!obj(v)||!point(v.cargo))return false;
+ if(context.battleMode&&context.battleMode!=='intercept'||!obj(v)||!point(v.cargo))return false;
  const cargo=v.cargo;
  return Math.abs(cargo.x)<=INTERCEPT.arena.halfWidth&&Math.abs(cargo.z)<=INTERCEPT.arena.halfDepth
   &&time(cargo.landsAt)&&(cargo.carrier===null||playerId(cargo.carrier))&&time(v.nextSalvoAt)
   &&integer(v.dropIndex)&&v.dropIndex>=0&&v.dropIndex<INTERCEPT.drops.length
   &&record(v.deliveries,deliveryCount)&&interceptTeams(v.teams)&&record(v.respawnAt,time)
   &&list(v.waiting,playerId,NET.players)&&typeof v.overtime==='boolean'&&(v.winner===null||playerId(v.winner));
+}
+const site=(id:number)=>integer(id)&&id>=0&&id<SECTOR.sites.length;
+function sector(v:unknown,context:BattleContext) {
+ if(v===undefined)return context.battleMode!=='sector';
+ if(context.battleMode&&context.battleMode!=='sector'||!obj(v))return false;
+ return site(v.site)&&site(v.nextSite)&&v.nextSite!==v.site&&time(v.switchAt)
+  &&record(v.control,n=>time(n)&&n<=SECTOR.controlToWin)&&record(v.respawnAt,time)
+  &&(v.holder===null||playerId(v.holder))&&(v.winner===null||playerId(v.winner))
+  &&typeof v.overtime==='boolean'&&time(v.overtimeHold)&&v.overtimeHold<=1;
 }
 function tank(v:unknown):boolean {
  return point(v)&&nums(v,'id angle bodyAngle hp maxHp cooldown recoil')&&integer(v.id)
@@ -61,12 +72,12 @@ const events=(v:unknown)=>list(v,e=>point(e)&&typeof e.type==='string'&&optional
 export function validCheckpoint(cp:unknown,context:BattleContext):cp is BattleCheckpoint {
  if(!obj(cp)||cp.version!==1||!matches(cp as BattleCheckpoint,context)||!integer(cp.tick)||cp.tick<0||!integer(cp.eventCursor)||!record(cp.ack,integer)||!record(cp.actions,a=>list(a,integer,128)))return false;
  const c=cp.simulation?.core,p=cp.simulation?.coop;
- if(cp.simulation?.version!==1||!obj(c)||!obj(p)||!world(c,p.members)||!intercept(cp.simulation.intercept,context)||!tank(c.player)||!tank(c.lev)||!events(c.events))return false;
+ if(cp.simulation?.version!==1||!obj(c)||!obj(p)||!world(c,p.members)||!intercept(cp.simulation.intercept,context)||!sector(cp.simulation.sector,context)||!tank(c.player)||!tank(c.lev)||!events(c.events))return false;
  if(!nums(c,'charge powerTime healTimer spawnTimer remainingToSpawn spawnIndex introTime dashTime dashCooldown rapidTime deathTime streak powerKills regularKills dropIndex moved fired kills nextId seed levPathTimer emergencyReadyAt')||!point(c.dashDirection)||!list(c.levPath,point,1024)||typeof c.bossWarned!=='boolean'||!['intro','playing','dying'].includes(c.previousPhase))return false;
  const w=c.wavePlan;
  return obj(w)&&nums(w,'wave cycle count')&&(w.captureIndex===null||integer(w.captureIndex))&&list(w.bosses,kind,64)&&list(w.roster,kind,64)
   &&nums(p,'peak lastStandWave tick eventSequence')&&ids(p.roster)&&ids(p.deaths);
 }
 export function validSnapshot(s:unknown,context:BattleContext):s is WorldSnapshot {
- return obj(s)&&s.kind==='snapshot'&&matches(s as WorldSnapshot,context)&&integer(s.tick)&&s.tick>=0&&integer(s.eventCursor)&&record(s.ack,integer)&&world(s.state,s.state?.players)&&intercept(s.state.intercept,context)&&events(s.events);
+ return obj(s)&&s.kind==='snapshot'&&matches(s as WorldSnapshot,context)&&integer(s.tick)&&s.tick>=0&&integer(s.eventCursor)&&record(s.ack,integer)&&world(s.state,s.state?.players)&&intercept(s.state.intercept,context)&&sector(s.state.sector,context)&&events(s.events);
 }

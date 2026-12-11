@@ -4,7 +4,7 @@ import { RoomState } from './state';
 import { rankRooms } from './matchmaking';
 import { BattleCoordinator } from './coordinator';
 import { NET } from '../src/net/config';
-import { isBattleMode, type BattleMode } from '../src/intercept';
+import { isBattleMode, type BattleMode } from '../src/battle-mode';
 import { pack, unpack } from '../src/net/codec';
 import { matches, validBatch, type BattleCheckpoint, type GamePacket, type HealthReport, type RoomInfo, type JoinRequest } from '../src/protocol';
 import { randomBytes } from 'node:crypto';

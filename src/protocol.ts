@@ -1,4 +1,4 @@
-import type { BattleMode } from './intercept';
+import type { BattleMode } from './battle-mode';
 import type { Input, GameEvent } from './simulation';
 import type { BattleState, CoopCheckpoint } from './coop';
 import { NET } from './net/config';
