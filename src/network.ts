@@ -1,3 +1,4 @@
+import type { BattleMode } from './intercept';
 import { Client, type Room as ClientRoom } from '@colyseus/sdk';
 import { presentEnemies, presentFriendlyBullet } from './combat-view';
 import { OwnShots } from './own-shots';
@@ -99,7 +100,7 @@ export class NetworkGame {
     on<string[]>('webrtc:peers',sessions=>{this.webrtcSessions=new Set(sessions);this.updateMeshPeers();});
     on<string>('webrtc:peer-joined',session=>{this.webrtcSessions.add(session);this.updateMeshPeers();});
     on<string>('webrtc:peer-left',session=>{this.webrtcSessions.delete(session);this.updateMeshPeers();});
-    channel.onStateChange((state:any)=>{if(this.channel===channel&&state.matchId){const info=state.toJSON();this.receiveInfo({...info,countdown:info.countdown<0?null:info.countdown,players:Object.values(info.players)} as RoomInfo);}});
+    channel.onStateChange((state:any)=>{if(this.channel===channel&&state.matchId){const info=state.toJSON();this.receiveInfo({...info,countdown:info.countdown<0?null:info.countdown,nextMode:info.nextMode||null,players:Object.values(info.players)} as RoomInfo);}});
     on<{nonce:number;at:number}>('pong',m=>{const rtt=this.now()-m.at;if(rtt>=0&&rtt<10000){this.serverRtt=rtt;this.pongAt=this.now();}});
     on<GameError>('game-error',e=>{if(e.code==='SESSION_REPLACED'||e.code==='RECOVERY_TIMEOUT'||e.code==='CLOSED')this.finish(e.message);else this.error=e.message;});
     channel.onError((_code,message)=>{if(this.channel===channel)this.status=message??'Проблема соединения';});
@@ -219,7 +220,12 @@ export class NetworkGame {
     this.checkConnection();if(!this.room||!this.connected||this.background||this.recovering||this.room.stage!=='running')return;
     if(this.needsResume)input={...emptyInput(),aim:input.aim};
     const finite=(n:number)=>Number.isFinite(n)&&Math.abs(n)<=100;
-    const safe:Input={...input,x:finite(input.x)?input.x:0,z:finite(input.z)?input.z:0,aim:finite(input.aim.x)&&finite(input.aim.z)?{...input.aim}:{x:this.view.player.x,z:this.view.player.z-1}};
+    let aim=input.aim;
+    if(this.view.intercept&&Number.isFinite(aim.x)&&Number.isFinite(aim.z)){
+      const p=this.view.player, dx=aim.x-p.x, dz=aim.z-p.z, factor=20/Math.max(20,Math.hypot(dx,dz));
+      aim={x:p.x+dx*factor,z:p.z+dz*factor};
+    }
+    const safe:Input={...input,x:finite(input.x)?input.x:0,z:finite(input.z)?input.z:0,aim:finite(aim.x)&&finite(aim.z)?{...aim}:{x:this.view.player.x,z:this.view.player.z-1}};
     const seq=++this.sequence;this.commandTimes.set(seq,this.now());while(this.commandTimes.size>180)this.commandTimes.delete(this.commandTimes.keys().next().value!);safe.shotId=`${this.room.round}:${this.room.hostEpoch}:${this.id}:${seq}`;
     const frame:InputFrame={...this.envelope,playerId:this.id,seq,controlEpoch:this.state?.players.find(p=>p.id===this.id)?.tank.controlEpoch??0,input:safe};
     this.outgoing.push(frame);if(this.outgoing.length>NET.queueFrames)this.outgoing.splice(0,this.outgoing.length-NET.queueFrames);
@@ -231,6 +237,7 @@ export class NetworkGame {
   wake(){if(!this.background)return;this.background=false;this.bootstrap=true;this.recovering=!!this.room;this.pongAt=this.now();this.report();if(this.connected)this.send('hello');else this.scheduleReconnect();}
   continue(){this.needsResume=false;this.awayMessage='';this.releaseInput();}
   start(){this.send('start');}
+  selectMode(battleMode:BattleMode){if(this.room)this.send('battle-mode',{...this.envelope,battleMode});}
   nextWatch(){const alive=this.state?.players.filter(p=>p.tank.hp>0)??[];this.watched=alive[(alive.findIndex(p=>p.id===this.watched)+1)%Math.max(1,alive.length)]?.id;}
   private resetPrediction(){this.commandTimes.clear();this.prediction.reset();this.predicted=undefined;this.previousPosition=undefined;this.offset={x:0,z:0};this.frames=[];this.outgoing=[];this.ownShots.reset();this.events=[];}
   private report(){this.reportAt=this.now();this.send('health',{foreground:!this.background,stepP95:this.stepP95,serverRtt:this.serverRtt,links:this.mesh?.stats()??[]});}
@@ -254,7 +261,7 @@ export class NetworkGame {
     for(let i=1;i<this.frames.length;i++)if(this.frames[i].at>=target){a=this.frames[i-1];b=this.frames[i];break;}
     const alpha=b.at<=a.at?1:Math.max(0,Math.min(1,(target-a.at)/(b.at-a.at)));
     const blend=<T extends {id:number;x:number;z:number;angle?:number;bodyAngle?:number}>(current:T[],before:T[])=>current.map(t=>{const old=before.find(p=>p.id===t.id);if(!old||Math.hypot(t.x-old.x,t.z-old.z)>4)return{...t};return{...t,x:old.x+(t.x-old.x)*alpha,z:old.z+(t.z-old.z)*alpha,angle:t.angle===undefined?undefined:(old.angle??t.angle)+Math.atan2(Math.sin(t.angle-(old.angle??t.angle)),Math.cos(t.angle-(old.angle??t.angle)))*alpha,bodyAngle:t.bodyAngle===undefined?undefined:(old.bodyAngle??t.bodyAngle)+Math.atan2(Math.sin(t.bodyAngle-(old.bodyAngle??t.bodyAngle)),Math.cos(t.bodyAngle-(old.bodyAngle??t.bodyAngle)))*alpha};});
-    const v=this.view;v.obstacles=state.obstacles;v.phase=state.phase;v.wave=state.wave;v.score=state.score;v.elapsed=state.elapsed;v.breakTime=state.breakTime;v.remainingToSpawn=state.remaining;
+    const v=this.view;v.intercept=state.intercept;v.obstacles=state.obstacles;v.phase=state.phase;v.wave=state.wave;v.score=state.score;v.elapsed=state.elapsed;v.breakTime=state.breakTime;v.remainingToSpawn=state.remaining;
     const elapsed=state.phase==='playing'?Math.min(.05,Math.max(0,(this.now()-this.snapshotAt)/1000)):0;
     const previous=this.frames.at(-2)?.state;
     v.enemies=presentEnemies(state.enemies,previous?.enemies??[],previous?state.elapsed-previous.elapsed:0,elapsed,(x,z,r)=>v.walkable(x,z,r),(a,b,r)=>v.lineOfSight(a,b,r));

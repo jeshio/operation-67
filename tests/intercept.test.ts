@@ -1,0 +1,181 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { INTERCEPT } from '../src/intercept';
+import { InterceptSimulation } from '../src/intercept-simulation';
+import { HostSimulation } from '../src/net/host';
+import { validCheckpoint, validSnapshot } from '../src/net/validation';
+import { multiplayer } from './helpers/multiplayer';
+
+const dt=1/60;
+function match() {
+  const sim=new InterceptSimulation(67);
+  const a=sim.addMember(-1,'А',0), b=sim.addMember(-2,'Б',1);
+  sim.start();
+  const step=(seconds=dt)=>{for(let i=0;i<Math.round(seconds/dt);i++)sim.updateAll(dt,new Map());};
+  return {sim,a,b,step};
+}
+test('crate lands, projectile contact drops a rival cargo, and players respawn after five seconds',()=>{
+  const {sim,a,b,step}=match();
+  Object.assign(a.tank,INTERCEPT.drops[0]);
+  step(2);
+  assert.equal(sim.intercept.cargo.carrier,null);
+  assert.equal(sim.deliveries[0].source,'intercept');
+  step(1.1);
+  assert.equal(sim.intercept.cargo.carrier,a.id);
+  assert.equal(sim.hazards.length,0);
+  Object.assign(b.tank,{x:0,z:-2.5});
+  a.tank.hp=25;
+  sim.bullets.push({id:900,x:0,z:-1.6,vx:0,vz:46,owner:'roma',life:2,damage:25,power:false,source:b.id});
+  step(.15);
+  assert.equal(a.tank.hp,0);
+  assert.equal(sim.intercept.cargo.carrier,null);
+  assert.equal(b.tank.hp,100);
+  assert.equal(sim.intercept.deliveries[b.id],undefined);
+  Object.assign(b.tank,INTERCEPT.drops[0]);step();
+  assert.equal(sim.intercept.cargo.carrier,b.id);
+  assert.equal(sim.hazards.length,0);
+  step(4.5);
+  assert.equal(a.tank.hp,0);
+  step(.6);
+  assert.equal(a.tank.hp,100);
+  assert(sim.walkable(a.tank.x,a.tank.z,.64));
+});
+
+test('Grad fires on a random match timer before anyone takes the crate',()=>{
+  const {sim,step}=match();
+  const impacts:number[]=[];
+  for(let i=0;i<Math.round(30/dt);i++){
+    step();
+    for(const event of sim.drainEvents()){
+      assert.notEqual(event.type,'warning','the ground area alone warns of shelling');
+      if(event.type==='explode'&&event.owner==='hazard')impacts.push(sim.elapsed);
+    }
+  }
+  assert.equal(sim.intercept.cargo.carrier,null);
+  assert(impacts.length>=2);
+  assert(impacts[0]>=INTERCEPT.firstSalvo.min-dt&&impacts[0]<=INTERCEPT.firstSalvo.max+dt);
+  for(let i=1;i<impacts.length;i++){
+    const interval=impacts[i]-impacts[i-1];
+    assert(interval>=INTERCEPT.salvoInterval.min-dt&&interval<=INTERCEPT.salvoInterval.max+dt,`interval ${interval}`);
+  }
+});
+
+test('scoring while Grad is aiming preserves the salvo and its next tick time',()=>{
+  const {sim,a,step}=match();
+  sim.elapsed=sim.intercept.nextSalvoAt-INTERCEPT.warningTime;
+  Object.assign(a.tank,INTERCEPT.drops[0]);
+  step();
+  assert.equal(sim.intercept.cargo.carrier,a.id);
+  const next=sim.intercept.nextSalvoAt, hazard=sim.hazards[0];
+  Object.assign(a.tank,INTERCEPT.exits[0]);
+  step();
+  assert.equal(sim.intercept.deliveries[a.id],1);
+  assert.equal(sim.intercept.nextSalvoAt,next);
+  assert.equal(sim.hazards[0],hazard);
+});
+
+test('three deliveries end the game, subsequent crates move and a late player enters at a delivery',()=>{
+  const {sim,a,step}=match();
+  const c=sim.addMember(-3,'В',2);
+  assert.deepEqual(sim.intercept.waiting,[c.id]);
+  assert.equal(c.tank.hp,0);
+  for(let i=1;i<=3;i++){
+    const drop=sim.intercept.dropIndex;
+    Object.assign(a.tank,{x:sim.intercept.cargo.x,z:sim.intercept.cargo.z});
+    step(INTERCEPT.dropTime+.05);
+    assert.equal(sim.intercept.cargo.carrier,a.id);
+    Object.assign(a.tank,INTERCEPT.exits[i%2]);
+    step();
+    assert.equal(sim.intercept.deliveries[a.id],i);
+    if(i<3)assert.notEqual(sim.intercept.dropIndex,drop);
+    assert.equal(c.tank.hp,100);
+  }
+  assert.equal(sim.phase,'over');
+  assert.equal(sim.intercept.winner,a.id);
+});
+
+test('time limit crowns the leader or sends a tie to the next delivery',()=>{
+  const lead=match();
+  lead.sim.intercept.deliveries[lead.a.id]=1;
+  lead.sim.elapsed=INTERCEPT.duration-dt;
+  lead.step();
+  assert.equal(lead.sim.intercept.winner,lead.a.id);
+  const tie=match();
+  tie.sim.elapsed=INTERCEPT.duration-dt;
+  Object.assign(tie.b.tank,INTERCEPT.drops[0]);
+  tie.step();
+  assert(tie.sim.intercept.overtime);
+  assert.equal(tie.sim.intercept.cargo.carrier,tie.b.id);
+  Object.assign(tie.b.tank,INTERCEPT.exits[0]);tie.step();
+  assert.equal(tie.sim.intercept.winner,tie.b.id);
+});
+
+test('checkpoint restores cargo, delivery counts, respawns and the active salvo on a new host',()=>{
+  const host=new HostSimulation();
+  const players=[-1,-2].map(id=>({id,name:'Танк',skin:0,connected:true,foreground:true,present:true}));
+  const assignment={matchId:'Yard',round:2,hostEpoch:1,host:-1,nonce:'one',checkpoint:null,players,battleMode:'intercept' as const};
+  host.load(assignment);
+  const sim=host.sim, player=sim.members.get(-1)!;
+  sim.elapsed=sim.intercept!.nextSalvoAt-INTERCEPT.warningTime;
+  Object.assign(player.tank,INTERCEPT.drops[0]);
+  host.step(10);
+  sim.intercept!.deliveries[-1]=1;
+  const rival=sim.members.get(-2)!;rival.shield=0;sim.damageTank(rival.tank,100);
+  const cp=host.checkpoint();
+  assert(validCheckpoint(cp,assignment));
+  assert(validSnapshot(host.snapshot(),assignment));
+  assert(!validCheckpoint(cp,{...assignment,battleMode:'coop'}));
+  const resumed=new HostSimulation();
+  resumed.load({...assignment,checkpoint:cp,host:-2,hostEpoch:2,nonce:'two'});
+  assert.deepEqual(resumed.sim.intercept,sim.intercept);
+  assert.equal(resumed.sim.hazards.length,1);
+  assert.deepEqual(resumed.sim.hazards,sim.hazards);
+  assert.equal(resumed.sim.intercept!.cargo.carrier,-1);
+  assert(resumed.sim.intercept!.respawnAt[-2]>resumed.sim.elapsed);
+});
+
+test('room owner can queue Intercept at a wave boundary and return the room to coop',async()=>{
+  const f=await multiplayer();
+  try{
+    await f.start();
+    const [owner,guest]=f.clients;
+    const init=owner.room!;
+    guest.selectMode('intercept');
+    await f.settle(.4);
+    assert.equal(f.coordinator.info.nextMode,null);
+    f.coordinator.selectMode(owner.id,{...f.coordinator.context,round:init.round-1,battleMode:'intercept'});
+    assert.equal(f.coordinator.info.nextMode,null);
+    owner.selectMode('intercept');
+    await f.settle(.4);
+    assert.equal(f.coordinator.info.nextMode,'intercept');
+    assert.equal(f.coordinator.info.round,init.round);
+    f.host().sim.finishWave();
+    await f.settle(1.5);
+    assert.equal(f.coordinator.info.round,init.round+1);
+    assert.equal(f.coordinator.info.matchId,init.matchId);
+    for(const client of f.clients){
+      assert.equal(client.room?.battleMode,'intercept');
+      assert(client.state?.intercept);
+      assert.equal(client.view.arenaBounds.halfWidth,INTERCEPT.arena.halfWidth);
+    }
+    const pvp=f.host().sim;
+    pvp.intercept!.deliveries[owner.id]=1;
+    pvp.elapsed=INTERCEPT.duration;
+    await f.settle(.5);
+    assert.equal(owner.state?.intercept?.winner,owner.id);
+    owner.start();
+    await f.settle(4);
+    assert.equal(owner.room?.round,init.round+2);
+    assert.equal(owner.state?.intercept?.deliveries[owner.id],undefined);
+    // A mode request delayed from a previous round cannot switch the rematch.
+    f.coordinator.selectMode(owner.id,{...init,battleMode:'coop'});
+    assert.equal(f.coordinator.info.nextMode,null);
+    f.host().sim.phase='over';
+    await f.settle(.5);
+    owner.selectMode('coop');
+    await f.settle(4);
+    assert.equal(owner.room?.battleMode,'coop');
+    assert.equal(owner.room?.code,init.code);
+    assert.equal(owner.state?.intercept,undefined);
+  }finally{f.cleanup();}
+});

@@ -1,3 +1,4 @@
+import { INTERCEPT } from './intercept';
 import { fitHud } from './view';
 import { HULL, PROJECTILE, enemyModelScale } from './tank-shape';
 import { ShotTrails, type TrailShot } from './shot-trails';
@@ -52,7 +53,7 @@ function label(text: string, color = '#f0f8ef', bg = '#152735', width = 3.2, hei
 }
 function decal(text: string, w: number, d: number, color = '#728e96') {
   const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 128;
-  const ctx = canvas.getContext('2d')!; ctx.fillStyle = color; ctx.font = '900 95px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, 256, 67);
+  const ctx = canvas.getContext('2d')!; ctx.fillStyle = color; ctx.font = '900 95px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, 256, 67, 480);
   const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false })); mesh.rotation.x = -Math.PI / 2; mesh.position.y = 0.018; return mesh;
 }
@@ -67,6 +68,9 @@ export class GameRenderer {
   private aimSector = new AimSector(); private shotTrails=new ShotTrails(); aiming=false; aimAllowed=false;
   private preview?:TankView;private previewSkin=-1;private previewRect?:{left:number;top:number;width:number;height:number};
   private ownShotMaterial = new THREE.MeshBasicMaterial({ color: 0x89fff1, toneMapped: false });
+  private coopWorld = new THREE.Group();
+  private yardWorld = new THREE.Group();
+  private yardCargo = new THREE.Group();
   private obstacleViews = new Map<number, THREE.Group>(); private obstacleSignature = '';
   private particles: Particle[] = []; private particleMat = mat(0xffb349, { emissive: 0xff9529, emissiveIntensity: 0.4 });
   private shotMaterial = new THREE.MeshBasicMaterial({ color: 0xffe5a4 }); private enemyShotMaterial = new THREE.MeshBasicMaterial({ color: 0xff594e }); private powerShotMaterial = new THREE.MeshBasicMaterial({ color: 0x91fff5 });
@@ -104,13 +108,15 @@ export class GameRenderer {
     const light = new THREE.DirectionalLight(0xffedd3, 3.1); light.position.set(-15, 28, 9); light.castShadow = true;
     this.sunlight = light; light.shadow.mapSize.set(this.mobile ? 1024 : 2048, this.mobile ? 1024 : 2048); light.shadow.camera.left = -30; light.shadow.camera.right = 30; light.shadow.camera.top = 25; light.shadow.camera.bottom = -25; light.shadow.normalBias = 0.035; light.shadow.bias = -0.0002; this.scene.add(light);
     this.scene.fog = new THREE.FogExp2(0x5a7e91, 0.004);
+    this.scene.add(this.coopWorld,this.yardWorld,light.target);
     this.buildWorld();
+    this.buildYard();
     this.scene.add(this.aimSector.root,this.shotTrails.root);
     const hangar = new THREE.Group(); hangar.position.set(0, 0, 13.6);
     hangar.add(box(6.8, 2.8, 1, materials.concrete, 0, 1.4, 0.7), box(0.45, 3.2, 3, materials.concrete, -3.3, 1.6), box(0.45, 3.2, 3, materials.concrete, 3.3, 1.6));
     hangar.add(box(7.3, 0.4, 3.5, materials.snow, 0, 3.3));
     this.doorLeft = box(2.9, 2.8, 0.2, materials.metal, -1.48, 1.4, -1.5); this.doorRight = box(2.9, 2.8, 0.2, materials.metal, 1.48, 1.4, -1.5); hangar.add(this.doorLeft, this.doorRight);
-    const sign = label('АНГАР 67', '#ffca77', '#1a3441', 4.2, 0.8); sign.position.set(0, 4.05, 0); hangar.add(sign); this.scene.add(hangar);
+    const sign = label('АНГАР 67', '#ffca77', '#1a3441', 4.2, 0.8); sign.position.set(0, 4.05, 0); hangar.add(sign); this.coopWorld.add(hangar);
     this.trackMesh = new THREE.InstancedMesh(boxGeometry, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45 }), C.limits.tracks);
     this.trackMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.trackMesh.frustumCulled = false; this.clearTracks(); this.scene.add(this.trackMesh);
     this.snow = new THREE.InstancedMesh(sphereGeometry, new THREE.MeshBasicMaterial({ color: 0xe1f7ff, transparent: true, opacity: 0.55 }), 120); this.snow.frustumCulled = false;
@@ -119,35 +125,60 @@ export class GameRenderer {
   }
   clearTracks() { for (let i = 0; i < C.limits.tracks; i++) { this.scratch.position.set(0, -10, 0); this.scratch.scale.set(0, 0, 0); this.scratch.updateMatrix(); this.trackMesh.setMatrixAt(i, this.scratch.matrix); } this.trackMesh.instanceMatrix.needsUpdate = true; this.trackIndex = 0; }
   private buildWorld() {
-    this.scene.add(box(39.4, 1, 31.4, materials.edge, 0, -0.7), box(39.1, 0.35, 31.1, materials.snow, 0, -0.2));
-    const frost = new THREE.Mesh(new THREE.PlaneGeometry(70, 60), mat(0x628a98)); frost.rotation.x = -Math.PI / 2; frost.position.y = -1.24; frost.receiveShadow = true; this.scene.add(frost);
-    const sector = decal('СЕКТОР 67', 8, 1.5); sector.position.set(-0.5, 0.015, 2.9); this.scene.add(sector);
-    const arrow = decal('▲  ▲  ▲', 4, 0.6, '#ab9270'); arrow.position.set(0, 0.022, 9.5); this.scene.add(arrow);
+    this.coopWorld.add(box(39.4, 1, 31.4, materials.edge, 0, -0.7), box(39.1, 0.35, 31.1, materials.snow, 0, -0.2));
+    const frost = new THREE.Mesh(new THREE.PlaneGeometry(70, 60), mat(0x628a98)); frost.rotation.x = -Math.PI / 2; frost.position.y = -1.24; frost.receiveShadow = true; this.coopWorld.add(frost);
+    const sector = decal('СЕКТОР 67', 8, 1.5); sector.position.set(-0.5, 0.015, 2.9); this.coopWorld.add(sector);
+    const arrow = decal('▲  ▲  ▲', 4, 0.6, '#ab9270'); arrow.position.set(0, 0.022, 9.5); this.coopWorld.add(arrow);
     for (let x = -18; x <= 18; x += 3) for (const z of [-15.1, 15.1]) {
       if (z > 0 && Math.abs(x) < 5) continue;
-      this.scene.add(box(0.15, 0.8, 0.15, materials.metal, x, 0.4, z), box(2.8, 0.08, 0.08, materials.metal, x + 1.4, 0.65, z));
+      this.coopWorld.add(box(0.15, 0.8, 0.15, materials.metal, x, 0.4, z), box(2.8, 0.08, 0.08, materials.metal, x + 1.4, 0.65, z));
     }
-    for (let z = -13.5; z < 15; z += 3) for (const x of [-19.1, 19.1]) this.scene.add(box(0.15, 0.8, 0.15, materials.metal, x, 0.4, z), box(0.08, 0.08, 2.8, materials.metal, x, 0.65, z + 1.4));
+    for (let z = -13.5; z < 15; z += 3) for (const x of [-19.1, 19.1]) this.coopWorld.add(box(0.15, 0.8, 0.15, materials.metal, x, 0.4, z), box(0.08, 0.08, 2.8, materials.metal, x, 0.65, z + 1.4));
     for (const [x, z, scale] of [[-23,-13,1.4],[-22,-8,1],[-24,1,1.2],[-22,9,1.1],[-18,-20,1.4],[-12,-21,1],[-4,-22,1.3],[4,-21,1.2],[15,-20,1.5],[23,-12,1.25],[24,-3,1],[23,6,1.3],[-13,19,1],[13,19,1.1]]) this.tree(x, z, scale);
     for (let i = 0; i < 11; i++) {
       const mountain = new THREE.Mesh(new THREE.ConeGeometry(6 + i % 3, 7 + i % 4 * 2, 5), mat(i % 2 ? 0x507380 : 0x7898a2));
-      mountain.position.set(-44 + i * 8, 0.5, -37 - i % 3 * 2); mountain.rotation.y = i; this.scene.add(mountain);
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(2.8, 3.4, 5), materials.snow); cap.position.copy(mountain.position); cap.position.y += 3.5 + i % 4; cap.rotation.y = i; this.scene.add(cap);
+      mountain.position.set(-44 + i * 8, 0.5, -37 - i % 3 * 2); mountain.rotation.y = i; this.coopWorld.add(mountain);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(2.8, 3.4, 5), materials.snow); cap.position.copy(mountain.position); cap.position.y += 3.5 + i % 4; cap.rotation.y = i; this.coopWorld.add(cap);
     }
     for (let j = 0; j < 3; j++) {
       const positions: number[] = [], indices: number[] = [];
       for (let i = 0; i <= 40; i++) { const s = -40 + i * 2, x = -14 + s * 0.761 - j, z = -17 - s * 0.649 - j, y = 0.5 + Math.sin(i * 0.19 + j) * 1.2 + j * 1.2; positions.push(x, y, z, x, y + 2.6, z); if (i < 40) { const n = i * 2; indices.push(n, n + 1, n + 2, n + 1, n + 3, n + 2); } }
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geo.setIndex(indices);
-      const ribbon = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: [0x61e4bb, 0x75c3ef, 0xac94e4][j], transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false })); this.auroras.push(ribbon); this.scene.add(ribbon);
+      const ribbon = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: [0x61e4bb, 0x75c3ef, 0xac94e4][j], transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false })); this.auroras.push(ribbon); this.coopWorld.add(ribbon);
     }
     for (const x of [-17, 17]) for (const z of [-12.5, 12.5]) {
-      this.scene.add(cylinder(0.12, 4.5, materials.metal, x, 2.25, z), box(0.75, 0.22, 0.4, materials.glass, x, 4.5, z));
+      this.coopWorld.add(cylinder(0.12, 4.5, materials.metal, x, 2.25, z), box(0.75, 0.22, 0.4, materials.glass, x, 4.5, z));
     }
+  }
+  private buildYard() {
+    const {halfWidth,halfDepth}=INTERCEPT.arena;
+    this.yardWorld.add(
+      box(halfWidth*2+1.4,1,halfDepth*2+1.4,materials.edge,0,-.7),
+      box(halfWidth*2+1, .35,halfDepth*2+1,materials.snow,0,-.2),
+      box(halfWidth*2+36,.1,halfDepth*2+32,materials.edge,0,-1.23),
+    );
+    const road=mat(0x9caab1), markings=mat(0x536d78);
+    this.yardWorld.add(box(136,.02,8.5,road,0,-.014));
+    for (let x=-66;x<=66;x+=6) this.yardWorld.add(box(2.4,.02,.12,materials.snow,x,.005));
+    for (let x=-72;x<=72;x+=4) for(const z of [-halfDepth,halfDepth]){
+      this.yardWorld.add(box(.18,1,.18,materials.metal,x,.5,z),box(3.9,.12,.1,materials.metal,x,.75,z));
+    }
+    const name=decal('ГРУЗОВОЙ ДВОР',12,1.5,'#355260');name.position.set(0,.035,3);this.yardWorld.add(name);
+    for(const exit of INTERCEPT.exits){
+      const base = new THREE.Group();base.position.set(exit.x,.07,exit.z);
+      const ring = new THREE.Mesh(ringGeometry,this.zoneRingMat);ring.rotation.x=-Math.PI/2;ring.scale.setScalar(INTERCEPT.gateRadius);
+      base.add(ring,box(.16,.04,3,markings),box(3,.04,.16,markings));
+      const sign = label(exit.name.toUpperCase(),'#adffdd','#163c44',3.3,.7);sign.position.y=2.2;base.add(sign);
+      this.yardWorld.add(base);
+    }
+    this.yardCargo.add(box(.95,.78,.95,materials.wood,0,.39),box(.18,.83,.98,materials.stripe,0,.42),box(.97,.06,.22,materials.stripe,0,.81));
+    this.yardWorld.add(this.yardCargo);
+    this.yardWorld.visible=false;
   }
   private tree(x: number, z: number, scale: number) {
     const g = new THREE.Group(); g.position.set(x, -0.4, z); g.scale.setScalar(scale); g.add(cylinder(0.18, 1.5, materials.wood, 0, 0.5));
     for (let i = 0; i < 3; i++) { const mesh = new THREE.Mesh(new THREE.ConeGeometry(1.4 - i * 0.3, 2.2 - i * 0.3, 6), mat(0x3b6468)); mesh.position.y = 1.5 + i * 0.8; mesh.castShadow = true; g.add(mesh); const snow = new THREE.Mesh(new THREE.ConeGeometry(1.23 - i * 0.3, 1.8 - i * 0.3, 6), materials.snow); snow.position.y = mesh.position.y + 0.3; g.add(snow); }
-    this.scene.add(g);
+    this.coopWorld.add(g);
   }
   private makeTank(id: number, kind: EnemyKind = 'light', info?:Tank,register=true): TankView {
     const root = new THREE.Group(), body = new THREE.Group(), turret = new THREE.Group(), gun = new THREE.Group(), powerGuns = new THREE.Group();
@@ -388,14 +419,28 @@ export class GameRenderer {
     const moving = sim.phase !== 'paused' && sim.phase !== 'over'; const delta = moving ? dt : 0; this.clock += delta;
     for(const t of sim.allies??[])this.motion.sample(t,alpha,!moving);
     const playerPose=this.motion.sample(sim.player,alpha,!moving);
-    this.cameraRig.update(sim.focus?this.motion.point(sim.focus):playerPose,sim.phase,delta,this.reducedMotion,sim.previousPhase);
+    const focus=sim.focus?this.motion.point(sim.focus):playerPose;
+    this.cameraRig.update(focus,sim.phase,delta,this.reducedMotion,sim.previousPhase,sim.intercept?INTERCEPT.arena:undefined);
+    this.yardWorld.visible=!!sim.intercept;this.coopWorld.visible=!sim.intercept;
+    const lightX=sim.intercept?focus.x:0,lightZ=sim.intercept?focus.z:0;
+    this.sunlight.target.position.set(lightX,0,lightZ);
+    this.sunlight.position.set(lightX-15,28,lightZ+9);
+    const cargo=sim.intercept?.cargo;
+    const carrier=cargo?.carrier!=null?sim.allies?.find(tank=>tank.id===cargo.carrier):undefined;
+    this.yardCargo.visible=!!cargo&&sim.elapsed>=cargo.landsAt&&sim.phase==='playing';
+    if(cargo)this.yardCargo.position.set(carrier?.x??cargo.x,carrier?1.64:.025,carrier?.z??cargo.z);
     if(this.previewRect&&this.preview)this.previewCamera();
     const signature = sim.obstacles.map(o => o.id).join(',');
     if (signature !== this.obstacleSignature) {
       for (const [id, group] of this.obstacleViews) if (!sim.obstacles.some(o => o.id === id)) { this.scene.remove(group); this.obstacleViews.delete(id); }
       for (const o of sim.obstacles) if (!this.obstacleViews.has(o.id)) {
         const group = new THREE.Group(); group.position.set(o.x, 0, o.z);
-        if (o.kind === 'cover') { group.add(box(o.w, 1.1, o.d, materials.concrete, 0, 0.55), box(o.w + 0.12, 0.18, o.d + 0.12, materials.snow, 0, 1.18)); for (let x = -o.w / 2 + 0.3; x < o.w / 2; x += 0.65) { const stripe = box(0.28, 0.25, 0.02, materials.stripe, x, 0.7, o.d / 2 + 0.01); stripe.rotation.z = -0.45; group.add(stripe); } }
+        if (o.kind === 'cover' && sim.intercept) {
+          const height=o.w>=10?2.45:1.55;
+          group.add(box(o.w,height,o.d,materials.concrete,0,height/2),box(o.w+.22,.18,o.d+.22,materials.snow,0,height+.06));
+          for(let x=-o.w/2+.5;x<o.w/2;x+=2.5)group.add(box(.5,height*.75,.06,materials.metal,x,height*.4,o.d/2+.02));
+        }
+        else if (o.kind === 'cover') { group.add(box(o.w, 1.1, o.d, materials.concrete, 0, 0.55), box(o.w + 0.12, 0.18, o.d + 0.12, materials.snow, 0, 1.18)); for (let x = -o.w / 2 + 0.3; x < o.w / 2; x += 0.65) { const stripe = box(0.28, 0.25, 0.02, materials.stripe, x, 0.7, o.d / 2 + 0.01); stripe.rotation.z = -0.45; group.add(stripe); } }
         else { group.add(box(o.w, 1.05, o.d, materials.wood, 0, 0.53), box(o.w + 0.08, 0.13, o.d + 0.08, materials.snow, 0, 1.1)); for (const x of [-0.42, 0.42]) group.add(box(0.1, 1.08, o.d + 0.03, materials.metal, x, 0.55)); }
         this.scene.add(group); this.obstacleViews.set(o.id, group);
       }
@@ -412,7 +457,7 @@ export class GameRenderer {
       v.body.rotation.y = t.id > 1 ? pose.bodyAngle! : this.angleLerp(v.body.rotation.y, pose.bodyAngle!, 1-Math.exp(-delta/.065)); v.turret.rotation.y = pose.angle!;
       v.gun.position.z = -t.recoil * GUN.normalRecoil; v.powerGuns.position.z = -t.recoil * GUN.powerRecoil;
       const powered = sim.network ? (t.netPower??0)>0 : t.id === 0 && sim.powerTime > 0; v.powerGuns.visible = powered; v.gun.visible = !powered; v.shield.visible = powered || (sim.network?(t.netShield??0)>0:t.id === 0 && sim.dashTime > 0); v.root.visible = t.hp > 0; v.warning.visible = t.id > 1 && (t as Enemy).state === 'windup'; v.warning.scale.setScalar(1.4 + Math.sin(this.clock*16)*0.08);
-      v.shield.rotation.y = this.clock * 0.5; v.health.visible = t.id > 1 && t.hp < t.maxHp; v.health.scale.x = 1.3 * t.hp / t.maxHp;
+      v.shield.rotation.y = this.clock * 0.5; v.health.visible = (t.id > 1 || !!sim.intercept && t.id!==sim.localId) && t.hp > 0 && t.hp < t.maxHp; v.health.scale.x = 1.3 * t.hp / t.maxHp;
     };
     friends.forEach(t=>updateTank(t)); sim.enemies.forEach(e => updateTank(e, e.kind));
     this.aimSector.update({ ...playerPose, recoil:sim.player.recoil, angle: playerPose.angle ?? sim.player.angle }, sim.obstacles, this.aimAllowed && sim.player.hp > 0 && sim.phase === 'playing', sim.powerTime > 0,delta,this.reducedMotion,this.aiming);

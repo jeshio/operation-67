@@ -1,3 +1,4 @@
+import { InterceptSimulation } from '../intercept-simulation';
 import { CoopSimulation } from '../coop';
 import { emptyInput, type Input } from '../simulation';
 import { matches, validBatch, type BattleCheckpoint, type Envelope, type HostAssignment, type InputBatch, type InputFrame, type Participant, type WorldSnapshot } from '../protocol';
@@ -8,13 +9,17 @@ interface Driver {
   actions:Map<number,{input:Input;at:number}>; seen:Set<number>;
 }
 export class HostSimulation {
-  readonly sim=new CoopSimulation();
+  sim:CoopSimulation=new CoopSimulation();
   context:Envelope={matchId:'',round:0,hostEpoch:0};
   tick=0; ack:Record<string,number>={}; private drivers=new Map<number,Driver>();
   private events:WorldSnapshot['events']=[];
   load(assignment:HostAssignment) {
     this.context={matchId:assignment.matchId,round:assignment.round,hostEpoch:assignment.hostEpoch};
-    const cp=assignment.checkpoint;
+    const intercept=assignment.battleMode==='intercept'||assignment.battleMode===undefined&&!!assignment.checkpoint?.simulation.intercept;
+    const seed=Array.from(assignment.matchId).reduce((hash,c)=>Math.imul(hash,31)+c.charCodeAt(0)|0, assignment.round);
+    this.sim=intercept?new InterceptSimulation(seed):new CoopSimulation();
+    const available=assignment.checkpoint;
+    const cp=available?.round===assignment.round?available:null;
     if(cp)this.sim.importCheckpoint(cp.simulation);
     this.tick=cp?.tick??0;this.ack=cp&&matches(cp,this.context)?{...cp.ack}:{};this.drivers.clear();this.events=[];
     this.syncMembers(assignment.players);

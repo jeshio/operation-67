@@ -1,3 +1,4 @@
+import { INTERCEPT, type BattleMode } from '../intercept';
 import { ENEMY_META } from '../config';
 import { MODULES } from '../modules';
 import { matches, type BattleCheckpoint, type Envelope, type WorldSnapshot } from '../protocol';
@@ -14,6 +15,19 @@ const phase=(v:unknown)=>['menu','intro','playing','paused','dying','over'].incl
 const ids=(v:unknown)=>list(v,integer,NET.maxIdentities);
 const optional=(v:unknown,check:(x:any)=>boolean)=>v===undefined||check(v);
 const record=(v:unknown,check:(x:any)=>boolean)=>obj(v)&&Object.keys(v).length<=NET.maxIdentities&&Object.entries(v).every(([k,x])=>/^-\d+$/.test(k)&&check(x));
+type BattleContext = Envelope & {battleMode?:BattleMode};
+const playerId=(id:unknown)=>integer(id)&&Number(id)<0;
+const time=(n:unknown)=>finite(n)&&Number(n)>=0;
+function intercept(v:unknown,context:BattleContext) {
+ if(v===undefined)return context.battleMode!=='intercept';
+ if(context.battleMode==='coop'||!obj(v)||!point(v.cargo))return false;
+ const cargo=v.cargo;
+ return Math.abs(cargo.x)<=INTERCEPT.arena.halfWidth&&Math.abs(cargo.z)<=INTERCEPT.arena.halfDepth
+  &&time(cargo.landsAt)&&(cargo.carrier===null||playerId(cargo.carrier))&&time(v.nextSalvoAt)
+  &&integer(v.dropIndex)&&v.dropIndex>=0&&v.dropIndex<INTERCEPT.drops.length
+  &&record(v.deliveries,n=>integer(n)&&n>=0&&n<=INTERCEPT.deliveriesToWin)&&record(v.respawnAt,time)
+  &&list(v.waiting,playerId,NET.players)&&typeof v.overtime==='boolean'&&(v.winner===null||playerId(v.winner));
+}
 function tank(v:unknown):boolean {
  return point(v)&&nums(v,'id angle bodyAngle hp maxHp cooldown recoil')&&integer(v.id)
   &&optional(v.controlEpoch,n=>integer(n)&&n>=0)&&optional(v.modules,m=>list(m,k=>typeof k==='string'&&Object.hasOwn(MODULES,k),12))
@@ -32,21 +46,21 @@ function world(v:unknown,players:unknown):boolean {
   &&list(v.obstacles,o=>point(o)&&nums(o,'id w d')&&(finite(o.hp)||o.hp===Infinity)&&['cover','crate'].includes(o.kind))
   &&list(v.hazards,h=>point(h)&&nums(h,'id source angle radius length delay life damage')&&['circle','line'].includes(h.kind)&&optional(h.hitPlayers,ids))
   &&list(v.pickups,p=>point(p)&&nums(p,'id life')&&['heal','charge','rapid','module'].includes(p.kind)&&(p.kind!=='module'||Object.hasOwn(MODULES,p.module))&&optional(p.flight,f=>obj(f)&&point(f.from)&&nums(f,'remaining delay')))
-  &&optional(v.deliveries,d=>list(d,p=>point(p)&&nums(p,'id count startAt')&&['boss','emergency'].includes(p.source)&&typeof p.landed==='boolean',128))
+  &&optional(v.deliveries,d=>list(d,p=>point(p)&&nums(p,'id count startAt')&&['boss','emergency','intercept'].includes(p.source)&&typeof p.landed==='boolean',128))
   &&(v.capture===null||point(v.capture)&&nums(v.capture,'progress hold duration')&&['capture','hold','contested','away','complete'].includes(v.capture.status))
   &&optional(v.lootBatch,b=>b===null||obj(b)&&integer(b.id)&&ids(b.eligible)&&ids(b.claimed))
   &&optional(v.repairZone,z=>z===null||point(z)&&finite(z.until)&&record(z.healed,finite)&&record(z.pending,finite)&&record(z.noticeAt,finite));
 }
 const events=(v:unknown)=>list(v,e=>point(e)&&typeof e.type==='string'&&optional(e.eventId,integer)&&optional(e.muzzles,m=>list(m,x=>point(x)&&nums(x,'y bulletId vx vz'),2)),NET.maxEvents);
-export function validCheckpoint(cp:unknown,context:Envelope):cp is BattleCheckpoint {
+export function validCheckpoint(cp:unknown,context:BattleContext):cp is BattleCheckpoint {
  if(!obj(cp)||cp.version!==1||!matches(cp as BattleCheckpoint,context)||!integer(cp.tick)||cp.tick<0||!integer(cp.eventCursor)||!record(cp.ack,integer)||!record(cp.actions,a=>list(a,integer,128)))return false;
  const c=cp.simulation?.core,p=cp.simulation?.coop;
- if(cp.simulation?.version!==1||!obj(c)||!obj(p)||!world(c,p.members)||!tank(c.player)||!tank(c.lev)||!events(c.events))return false;
+ if(cp.simulation?.version!==1||!obj(c)||!obj(p)||!world(c,p.members)||!intercept(cp.simulation.intercept,context)||!tank(c.player)||!tank(c.lev)||!events(c.events))return false;
  if(!nums(c,'charge powerTime healTimer spawnTimer remainingToSpawn spawnIndex introTime dashTime dashCooldown rapidTime deathTime streak powerKills regularKills dropIndex moved fired kills nextId seed levPathTimer emergencyReadyAt')||!point(c.dashDirection)||!list(c.levPath,point,1024)||typeof c.bossWarned!=='boolean'||!['intro','playing','dying'].includes(c.previousPhase))return false;
  const w=c.wavePlan;
  return obj(w)&&nums(w,'wave cycle count')&&(w.captureIndex===null||integer(w.captureIndex))&&list(w.bosses,kind,64)&&list(w.roster,kind,64)
   &&nums(p,'peak lastStandWave tick eventSequence')&&ids(p.roster)&&ids(p.deaths);
 }
-export function validSnapshot(s:unknown,context:Envelope):s is WorldSnapshot {
- return obj(s)&&s.kind==='snapshot'&&matches(s as WorldSnapshot,context)&&integer(s.tick)&&s.tick>=0&&integer(s.eventCursor)&&record(s.ack,integer)&&world(s.state,s.state?.players)&&events(s.events);
+export function validSnapshot(s:unknown,context:BattleContext):s is WorldSnapshot {
+ return obj(s)&&s.kind==='snapshot'&&matches(s as WorldSnapshot,context)&&integer(s.tick)&&s.tick>=0&&integer(s.eventCursor)&&record(s.ack,integer)&&world(s.state,s.state?.players)&&intercept(s.state.intercept,context)&&events(s.events);
 }

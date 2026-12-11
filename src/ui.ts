@@ -6,6 +6,7 @@ import { hitFeedback } from './feedback';
 import { GameProfile, NAME_ERROR } from './profile';
 import { CONFIG as C, BALANCE as B, ENEMY_META } from './config';
 import { CALLOUTS } from './announcer';
+import { INTERCEPT } from './intercept';
 import { groupThreats, inside, edgePoint } from './view';
 import type { GameRenderer } from './render';
 import { bossCaption, planWave } from './waves';
@@ -28,7 +29,7 @@ export class GameUI {
       <div id="vignette" aria-hidden="true"></div><div id="damage-flash" aria-hidden="true"></div><div id="shield-flash" aria-hidden="true"></div>
       <header class="topbar">
         <div class="brand"><span class="brand-mark">67</span><div><b>${C.player.firstName.toUpperCase()}<span class="brand-slash"> / </span>ОПЕРАЦИЯ 67</b><span class="location">${C.city.toUpperCase()} <span>—</span> ${C.sector.toUpperCase()}</span></div></div>
-        <div class="top-right"><div id="run-stats" class="run-stats" hidden><div><span class="eyebrow">ВОЛНА</span><b id="wave">01</b></div><div><span class="eyebrow">ОЧКИ</span><b id="score">0</b></div><div class="streak-stat"><span class="eyebrow">СЕРИЯ</span><b id="streak">0</b></div><span id="time" class="timer">00:00</span></div><button id="pause" class="icon-button" title="Пауза · Esc" aria-label="Пауза" hidden>Ⅱ</button></div>
+        <div class="top-right"><div id="run-stats" class="run-stats" hidden><div><span class="eyebrow">ВОЛНА</span><b id="wave">01</b></div><div><span class="eyebrow" id="score-label">ОЧКИ</span><b id="score">0</b></div><div class="streak-stat"><span class="eyebrow">СЕРИЯ</span><b id="streak">0</b></div><span id="time" class="timer">00:00</span></div><button id="pause" class="icon-button" title="Пауза · Esc" aria-label="Пауза" hidden>Ⅱ</button></div>
       </header>
       <section id="menu" class="hangar-menu">
         <header class="hangar-header"><div class="hangar-logo"><span>67</span><div>ОПЕРАЦИЯ<br><small>АНГАР БРАТЬЕВ</small></div></div><button id="menu-settings" class="gear-button" aria-label="Настройки">⚙</button></header>
@@ -126,7 +127,7 @@ export class GameUI {
     const layout=renderer.layout, playing=sim.phase==='playing';
     for(const marker of this.markerEls)marker.hidden=true;
     this.show('point-marker',false);this.show('supply-marker',false);
-    const destination=sim.deliveries.find(d=>!d.landed)??sim.deliveries[0];
+    const destination=sim.intercept?undefined:(sim.deliveries.find(d=>!d.landed)??sim.deliveries[0]);
     if(playing&&destination){
       const target=renderer.screen(destination),r=layout.free,touch=document.body.classList.contains('touch-mode');
       const panelsBottom=Math.max(0,...['boss-bars','objective','support-status','adrenaline-status','break-note'].filter(id=>!this.el[id].hidden).map(id=>this.el[id].getBoundingClientRect().bottom));
@@ -211,7 +212,11 @@ export class GameUI {
       const target=renderer.screen(point), origin=renderer.screen(sim.player);
       this.el['point-arrow'].style.transform = `rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
     }
-    this.text('wave', String(sim.wave || 1).padStart(2, '0')); this.text('score', number(sim.score)); this.text('time', formatTime(sim.elapsed));
+    const intercept=sim.intercept;
+    this.text('score-label',intercept?'ДОСТАВКИ':'ОЧКИ');
+    this.text('wave',String(sim.wave || 1).padStart(2, '0'));
+    this.text('score',intercept?`${intercept.deliveries[sim.localId]??0}/${INTERCEPT.deliveriesToWin}`:number(sim.score));
+    this.text('time',intercept?.overtime?'ОВЕРТАЙМ':formatTime(intercept?Math.max(0,Math.ceil(INTERCEPT.duration-sim.elapsed)):sim.elapsed));
     this.text('hp', String(Math.ceil(sim.player.hp))); this.text('max-hp',String(sim.player.maxHp)); moduleList(this.el['solo-modules'],sim.player.modules??[]); this.el['health-fill'].style.width = `${100*sim.player.hp/sim.player.maxHp}%`; this.el['health-fill'].classList.toggle('low', sim.player.hp/sim.player.maxHp < .35);
     this.text('solo-supply',`Экстренный ремонт с воздуха: ${sim.elapsed>=sim.emergencyReadyAt?'готов':`через ${Math.ceil(sim.emergencyReadyAt-sim.elapsed)} с`}`);
     this.show('adrenaline-status',playing&&!!sim.player.adrenaline&&alive);

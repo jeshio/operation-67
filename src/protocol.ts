@@ -1,3 +1,4 @@
+import type { BattleMode } from './intercept';
 import type { Input, GameEvent } from './simulation';
 import type { BattleState, CoopCheckpoint } from './coop';
 import { NET } from './net/config';
@@ -7,6 +8,7 @@ export interface Participant {sessionId?:string; id:number; name:string; skin:nu
 export type RecoveryStage = 'waiting'|'preparing'|'running'|'handoff'|'recovering'|'closed';
 export interface RoomInfo {
   revision:number; reason:string; code:string; matchId:string; public:boolean; owner:number; round:number; countdown:number|null;
+  battleMode?:BattleMode; nextMode?:BattleMode|null;
   host:number; backup:number; hostEpoch:number; stage:RecoveryStage; players:Participant[];
 }
 export interface PresenceEvent {id:number; playerId:number; name:string; kind:'joined'|'left'|'lost'|'returned';}
@@ -19,7 +21,7 @@ export interface WorldSnapshot extends Envelope {
 export interface BattleCheckpoint extends Envelope {
   version:1; tick:number; simulation:CoopCheckpoint; ack:Record<string,number>; eventCursor:number; actions:Record<string,number[]>;
 }
-export interface HostAssignment extends Envelope {host:number; checkpoint:BattleCheckpoint|null; players:Participant[]; nonce:string;}
+export interface HostAssignment extends Envelope {battleMode?:BattleMode;host:number; checkpoint:BattleCheckpoint|null; players:Participant[]; nonce:string;}
 export interface LinkStats {peerId:number; directRtt:number|null; relayRtt:number|null; loss:number; route:'relay'|'direct';}
 export interface HealthReport {foreground:boolean; stepP95:number|null; serverRtt:number|null; links:LinkStats[];}
 export interface Commit extends Envelope {tick:number; state:Pick<BattleState,'score'|'wave'|'elapsed'|'phase'>; names:string[];}

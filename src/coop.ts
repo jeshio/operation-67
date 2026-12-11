@@ -1,3 +1,4 @@
+import type { InterceptState } from './intercept';
 import { Simulation, emptyInput, type SimulationCheckpoint, type Tank, type Point, type Input, type Enemy, type Bullet, type GameEvent } from './simulation';
 import { CONFIG as C, BALANCE as B, ENEMY_META, type EnemyKind } from './config';
 import { planWave, wavePacing } from './waves';
@@ -14,6 +15,7 @@ export interface Member extends Personal {
   kills:number; damage:number; bestStreak:number; deadWave:number; pendingSpawnHP?:number; dashDirection:Point;
 }
 export interface BattleState {
+  intercept?: InterceptState;
   phase:Simulation['phase']; wave:number; score:number; elapsed:number; breakTime:number; remaining:number; peak:number;
   players:Member[]; enemies:Enemy[]; bullets:Bullet[]; portals:Simulation['portals']; hazards:Simulation['hazards'];
   deliveries?:Simulation['deliveries']; repairZone?:Simulation['repairZone']; emergencyReadyAt?:number; lootBatch?:Simulation['lootBatch']; pickups:Simulation['pickups']; obstacles:Simulation['obstacles']; capture:Simulation['capture'];
@@ -22,12 +24,13 @@ export class CoopSimulation extends Simulation {
   members=new Map<number,Member>(); peak=1; private roster=new Set<number>(); private lastStandWave = -1; private deaths = new Set<number>(); tick=0; private eventSequence=0;
   get eventCursor(){return this.eventSequence;}
   constructor(seed=6702){super(seed);this.network=true;}
-  override exportCheckpoint() {
-    return { ...super.exportCheckpoint(), coop: structuredClone({ members: [...this.members.values()], peak: this.peak, roster: [...this.roster], lastStandWave: this.lastStandWave, deaths: [...this.deaths], tick: this.tick, eventSequence: this.eventSequence }) };
+  override exportCheckpoint(): CoopCheckpoint {
+    return { ...super.exportCheckpoint(), ...(this.intercept&&{intercept:structuredClone(this.intercept)}), coop: structuredClone({ members: [...this.members.values()], peak: this.peak, roster: [...this.roster], lastStandWave: this.lastStandWave, deaths: [...this.deaths], tick: this.tick, eventSequence: this.eventSequence }) };
   }
-  override importCheckpoint(checkpoint: SimulationCheckpoint & { coop?: CoopCheckpointData }) {
+  override importCheckpoint(checkpoint: SimulationCheckpoint & Partial<Pick<CoopCheckpoint,'coop'|'intercept'>>) {
     if (!checkpoint.coop) throw new Error('Missing cooperative checkpoint');
     super.importCheckpoint(checkpoint);
+    this.intercept=checkpoint.intercept&&structuredClone(checkpoint.intercept);
     const data = structuredClone(checkpoint.coop);
     this.members = new Map(data.members.map(member => [member.id, member]));
     this.peak = data.peak; this.roster = new Set(data.roster); this.lastStandWave = data.lastStandWave;
@@ -85,7 +88,7 @@ export class CoopSimulation extends Simulation {
   countFor(n:number){return Math.min(24,Math.ceil(planWave(this.wave||1).count*(1+.5*(n-1))));}
   multiplier(kind:EnemyKind,n=this.peak){return 1+(ENEMY_META[kind].tier==='regular'?.35:.65)*(n-1);}
   private raiseDifficulty(id:number){
-    if(this.phase!=='playing'||this.breakTime>0)return;
+    if(this.phase!=='playing'||this.breakTime>0||this.intercept)return;
     this.roster.add(id);const next=Math.min(4,Math.max(this.peak,this.roster.size));if(next===this.peak)return;
     if(!this.capture)this.remainingToSpawn+=this.countFor(next)-this.countFor(this.peak);
     for(const e of this.enemies){const ratio=this.multiplier(e.kind,next)/this.multiplier(e.kind);e.hp*=ratio;e.maxHp*=ratio;}
@@ -140,11 +143,11 @@ export class CoopSimulation extends Simulation {
     if(!this.capture&&this.remainingToSpawn===0&&!this.enemies.length&&!this.portals.length)this.finishWave();
     this.checkEmergency();
   }
-  state():BattleState{return {phase:this.phase,wave:this.wave,score:this.score,elapsed:this.elapsed,breakTime:this.breakTime,remaining:this.remainingToSpawn,peak:this.peak,players:[...this.members.values()].filter(m=>m.present),enemies:this.enemies,bullets:this.bullets,portals:this.portals,hazards:this.hazards,deliveries:this.deliveries,repairZone:this.repairZone,emergencyReadyAt:this.emergencyReadyAt,lootBatch:this.lootBatch,pickups:this.pickups,obstacles:this.obstacles,capture:this.capture};}
+  state():BattleState{return {...(this.intercept&&{intercept:this.intercept}),phase:this.phase,wave:this.wave,score:this.score,elapsed:this.elapsed,breakTime:this.breakTime,remaining:this.remainingToSpawn,peak:this.peak,players:[...this.members.values()].filter(m=>m.present),enemies:this.enemies,bullets:this.bullets,portals:this.portals,hazards:this.hazards,deliveries:this.deliveries,repairZone:this.repairZone,emergencyReadyAt:this.emergencyReadyAt,lootBatch:this.lootBatch,pickups:this.pickups,obstacles:this.obstacles,capture:this.capture};}
 }
 
 interface CoopCheckpointData {
   members: Member[]; peak: number; roster: number[]; lastStandWave: number;
   deaths: number[]; tick: number; eventSequence: number;
 }
-export type CoopCheckpoint = ReturnType<CoopSimulation['exportCheckpoint']>;
+export type CoopCheckpoint = SimulationCheckpoint & { coop: CoopCheckpointData; intercept?: InterceptState };
