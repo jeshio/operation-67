@@ -23,7 +23,13 @@ export class HostSimulation {
     if(cp)this.sim.importCheckpoint(cp.simulation);
     this.tick=cp?.tick??0;this.ack=cp&&matches(cp,this.context)?{...cp.ack}:{};this.drivers.clear();this.events=[];
     this.syncMembers(assignment.players);
-    if(assignment.round>0&&cp?.round!==assignment.round){this.sim.start(false);this.tick=0;this.ack={};}
+    if(assignment.round>0&&cp?.round!==assignment.round){
+      if(this.sim instanceof InterceptSimulation){
+        const lineup=assignment.players.filter(p=>p.present&&p.connected&&p.foreground).map(p=>p.id);
+        this.sim.start(false,lineup);
+      }else this.sim.start(false);
+      this.tick=0;this.ack={};
+    }
     this.sim.drainEvents();
     if(cp&&matches(cp,this.context))for(const [id,seen] of Object.entries(cp.actions??{}))this.driver(Number(id)).seen=new Set(seen);
   }

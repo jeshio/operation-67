@@ -655,6 +655,8 @@ export class Simulation {
       if (this.phase !== 'playing') break;
       b.life -= dt; let hit = false;
       const end={x:b.x+b.vx*dt,z:b.z+b.vz*dt};
+      const teams=b.owner==='enemy'?null:this.intercept?.teams;
+      const side=b.source===undefined?undefined:teams?.sides[b.source];
       // Sweep the complete segment, choosing the nearest surface, not array order.
       // A piercing shot can continue through one tank; cover and shields always stop it.
       for(let pass=0;pass<2&&!hit;pass++) {
@@ -662,7 +664,8 @@ export class Simulation {
         let obstacle:Obstacle|undefined,enemy:Enemy|undefined,player:Tank|undefined;
         for(const o of this.obstacles){const t=coverHitTime(from,end,o);if(t!==undefined&&(!found||t<time)){time=t;found=true;obstacle=o;}}
         if(b.owner==='enemy'||this.intercept)for(const p of this.targetPlayers()){
-          if(p.hp<=0||p.id===b.source)continue;const t=segmentCircle(from,end,p,C.player.radius+PROJECTILE.radius);
+          if(p.hp<=0||p.id===b.source||side&&side===teams?.sides[p.id])continue;
+          const t=segmentCircle(from,end,p,C.player.radius+PROJECTILE.radius);
           if(t!==undefined&&(!found||t<time)){time=t;found=true;player=p;obstacle=undefined;}
         }
         if(b.owner!=='enemy')for(const e of this.enemies){

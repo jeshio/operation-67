@@ -18,6 +18,12 @@ const record=(v:unknown,check:(x:any)=>boolean)=>obj(v)&&Object.keys(v).length<=
 type BattleContext = Envelope & {battleMode?:BattleMode};
 const playerId=(id:unknown)=>integer(id)&&Number(id)<0;
 const time=(n:unknown)=>finite(n)&&Number(n)>=0;
+const deliveryCount=(n:number)=>integer(n)&&n>=0&&n<=INTERCEPT.deliveriesToWin;
+const teamSide=(v:unknown)=>v==='blue'||v==='orange';
+function interceptTeams(teams:unknown) {
+ return teams===null||obj(teams)&&record(teams.sides,teamSide)&&obj(teams.scores)&&deliveryCount(teams.scores.blue)&&deliveryCount(teams.scores.orange)
+  &&(teams.winner===null||teamSide(teams.winner));
+}
 function intercept(v:unknown,context:BattleContext) {
  if(v===undefined)return context.battleMode!=='intercept';
  if(context.battleMode==='coop'||!obj(v)||!point(v.cargo))return false;
@@ -25,7 +31,7 @@ function intercept(v:unknown,context:BattleContext) {
  return Math.abs(cargo.x)<=INTERCEPT.arena.halfWidth&&Math.abs(cargo.z)<=INTERCEPT.arena.halfDepth
   &&time(cargo.landsAt)&&(cargo.carrier===null||playerId(cargo.carrier))&&time(v.nextSalvoAt)
   &&integer(v.dropIndex)&&v.dropIndex>=0&&v.dropIndex<INTERCEPT.drops.length
-  &&record(v.deliveries,n=>integer(n)&&n>=0&&n<=INTERCEPT.deliveriesToWin)&&record(v.respawnAt,time)
+  &&record(v.deliveries,deliveryCount)&&interceptTeams(v.teams)&&record(v.respawnAt,time)
   &&list(v.waiting,playerId,NET.players)&&typeof v.overtime==='boolean'&&(v.winner===null||playerId(v.winner));
 }
 function tank(v:unknown):boolean {

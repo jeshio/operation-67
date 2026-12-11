@@ -1,12 +1,12 @@
 import { edgePoint, inside, placeNames } from './view';
-import { INTERCEPT } from './intercept';
+import { INTERCEPT, INTERCEPT_SIDES, type InterceptTeams } from './intercept';
 import { JoinFlow, type JoinIntent } from './join-flow';
 import { MODULES } from './modules';
 import { moduleList } from './module-ui';
 import { BattleRecords, recordSummary } from './records';
 import type { GameProfile } from './profile';
 import { NetworkGame } from './network';
-import { SKINS, type BattleState } from './coop';
+import { SKINS, type BattleState, type Member } from './coop';
 import type { GameEvent } from './simulation';
 import type { GameRenderer } from './render';
 
@@ -15,7 +15,7 @@ export class OnlineUI {
   element:HTMLElement;private card:HTMLElement;private flow:JoinFlow;private entryStage='';private menu=false;private feed:{text:string;until:number}[]=[];private copied='';private copiedUntil=0;private savedRound=-1;private names=new Map<number,HTMLElement>();
   constructor(private game:NetworkGame,root:HTMLElement,private profile:GameProfile,private records:BattleRecords,private actions:{gesture:()=>void;settings:()=>void}){
     this.element=document.createElement('section');this.element.id='online';this.element.innerHTML=`
-      <div id="net-mode-banner" role="status" hidden></div>
+      <div id="net-mode-banner" role="status" hidden><b id="net-format" hidden></b><span id="net-objective"></span></div>
       <div id="net-cargo-guide" hidden><div id="net-cargo-marker" class="net-yard-marker cargo"><i>↑</i><b>Ящик</b></div><div id="net-exit-depot" class="net-yard-marker"><i>↑</i><b>Депо</b></div><div id="net-exit-gate" class="net-yard-marker"><i>↑</i><b>Ворота</b></div></div>
       <div id="net-names"></div><div id="net-team"></div><div id="net-feed" aria-live="polite"></div><div id="net-connection" role="status" hidden></div>
       <div id="net-observe" hidden><b>Танк подбит</b><span id="net-observe-note">Вернёшься после завершения волны — с 50 брони</span><small id="net-progress"></small><button id="net-watch">Другой напарник →</button></div>
@@ -100,12 +100,15 @@ export class OnlineUI {
     const modeBanner=this.get('net-mode-banner');
     const bannerParent=overlayOpen?this.get('net-room'):document.getElementById('context-slot')!;
     if(modeBanner.parentElement!==bannerParent)bannerParent.prepend(modeBanner);
-    const intercept=!!s?.intercept;
+    const intercept=!!s?.intercept, teams=s?.intercept?.teams;
     const pending=room?.nextMode?(room.nextMode==='intercept'?'Перехват':'Отряд'):null;
     document.body.classList.toggle('intercept-mode',intercept);
     const instructions=pending?`Следующий бой · ${pending}`:s&&playing&&intercept?this.interceptStatus(s):'';
-    modeBanner.hidden=!instructions;
-    if(modeBanner.textContent!==instructions)modeBanner.textContent=instructions;
+    const scoreboard=playing&&intercept?(teams?this.teamScoreboard(teams):'Каждый за себя'):'';
+    const format=this.get('net-format'), objective=this.get('net-objective');
+    format.hidden=!scoreboard;modeBanner.hidden=!scoreboard&&!instructions;
+    if(format.textContent!==scoreboard)format.textContent=scoreboard;
+    if(objective.textContent!==instructions)objective.textContent=instructions;
     this.get('net-cargo-guide').hidden=!intercept||!playing||overlayOpen;
     this.get('net-room').hidden=!room;this.get('net-team').hidden=!room;
     const connection=this.get('net-connection');connection.textContent=g.connectionNotice;connection.hidden=!room||!playing||!g.connected||!g.connectionNotice;
@@ -117,8 +120,12 @@ export class OnlineUI {
 
     this.feed=this.feed.filter(e=>e.until>now).slice(-3);this.get('net-feed').textContent=this.feed.map(e=>e.text).join('\n');
     if(!s||!room){if(g.error&&this.flow.stage==='friends')this.get('net-heading').textContent='Комната закрыта';return;}
+    const color=(member:Member)=>{
+      const side=teams?.sides[member.id];
+      return side?INTERCEPT_SIDES[side].color:`#${SKINS[member.skin].color.toString(16).padStart(6,'0')}`;
+    };
     for(const [id,label] of this.names)if(!s.players.some(p=>p.id===id)){label.remove();this.names.delete(id);}
-    for(const p of s.players){let label=this.names.get(p.id);if(!label){label=document.createElement('span');label.className='net-name';label.textContent=p.name;this.names.set(p.id,label);this.get('net-names').append(label);}label.textContent=p.name;label.style.color=`#${SKINS[p.skin].color.toString(16).padStart(6,'0')}`;const t=g.view.allies?.find(t=>t.id===p.id)??p.tank,point=renderer.screen(t),free=renderer.layout.free;label.hidden=p.tank.hp<=0||!playing||point.x<free.left||point.x>free.right||point.y-58<free.top||point.y>free.bottom;label.style.left=`${point.x}px`;label.style.top=`${point.y-38}px`;}
+    for(const p of s.players){let label=this.names.get(p.id);if(!label){label=document.createElement('span');label.className='net-name';label.textContent=p.name;this.names.set(p.id,label);this.get('net-names').append(label);}label.textContent=p.name;label.style.color=color(p);const t=g.view.allies?.find(t=>t.id===p.id)??p.tank,point=renderer.screen(t),free=renderer.layout.free;label.hidden=p.tank.hp<=0||!playing||point.x<free.left||point.x>free.right||point.y-58<free.top||point.y>free.bottom;label.style.left=`${point.x}px`;label.style.top=`${point.y-38}px`;}
     const tags=s.players.filter(p=>p.tank.hp>0).sort((a,b)=>Number(b.id===g.id)-Number(a.id===g.id)).map(p=>{
       const label=this.names.get(p.id)!,point=renderer.screen(g.view.allies?.find(t=>t.id===p.id)??p.tank);
       label.hidden=false;return {...point,id:p.id,width:label.offsetWidth,height:label.offsetHeight};
@@ -145,8 +152,23 @@ export class OnlineUI {
     start.textContent=s.phase==='over'?(intercept?'Реванш':'Ещё бой'):intercept?'Начать «Перехват»':'Начать бой';
     this.get('net-back').hidden=!playing;
     start.disabled=(this.get('net-back') as HTMLButtonElement).disabled=g.recovering;
-    const team=this.get('net-team');const teamKey=`${intercept}:`+s.players.map(p=>`${p.id}:${p.skin}:${p.name}:${Math.ceil(p.tank.hp)}:${p.connected}:${s.intercept?.deliveries[p.id]??0}`).join('|');
-    if(team.dataset.key!==teamKey){team.dataset.key=teamKey;team.replaceChildren(...s.players.map(p=>{const line=document.createElement('div');line.className=p.id===g.id?'self':'';line.style.setProperty('--paint',`#${SKINS[p.skin].color.toString(16).padStart(6,'0')}`);const n=document.createElement('b');n.textContent=p.name;const hp=document.createElement('span');hp.textContent=!p.connected?'Нет связи':p.tank.hp<=0?'Подбит':`${Math.ceil(p.tank.hp)} ♥`;if(s.intercept)hp.textContent=`${hp.textContent} · ${s.intercept.deliveries[p.id]??0}/3`;line.append(n,hp);return line;}));}
+    const team=this.get('net-team');
+    const order=(member:Member)=>Number(teams?.sides[member.id]==='orange');
+    const members=teams?[...s.players].sort((a,b)=>order(a)-order(b)):s.players;
+    const teamKey=`${intercept}:`+members.map(p=>`${p.id}:${color(p)}:${p.name}:${Math.ceil(p.tank.hp)}:${p.connected}:${s.intercept?.deliveries[p.id]??0}`).join('|');
+    if(team.dataset.key!==teamKey){
+      team.dataset.key=teamKey;
+      team.replaceChildren(...members.map(p=>{
+        const line=document.createElement('div');
+        line.className=p.id===g.id?'self':'';
+        line.style.setProperty('--paint',color(p));
+        const name=document.createElement('b'), hp=document.createElement('span');
+        name.textContent=p.name;
+        hp.textContent=!p.connected?'Нет связи':p.tank.hp<=0?'Подбит':`${Math.ceil(p.tank.hp)} ♥`;
+        if(s.intercept&&!teams)hp.textContent+=` · ${s.intercept.deliveries[p.id]??0}/${INTERCEPT.deliveriesToWin}`;
+        line.append(name,hp);return line;
+      }));
+    }
     const roster=this.get('net-overlay').hidden?document.getElementById('squad-slot')!:this.get('net-roster');if(team.parentElement!==roster)roster.append(team);
     const dead=g.view.player.hp<=0&&s.phase==='playing';this.get('net-observe').hidden=!dead||this.menu||g.needsResume||g.recovering;this.get('net-watch').hidden=s.players.filter(p=>p.tank.hp>0).length<2;
     const waiting=s.intercept?.waiting.includes(g.id);
@@ -160,7 +182,7 @@ export class OnlineUI {
     moduleList(this.get('net-modules'),s.players.find(p=>p.id===g.id)?.tank.modules??[]);
     const results=this.get('net-results');
     const resultKey=s.phase==='over'?JSON.stringify([
-      room.code,room.round,s.intercept?.winner,s.intercept?.deliveries,s.score,s.wave,
+      room.code,room.round,s.intercept?.winner,s.intercept?.deliveries,teams,s.score,s.wave,
       s.players.map(p=>[p.id,p.name,p.kills,Math.round(p.damage),p.bestStreak]),this.records.storage.record,
     ]):'';
     if(s.phase==='over'&&results.dataset.key!==resultKey){
@@ -168,12 +190,18 @@ export class OnlineUI {
       if(s.intercept){
         const winner=s.players.find(player=>player.id===s.intercept?.winner);
         const title=document.createElement('h3');
-        title.textContent=winner?`Победитель · ${winner.name}`:'Перехват завершён';
+        if(teams?.winner)title.textContent=`Победа · ${INTERCEPT_SIDES[teams.winner].name}`;
+        else title.textContent=winner?`Победитель · ${winner.name}`:'Перехват завершён';
         results.append(title);
+        if(teams){
+          const tally=document.createElement('p');tally.textContent=this.teamTally(teams);results.append(tally);
+        }
         const match=s.intercept;
         const deliveries=(id:number)=>match.deliveries[id]??0;
         for(const player of [...s.players].sort((a,b)=>deliveries(b.id)-deliveries(a.id))){
-          const line=document.createElement('p');line.textContent=`${player.name} · ${deliveries(player.id)} из ${INTERCEPT.deliveriesToWin} доставок`;
+          const line=document.createElement('p');
+          line.textContent=teams?`${player.name} · доставок ${deliveries(player.id)}`:`${player.name} · ${deliveries(player.id)} из ${INTERCEPT.deliveriesToWin} доставок`;
+          if(teams)line.style.color=color(player);
           results.append(line);
         }
       } else {
@@ -186,13 +214,25 @@ export class OnlineUI {
     }
     results.hidden=s.phase!=='over';
   }
+  private teamTally(teams:InterceptTeams) {
+    return `${INTERCEPT_SIDES.blue.name} ${teams.scores.blue}:${teams.scores.orange} ${INTERCEPT_SIDES.orange.name}`;
+  }
+  private teamScoreboard(teams:InterceptTeams) {
+    const side=teams.sides[this.game.id];
+    const role=side?` · Твоя сторона — ${INTERCEPT_SIDES[side].name}`:'';
+    return `2×2${role}
+${this.teamTally(teams)}`;
+  }
   private interceptStatus(state:BattleState) {
     const match=state.intercept!;
     const cargo=match.cargo;
     if(state.elapsed<cargo.landsAt)return 'Самолёт сбрасывает ящик';
     if(cargo.carrier===this.game.id)return 'Ящик у тебя · вези к любому выходу';
     const carrier=state.players.find(p=>p.id===cargo.carrier);
-    if(carrier)return `Ящик у игрока ${carrier.name}`;
+    if(carrier){
+      const team=match.teams?.sides[this.game.id];
+      return team&&team===match.teams?.sides[carrier.id]?`Ящик у союзника · ${carrier.name}`:`Ящик у игрока ${carrier.name}`;
+    }
     return 'Ящик на земле · забери его';
   }
   private yardMarkers(state:BattleState,renderer:GameRenderer) {

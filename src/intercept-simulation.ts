@@ -1,6 +1,6 @@
 import { CoopSimulation, type Member } from './coop';
 import { CONFIG as C } from './config';
-import { INTERCEPT, cargoYardCover, type InterceptState } from './intercept';
+import { INTERCEPT, cargoYardCover, type InterceptSide, type InterceptState, type InterceptTeams } from './intercept';
 import { emptyInput, type Enemy, type Input, type Point, type Tank } from './simulation';
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -17,13 +17,23 @@ export class InterceptSimulation extends CoopSimulation {
   private newMatch(): InterceptState {
     return {
       cargo: { ...INTERCEPT.drops[0], landsAt: INTERCEPT.dropTime, carrier: null },
-      dropIndex: 0, nextSalvoAt: INTERCEPT.firstSalvo.min, deliveries: {},
+      dropIndex: 0, nextSalvoAt: INTERCEPT.firstSalvo.min, deliveries: {}, teams: null,
       respawnAt: {}, waiting: [], overtime: false, winner: null,
     };
   }
 
-  override start() {
+  override start(_intro = false, lineup = [...this.members.values()].filter(member => member.present && member.connected).map(member => member.id)) {
     this.intercept = this.newMatch();
+    if (lineup.length === 4 && this.random() < .5) {
+      const available = [...lineup];
+      const sides: InterceptTeams['sides'] = {};
+      for (let i = 0; i < 2; i++) {
+        const [id] = available.splice(Math.floor(this.random() * available.length), 1);
+        sides[id] = 'blue';
+      }
+      for (const id of available) sides[id] = 'orange';
+      this.intercept.teams = {sides, scores: {blue: 0, orange: 0}, winner: null};
+    }
     super.start(false);
     this.intercept.nextSalvoAt = this.randomDelay(INTERCEPT.firstSalvo);
     this.scheduleDrop(0);
@@ -54,12 +64,31 @@ export class InterceptSimulation extends CoopSimulation {
   }
 
   override addMember(id: number, name: string, skin: number) {
+    if (this.phase === 'playing') this.assignSide(id);
     const member = super.addMember(id, name, skin);
     if (this.phase === 'playing') {
       member.tank.hp = 0;
       if (!this.intercept.waiting.includes(id)) this.intercept.waiting.push(id);
     }
     return member;
+  }
+
+  private sideSizes(exclude?: number) {
+    const sizes = {blue: 0, orange: 0};
+    for (const member of this.members.values()) {
+      const side = this.intercept.teams?.sides[member.id];
+      if (side && member.present && member.id !== exclude) sizes[side]++;
+    }
+    return sizes;
+  }
+
+  private assignSide(id: number) {
+    const teams = this.intercept.teams;
+    if (!teams) return;
+    const sizes = this.sideSizes(id);
+    const previous = teams.sides[id];
+    if (previous && sizes[previous] < 2) return;
+    teams.sides[id] = sizes.blue <= sizes.orange ? 'blue' : 'orange';
   }
 
   override damageTank(tank: Tank, amount: number, source?: number, weapon?: string) {
@@ -119,8 +148,9 @@ export class InterceptSimulation extends CoopSimulation {
     this.emit('supply', site, 'Ящик в воздухе');
   }
 
-  private end(winner: number) {
-    this.intercept.winner = winner;
+  private end(winner: number | InterceptSide) {
+    if (typeof winner === 'number') this.intercept.winner = winner;
+    else if (this.intercept.teams) this.intercept.teams.winner = winner;
     this.phase = 'over';
     this.bullets = [];
     this.hazards = [];
@@ -146,20 +176,34 @@ export class InterceptSimulation extends CoopSimulation {
     this.intercept.nextSalvoAt = this.elapsed + INTERCEPT.warningTime + this.randomDelay(INTERCEPT.salvoInterval);
   }
 
+  private matchWinner(present: Member[]): number | InterceptSide | undefined {
+    const match = this.intercept, teams = match.teams;
+    if (teams) {
+      const {blue,orange} = this.sideSizes();
+      if (!!blue !== !!orange) return blue ? 'blue' : 'orange';
+    }
+    if (this.elapsed < INTERCEPT.duration || match.overtime) return undefined;
+    if (teams) {
+      if (teams.scores.blue !== teams.scores.orange) return teams.scores.blue > teams.scores.orange ? 'blue' : 'orange';
+    } else {
+      const standing = (id: number) => match.deliveries[id] ?? 0;
+      const ranked = present.filter(member => !match.waiting.includes(member.id)).sort((a,b) => standing(b.id) - standing(a.id));
+      if (ranked[0] && (!ranked[1] || standing(ranked[0].id) > standing(ranked[1].id))) return ranked[0].id;
+    }
+    match.overtime = true;
+    return undefined;
+  }
+
   override updateAll(dt: number, inputs: Map<number, Input>) {
     if (this.phase !== 'playing') return;
     this.tick++;
     this.elapsed += dt;
     const match = this.intercept;
     const present = [...this.members.values()].filter(member => member.present);
-    const standing = (id: number) => match.deliveries[id] ?? 0;
-    if (this.elapsed >= INTERCEPT.duration && !match.overtime) {
-      const ranked = present.filter(member => !match.waiting.includes(member.id)).sort((a,b) => standing(b.id) - standing(a.id));
-      if (ranked[0] && (!ranked[1] || standing(ranked[0].id) > standing(ranked[1].id))) {
-        this.end(ranked[0].id);
-        return;
-      }
-      match.overtime = true;
+    const winner = this.matchWinner(present);
+    if (winner !== undefined) {
+      this.end(winner);
+      return;
     }
 
     match.waiting = match.waiting.filter(id => this.members.get(id)?.present);
@@ -199,8 +243,10 @@ export class InterceptSimulation extends CoopSimulation {
         return;
       }
       if (INTERCEPT.exits.some(exit => distance(cargo, exit) <= INTERCEPT.gateRadius)) {
-        const deliveries = match.deliveries[carrier.id] = standing(carrier.id) + 1;
-        if (match.overtime || deliveries >= INTERCEPT.deliveriesToWin) this.end(carrier.id);
+        const personal = match.deliveries[carrier.id] = (match.deliveries[carrier.id] ?? 0) + 1;
+        const teams = match.teams, side = teams?.sides[carrier.id];
+        const deliveries = teams && side ? ++teams.scores[side] : personal;
+        if (match.overtime || deliveries >= INTERCEPT.deliveriesToWin) this.end(side ?? carrier.id);
         else {
           this.admitWaiting();
           const site = match.dropIndex;

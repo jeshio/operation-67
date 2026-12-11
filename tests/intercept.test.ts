@@ -7,12 +7,13 @@ import { validCheckpoint, validSnapshot } from '../src/net/validation';
 import { multiplayer } from './helpers/multiplayer';
 
 const dt=1/60;
-function match() {
-  const sim=new InterceptSimulation(67);
-  const a=sim.addMember(-1,'А',0), b=sim.addMember(-2,'Б',1);
+function match(count=2,seed=67) {
+  const sim=new InterceptSimulation(seed);
+  const players=Array.from({length:count},(_,i)=>sim.addMember(-i-1,`Игрок ${i+1}`,i));
+  const [a,b]=players;
   sim.start();
   const step=(seconds=dt)=>{for(let i=0;i<Math.round(seconds/dt);i++)sim.updateAll(dt,new Map());};
-  return {sim,a,b,step};
+  return {sim,a,b,players,step};
 }
 test('crate lands, projectile contact drops a rival cargo, and players respawn after five seconds',()=>{
   const {sim,a,b,step}=match();
@@ -234,6 +235,93 @@ test('checkpoint restores cargo, delivery counts, respawns and the active salvo 
   assert.deepEqual(resumed.sim.enemies,sim.enemies);
   assert.equal(resumed.sim.intercept!.cargo.carrier,-1);
   assert(resumed.sim.intercept!.respawnAt[-2]>resumed.sim.elapsed);
+});
+
+test('a match has either individual standings or two pairs drawn from four players',()=>{
+  for(const [count,seed] of [[2,7],[3,7],[4,1]]){
+    const {sim,players}=match(count,seed);
+    assert.equal(sim.intercept.teams,null);
+    assert(players.every(player=>player.tank.hp===100&&player.tank.maxHp===100));
+  }
+  const {sim,players}=match(4,7);
+  const teams=sim.intercept.teams!;
+  assert.equal(players.filter(p=>teams.sides[p.id]==='blue').length,2);
+  assert.equal(players.filter(p=>teams.sides[p.id]==='orange').length,2);
+});
+
+test('partners share deliveries and their shells pass through allies',()=>{
+  const {sim,step,players}=match(4,7);
+  const teams=sim.intercept.teams!;
+  const [first,second]=players.filter(p=>teams.sides[p.id]==='blue');
+  const [rival]=players.filter(p=>teams.sides[p.id]==='orange');
+  step(INTERCEPT.dropTime+.05);
+  sim.intercept.nextSalvoAt=1000;
+  Object.assign(sim.enemies[0],{x:0,z:13,cooldown:1000});
+  Object.assign(first.tank,{x:2.2,z:-8});
+  Object.assign(second.tank,{x:2.2,z:-3});
+  Object.assign(rival.tank,{x:2.2,z:0});
+  sim.shoot(first.tank,'roma',25,false,'roma',0);
+  step(.4);
+  assert.equal(second.tank.hp,100);
+  assert.equal(rival.tank.hp,75);
+  Object.assign(rival.tank,INTERCEPT.spawns[2]);
+  for(const [i,carrier] of [first,second,first].entries()){
+    const cargo=sim.intercept.cargo;
+    Object.assign(carrier.tank,{x:cargo.x,z:cargo.z});
+    step(INTERCEPT.dropTime+.05);
+    assert.equal(sim.intercept.cargo.carrier,carrier.id);
+    Object.assign(carrier.tank,INTERCEPT.exits[0]);step();
+    assert.equal(teams.scores.blue,i+1);
+  }
+  assert.equal(sim.intercept.deliveries[first.id],2);
+  assert.equal(sim.intercept.deliveries[second.id],1);
+  assert.equal(sim.phase,'over');
+  assert.equal(teams.winner,'blue');
+});
+
+test('a late driver fills a vacant team seat and the tie is decided by one team delivery',()=>{
+  const {sim,step,players}=match(4,7);
+  const teams=sim.intercept.teams!;
+  const leaving=players.find(p=>teams.sides[p.id]==='blue')!;
+  leaving.present=false;leaving.connected=false;
+  const late=sim.addMember(-5,'Гость',0);
+  assert.equal(teams.sides[late.id],'blue');
+  assert(sim.intercept.waiting.includes(late.id));
+  const rider=players.find(p=>teams.sides[p.id]==='orange')!;
+  Object.assign(rider.tank,INTERCEPT.drops[0]);
+  step(INTERCEPT.dropTime+.05);
+  Object.assign(rider.tank,INTERCEPT.exits[0]);step();
+  assert(late.tank.hp>0);
+  teams.scores.blue=teams.scores.orange=1;
+  sim.elapsed=INTERCEPT.duration-dt;
+  const {x,z}=sim.intercept.cargo;
+  Object.assign(late.tank,{x,z});step();
+  assert(sim.intercept.overtime);
+  assert.equal(sim.intercept.cargo.carrier,late.id);
+  Object.assign(late.tank,INTERCEPT.exits[1]);step();
+  assert.equal(teams.winner,'blue');
+  assert.equal(sim.phase,'over');
+});
+
+test('a new host keeps the drawn teams and their score',()=>{
+  const players=[-1,-2,-3,-4].map(id=>({id,name:'Танк',skin:0,connected:true,foreground:true,present:true}));
+  const assignment={matchId:'Yard',round:2,hostEpoch:1,host:-1,nonce:'one',checkpoint:null,players,battleMode:'intercept' as const};
+  const host=new HostSimulation();
+  host.load({...assignment,players:players.map(p=>({...p,foreground:p.id!==-4}))});
+  assert.equal(host.sim.intercept!.teams,null,'2×2 requires four active players');
+  host.load(assignment);
+  const teams=host.sim.intercept!.teams!;
+  assert(teams);
+  teams.scores.orange=2;
+  const cp=host.checkpoint();
+  assert(validCheckpoint(cp,assignment));
+  const resumed=new HostSimulation();
+  resumed.load({...assignment,checkpoint:cp,host:-2,hostEpoch:2,nonce:'two'});
+  assert.deepEqual(resumed.sim.intercept!.teams,teams);
+  const snapshot=resumed.snapshot();
+  assert(validSnapshot(snapshot,resumed.context));
+  (snapshot.state.intercept!.teams!.sides as Record<number,unknown>)[-1]='bad';
+  assert(!validSnapshot(snapshot,resumed.context));
 });
 
 test('room owner can queue Intercept at a wave boundary and return the room to coop',async()=>{

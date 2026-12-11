@@ -6,7 +6,7 @@ import { hitFeedback } from './feedback';
 import { GameProfile, NAME_ERROR } from './profile';
 import { CONFIG as C, BALANCE as B, ENEMY_META } from './config';
 import { CALLOUTS } from './announcer';
-import { INTERCEPT } from './intercept';
+import { INTERCEPT, interceptScore } from './intercept';
 import { groupThreats, inside, edgePoint } from './view';
 import type { GameRenderer } from './render';
 import { bossCaption, planWave } from './waves';
@@ -215,7 +215,7 @@ export class GameUI {
     const intercept=sim.intercept;
     this.text('score-label',intercept?'ДОСТАВКИ':'ОЧКИ');
     this.text('wave',String(sim.wave || 1).padStart(2, '0'));
-    this.text('score',intercept?`${intercept.deliveries[sim.localId]??0}/${INTERCEPT.deliveriesToWin}`:number(sim.score));
+    this.text('score',intercept?`${interceptScore(intercept,sim.localId)}/${INTERCEPT.deliveriesToWin}`:number(sim.score));
     this.text('time',intercept?.overtime?'ОВЕРТАЙМ':formatTime(intercept?Math.max(0,Math.ceil(INTERCEPT.duration-sim.elapsed)):sim.elapsed));
     this.text('hp', String(Math.ceil(sim.player.hp))); this.text('max-hp',String(sim.player.maxHp)); moduleList(this.el['solo-modules'],sim.player.modules??[]); this.el['health-fill'].style.width = `${100*sim.player.hp/sim.player.maxHp}%`; this.el['health-fill'].classList.toggle('low', sim.player.hp/sim.player.maxHp < .35);
     this.text('solo-supply',`Экстренный ремонт с воздуха: ${sim.elapsed>=sim.emergencyReadyAt?'готов':`через ${Math.ceil(sim.emergencyReadyAt-sim.elapsed)} с`}`);

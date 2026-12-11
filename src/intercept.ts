@@ -20,15 +20,34 @@ export const INTERCEPT = {
   spawns: [{ x: -14, z: -17 }, { x: 14, z: 17 }, { x: 14, z: -17 }, { x: -14, z: 17 }],
 } as const;
 
+export type InterceptSide = 'blue' | 'orange';
+export interface InterceptTeams {
+  sides: Partial<Record<number, InterceptSide>>;
+  scores: Record<InterceptSide, number>;
+  winner: InterceptSide | null;
+}
+
 export interface InterceptState {
   cargo: Point & { landsAt: number; carrier: number | null };
   dropIndex: number;
   nextSalvoAt: number;
   deliveries: Record<number, number>;
+  teams: InterceptTeams | null;
   respawnAt: Record<number, number>;
   waiting: number[];
   overtime: boolean;
   winner: number | null;
+}
+
+export const INTERCEPT_SIDES = {
+  blue: { name: 'Синие', color: '#a9dbff' },
+  orange: { name: 'Оранжевые', color: '#ffbf83' },
+} as const;
+
+export function interceptScore(match: InterceptState, playerId: number) {
+  const teams = match.teams;
+  const side = teams?.sides[playerId];
+  return teams && side ? teams.scores[side] : (match.deliveries[playerId] ?? 0);
 }
 
 export function cargoYardCover(): Obstacle[] {
