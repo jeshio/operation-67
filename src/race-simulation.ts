@@ -2,7 +2,7 @@ import type { Member } from './coop';
 import { CONFIG as C, type EnemyKind } from './config';
 import { PvpSimulation } from './pvp-simulation';
 import { raceCover } from './race-map';
-import { bearing, bodyPoint, isRaceBossKind, makeRaceBossCombat, raceBossMuzzle, RACE_BOSSES,
+import { bearing, bodyPoint, isRaceBossKind, makeRaceBossCombat, raceBossMuzzle, RACE_BOSSES, SHIELD_BURST,
   titanRocketMuzzle, TITAN_CHARGE, turnDistance, wreckerMortarMuzzle, type RaceBossCombat, type RaceBossKind } from './race-boss';
 import { boxesOverlap, raceBossHull } from './tank-shape';
 import { RACE, RACE_TEAMS, gateOpen, raceBossPoint, raceCartObstacle, raceCartObstacleId,
@@ -209,8 +209,12 @@ export class RaceSimulation extends PvpSimulation {
       gun.angle+=Math.sign(turn)*Math.min(Math.abs(turn),dt*6);
       if(!target||Math.abs(turnDistance(gun.angle,aim))>.11||this.elapsed<gun.readyAt)return;
       const tip=raceBossMuzzle(kind,boss,index,gun.angle,1);
-      if(this.shoot(boss,'enemy',stats.damage+extra*1.6,false,kind,gun.angle,undefined,tip))gun.recoil=1;
-      gun.readyAt=this.elapsed+stats.cooldown+(index===0?0:.32)-extra*.13-(boss.enraged?.18:0);
+      if(this.shoot(boss,'enemy',stats.damage+extra*1.6,false,kind,gun.angle,undefined,tip)){
+        gun.recoil=1;
+        if(kind==='railShield')boss.burst=(boss.burst||SHIELD_BURST.shots)-1;
+      }
+      const reload=stats.cooldown+(index===0?0:.32)-extra*.13-(boss.enraged?.18:0);
+      gun.readyAt=this.elapsed+(kind==='railShield'&&boss.burst>0?SHIELD_BURST.interval:reload);
     });
     boss.angle=combat.guns[0].angle;
   }
@@ -341,19 +345,17 @@ export class RaceSimulation extends PvpSimulation {
   override killEnemy(enemy: Enemy, owner: 'roma'|'lev' = 'roma', source?: number) {
     if (this.phase !== 'playing' || !this.enemies.includes(enemy)) return;
     const stop = this.race.stops.find(item => item.bossId === enemy.id);
+    const killer = source === undefined ? undefined : this.members.get(source);
     if (stop) {
       stop.bossId = null;
       stop.clamp = null;
       stop.openAt = this.elapsed;
       this.hazards = this.hazards.filter(hazard => hazard.source !== enemy.id || hazard.artillery);
-    } else {
-      const killer=source===undefined?undefined:this.members.get(source);
-      if(killer){
-        killer.kills++;
-        if(killer.tank.hp>0 && killer.kills%3===0){
-          const amount=Math.max(0,Math.min(12,killer.tank.maxHp-killer.tank.hp));
-          if(amount){killer.tank.hp+=amount;this.emit('heal',killer.tank,undefined,'roma',{target:killer.id,amount});}
-        }
+    } else if (killer) {
+      killer.kills++;
+      if(killer.tank.hp>0 && killer.kills%3===0){
+        const amount=Math.max(0,Math.min(12,killer.tank.maxHp-killer.tank.hp));
+        if(amount){killer.tank.hp+=amount;this.emit('heal',killer.tank,undefined,'roma',{target:killer.id,amount});}
       }
     }
     this.enemies = this.enemies.filter(candidate => candidate !== enemy);

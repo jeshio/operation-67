@@ -19,7 +19,7 @@ export const CONFIG = {
     drill: { hp: 2400, damage: 22, speed: 1.8, cooldown: 4.5, range: 24, radius: 1.25 },
     hail: { hp: 2600, damage: 18, speed: 1.2, cooldown: 4.8, range: 30, radius: 1.25 },
     factory: { hp: 3000, damage: 12, speed: 1.1, cooldown: 4.5, range: 30, radius: 1.25 },
-    railShield: { hp: 840, damage: 17, speed: 3.2, cooldown: 1.75, range: 31, radius: 1.48 },
+    railShield: { hp: 840, damage: 11, speed: 3.2, cooldown: 1.55, range: 31, radius: 1.48 },
     railWrecker: { hp: 1050, damage: 18, speed: 3.5, cooldown: 1.6, range: 34, radius: 1.55 },
     railSwitcher: { hp: 1280, damage: 16, speed: 3.7, cooldown: 1.55, range: 37, radius: 1.65 },
     railTitan: { hp: 1720, damage: 19, speed: 2.5, cooldown: 2.05, range: 43, radius: 2.68 },

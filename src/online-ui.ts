@@ -23,7 +23,7 @@ export class OnlineUI {
   private entryPage:keyof typeof entryTitles='friends';
   constructor(private game:NetworkGame,root:HTMLElement,private profile:GameProfile,private records:BattleRecords,private actions:{gesture:()=>void;settings:()=>void}){
     this.element=document.createElement('section');this.element.id='online';this.element.innerHTML=`
-      <div id="net-mode-banner" role="status" hidden><b id="net-format" hidden></b><span id="net-objective"></span></div>
+      <div id="net-mode-banner" role="status" hidden><b id="net-format" hidden></b><div id="net-race-positions" role="group" aria-label="Прогресс гонки" hidden></div><span id="net-objective"></span></div>
       <div id="net-cargo-guide" hidden><div id="net-cargo-marker" class="net-yard-marker cargo"><i>↑</i><b>Ящик</b></div><div id="net-exit-depot" class="net-yard-marker"><i>↑</i><b>Депо</b></div><div id="net-exit-gate" class="net-yard-marker"><i>↑</i><b>Ворота</b></div></div>
       <div id="net-names"></div><div id="net-team"></div><div id="net-feed" aria-live="polite"></div><div id="net-connection" role="status" hidden></div>
       <div id="net-observe" hidden><b>Танк подбит</b><span id="net-observe-note">Вернёшься после завершения волны — с 50 брони</span><small id="net-progress"></small><button id="net-watch">Другой напарник →</button></div>
@@ -156,10 +156,31 @@ export class OnlineUI {
     document.body.classList.toggle('race-mode',!!race);
     document.body.classList.toggle('pvp-mode',pvp);
     const instructions=pending?`Следующий бой · ${pending}`:s&&playing&&intercept?this.interceptStatus(s):'';
+    const compactRace=!!race&&!!playing&&!overlayOpen&&document.body.classList.contains('touch-mode');
+    const raceSlots=race?.carts.flatMap((cart,slot)=>cart.active?[slot]:[])??[];
     const scoreboard=playing&&intercept?(teams?this.teamScoreboard(teams):'Каждый за себя')
-      :playing&&race?this.raceScoreboard(race):'';
+      :playing&&race&&!compactRace?this.raceScoreboard(race,raceSlots):'';
     const format=this.get('net-format'), objective=this.get('net-objective');
-    format.hidden=!scoreboard;modeBanner.hidden=!scoreboard&&!instructions;
+    const positions=this.get('net-race-positions');
+    positions.hidden=!compactRace||raceSlots.length<2;
+    modeBanner.classList.toggle('race-positions',!positions.hidden);
+    if(race&&!positions.hidden){
+      const localLane=race.lanes[g.id];
+      const progress=raceSlots.map(slot=>raceProgress(race.carts[slot].x));
+      const key=`${race.teams}:${localLane}:${raceSlots.join(',')}:${progress.join(',')}`;
+      if(positions.dataset.key!==key){
+        positions.dataset.key=key;
+        positions.replaceChildren(...raceSlots.map((slot,i)=>{
+          const item=document.createElement('span'), name=raceLaneName(race,slot);
+          item.classList.toggle('self',slot===localLane);
+          item.style.setProperty('--paint',RACE_COLORS[slot]);
+          item.title=`${name} · ${progress[i]}%`;
+          item.textContent=`${race.teams?name:`К${slot+1}`} ${progress[i]}%`;
+          return item;
+        }));
+      }
+    }
+    format.hidden=!scoreboard;modeBanner.hidden=!scoreboard&&!instructions&&positions.hidden;
     if(format.textContent!==scoreboard)format.textContent=scoreboard;
     if(objective.textContent!==instructions)objective.textContent=instructions;
     this.get('net-cargo-guide').hidden=!intercept||!playing||overlayOpen;
@@ -299,10 +320,9 @@ export class OnlineUI {
     }
     results.hidden=s.phase!=='over';
   }
-  private raceScoreboard(race:RaceState) {
-    const slots=[...new Set(this.game.state?.players.map(player=>race.lanes[player.id]).filter((slot):slot is number=>slot!==undefined))];
+  private raceScoreboard(race:RaceState,slots:number[]) {
     const format=race.teams?'2 на 2':slots.length===1?'Одиночная гонка':'Каждый за себя';
-    const progress=slots.sort((a,b)=>a-b).map(slot=>`${raceLaneName(race,slot)} ${raceProgress(race.carts[slot].x)}%`).join(' · ');
+    const progress=slots.map(slot=>`${raceLaneName(race,slot)} ${raceProgress(race.carts[slot].x)}%`).join(' · ');
     return `${format}${progress?`\n${progress}`:''}`;
   }
   private teamTally(teams:InterceptTeams) {

@@ -10,7 +10,7 @@ import { validInput } from '../src/protocol';
 import { emptyInput } from '../src/simulation';
 import { ClientPrediction } from '../src/net/prediction';
 import { raceSnapshotCover } from '../src/race-map';
-import { bodyPoint, RACE_BOSSES } from '../src/race-boss';
+import { bodyPoint, RACE_BOSSES, SHIELD_BURST } from '../src/race-boss';
 import { boxesOverlap, raceBossHull } from '../src/tank-shape';
 
 const dt = 1 / 60;
@@ -177,6 +177,95 @@ test('reinforcements arrive in groups repeatedly even when a cart is parked', ()
   assert.equal(cart.x,parked);
 });
 
+test('race charge comes from AI hits, including fatal hits, with no kill bonus',()=>{
+  const {sim,players:[driver,rival]}=fixture();
+  sim.obstacles=[];
+  Object.assign(driver.tank,{x:-190,z:0});
+  Object.assign(rival.tank,{x:-190,z:5});
+  const fire=()=>{
+    assert.equal(sim.shoot(driver.tank,'roma',25,false,'roma',Math.PI/2),1);
+    sim.updateBullets(.35);
+  };
+  for(let i=0;i<5;i++){
+    sim.enemies.push(sim.createEnemy('light',{x:-184,z:0}));
+    fire();
+  }
+  assert.equal(driver.charge,5*C.power.hit);
+  driver.charge=C.power.max-2;
+  sim.enemies.push(sim.createEnemy('shooter',{x:-184,z:0}));
+  fire();
+  assert.equal(driver.charge,C.power.max-1);
+  fire();
+  assert.equal(driver.charge,C.power.max);
+  assert.equal(rival.charge,0);
+  const ready=sim.drainEvents().filter(e=>e.type==='ready');
+  assert.equal(ready.length,1);
+  assert.equal(ready[0].actorId,driver.id);
+
+  driver.charge=0;
+  rival.shield=0;
+  Object.assign(rival.tank,{x:-184,z:0});
+  fire();
+  assert.equal(rival.tank.hp,75);
+  assert.equal(driver.charge,0);
+
+  const boss=sim.createEnemy('railShield',{x:-119,z:0});
+  sim.race.stops[0].bossId=boss.id;
+  sim.enemies.push(boss);
+  sim.killEnemy(boss,'roma',driver.id);
+  assert.equal(driver.charge,0);
+  assert.equal(rival.charge,0);
+});
+
+test('a race host accepts SIX SEVEN once, preserves its timer on migration and protects only the activating driver',()=>{
+  const players=[-1,-2].map(id=>({id,name:'Танк',skin:0,connected:true,foreground:true,present:true}));
+  const assignment={matchId:'race-power',round:1,hostEpoch:1,host:-1,nonce:'one',checkpoint:null,players,battleMode:'race' as const};
+  const host=new HostSimulation();host.load(assignment);
+  const sim=host.sim, driver=sim.members.get(-1)!, rival=sim.members.get(-2)!;
+  driver.shield=rival.shield=0;
+  driver.charge=C.power.max-1;
+  const {x,z}=driver.tank;
+  const frame=(seq:number,fire=false)=>({...host.context,playerId:driver.id,seq,controlEpoch:driver.tank.controlEpoch??0,
+    input:{...emptyInput(),aim:{x:x-10,z},power:true,fire,shotId:'race-power-shot'}});
+  const send=(seq:number,now:number,fire=false)=>host.accept({...host.context,kind:'input',frames:[frame(seq,fire)]},driver.id,now);
+  assert(send(0,0));host.step(0);
+  assert.equal(driver.powerTime,0);
+  assert.equal(driver.charge,C.power.max-1);
+
+  driver.charge=C.power.max;
+  const prediction=new ClientPrediction();
+  prediction.reconcile(sim.state(),driver.id,0,10);
+  prediction.step(frame(1,true),10);
+  assert.equal(prediction.bullets(10).filter(b=>b.power).length,2);
+  assert(send(1,10,true));host.step(10);
+  assert.equal(driver.charge,0);
+  assert.equal(driver.powerTime,C.power.duration);
+  assert.equal(sim.bullets.filter(b=>b.source===driver.id&&b.power).length,2);
+  assert.equal(host.snapshot().events.filter(e=>e.type==='power'&&e.actorId===driver.id).length,1);
+  assert(send(1,20,true));host.step(20);
+  assert(driver.powerTime<C.power.duration);
+  assert(!host.snapshot().events.some(e=>e.type==='power'));
+
+  sim.damageTank(driver.tank,50,rival.id,'roma');
+  sim.damageTank(rival.tank,25,driver.id,'roma');
+  assert.equal(driver.tank.hp,100);
+  assert.equal(rival.tank.hp,75);
+  const target=sim.createEnemy('light',{x:x-5,z});
+  sim.enemies.push(target);
+  sim.killEnemy(target,'roma',driver.id);
+  assert.equal(driver.charge,0,'kills during the boost do not refill it');
+
+  const checkpoint=host.checkpoint(), resumed=new HostSimulation();
+  assert(validCheckpoint(checkpoint,assignment));
+  resumed.load({...assignment,checkpoint,host:-2,hostEpoch:2,nonce:'two'});
+  const restored=resumed.sim.members.get(driver.id)!;
+  assert.equal(restored.powerTime,driver.powerTime);
+  for(let tick=0;tick<421;tick++)resumed.step(30+tick*1000*dt);
+  assert.equal(restored.powerTime,0);
+  resumed.sim.damageTank(restored.tank,25,rival.id,'roma');
+  assert.equal(restored.tank.hp,75);
+});
+
 test('bosses gain health and stronger salvos as more drivers reach their checkpoint', () => {
   const {sim,step,ready}=fixture(4);
   const end=RACE.stops.at(-1)!;
@@ -193,6 +282,27 @@ test('bosses gain health and stronger salvos as more drivers reach their checkpo
   assert.equal(stop.difficulty,4);
   assert(boss.maxHp>end.hp*2.7);
   assert(sim.hazards.filter(hazard=>hazard.source===boss.id).length>soloSalvo);
+});
+
+test('the first checkpoint boss fires recurring bursts with a reload between them',()=>{
+  const {sim,players:[driver],step,ready}=fixture(1);
+  ready(0,RACE.stops[0].x-1);
+  const anchor=raceBossPoint(0);
+  Object.assign(driver.tank,{x:anchor.x-13,z:0,hp:2000,maxHp:2000});
+  step();
+  const boss=sim.enemies.find(enemy=>enemy.kind==='railShield')!;
+  boss.raceBoss!.moveAt=100;
+  const shots:number[]=[];
+  for(let i=0;i<60*7;i++){
+    step();
+    for(const event of sim.drainEvents())if(event.type==='shot'&&event.source===boss.id)shots.push(sim.elapsed);
+  }
+  assert(shots.length>=2*SHIELD_BURST.shots+1);
+  for(let i=1;i<shots.length;i++){
+    const expected=i%SHIELD_BURST.shots===0?C.enemy.railShield.cooldown:SHIELD_BURST.interval;
+    const gap=shots[i]-shots[i-1];
+    assert(gap>=expected-1e-8&&gap<=expected+dt+1e-8,`shot ${i+1} after ${gap} seconds`);
+  }
 });
 
 test('all four checkpoint bosses alternate driving and resting while their weapons keep firing',()=>{

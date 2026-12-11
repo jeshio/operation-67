@@ -184,9 +184,17 @@ export class Simulation {
     this.emit('line', this.lev, 'Соберите ремонт и выберите модули.');
   }
   scale() { return Math.min(2, 1 + Math.max(0, this.wave - 3) * 0.05); }
-  addCharge(amount: number) { if (this.powerTime > 0) return; const old = this.charge; this.charge = Math.min(C.power.max, this.charge + amount); if (old < C.power.max && this.charge === C.power.max) this.emit('ready', this.lev, C.lines.ready); }
+  addCharge(amount: number) {
+    if (this.powerTime > 0) return;
+    const old = this.charge;
+    this.charge = Math.min(C.power.max, this.charge + amount);
+    if (old < C.power.max && this.charge === C.power.max) {
+      if (this.race) this.emit('ready', this.player);
+      else this.emit('ready', this.lev, C.lines.ready);
+    }
+  }
   activatePower() {
-    if (this.phase !== 'playing' || this.charge < C.power.max || this.powerTime > 0) return false;
+    if (this.phase !== 'playing' || this.player.hp <= 0 || (this.pvp && !this.race) || this.charge < C.power.max || this.powerTime > 0) return false;
     this.charge = 0; this.powerTime = C.power.duration; this.powerKills = 0; this.player.cooldown = 0; this.emit('power', this.player, C.lines.power, undefined, { callout: 'power' }); return true;
   }
   activateDash(input: Input) {
@@ -610,7 +618,7 @@ export class Simulation {
   }
   updateControlled(dt: number,input: Input) {
     for (const key of ['powerTime', 'healTimer', 'dashTime', 'dashCooldown', 'rapidTime'] as const) this[key] = Math.max(0, this[key] - dt);
-    if (input.power && !this.pvp) this.activatePower(); if (input.dash) this.activateDash(input);
+    if (input.power) this.activatePower(); if (input.dash) this.activateDash(input);
     const stats=tankStats(this.player);
     if(hasModule(this.player,'repair')&&this.player.hp>0&&this.elapsed-(this.player.lastDamageAt??0)>=5)this.player.hp=Math.min(this.player.maxHp,this.player.hp+2*dt);
     if(this.dashTime>0&&hasModule(this.player,'ram')){

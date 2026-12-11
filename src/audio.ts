@@ -69,6 +69,7 @@ export class GameAudio {
   handle(events: GameEvent[], sim: Simulation) {
     if(this.ctx?.state!=='running')return;
     for (const e of events) {
+      if(sim.race && e.actorId!==sim.localId && e.type==='ready')continue;
       const pan = ((e.x - sim.player.x) * 0.76 - (e.z - sim.player.z) * 0.65) / 16;
       const volume = 1 / (1 + Math.hypot(e.x - sim.player.x, e.z - sim.player.z) * 0.07);
       if (e.type === 'shot') {
@@ -94,10 +95,14 @@ export class GameAudio {
       else if (e.type === 'warning') this.tone(500, 0.1, 'sine', 0.2 * volume, 900, 'sfx', 0, pan);
       else if (e.type === 'capture') this.tone(e.text === 'contested' ? 220 : 660, 0.2, 'triangle', 0.25, e.text === 'contested' ? 160 : 880);
       else if (e.type === 'achievement' || e.type === 'phase') [196, 294, 392].forEach((f, i) => this.tone(f, 0.2, 'triangle', 0.22, f, 'sfx', i * 0.07));
-      else if (e.type === 'power') { this.duckUntil = sim.elapsed + 1.8; [196, 294, 392, 587, 784].forEach((f, i) => this.tone(f, 0.22, 'square', 0.17, f, 'sfx', i * 0.1)); }
+      else if (e.type === 'power') {
+        const local = !sim.race || e.actorId===sim.localId;
+        if(local)this.duckUntil = sim.elapsed + 1.8;
+        [196, 294, 392, 587, 784].forEach((f, i) => this.tone(f, 0.22, 'square', 0.17*(local?1:volume), f, 'sfx', i * 0.1,local?0:pan));
+      }
       else if (e.type === 'over') [230, 174, 116].forEach((f, i) => this.tone(f, 0.28, 'triangle', 0.3, f, 'sfx', i * 0.16));
     }
-    const chosen = this.gate.choose(events.flatMap(e => e.callout ? [e.callout] : []), sim.elapsed);
+    const chosen = this.gate.choose(events.flatMap(e => e.callout && !(sim.race && e.type==='power' && e.actorId!==sim.localId) ? [e.callout] : []), sim.elapsed);
     const clip = chosen && this.clips.get(chosen);
     if (clip && this.ctx && this.buses && !this.options.narratorMuted) {
       this.stopVoice(); const source = this.ctx.createBufferSource(); source.buffer = clip; source.connect(this.buses.voice); source.start(); this.voice = source; this.duckUntil = Math.max(this.duckUntil, sim.elapsed + clip.duration + 0.2);

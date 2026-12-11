@@ -32,6 +32,7 @@ export const RACE_BOSSES = {
 export type RaceBossKind = keyof typeof RACE_BOSSES;
 export const isRaceBossKind = (kind: unknown): kind is RaceBossKind => typeof kind==='string'&&Object.hasOwn(RACE_BOSSES,kind);
 
+export const SHIELD_BURST = { shots:4, interval:.24 } as const;
 export const TITAN_CHARGE = { warning: .92, speed: 16, maxDistance: 14, recover: 1.42 } as const;
 
 export interface RaceBossGun { angle:number; readyAt:number; recoil:number; }

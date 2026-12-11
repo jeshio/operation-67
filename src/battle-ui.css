@@ -1,9 +1,9 @@
-/* One flow owns all battle text; the measured boundary is also the camera boundary. */
+/* Persistent battle panels set the measured camera boundary. */
 #battle-stack{position:absolute;z-index:19;left:50%;transform:translateX(-50%);width:min(400px,calc(100% - var(--safe-left,16px) - var(--safe-right,16px)));display:flex;flex-direction:column;gap:6px;pointer-events:none}
 #squad-slot:empty,#feed-slot:empty,#guide-slot:empty,#context-slot:empty,#notice-slot:empty{display:none}
 #context-slot{display:flex;flex-direction:column;gap:6px}
 #battle-stack #boss-bars,#battle-stack #objective,#battle-stack #break-note,#battle-stack #support-status,#battle-stack #adrenaline-status,#battle-stack #net-connection,#battle-stack #net-team,#battle-stack #net-feed,#battle-stack #guide,
-#battle-stack #last-stand,#battle-stack #power-banner,#battle-stack #achievement,#battle-stack #wave-banner,#battle-stack #dialogue{position:relative;inset:auto!important;transform:none!important;width:100%;max-width:none;margin:0;min-width:0}
+#battle-stack #last-stand,#battle-stack #achievement,#battle-stack #wave-banner,#battle-stack #dialogue{position:relative;inset:auto!important;transform:none!important;width:100%;max-width:none;margin:0;min-width:0}
 #battle-stack #net-team{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
 #battle-stack #net-team>div{border-left-width:3px;padding:5px 8px;border-radius:7px;background:#173643f2;font-size:11px;align-items:center;min-width:0}
 #battle-stack #net-team .self{background:#244857f2}
@@ -27,14 +27,30 @@
 #battle-stack #adrenaline-status{background:#633728f2;display:flex;align-items:center;justify-content:space-between;gap:6px}
 #battle-stack #adrenaline-status span{font-size:9px}
 #battle-stack #net-feed{font-size:11px;text-align:center;line-height:1.45;color:#e1ece8;background:#183643e8;border-radius:8px;padding:6px 9px;text-shadow:none;white-space:pre-line}
-#battle-stack #wave-banner,#battle-stack #achievement,#battle-stack #power-banner,#battle-stack #last-stand{padding:10px 12px;background:#143240ed;border:1px solid #a3c4c32e;border-radius:12px;text-shadow:none;text-align:center;white-space:normal}
+#battle-stack #wave-banner,#battle-stack #achievement,#battle-stack #last-stand{padding:10px 12px;background:#143240ed;border:1px solid #a3c4c32e;border-radius:12px;text-shadow:none;text-align:center;white-space:normal}
 #battle-stack #wave-banner b{font-size:24px;letter-spacing:1px;margin-top:2px}
 #battle-stack #wave-banner>span{font-size:9px;letter-spacing:1px}
 #battle-stack #achievement>b{font-size:23px;line-height:1.1}
 #battle-stack #achievement>small{font-size:8px;letter-spacing:1px;margin-bottom:4px}
 #battle-stack #achievement>span{font-size:10px;letter-spacing:1px;margin-top:4px}
-#battle-stack #power-banner{font-size:35px;line-height:1;letter-spacing:-1px;color:#ffdda3;border-color:#d5b47966}
-#battle-stack #power-banner small{font-size:9px;letter-spacing:.5px;margin-top:6px;line-height:1.2}
+#power-banner{
+  top:calc(var(--view-top,112px) + 8px);
+  width:max-content;
+  max-width:calc(100% - var(--safe-left,16px) - var(--safe-right,16px));
+  transform:translateX(-50%);
+  padding:8px 14px;
+  border:1px solid #d5b47966;
+  border-radius:10px;
+  background:#143240ed;
+  color:#ffdda3;
+  font-size:clamp(21px,4.5vmin,30px);
+  line-height:1.1;
+  letter-spacing:-.4px;
+  text-align:center;
+  text-shadow:none;
+}
+#power-banner small{font-size:9px;letter-spacing:.5px;margin-top:4px;line-height:1.2}
+.battle-menu-open #power-banner,.settings-open #power-banner{visibility:hidden}
 #battle-stack #last-stand{font-size:17px;color:#ffe0b0;font-weight:900;border-color:#e2ac6f88}
 #battle-stack #dialogue{padding:7px 10px;min-height:0;justify-content:center;border-radius:8px;background:#193843ef;border:0}
 #battle-stack .radio-icon{display:none}#battle-stack #dialogue>div{display:flex;align-items:baseline;gap:7px;min-width:0}
@@ -65,7 +81,7 @@
  .touch-mode #battle-stack #break-note{padding:6px 9px}.touch-mode #break-note strong{font-size:11px}
  .touch-mode #upgrade-notice{padding:8px 10px 10px;gap:9px}.touch-mode #upgrade-icon{flex-basis:40px;height:40px}.touch-mode #upgrade-icon svg{width:36px;height:36px}
  .touch-mode .upgrade-copy b{font-size:14px;margin:3px 0}.touch-mode .upgrade-copy p{font-size:11px}.touch-mode .upgrade-copy small{font-size:7px}
- .touch-mode #battle-stack #wave-banner,.touch-mode #battle-stack #achievement,.touch-mode #battle-stack #power-banner{padding:6px 10px}
+ .touch-mode #battle-stack #wave-banner,.touch-mode #battle-stack #achievement{padding:6px 10px}
  .touch-mode #battle-stack #net-feed{font-size:10px;padding:4px 8px}
  .portrait-mode .touch-abilities{bottom:calc(var(--safe-bottom) + 98px)}
  .portrait-mode .stick{bottom:calc(var(--safe-bottom) - 8px)}
@@ -93,7 +109,7 @@
 @media(max-height:550px){.touch-mode .upgrade-copy b:before{content:'✓ ';color:var(--module-color)}}
 
 .intercept-mode.network-mode .brand b:after{content:'ОПЕРАЦИЯ 67 · ПЕРЕХВАТ'}
-.pvp-mode #power-panel,.pvp-mode #touch-power,.pvp-mode .streak-stat,.pvp-mode .run-stats>div:first-child{display:none!important}
+.pvp-mode:not(.race-mode) #power-panel,.pvp-mode:not(.race-mode) #touch-power,.pvp-mode .streak-stat,.pvp-mode .run-stats>div:first-child{display:none!important}
 .pvp-mode #time{display:block;padding-left:8px;font-size:13px;font-weight:700;white-space:nowrap}
 #net-switch-mode:not([hidden]){display:grid;gap:6px;margin-block:12px}#net-switch-mode button.secondary-button{width:100%;margin:0}
 #net-mode-banner{padding:7px 10px;border:1px solid #ffcc8750;border-radius:8px;background:#193e4aec;color:#ffe0ac;font:700 12px/1.35 Balsamiq,Arial;text-align:center}
@@ -107,3 +123,85 @@
 .race-mode.network-mode .brand b:after{content:"ОПЕРАЦИЯ 67 · ГОНКА ТЕЛЕЖЕК"}
 .race-mode.network-mode .brand .location{font-size:0}
 .race-mode.network-mode .brand .location:after{content:"СЕВЕРНЫЙ РАЗЪЕЗД";font-size:10px}
+
+.touch-mode.race-mode{
+  --race-stick-size:clamp(88px,25vmin,110px);
+  --race-ability-size:clamp(44px,13vmin,54px);
+}
+.touch-mode.race-mode #squad-slot,.touch-mode.race-mode #guide-slot,.touch-mode.race-mode #feed-slot{display:none}
+.touch-mode.race-mode #online #net-roster #net-team{display:grid}
+.touch-mode.race-mode #battle-stack,.touch-mode.race-mode #context-slot{gap:4px}
+.touch-mode.race-mode:not(.portrait-mode) #battle-stack{
+  display:flex;
+  align-items:stretch;
+  left:50%;
+  right:auto;
+  width:min(310px,calc(100% - var(--safe-left) - var(--safe-right)));
+  transform:translateX(-50%);
+}
+.touch-mode.race-mode #net-mode-banner.race-positions{
+  padding:0;
+  background:none;
+  border:0;
+  font-size:11px;
+}
+#net-race-positions:not([hidden]){
+  display:flex;
+  justify-content:center;
+  flex-wrap:wrap;
+  gap:4px;
+  font-variant-numeric:tabular-nums;
+}
+#net-race-positions span{
+  padding:3px 7px;
+  border:1px solid #ffffff24;
+  border-left:3px solid var(--paint);
+  border-radius:6px;
+  background:#163440ed;
+  color:#e7f2ef;
+  white-space:nowrap;
+}
+#net-race-positions .self{
+  border-color:var(--paint);
+  background:#264c5bfd;
+}
+.touch-mode.race-mode #battle-stack #objective{
+  grid-template-columns:minmax(0,1fr) auto;
+  gap:3px 6px;
+  padding:5px 8px;
+  border-radius:8px;
+}
+.touch-mode.race-mode #battle-stack #point-name{font-size:12px}
+.touch-mode.race-mode #battle-stack #point-arrow{font-size:16px;line-height:16px}
+.touch-mode.race-mode #battle-stack #point-status{font-size:10px}
+.touch-mode.race-mode #battle-stack .objective-track{height:3px}
+.touch-mode.race-mode #battle-stack #point-help{display:block;font-size:10px}
+.touch-mode.race-mode #battle-stack #objective[data-status=away] #point-help{display:none}
+.touch-mode.race-mode #battle-stack .boss-bar{padding:4px 8px}
+.touch-mode.race-mode #battle-stack .boss-bar i{height:3px;margin-top:3px}
+.touch-mode.race-mode .stick{
+  width:var(--race-stick-size);
+  height:var(--race-stick-size);
+  bottom:var(--safe-bottom);
+}
+.touch-mode.race-mode .stick-thumb{left:calc(50% - 19px);top:calc(50% - 19px)}
+.touch-mode.race-mode .stick small{top:auto;bottom:2px;letter-spacing:.35px}
+.touch-mode.race-mode .touch-abilities{
+  bottom:calc(var(--safe-bottom) + (var(--race-stick-size) - var(--race-ability-size)) / 2);
+  gap:7px;
+}
+.touch-mode.race-mode:not(.portrait-mode) .touch-abilities{
+  right:calc(var(--safe-right) + var(--race-stick-size) + 10px);
+}
+.touch-mode.race-mode .touch-abilities button{
+  width:var(--race-ability-size);
+  height:var(--race-ability-size);
+  border-radius:13px;
+}
+.touch-mode.race-mode .touch-abilities button::before{border-radius:12px}
+.touch-mode.race-mode .touch-abilities b{font-size:21px;line-height:22px}
+.touch-mode.race-mode .touch-abilities svg{width:21px;height:21px}
+.touch-mode.race-mode .touch-abilities .ability-caption{display:none}
+@media(max-width:300px){
+  .touch-mode.race-mode.portrait-mode .touch-abilities{bottom:calc(var(--safe-bottom) + var(--race-stick-size) + 6px)}
+}
