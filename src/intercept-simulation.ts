@@ -11,6 +11,7 @@ export class InterceptSimulation extends CoopSimulation {
   constructor(seed: number) {
     super(seed);
     this.intercept = this.newMatch();
+    this.obstacles = cargoYardCover();
   }
 
   private newMatch(): InterceptState {

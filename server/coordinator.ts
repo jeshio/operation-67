@@ -18,9 +18,10 @@ export class BattleCoordinator {
   private countdownAt:number|null=null;private bestSince=0;private bestId=0;private lastHostChange=-Infinity;
   private benchmarkAt=-Infinity;
   checkpointAt=0;lastReason='created';
-  constructor(matchId:string,code:string,isPublic:boolean,private hooks:CoordinatorHooks,private now=()=>performance.now()){
-    this.info={revision:0,reason:'created',matchId,code,public:isPublic,owner:0,round:0,battleMode:'coop',nextMode:null,countdown:isPublic?3:null,host:0,backup:0,hostEpoch:0,stage:'waiting',players:[]};
-    if(isPublic)this.countdownAt=this.now()+3000;
+  constructor(matchId:string,code:string,isPublic:boolean,private hooks:CoordinatorHooks,private now=()=>performance.now(),battleMode:BattleMode='coop'){
+    const autoCountdown=isPublic&&battleMode==='coop';
+    this.info={revision:0,reason:'created',matchId,code,public:isPublic,owner:0,round:0,battleMode,nextMode:null,countdown:autoCountdown?3:null,host:0,backup:0,hostEpoch:0,stage:'waiting',players:[]};
+    if(autoCountdown)this.countdownAt=this.now()+3000;
   }
   private publish(){this.info.reason=this.lastReason;this.info.revision++;this.info.players=[...this.seats.values()].filter(p=>p.present).map(({id,name,skin,connected,foreground,present,sessionId})=>({id,name,skin,connected,foreground,present,sessionId}));this.hooks.changed(structuredClone(this.info));}
   private announce(p:Seat,kind:PresenceEvent['kind']){this.hooks.broadcast('presence',{id:++this.presence,playerId:p.id,name:p.name,kind});}
@@ -49,8 +50,9 @@ export class BattleCoordinator {
     if(id!==this.info.owner||this.countdownAt!==null||this.nextRound!==null)return;
     const phase=this.roundCore()?.phase??'menu';
     if(!['menu','over'].includes(phase)||!this.canPlay(this.info.nextMode??this.info.battleMode))return;
-    this.countdownAt=this.now()+3000;this.info.countdown=3;this.publish();
+    this.beginCountdown();
   }
+  private beginCountdown(){this.countdownAt=this.now()+3000;this.info.countdown=3;this.publish();}
   selectMode(id:number,request:unknown){
     if(id!==this.info.owner||!this.seats.get(id)?.connected||this.nextRound!==null||this.info.stage!=='running')return;
     const choice=request as Partial<RoomInfo>|null;
@@ -62,8 +64,8 @@ export class BattleCoordinator {
     const core=this.roundCore();
     if(!core)return;
     this.info.nextMode=choice.battleMode;
-    if(core.phase==='menu'||core.phase==='over'){this.countdownAt=this.now()+3000;this.info.countdown=3;}
-    this.publish();
+    if(core.phase==='menu'||core.phase==='over')this.beginCountdown();
+    else this.publish();
   }
   private canPlay(mode?:BattleMode|null){return mode!=='intercept'||this.active().length>=2;}
   private roundCore(){
@@ -135,9 +137,12 @@ export class BattleCoordinator {
     const active=this.active();
     if(!active.length){this.inactiveAt??=now;if(this.info.stage==='running')this.handoff(0,'no-active-players');if(now-this.inactiveAt>=NET.reconnectMs){this.close('Бой закрыт: все игроки отключились.');return;}}
     else this.inactiveAt=null;
-    if(this.info.nextMode&&!this.canPlay(this.info.nextMode)&&this.nextRound===null){
+    const mode=this.info.nextMode??this.info.battleMode;
+    if(!this.canPlay(mode)&&this.nextRound===null&&(this.info.nextMode||this.countdownAt!==null)){
       this.info.nextMode=null;this.countdownAt=null;this.info.countdown=null;this.publish();
     }
+    if(this.info.public&&this.info.round===0&&this.info.battleMode==='intercept'&&active.length>=2&&
+       this.info.stage==='running'&&this.countdownAt===null&&this.nextRound===null)this.beginCountdown();
     const core=this.roundCore();
     if(this.info.nextMode&&this.countdownAt===null&&this.nextRound===null&&this.info.stage==='running'&&core&&
        (core.phase==='over'||core.phase==='menu'||this.info.battleMode==='coop'&&core.breakTime>0)){

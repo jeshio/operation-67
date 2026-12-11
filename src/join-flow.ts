@@ -1,6 +1,6 @@
 import { GameProfile, NAME_ERROR } from './profile';
 import type { JoinRequest } from './protocol';
-export type JoinIntent=Pick<JoinRequest,'mode'|'code'>;
+export type JoinIntent=Pick<JoinRequest,'mode'|'code'|'battleMode'>;
 /** The same name gate is used by quick entry, room creation and invitations. */
 export class JoinFlow {
   stage:'friends'|'name'|'connecting'|'error'='friends';

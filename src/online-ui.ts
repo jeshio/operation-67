@@ -19,10 +19,19 @@ export class OnlineUI {
       <div id="net-cargo-guide" hidden><div id="net-cargo-marker" class="net-yard-marker cargo"><i>↑</i><b>Ящик</b></div><div id="net-exit-depot" class="net-yard-marker"><i>↑</i><b>Депо</b></div><div id="net-exit-gate" class="net-yard-marker"><i>↑</i><b>Ворота</b></div></div>
       <div id="net-names"></div><div id="net-team"></div><div id="net-feed" aria-live="polite"></div><div id="net-connection" role="status" hidden></div>
       <div id="net-observe" hidden><b>Танк подбит</b><span id="net-observe-note">Вернёшься после завершения волны — с 50 брони</span><small id="net-progress"></small><button id="net-watch">Другой напарник →</button></div>
-      <div id="net-overlay"><div class="net-card" role="dialog" aria-modal="true" aria-labelledby="net-heading"><div class="net-card-header"><span class="kicker">ОПЕРАЦИЯ 67 · ОТРЯД</span><button id="net-settings" class="gear-button" aria-label="Настройки">⚙</button></div><h2 id="net-heading">Твой танк. Твой отряд.</h2>
-      <div id="net-profile"><p class="entry-copy">Создай свой отряд или введи код приглашения.</p>
+      <div id="net-overlay"><div class="net-card" role="dialog" aria-modal="true" aria-labelledby="net-heading"><div class="net-card-header"><span class="kicker">ОПЕРАЦИЯ 67</span><button id="net-settings" class="gear-button" aria-label="Настройки">⚙</button></div><h2 id="net-heading">Твой танк. Твой отряд.</h2>
+      <div id="net-profile"><p class="entry-copy">Создай комнату или введи код приглашения.</p>
       <div class="net-room-actions"><button class="secondary-button" type="button" id="net-create">Создать комнату</button>
-      <div id="net-create-options" hidden><label class="room-option"><input type="radio" name="room-kind" value="private" checked> Личная <small>Вход по приглашению</small></label><label class="room-option"><input type="radio" name="room-kind" value="public"> Общая <small>Могут зайти другие игроки</small></label><button id="net-confirm-create" type="button" class="secondary-button">Создать</button></div>
+      <div id="net-create-options" hidden>
+      <fieldset class="room-options"><legend>Режим боя</legend>
+      <label class="room-option"><input type="radio" name="room-mode" value="coop" checked> Отряд <small>1–4 игрока · волны и боссы</small></label>
+      <label class="room-option"><input type="radio" name="room-mode" value="intercept"> Перехват <small>2–4 игрока · бой за ящик</small></label>
+      </fieldset>
+      <fieldset class="room-options"><legend>Доступ</legend>
+      <label class="room-option"><input type="radio" name="room-kind" value="private" checked> Личная <small>Вход по приглашению</small></label>
+      <label class="room-option"><input type="radio" name="room-kind" value="public"> Общая <small>Можно войти через «Быстрый бой»</small></label>
+      </fieldset>
+      <button id="net-confirm-create" type="button" class="secondary-button">Создать</button></div>
       <button type="button" id="net-code-entry" class="secondary-button">Войти по коду</button><div id="net-code-box" class="net-code" hidden><input id="net-code" maxlength="6" placeholder="КОД КОМНАТЫ" aria-label="Код комнаты"><button type="button" id="net-join">Войти</button></div>
       </div></div>
       <form id="net-name-form" class="profile-field" novalidate hidden><label for="net-name">Имя над танком</label><input id="net-name" maxlength="16" autocomplete="nickname" placeholder="Например, Лев" enterkeyhint="go" aria-describedby="net-name-error"><small id="net-name-error" class="field-error" role="status"></small><button class="primary-button" type="submit">В бой</button><button id="net-name-back" type="button" class="text-button">Назад</button></form>
@@ -36,11 +45,15 @@ export class OnlineUI {
     this.get('net-name-form').onsubmit=e=>{e.preventDefault();this.flow.confirm(name.value);name.setAttribute('aria-invalid',String(!!this.flow.error));this.paintEntry();};
     this.get('net-name-back').onclick=()=>{if(this.flow.intent?.mode==='quick')game.leave();else{this.flow.back();this.paintEntry();}};
     this.get('net-retry').onclick=()=>{this.flow.retry();this.paintEntry();};
-    const join=(mode:JoinIntent['mode'])=>this.requestJoin({mode,code:this.get<HTMLInputElement>('net-code').value.trim()});
+    const joinByCode=()=>this.requestJoin({mode:'code',code:this.get<HTMLInputElement>('net-code').value.trim()});
     this.get('net-create').onclick=()=>{this.get('net-create-options').hidden=!this.get('net-create-options').hidden;this.get('net-code-box').hidden=true;};
-    this.get('net-confirm-create').onclick=()=>join(this.element.querySelector<HTMLInputElement>('[name=room-kind]:checked')?.value==='public'?'public':'private');
+    this.get('net-confirm-create').onclick=()=>{
+      const mode=this.element.querySelector<HTMLInputElement>('[name=room-kind]:checked')?.value==='public'?'public':'private';
+      const battleMode=this.element.querySelector<HTMLInputElement>('[name=room-mode]:checked')?.value==='intercept'?'intercept':'coop';
+      this.requestJoin({mode,battleMode});
+    };
     this.get('net-code-entry').onclick=()=>{this.get('net-code-box').hidden=!this.get('net-code-box').hidden;this.get('net-create-options').hidden=true;this.get('net-code').focus();};
-    this.get('net-join').onclick=()=>join('code');this.get('net-code').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();join('code');}};this.get('net-settings').onclick=actions.settings;
+    this.get('net-join').onclick=joinByCode;this.get('net-code').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();joinByCode();}};this.get('net-settings').onclick=actions.settings;
     this.get('net-leave').onclick=()=>game.leave();this.get('net-start').onclick=()=>{actions.gesture();game.continue();game.start();};this.get('net-back').onclick=()=>this.toggle(false);this.get('net-watch').onclick=()=>game.nextWatch();
     this.get('net-switch-mode').onclick=()=>{
       const room=game.room;
@@ -113,19 +126,23 @@ export class OnlineUI {
     for(const label of this.names.values())label.hidden=true;
     if(playing&&!overlayOpen)for(const p of placeNames(tags,renderer.layout.free)){const label=this.names.get(p.id)!;label.hidden=false;label.style.left=`${p.x}px`;label.style.top=`${p.y}px`;label.style.transform='none';}
     if(intercept&&playing&&!overlayOpen)this.yardMarkers(s,renderer);
-    const heading=g.recovering?'Восстанавливаем бой…':intercept?(s.phase==='over'?'Итоги перехвата':'Грузовой двор'):s.phase==='over'?'Отряд вернулся на базу':playing?'Бой продолжается':'Собираем отряд';
+    const heading=g.recovering?'Восстанавливаем бой…':intercept?(s.phase==='over'?'Итоги перехвата':playing?'Грузовой двор':'Лобби «Перехвата»'):s.phase==='over'?'Отряд вернулся на базу':playing?'Бой продолжается':'Собираем отряд';
     this.get('net-heading').textContent=heading;
     this.get('net-room-info').textContent=`${room.public?'Общая':'Личная'} комната ${room.code} · ${s.players.length}/4`;
     const ready=room.players.filter(p=>p.present&&p.connected&&p.foreground).length;
     const owner=room.owner===g.id;
-    this.get('net-room-hint').textContent=g.awayMessage||(room.countdown!==null?`Начинаем через ${Math.ceil(room.countdown)}…`:intercept&&ready<2?'Для реванша нужны два игрока.':playing?'Бой продолжается, пока открыто меню.':owner?'Можно начать бой.':'Ждём, когда создатель начнёт бой.');
+    let hint=owner?'':'Ждём, когда создатель начнёт бой.';
+    if(playing)hint='Бой продолжается, пока открыто меню.';
+    else if(intercept&&ready<2)hint=s.phase==='over'?'Для реванша нужны два игрока.':'Для старта «Перехвата» нужны два игрока.';
+    if(room.countdown!==null)hint=`Начинаем через ${Math.ceil(room.countdown)}…`;
+    this.get('net-room-hint').textContent=g.awayMessage||hint;
     const switchMode=this.get<HTMLButtonElement>('net-switch-mode');
     switchMode.hidden=!owner||(!intercept&&ready<2)||(!room.round&&room.countdown!==null);
     switchMode.disabled=g.recovering;
     switchMode.textContent=pending?'Отменить смену режима':intercept?'Играть в отряд':'Играть в «Перехват»';
     const start=this.get<HTMLButtonElement>('net-start');
     start.hidden=!!playing||!owner||room.countdown!==null||!!pending||(intercept&&ready<2);
-    start.textContent=s.phase==='over'?(intercept?'Реванш':'Ещё бой'):'Начать бой';
+    start.textContent=s.phase==='over'?(intercept?'Реванш':'Ещё бой'):intercept?'Начать «Перехват»':'Начать бой';
     this.get('net-back').hidden=!playing;
     start.disabled=(this.get('net-back') as HTMLButtonElement).disabled=g.recovering;
     const team=this.get('net-team');const teamKey=`${intercept}:`+s.players.map(p=>`${p.id}:${p.skin}:${p.name}:${Math.ceil(p.tank.hp)}:${p.connected}:${s.intercept?.deliveries[p.id]??0}`).join('|');

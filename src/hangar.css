@@ -49,3 +49,5 @@ body[data-phase=menu] .topbar{display:none}.settings-backdrop{position:absolute;
 .joining-symbol{margin:24px auto 16px;display:grid;place-items:center;width:68px;height:68px;border-radius:22px;border:1px solid #ffcf9160;background:#ffbc7112;font:700 32px Balsamiq,Arial;color:#ffd195}
 #net-joining{text-align:center}
 @media(max-height:550px){.profile-field{margin-top:12px}.settings-solo{margin-top:12px;padding-top:12px}}
+
+.room-options{margin:0;padding:0;border:0;min-inline-size:0}.room-options+.room-options{margin-top:10px}.room-options legend{padding:0;color:#ffda9c;font-size:12px;font-weight:700}

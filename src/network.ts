@@ -58,7 +58,7 @@ export class NetworkGame {
   private async connect(){
     if(!this.join||this.joining||this.stopped)return;const generation=++this.connectGeneration;this.joining=true;
     try{
-      const request=this.room?{...this.join,mode:'code' as const,code:this.room.code}:this.join;
+      const request:JoinRequest=this.room?{type:'join',mode:'code',code:this.room.code,name:this.join.name,skin:this.join.skin}:this.join;
       const response=await fetch(`${this.endpoint}/api/join`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:NET.version,token:this.token,request,foreground:!this.background,rtt:this.serverRtt??warmRtt})});
       const result=await response.json();if(!response.ok)throw Object.assign(Error(result.message),{code:result.code});
       if(generation!==this.connectGeneration||this.stopped)return;

@@ -15,12 +15,14 @@ test('new profile requires confirmation even after paint selection; old valid na
  for(const name of ['','   ','x'.repeat(17),'Лев!','<script>'])assert.equal(validName(name),false);
  assert(validName('Лев-02'));assert(validName('e\u0301'));assert.equal(blocked.rename('!'),false);assert.equal(blocked.name,'Боец');
 });
-test('all entry modes gate the first name and preserve intent, code and skin; rapid presses join once',()=>{
+test('all entry modes gate the first name and preserve intent, battle mode, code and skin; rapid presses join once',()=>{
  for(const mode of ['quick','private','public','code'] as const){
   const profile=new GameProfile(null),sent:JoinRequest[]=[];profile.select(3);const flow=new JoinFlow(profile,r=>sent.push(r),()=>{});
-  flow.request({mode,code:mode==='code'?'ABCDEF':undefined});assert.equal(flow.stage,'name');assert.equal(sent.length,0);
+  const battleMode=mode==='private'||mode==='public'?'intercept':undefined;
+  flow.request({mode,code:mode==='code'?'ABCDEF':undefined,battleMode});assert.equal(flow.stage,'name');assert.equal(sent.length,0);
   flow.confirm('!');assert.equal(flow.stage,'name');assert(flow.error);flow.confirm('Лев');assert.equal(flow.stage,'connecting');
   flow.request({mode:'quick'});flow.confirm('Другой');assert.equal(sent.length,1);assert.equal(sent[0].mode,mode);assert.equal(sent[0].name,'Лев');assert.equal(sent[0].skin,3);
+  assert.equal(sent[0].battleMode,battleMode);
   if(mode==='code')assert.equal(sent[0].code,'ABCDEF');
   flow.observe({code:'ABCDEF'},'');assert.equal(flow.stage,'friends');
  }

@@ -4,11 +4,12 @@ import { RoomState } from './state';
 import { rankRooms } from './matchmaking';
 import { BattleCoordinator } from './coordinator';
 import { NET } from '../src/net/config';
+import { isBattleMode, type BattleMode } from '../src/intercept';
 import { pack, unpack } from '../src/net/codec';
 import { matches, validBatch, type BattleCheckpoint, type GamePacket, type HealthReport, type RoomInfo, type JoinRequest } from '../src/protocol';
 import { randomBytes } from 'node:crypto';
 import { object, validSignal } from './security';
-interface JoinOptions {identity:string;name:string;skin:number;foreground:boolean;public:boolean;version:number;registry:RoomRegistry;}
+interface JoinOptions {identity:string;name:string;skin:number;foreground:boolean;public:boolean;battleMode?:BattleMode;version:number;registry:RoomRegistry;}
 class CheckedWebRTCPlugin extends WebRTCPlugin {
   constructor(gate:(client:Client,size:number,target?:string)=>boolean){super();
     for(const [type,fn] of Object.entries(this.messages)){
@@ -34,7 +35,7 @@ export class BattleRoom extends Room<{state:RoomState}> {
       broadcast:(type,value)=>this.broadcast(type,value),
       changed:info=>{this.state.update(info);this.broadcast('info',info);},
       closed:()=>{void this.disconnect();},
-    });
+    },undefined,options.battleMode);
     this.registry.rooms.set(this.roomId,this);
     this.setPrivate(!options.public);
     this.setMetadata({code,public:options.public,version:NET.version});
@@ -120,6 +121,7 @@ export class RoomRegistry {
     if(!object(body))throw Error('INVALID');
     if(body.version!==NET.version)throw Error('VERSION');const r=body.request;
     if(!object(r)||!['quick','private','public','code'].includes(r.mode))throw Error('INVALID');
+    if(r.battleMode!==undefined&&(!isBattleMode(r.battleMode)||r.mode!=='private'&&r.mode!=='public'))throw Error('INVALID');
     if(body.token!==undefined&&body.token!==''&&(typeof body.token!=='string'||!/^[a-f0-9]{48}$/.test(body.token)))throw Error('INVALID');
     if(body.foreground!==undefined&&typeof body.foreground!=='boolean')throw Error('INVALID');
     if(r.mode==='code'&&(typeof r.code!=='string'||!/^\s*[A-Fa-f0-9]{6}\s*$/.test(r.code)))throw Error('INVALID');
@@ -140,7 +142,7 @@ export class RoomRegistry {
     }
     for(const room of candidates){try{await room.replaceSession(token);if(this.draining||Date.now()>=deadline)throw Error('BUSY');return{token,reservation:await matchMaker.joinById(room.roomId,options)};}catch(error){if(error instanceof Error&&error.message==='BUSY')throw error;if(r.mode==='code')throw Error(room.coordinator.presentCount>=NET.players?'FULL':'NOT_FOUND');}}
     if(this.draining||Date.now()>=deadline||this.rooms.size>=this.maxRooms)throw Error('BUSY');
-    return{token,reservation:await matchMaker.create('battle',options)};
+    return{token,reservation:await matchMaker.create('battle',{...options,battleMode:r.battleMode})};
   }
   directory(){return [...this.rooms.values()].filter(r=>r.coordinator.info.public).map(r=>({roomId:r.roomId,players:r.coordinator.presentCount,wave:r.coordinator.checkpoints.at(-1)?.simulation.core.wave??0,hostRtt:r.coordinator.hostLatency()}));}
   debug(){return{process:{uptime:process.uptime(),cpu:process.cpuUsage(),memory:process.memoryUsage()},rooms:[...this.rooms.values()].map(r=>r.coordinator.debug()),metrics:this.metrics,events:this.events};}

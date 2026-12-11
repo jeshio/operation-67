@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BattleCoordinator } from '../server/coordinator';
 import { HostSimulation } from '../src/net/host';
+import type { BattleMode } from '../src/intercept';
 import type { HostAssignment } from '../src/protocol';
-function fixture(count=4){
+function fixture(count=4,isPublic=false,battleMode:BattleMode='coop'){
  let now=10000,closed=false;const messages:{id:number;type:string;data:any}[]=[];
- const c=new BattleCoordinator('match','ABCDEF',false,{send:(id,type,data)=>messages.push({id,type,data}),broadcast:(type,data)=>messages.push({id:0,type,data}),changed:()=>{},closed:()=>{closed=true;}},()=>now);
+ const c=new BattleCoordinator('match','ABCDEF',isPublic,{send:(id,type,data)=>messages.push({id,type,data}),broadcast:(type,data)=>messages.push({id:0,type,data}),changed:()=>{},closed:()=>{closed=true;}},()=>now,battleMode);
  for(let i=0;i<count;i++)c.join(`p${i}`,`Игрок ${i+1}`,i);
  const advance=(ms:number)=>{now+=ms;c.tick();};
  const activate=()=>{const m=messages.filter(m=>m.type==='prepare').at(-1)!;c.ready(m.id,m.data.nonce);c.renew(m.id,{...c.context,nonce:now});const h=new HostSimulation();h.load(m.data as HostAssignment);return h;};
@@ -56,4 +57,39 @@ test('initial Worker download gets time to finish; emergency candidates retain a
  const f=fixture(2);assert.equal(f.c.info.stage,'preparing');f.advance(1500);assert.equal(f.c.info.stage,'preparing');assert.equal(f.c.info.hostEpoch,1);
  f.activate();f.c.disconnect(f.c.info.host);f.advance(1501);assert.equal(f.c.info.stage,'preparing');assert.equal(f.c.info.hostEpoch,2);
  f.advance(1001);assert.equal(f.c.info.stage,'recovering');
+});
+
+test('a private Intercept room starts its first round in the chosen mode when the owner has a guest',()=>{
+ const f=fixture(1,false,'intercept'), h=f.activate(), owner=f.c.info.owner;
+ assert.equal(h.sim.phase,'menu');assert(h.sim.intercept);
+ h.step(0);assert(f.c.checkpoint(owner,h.checkpoint()));
+ f.c.start(owner);assert.equal(f.c.info.countdown,null);
+ const guest=f.c.join('guest','Гость',1);
+ f.c.start(guest);assert.equal(f.c.info.countdown,null);
+ f.c.start(owner);assert.equal(f.c.info.countdown,3);
+ for(let i=0;i<3;i++){f.c.renew(owner,{...f.c.context,nonce:i});f.advance(1000);}
+ assert(f.c.checkpoint(owner,h.checkpoint(),true));
+ const round=f.activate();
+ assert.equal(f.c.info.round,1);
+ assert.equal(round.sim.phase,'playing');assert(round.sim.intercept);assert.equal(round.sim.wave,0);
+});
+
+test('a public Intercept room waits for two ready players and restarts the full countdown after a departure',()=>{
+ const f=fixture(1,true,'intercept'),h=f.activate(),owner=f.c.info.owner;
+ const advance=(ms:number)=>{f.c.renew(owner,{...f.c.context,nonce:f.now()});f.advance(ms);};
+ for(let i=0;i<4;i++)advance(1000);
+ assert.equal(f.c.info.round,0);assert.equal(f.c.info.countdown,null);
+ const guest=f.c.join('guest','Гость',1,false);
+ advance(50);assert.equal(f.c.info.countdown,null);
+ f.c.health(guest,{foreground:true,serverRtt:5,stepP95:null,links:[]});
+ advance(50);assert.equal(f.c.info.countdown,3);
+ advance(1000);assert.equal(f.c.info.countdown,2);
+ f.c.disconnect(guest);
+ advance(50);assert.equal(f.c.info.countdown,null);
+ assert.equal(f.c.join('guest','Гость',1),guest);
+ advance(50);assert.equal(f.c.info.countdown,3);
+ for(let i=0;i<3;i++)advance(1000);
+ assert(f.c.checkpoint(owner,h.checkpoint(),true));
+ assert.equal(f.c.info.round,1);
+ assert(f.activate().sim.intercept);
 });
