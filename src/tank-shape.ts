@@ -1,5 +1,6 @@
 import { CONFIG as C, type EnemyKind, type Obstacle } from './config';
 import type { Enemy, Point } from './simulation';
+import { isRaceBossKind, RACE_BOSSES } from './race-boss';
 
 /** Movement clearance is deliberately separate from the visible armour hit area. */
 export const HULL = {
@@ -11,6 +12,23 @@ export const HULL = {
 } as const;
 export const PROJECTILE = { radius: .15, coverRadius: .12 } as const;
 export const enemyModelScale = (kind: EnemyKind) => C.enemy[kind].radius / .7;
+
+export function raceBossHull(enemy: Pick<Enemy,'kind'|'x'|'z'|'bodyAngle'>) {
+  if (!isRaceBossKind(enemy.kind)) return;
+  const {width,length}=RACE_BOSSES[enemy.kind];
+  return {id:0,x:enemy.x,z:enemy.z,w:width,d:length,yaw:enemy.bodyAngle,kind:'cover' as const,hp:Infinity};
+}
+
+export function boxesOverlap(a: Obstacle, b: Obstacle) {
+  const dx=b.x-a.x,dz=b.z-a.z;
+  if (Math.abs(dx)>(a.w+a.d+b.w+b.d)/2 || Math.abs(dz)>(a.w+a.d+b.w+b.d)/2) return false;
+  const aa=a.yaw??0, ba=b.yaw??0;
+  for (const angle of [aa,aa+Math.PI/2,ba,ba+Math.PI/2]) {
+    const extent=(box:Obstacle,yaw:number)=>box.w/2*Math.abs(Math.cos(angle-yaw))+box.d/2*Math.abs(Math.sin(angle-yaw));
+    if (Math.abs(dx*Math.cos(angle)-dz*Math.sin(angle))>=extent(a,aa)+extent(b,ba)) return false;
+  }
+  return true;
+}
 
 /** Earliest contact along a segment; starting inside a shape is an immediate hit. */
 export function segmentBox(from: Point, to: Point, x: number, z: number, halfX: number, halfZ: number): number | undefined {
@@ -55,6 +73,8 @@ export function coverHitTime(from: Point, to: Point, o: Obstacle) {
   return obstacleHitTime(from,to,o,PROJECTILE.coverRadius);
 }
 export function enemyHitTime(from: Point, to: Point, e: Pick<Enemy,'x'|'z'|'bodyAngle'|'angle'|'kind'>): number | undefined {
+  const hull=raceBossHull(e);
+  if(hull)return obstacleHitTime(from,to,hull,PROJECTILE.radius);
   const scale=enemyModelScale(e.kind), margin=PROJECTILE.radius/scale;
   const local=(p:Point,angle:number):Point=>{const x=p.x-e.x,z=p.z-e.z,c=Math.cos(angle),s=Math.sin(angle);return{x:(x*c-z*s)/scale,z:(x*s+z*c)/scale};};
   const a=local(from,e.bodyAngle),b=local(to,e.bodyAngle),stretch=e.kind==='flanker'?HULL.flankerStretch:1;

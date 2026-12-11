@@ -74,8 +74,12 @@ export class GameAudio {
       if (e.type === 'shot') {
         const f = e.owner === 'enemy' ? ({ light: 90, shooter: 135, flanker: 180, squall: 210, barrier: 70, factory: 55 } as Record<string, number>)[e.weapon ?? ''] ?? 110 : e.owner === 'lev' ? 250 : sim.powerTime > 0 ? 65 : 145;
         this.tone(f * (0.95 + Math.random() * 0.1), 0.1, e.owner === 'lev' ? 'triangle' : 'sawtooth', volume * 0.4, 35, 'sfx', 0, pan); this.burst(volume * 0.09, 0.05, pan);
+      } else if(e.type==='launch'){
+        const rocket=e.artillery==='rocket';
+        this.tone(rocket?154:110,rocket?.28:.15,'triangle',volume*.29,rocket?58:42,'sfx',0,pan);
+        this.burst(volume*(rocket?.18:.13),rocket?.28:.105,pan);
       } else if (e.type === 'explode' || e.type === 'crate') {
-        const size = e.tier === 'boss' ? 2.4 : e.tier === 'mini' ? 1.5 : 1;
+        const size = e.blastRadius!==undefined?Math.min(1.7,.9+e.blastRadius*.19):e.tier==='boss'?2.4:e.tier==='mini'?1.5:1;
         this.tone(60 + Math.random() * 30, 0.4 * size, 'sine', volume * 0.7, 22, 'sfx', 0, pan); this.burst(volume * 0.3 * size, 0.3 * size, pan);
       } else if (e.type === 'hit') { this.tone(e.target === 0 ? 300 : 650, 0.07, 'square', e.target === 0 ? hitFeedback(e,sim.player.hp,sim.player.maxHp).volume : 0.1 * volume, 80, 'sfx', 0, pan); }
       else if (e.type === 'shield') this.tone(800, 0.18, 'sine', 0.25 * volume, 180, 'sfx', 0, pan);

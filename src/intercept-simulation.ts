@@ -146,10 +146,9 @@ export class InterceptSimulation extends PvpSimulation {
     const leftChance = .5 - .2 * Math.sign(flankBalance);
     const from = this.random() < leftChance ? -1 : 1;
     const x = from * 13;
-    this.hazards.push({
-      id: this.nextId++, source: 0, kind: 'line', x, z: 0, angle: from * Math.PI / 2,
-      radius: 3.8, length: 44, delay: INTERCEPT.warningTime, life: .65,
-      damage: 75, hit: false, blockedByCover: true,
+    this.launchArtillery(0,{x:from*(INTERCEPT.arena.halfWidth+9),z:-12,y:4},{x,z:0},{
+      style:'rocket',radius:3.8,duration:INTERCEPT.warningTime,damage:75,
+      line:{angle:from*Math.PI/2,length:44},blockedByCover:true,linger:.65,
     });
     this.intercept.nextSalvoAt = this.elapsed + INTERCEPT.warningTime + this.randomDelay(INTERCEPT.salvoInterval);
   }

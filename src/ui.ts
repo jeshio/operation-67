@@ -179,7 +179,8 @@ export class GameUI {
       const status=stop.contested?'СТРЕЛКА ОСПАРИВАЕТСЯ':stop.priority===lane?'ВЫЕЗД ЗА ТОБОЙ':stop.priority!==null?`ПРИОРИТЕТ · ${raceLaneName(race,stop.priority)}`:'ЗАХВАТИ СТРЕЛКУ';
       this.text('point-status',status);
       const enemy=sim.enemies.find(tank=>tank.id===stop.bossId);
-      const hint=index===0&&enemy?.state!=='recover'?'Заслон прикрывает лоб. Бей с фланга или в паузе.':`Удержание стрелки ${RACE.holdTime} с даёт фору.`;
+      const hint=index===0&&!enemy?.raceBoss?.move?'Заслон прикрывает лоб. Бей с фланга или пока он едет.'
+        :index===3&&enemy?.state==='windup'?'Бронепоезд готовится к тарану. Уйди с его пути.':`Удержание стрелки ${RACE.holdTime} с даёт фору.`;
       this.text('point-help',stop.clamp?.slot===lane?'Попади по Сцепщику, чтобы освободить тележку.':hint);
     }else if(blocked&&stop.openAt!==null){
       this.text('point-status',`ВОРОТА ЧЕРЕЗ ${Math.ceil(stop.openAt+RACE.priorityTime-sim.elapsed)} С`);

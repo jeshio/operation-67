@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG as C } from '../src/config';
-import { RACE, raceCartObstacle, raceGatePoint, raceSwitch, railPoint } from '../src/race';
+import { RACE, raceBossPoint, raceCartObstacle, raceGatePoint, raceSwitch, railPoint } from '../src/race';
 import { RaceSimulation } from '../src/race-simulation';
 import { HostSimulation } from '../src/net/host';
 import { validCheckpoint, validSnapshot } from '../src/net/validation';
@@ -10,6 +10,8 @@ import { validInput } from '../src/protocol';
 import { emptyInput } from '../src/simulation';
 import { ClientPrediction } from '../src/net/prediction';
 import { raceSnapshotCover } from '../src/race-map';
+import { bodyPoint, RACE_BOSSES } from '../src/race-boss';
+import { boxesOverlap, raceBossHull } from '../src/tank-shape';
 
 const dt = 1 / 60;
 function fixture(count = 2, seed = 67) {
@@ -182,15 +184,91 @@ test('bosses gain health and stronger salvos as more drivers reach their checkpo
   step();
   const stop=sim.race.stops.at(-1)!, boss=sim.enemies.find(enemy=>enemy.id===stop.bossId)!;
   assert.equal(boss.maxHp,end.hp);
-  boss.cooldown=0;
+  boss.raceBoss!.specialAt=sim.elapsed;
   step();
   const soloSalvo=sim.hazards.filter(hazard=>hazard.source===boss.id).length;
   for(let player=1;player<4;player++)ready(player,end.x-1);
-  boss.state='move';boss.cooldown=0;sim.hazards=[];
+  boss.raceBoss!.specialAt=sim.elapsed;sim.hazards=[];
   step();
   assert.equal(stop.difficulty,4);
   assert(boss.maxHp>end.hp*2.7);
   assert(sim.hazards.filter(hazard=>hazard.source===boss.id).length>soloSalvo);
+});
+
+test('all four checkpoint bosses alternate driving and resting while their weapons keep firing',()=>{
+  for(const [index,definition] of RACE.stops.entries()){
+    const {sim,players:[driver],step,ready}=fixture(1);
+    ready(0,definition.x-1);
+    const anchor=raceBossPoint(index);
+    Object.assign(driver.tank,{x:anchor.x-13,z:0,hp:2000,maxHp:2000});
+    step();
+    const boss=sim.enemies.find(enemy=>enemy.kind===definition.kind)!;
+    if(index===3)boss.raceBoss!.chargeAt=100;
+    let firedWhileDriving=false, drove=0, rested=0;
+    for(let i=0;i<60*8;i++){
+      const before={x:boss.x,z:boss.z};
+      step();
+      const driving=Math.hypot(before.x-boss.x,before.z-boss.z)>.001;
+      if(driving)drove++;else rested++;
+      const events=sim.drainEvents();
+      firedWhileDriving ||= driving&&events.some(e=>e.type==='shot'&&e.source===boss.id);
+      assert(!sim.obstacles.some(obstacle=>boxesOverlap(raceBossHull(boss)!,obstacle)));
+    }
+    assert(drove>=30&&rested>=60,definition.kind);
+    assert(firedWhileDriving,definition.kind);
+  }
+});
+
+test('the final tank fires three mounts at drivers in different sectors and rockets from the rear rack',()=>{
+  const {sim,players,step,ready}=fixture(3);
+  const x=RACE.stops[3].x, anchor=raceBossPoint(3);
+  const offsets=[[-8,0],[3,-10],[3,10]];
+  players.forEach(({tank},i)=>{
+    ready(i,x-1);
+    Object.assign(tank,{x:anchor.x+offsets[i][0],z:offsets[i][1]});
+  });
+  step();
+  const boss=sim.enemies.find(enemy=>enemy.kind==='railTitan')!, combat=boss.raceBoss!;
+  combat.moveAt=100;
+  step(.32);
+  assert(sim.hazards.length===0);
+  step(1.02);
+  const shots=sim.drainEvents().filter(e=>e.type==='shot'&&e.source===boss.id).flatMap(e=>e.muzzles!);
+  assert.deepEqual([...new Set(shots.map(m=>m.barrel))].sort(),[0,1,2]);
+  assert(shots.find(m=>m.barrel===1)!.vz < -5);
+  assert(shots.find(m=>m.barrel===2)!.vz > 5);
+  combat.specialAt=sim.elapsed;
+  step();
+  const rack=RACE_BOSSES.railTitan.rack, pivot=bodyPoint(boss,rack.x,rack.z);
+  const rockets=sim.hazards.filter(h=>h.source===boss.id&&h.artillery?.style==='rocket');
+  assert(rockets.length>=3);
+  assert(rockets.every(h=>Math.hypot(h.artillery!.from.x-pivot.x,h.artillery!.from.z-pivot.z)<1.4));
+  sim.killEnemy(boss);
+  assert(rockets.every(h=>sim.hazards.includes(h)),'rockets already in flight still hit');
+});
+
+test('the final tank telegraphs a ram, shoves the contacted tank and damages it once per charge',()=>{
+  const {sim,players:[driver],step,ready}=fixture(1);
+  ready(0,RACE.stops[3].x-1);
+  const anchor=raceBossPoint(3);
+  Object.assign(driver.tank,{x:anchor.x-9,z:0,hp:300,maxHp:300});
+  driver.shield=0;
+  step();
+  const boss=sim.enemies.find(enemy=>enemy.kind==='railTitan')!, combat=boss.raceBoss!;
+  combat.guns.forEach(gun=>gun.readyAt=100);
+  combat.chargeAt=sim.elapsed;combat.specialAt=100;combat.moveAt=100;
+  step(.65);
+  assert.equal(boss.state,'windup');
+  assert.equal(boss.x,anchor.x);
+  assert.equal(driver.tank.hp,300);
+  step(1.2);
+  assert.equal(boss.state,'recover');
+  assert(driver.tank.x<anchor.x-9);
+  assert.equal(driver.tank.hp,251);
+  assert(!sim.obstacles.some(obstacle=>boxesOverlap(raceBossHull(boss)!,obstacle)));
+  const events=sim.drainEvents();
+  assert.equal(events.filter(e=>e.type==='hit'&&e.source===boss.id).length,1);
+  assert(events.some(e=>e.type==='knockback'&&e.source===boss.id&&e.target===driver.id));
 });
 
 test('four drivers get both formats across seeds and only rival fire hits on the rail map', () => {
@@ -231,6 +309,10 @@ test('race snapshots retain gates, bosses, cart positions and assignments throug
   race.carts[slot].x=RACE.stops[1].x;
   Object.assign(host.sim.members.get(-1)!.tank,railPoint(slot,race.carts[slot].x));
   host.step(10);
+  const boss=host.sim.enemies.find(enemy=>enemy.kind==='railWrecker')!;
+  boss.raceBoss!.specialAt=host.sim.elapsed;
+  host.step(1000/60);
+  assert(host.sim.hazards.some(h=>h.artillery?.style==='shell'));
   const snapshot=host.snapshot(), checkpoint=host.checkpoint();
   assert(validSnapshot(snapshot,assignment));
   assert.equal(snapshot.state.obstacles.length,0);
@@ -242,6 +324,7 @@ test('race snapshots retain gates, bosses, cart positions and assignments throug
   const resumed=new HostSimulation();resumed.load({...assignment,checkpoint,host:-2,hostEpoch:2,nonce:'two'});
   assert.deepEqual(resumed.sim.race,race);
   assert.deepEqual(resumed.sim.enemies,host.sim.enemies);
+  assert.deepEqual(resumed.sim.hazards,host.sim.hazards);
 });
 
 test('a private race can start with one connected driver',()=>{

@@ -16,10 +16,10 @@ export const RACE = {
     [111,4,1.09],[138,7,1.19],[164,5,1.12],[178,2,.97],[182,0,.76],[205,0,.76],[221,0,.86],
   ],
   stops: [
-    { x: -120, name: 'Лесной склад', boss: 'Заслон', kind: 'barrier', hp: 840, theme: 'timber' },
-    { x: -18, name: 'Ремонтное депо', boss: 'Сцепщик', kind: 'drill', hp: 1050, theme: 'workshop' },
-    { x: 84, name: 'Эстакада', boss: 'Стрелочник', kind: 'hail', hp: 1280, theme: 'viaduct' },
-    { x: 192, name: 'Выходной терминал', boss: 'Бронепоезд', kind: 'factory', hp: 1720, theme: 'terminal' },
+    { x: -120, name: 'Лесной склад', boss: 'Заслон', kind: 'railShield', hp: 840, theme: 'timber' },
+    { x: -18, name: 'Ремонтное депо', boss: 'Сцепщик', kind: 'railWrecker', hp: 1050, theme: 'workshop' },
+    { x: 84, name: 'Эстакада', boss: 'Стрелочник', kind: 'railSwitcher', hp: 1280, theme: 'viaduct' },
+    { x: 192, name: 'Выходной терминал', boss: 'Бронепоезд', kind: 'railTitan', hp: 1720, theme: 'terminal' },
   ],
 } as const;
 

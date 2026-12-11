@@ -19,6 +19,10 @@ export const CONFIG = {
     drill: { hp: 2400, damage: 22, speed: 1.8, cooldown: 4.5, range: 24, radius: 1.25 },
     hail: { hp: 2600, damage: 18, speed: 1.2, cooldown: 4.8, range: 30, radius: 1.25 },
     factory: { hp: 3000, damage: 12, speed: 1.1, cooldown: 4.5, range: 30, radius: 1.25 },
+    railShield: { hp: 840, damage: 17, speed: 3.2, cooldown: 1.75, range: 31, radius: 1.48 },
+    railWrecker: { hp: 1050, damage: 18, speed: 3.5, cooldown: 1.6, range: 34, radius: 1.55 },
+    railSwitcher: { hp: 1280, damage: 16, speed: 3.7, cooldown: 1.55, range: 37, radius: 1.65 },
+    railTitan: { hp: 1720, damage: 19, speed: 2.5, cooldown: 2.05, range: 43, radius: 2.68 },
   },
   lines: { hello: 'Рома, я с тобой!', heal: 'Держись, брат! Сейчас починю.', power: 'Вот это SIX SEVEN!', wave: 'Я прикрою. Погнали!', ready: 'Рома, жми пробел! Сейчас будет мощно.', shooters: 'Вижу стрелков! Используй укрытия.', heavy: 'Большой танк! Береги SIX SEVEN.', firstWave: 'Отлично, Рома! Первая волна — наша.', clear: 'Чисто! Следующая волна уже близко.' },
 } as const;
@@ -47,6 +51,10 @@ export const ENEMY_META: Record<EnemyKind, { name: string; tier: 'regular' | 'mi
   drill: { name: 'БУР', tier: 'boss', color: 0xdc782d },
   hail: { name: 'ГРАД', tier: 'boss', color: 0x8d65c5 },
   factory: { name: 'ЗАВОД', tier: 'boss', color: 0x548c82 },
+  railShield: { name: 'Заслон', tier: 'boss', color: 0xc49951 },
+  railWrecker: { name: 'Сцепщик', tier: 'boss', color: 0xe8753f },
+  railSwitcher: { name: 'Стрелочник', tier: 'boss', color: 0x456f9d },
+  railTitan: { name: 'Бронепоезд', tier: 'boss', color: 0x9b3735 },
 };
 export const POINTS = [
   { name: 'Радиовышка', x: -14, z: -2 },

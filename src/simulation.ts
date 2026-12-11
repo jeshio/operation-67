@@ -1,7 +1,9 @@
 import { SECTOR, type SectorState } from './sector';
 import { RACE, type RaceState } from './race';
 import { INTERCEPT, type InterceptState } from './intercept';
-import { PROJECTILE, coverHitTime, enemyHitTime, obstacleClearance, obstacleHitTime, obstacleRouteClearance, segmentCircle } from './tank-shape';
+import { PROJECTILE, coverHitTime, enemyHitTime, enemyModelScale, obstacleClearance, obstacleHitTime, obstacleRouteClearance, raceBossHull, segmentCircle } from './tank-shape';
+import { artilleryImpacts, mortarMuzzle, type ArtilleryFlight, type ArtilleryKind, type ArtilleryOrigin, type ArtilleryStrike } from './artillery';
+import { isRaceBossKind, makeRaceBossCombat, type RaceBossCombat } from './race-boss';
 import { advanceKnockback, RAM_PUSH, type Knockback } from './knockback';
 import { breakDuration, type Delivery, type RepairZone } from './support';
 import { MODULES, hasModule, tankStats, chooseModules, type ModuleId, type BigBoss } from './modules';
@@ -13,16 +15,16 @@ export type Phase = 'menu' | 'intro' | 'playing' | 'paused' | 'dying' | 'over';
 export interface Point { x: number; z: number; }
 export interface Input { x: number; z: number; aim: Point; fire: boolean; firePressed?: boolean; power: boolean; dash?: boolean; shotId?: string; }
 export interface Tank extends Point { id: number; angle: number; bodyAngle: number; hp: number; maxHp: number; cooldown: number; recoil: number; displayName?: string; skin?: number; netPower?: number; netShield?: number; modules?: ModuleId[]; lastDamageAt?: number; ramHits?: number[]; adrenaline?: boolean; controlEpoch?: number; knockback?:Knockback; }
-export interface Enemy extends Tank { kind: EnemyKind; shotDelay: number; path: Point[]; pathTimer: number; state: 'move' | 'windup' | 'execute' | 'recover'; stateTime: number; target: Point; attack: number; attackHit: boolean; enraged: boolean; burst: number; hitPlayers?: number[]; targetId?: number; lane?: number; }
+export interface Enemy extends Tank { kind: EnemyKind; shotDelay: number; path: Point[]; pathTimer: number; state: 'move' | 'windup' | 'execute' | 'recover'; stateTime: number; target: Point; attack: number; attackHit: boolean; enraged: boolean; burst: number; hitPlayers?: number[]; targetId?: number; lane?: number; raceBoss?: RaceBossCombat; }
 interface EnemyDirective { target?: Tank; waypoint: Point; speed: number; attackRange: number; approach?: number; }
 
 export interface Bullet extends Point { id: number; vx: number; vz: number; owner: 'roma' | 'lev' | 'enemy'; damage: number; life: number; power: boolean; weapon?: string; source?: number; y?: number; barrel?: number; hitIds?: number[]; pierce?: boolean; splash?: boolean; splashDamage?: number; predictionId?: string; }
 export interface Portal extends Point { id: number; remaining: number; kind: EnemyKind; lane?: number; }
-export interface Hazard extends Point { id: number; source: number; kind: 'circle' | 'line'; angle: number; radius: number; length: number; delay: number; life: number; damage: number; hit: boolean; blockedByCover: boolean; hitPlayers?: number[]; }
+export interface Hazard extends Point { id: number; source: number; kind: 'circle' | 'line'; angle: number; radius: number; length: number; delay: number; life: number; damage: number; hit: boolean; blockedByCover: boolean; hitPlayers?: number[]; artillery?: ArtilleryFlight; }
 export interface Pickup extends Point { id: number; kind: 'heal' | 'charge' | 'rapid' | 'module'; life: number; module?: ModuleId; flight?: { from: Point; remaining: number; delay: number }; landedAt?: number; batchId?: number; deliveryId?:number; reward?:'mini'|'boss'|'emergency'; }
 export interface LootBatch { id:number; eligible:number[]; claimed:number[]; }
 export interface Capture extends Point { name: string; progress: number; hold: number; duration: number; status: 'capture' | 'hold' | 'contested' | 'away' | 'complete'; }
-export interface GameEvent extends Point { shotId?: string; type: 'shot' | 'hit' | 'explode' | 'heal' | 'power' | 'ready' | 'wave' | 'over' | 'line' | 'crate' | 'shield' | 'dash' | 'pickup' | 'capture' | 'warning' | 'phase' | 'achievement' | 'lastStand' | 'landing' | 'upgrade' | 'supply' | 'supplyLand' | 'zoneRepair' | 'knockback'; owner?: string; text?: string; source?: number; target?: number; weapon?: string; damage?: number; hpAfter?: number; maxHp?: number; tier?: 'regular' | 'mini' | 'boss'; module?: ModuleId; pickupKind?: Pickup['kind']; amount?: number; callout?: Callout; actorId?: number; eventId?: number; tick?: number; powered?: boolean; muzzles?: (Muzzle & { bulletId: number; vx: number; vz: number })[]; }
+export interface GameEvent extends Point { shotId?: string; type: 'shot' | 'launch' | 'hit' | 'explode' | 'heal' | 'power' | 'ready' | 'wave' | 'over' | 'line' | 'crate' | 'shield' | 'dash' | 'pickup' | 'capture' | 'warning' | 'phase' | 'achievement' | 'lastStand' | 'landing' | 'upgrade' | 'supply' | 'supplyLand' | 'zoneRepair' | 'knockback'; owner?: string; text?: string; source?: number; target?: number; weapon?: string; damage?: number; hpAfter?: number; maxHp?: number; tier?: 'regular' | 'mini' | 'boss'; module?: ModuleId; pickupKind?: Pickup['kind']; amount?: number; callout?: Callout; actorId?: number; eventId?: number; tick?: number; powered?: boolean; y?:number; artillery?:ArtilleryKind; blastRadius?:number; impacts?:Point[]; muzzles?: (Muzzle & { bulletId: number; vx: number; vz: number })[]; }
 export const emptyInput = (): Input => ({ x: 0, z: 0, aim: { x: 0, z: -4 }, fire: false, power: false, dash: false });
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const tank = (id: number, x: number, z: number, hp: number): Tank => ({ id, x, z, hp, maxHp: hp, angle: Math.PI, bodyAngle: Math.PI, cooldown: 0, recoil: 0 });
@@ -208,7 +210,12 @@ export class Simulation {
   }
   move(t: Tank, dx: number, dz: number, radius: number) {
     const before = { x: t.x, z: t.z };
-    const free = (x: number, z: number) => this.walkable(x, z, radius) && (!this.targetPlayers().some(p=>p.id===t.id) || this.enemies.every(e => Math.hypot(e.x - x, e.z - z) >= radius + C.enemy[e.kind].radius || Math.hypot(e.x - x, e.z - z) > Math.hypot(e.x - t.x, e.z - t.z) + 1e-8));
+    const free = (x: number, z: number) => this.walkable(x, z, radius) && (!this.targetPlayers().some(p=>p.id===t.id) || this.enemies.every(e => {
+      const hull=raceBossHull(e);
+      if(hull)return !circleBox(x,z,radius,hull)||obstacleClearance(x,z,hull)>obstacleClearance(t.x,t.z,hull)+1e-8
+        || (circleBox(t.x,t.z,radius,hull)&&Math.hypot(e.x-x,e.z-z)>Math.hypot(e.x-t.x,e.z-t.z)+1e-8);
+      return Math.hypot(e.x-x,e.z-z)>=radius+C.enemy[e.kind].radius || Math.hypot(e.x-x,e.z-z)>Math.hypot(e.x-t.x,e.z-t.z)+1e-8;
+    }));
     if (free(t.x + dx, t.z)) t.x += dx;
     if (free(t.x, t.z + dz)) t.z += dz;
     if (distance(before, t) > 0.001) t.bodyAngle = Math.atan2(t.x - before.x, t.z - before.z);
@@ -282,9 +289,9 @@ export class Simulation {
     const p = path[0], len = distance(t, p), step = Math.min(speed * dt, len);
     this.move(t, (p.x - t.x) / len * step, (p.z - t.z) / len * step, radius);
   }
-  shoot(t: Tank, owner: Bullet['owner'], damage: number, power = false, weapon: string = owner, angle = t.angle, predictionId?: string) {
-    const sx = Math.sin(angle), sz = Math.cos(angle), speed = owner === 'enemy' ? 10 : tankStats(t).bulletSpeed;
-    const tips = owner === 'enemy' ? [{ x: t.x + sx * 1.25, z: t.z + sz * 1.25, y: .75, barrel: 0 }]
+  shoot(t: Tank, owner: Bullet['owner'], damage: number, power = false, weapon: string = owner, angle = t.angle, predictionId?: string, enemyTip?:Muzzle) {
+    const sx = Math.sin(angle), sz = Math.cos(angle), speed = owner === 'enemy' ? (enemyTip?15:10) : tankStats(t).bulletSpeed;
+    const tips = owner === 'enemy' ? [enemyTip??{ x: t.x + sx * 1.25, z: t.z + sz * 1.25, y: .75, barrel: 0 }]
       : muzzles({ ...t, angle, recoil: 1 }, power, owner === 'lev' ? GUN.levScale : 1);
     const shots: NonNullable<GameEvent['muzzles']> = [];
     for (const tip of tips) {
@@ -301,7 +308,9 @@ export class Simulation {
 
   createEnemy(kind: EnemyKind, p: Point, id = this.nextId++): Enemy {
     const hp = C.enemy[kind].hp * (ENEMY_META[kind].tier === 'regular' ? this.scale() : bossScale(this.wave).hp);
-    return { ...tank(id, p.x, p.z, hp), kind, shotDelay: 0, cooldown: 1.5, path: [], pathTimer: 0, state: 'move', stateTime: 0, target: { ...p }, attack: 0, attackHit: false, enraged: false, burst: 0 };
+    const base=tank(id,p.x,p.z,hp);
+    return { ...base, kind, shotDelay: 0, cooldown: 1.5, path: [], pathTimer: 0, state: 'move', stateTime: 0, target: { ...p }, attack: 0, attackHit: false, enraged: false, burst: 0,
+      ...(isRaceBossKind(kind)&&{raceBoss:makeRaceBossCombat(kind,base.bodyAngle,this.elapsed)}) };
   }
   queueEnemy(forced?: EnemyKind) {
     const reserved = forced ? Math.max(0, this.wavePlan.bosses.length - this.spawnIndex) : 0;
@@ -321,6 +330,13 @@ export class Simulation {
     if (this.hazards.length >= B.hazards) return;
     this.hazards.push({ ...p, id: this.nextId++, source: e.id, kind, radius, delay, damage, angle, length, life: 0.24, hit: false, blockedByCover });
     this.emit('warning', p, undefined, 'enemy', { source: e.id, weapon: e.kind });
+  }
+  launchArtillery(source:number,from:ArtilleryOrigin,at:Point,strike:ArtilleryStrike) {
+    if(this.hazards.length>=B.hazards)return;
+    const {style,radius,duration,damage,line,blockedByCover=false,linger=.3}=strike;
+    this.hazards.push({x:at.x,z:at.z,id:this.nextId++,source,kind:line?'line':'circle',angle:line?.angle??0,length:line?.length??0,
+      radius,delay:duration,damage,life:linger,hit:false,blockedByCover,artillery:{from:{x:from.x,z:from.z,y:from.y},duration,style}});
+    this.emit('launch',from,undefined,'enemy',{y:from.y,artillery:style,source});
   }
   steer(e: Enemy, goal: Point, dt: number, speed: number = C.enemy[e.kind].speed) {
     if(e.knockback)return;
@@ -402,13 +418,17 @@ export class Simulation {
     if (['light', 'shooter', 'flanker', 'medic'].includes(e.kind)) { this.shoot(e, 'enemy', damage, false, e.kind); if (e.kind === 'shooter') { e.burst = 2; e.shotDelay = 0.18; } return; }
     e.state = 'windup'; e.stateTime = 0.9;
     if (e.kind === 'sniper') this.addHazard(e, e, 0.32, 0.9, damage, 'line', e.angle, 30, true);
-    else if (e.kind === 'mortar') this.addHazard(e, e.target, 1.8, 1.2, damage);
+    else if (e.kind === 'mortar') this.launchArtillery(e.id,mortarMuzzle(e),e.target,{style:'shell',radius:1.8,duration:1.2,damage});
     else if (e.kind === 'saw' || e.kind === 'drill') this.addHazard(e, e, cfg.radius, 0.9, 0, 'line', e.angle, e.kind === 'drill' ? 12 : 9);
     else if (e.kind === 'hail') {
       const salvos = e.enraged ? 2 : 1;
       for (let salvo = 0; salvo < salvos; salvo++) {
-        if (e.attack % 2) for (let i = -1; i <= 1; i++) this.addHazard(e, { x: e.target.x + i * 3.4, z: e.target.z + salvo * 2 }, 1.8, 1.1 + salvo * 0.45, damage);
-        else for (let i = -1; i <= 1; i++) this.addHazard(e, { x: Math.max(-16, Math.min(16, e.target.x + i * 4)), z: -14 }, 0.75, 1.2 + salvo * 0.5, damage, 'line', 0, 28);
+        for(let i=-1;i<=1;i++) {
+          const scale=enemyModelScale(e.kind),s=Math.sin(e.angle),c=Math.cos(e.angle),side=(i<=0?-.65:.65)*scale;
+          const from={x:e.x+s*.76*scale+c*side,z:e.z+c*.76*scale-s*side,y:GUN.rootY+(GUN.turretY+.55)*scale};
+          if(e.attack%2)this.launchArtillery(e.id,from,{x:e.target.x+i*3.4,z:e.target.z+salvo*2},{style:'rocket',radius:1.8,duration:1.1+salvo*.45,damage});
+          else this.launchArtillery(e.id,from,{x:Math.max(-16,Math.min(16,e.target.x+i*4)),z:-14},{style:'rocket',radius:.75,duration:1.2+salvo*.5,damage,line:{angle:0,length:28}});
+        }
       }
     } else this.emit('warning', e, undefined, 'enemy', { weapon: e.kind });
   }
@@ -417,10 +437,20 @@ export class Simulation {
       if (this.phase !== 'playing') break;
       h.delay -= dt; if (h.delay > 0) continue;
       h.life -= dt;
-      if (!h.hit) { this.emit('explode', h, undefined, 'hazard', { tier: 'regular', weapon: h.kind }); h.hit = true; }
+      const impact=!h.hit;
+      if(impact){
+        if(h.artillery){
+          const impacts=artilleryImpacts(h);
+          const center={x:(impacts[0].x+impacts.at(-1)!.x)/2,z:(impacts[0].z+impacts.at(-1)!.z)/2};
+          this.emit('explode',center,undefined,'hazard',{tier:'regular',weapon:h.kind,source:h.source,artillery:h.artillery.style,blastRadius:h.radius,impacts});
+        }else this.emit('explode',h,undefined,'hazard',{tier:'regular',weapon:h.kind});
+        h.hit=true;
+      }
+      if(h.artillery&&!impact)continue;
       for(const p of this.targetPlayers()) {
         const dx=p.x-h.x,dz=p.z-h.z,along=dx*Math.sin(h.angle)+dz*Math.cos(h.angle),side=Math.abs(dx*Math.cos(h.angle)-dz*Math.sin(h.angle));
-        const inside=h.kind==='circle'?distance(h,p)<h.radius+C.player.radius:along>=0&&along<=h.length&&side<h.radius+C.player.radius;
+        const margin=h.artillery?0:C.player.radius;
+        const inside=h.kind==='circle'?distance(h,p)<=h.radius+margin:along>=0&&along<=h.length&&side<=h.radius+margin;
         if(p.hp>0 && inside && h.damage>0 && !h.hitPlayers?.includes(p.id) && (!h.blockedByCover||this.lineOfSight(h,p))) { this.damageTank(p,h.damage,h.source,h.kind);(h.hitPlayers??=[]).push(p.id); }
       }
     }
@@ -433,7 +463,7 @@ export class Simulation {
     this.kills++; this.streak++; this.addCharge(C.power.kill + (hasModule(this.player,'capacitor')?3:0)); this.emit('explode', e, undefined, owner, { tier, target: e.id, weapon: e.kind });
     const threshold = ({ 7: 'steel', 15: 'unstoppable', 30: 'master', 67: 'legend' } as Record<number, Callout>)[this.streak]; if (threshold) this.announce(threshold);
     if (this.powerTime > 0 && ++this.powerKills === 6) this.announce('six');
-    if (tier === 'boss') { this.announce('boss'); this.dropBossLoot(e, e.kind as BigBoss); }
+    if (tier === 'boss') { this.announce('boss'); if (!isRaceBossKind(e.kind)) this.dropBossLoot(e, e.kind as BigBoss); }
     if (tier === 'mini') this.scatterRepair(e,this.lootParticipants().length,{reward:'mini'});
     if (tier === 'regular' && ++this.regularKills % 4 === 0)
       this.launchPickup(e, (['heal', 'charge', 'rapid'] as const)[this.dropIndex++ % 3]);

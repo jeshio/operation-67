@@ -1,6 +1,7 @@
 import { INTERCEPT } from '../intercept';
 import { SECTOR } from '../sector';
 import { RACE, RACE_TEAMS } from '../race';
+import { isRaceBossKind, RACE_BOSSES, TITAN_CHARGE } from '../race-boss';
 import type { BattleMode } from '../battle-mode';
 import { ENEMY_META } from '../config';
 import { MODULES } from '../modules';
@@ -21,6 +22,19 @@ const record=(v:unknown,check:(x:any)=>boolean)=>obj(v)&&Object.keys(v).length<=
 type BattleContext = Envelope & {battleMode?:BattleMode};
 const playerId=(id:unknown)=>integer(id)&&Number(id)<0;
 const time=(n:unknown)=>finite(n)&&Number(n)>=0;
+const artilleryKind=(v:unknown)=>v==='shell'||v==='rocket';
+const artilleryOrigin=(v:unknown)=>point(v)&&time(v.y)&&v.y<=32;
+function bossCombat(enemy:Data) {
+ const {kind,raceBoss:v}=enemy;
+ if(!isRaceBossKind(kind))return v===undefined;
+ if(!obj(v)||!time(v.moveAt)||!time(v.specialAt)||!time(v.chargeAt)||!finite(v.launcherAngle))return false;
+ const count=RACE_BOSSES[kind].guns.length;
+ return list(v.guns,g=>obj(g)&&finite(g.angle)&&time(g.readyAt)&&time(g.recoil)&&g.recoil<=1,count)&&v.guns.length===count
+  &&(v.move===null||point(v.move)&&time(v.move.until))
+  &&(v.charge===null||kind==='railTitan'&&obj(v.charge)&&finite(v.charge.angle)&&time(v.charge.startsAt)&&time(v.charge.endsAt)
+   &&v.charge.endsAt>=v.charge.startsAt&&time(v.charge.length)&&v.charge.length<=TITAN_CHARGE.maxDistance
+   &&time(v.charge.travelled)&&v.charge.travelled<=v.charge.length+1e-8&&list(v.charge.hit,playerId,NET.players));
+}
 const deliveryCount=(n:number)=>integer(n)&&n>=0&&n<=INTERCEPT.deliveriesToWin;
 const teamSide=(v:unknown)=>v==='blue'||v==='orange';
 function interceptTeams(teams:unknown) {
@@ -74,18 +88,22 @@ function world(v:unknown,players:unknown):boolean {
  if(!obj(v)||!phase(v.phase)||!nums(v,'score wave elapsed breakTime')||v.wave<0||v.elapsed<0||v.score<0||!list(players,member,NET.maxIdentities))return false;
  if(new Set((players as Data[]).map(p=>p.id)).size!==(players as Data[]).length)return false;
  const lane=(slot:unknown)=>integer(slot)&&Number(slot)>=0&&Number(slot)<RACE.lanes.length;
- return list(v.enemies,e=>tank(e)&&kind(e.kind)&&optional(e.lane,lane)&&point(e.target)&&list(e.path,point,1024)&&nums(e,'shotDelay pathTimer stateTime attack burst')&&['move','windup','execute','recover'].includes(e.state))
+ return list(v.enemies,e=>tank(e)&&kind(e.kind)&&bossCombat(e)&&optional(e.lane,lane)&&point(e.target)&&list(e.path,point,1024)&&nums(e,'shotDelay pathTimer stateTime attack burst')&&['move','windup','execute','recover'].includes(e.state))
   &&list(v.bullets,b=>point(b)&&nums(b,'id vx vz damage life')&&['roma','lev','enemy'].includes(b.owner)&&typeof b.power==='boolean')
   &&list(v.portals,p=>point(p)&&nums(p,'id remaining')&&kind(p.kind)&&optional(p.lane,lane))
   &&list(v.obstacles,o=>point(o)&&nums(o,'id w d')&&optional(o.yaw,finite)&&(finite(o.hp)||o.hp===Infinity)&&['cover','crate'].includes(o.kind))
-  &&list(v.hazards,h=>point(h)&&nums(h,'id source angle radius length delay life damage')&&['circle','line'].includes(h.kind)&&optional(h.hitPlayers,ids))
+  &&list(v.hazards,h=>point(h)&&nums(h,'id source angle radius length delay life damage')&&['circle','line'].includes(h.kind)&&optional(h.hitPlayers,ids)
+   &&optional(h.artillery,a=>obj(a)&&artilleryOrigin(a.from)&&artilleryKind(a.style)&&time(a.duration)&&a.duration>0&&a.duration<=5
+    &&h.radius>0&&h.radius<=16&&h.length>=0&&h.length<=64&&h.delay<=a.duration))
   &&list(v.pickups,p=>point(p)&&nums(p,'id life')&&['heal','charge','rapid','module'].includes(p.kind)&&(p.kind!=='module'||Object.hasOwn(MODULES,p.module))&&optional(p.flight,f=>obj(f)&&point(f.from)&&nums(f,'remaining delay')))
   &&optional(v.deliveries,d=>list(d,p=>point(p)&&nums(p,'id count startAt')&&['boss','emergency','intercept'].includes(p.source)&&typeof p.landed==='boolean',128))
   &&(v.capture===null||point(v.capture)&&nums(v.capture,'progress hold duration')&&['capture','hold','contested','away','complete'].includes(v.capture.status))
   &&optional(v.lootBatch,b=>b===null||obj(b)&&integer(b.id)&&ids(b.eligible)&&ids(b.claimed))
   &&optional(v.repairZone,z=>z===null||point(z)&&finite(z.until)&&record(z.healed,finite)&&record(z.pending,finite)&&record(z.noticeAt,finite));
 }
-const events=(v:unknown)=>list(v,e=>point(e)&&typeof e.type==='string'&&optional(e.eventId,integer)&&optional(e.muzzles,m=>list(m,x=>point(x)&&nums(x,'y bulletId vx vz'),2)),NET.maxEvents);
+const events=(v:unknown)=>list(v,e=>point(e)&&typeof e.type==='string'&&optional(e.eventId,integer)&&optional(e.muzzles,m=>list(m,x=>point(x)&&nums(x,'y bulletId vx vz'),2))
+ &&optional(e.artillery,artilleryKind)&&optional(e.y,finite)&&optional(e.blastRadius,n=>time(n)&&n<=16)&&optional(e.impacts,p=>list(p,point,4))
+ &&(e.type!=='launch'||artilleryKind(e.artillery)&&artilleryOrigin(e)),NET.maxEvents);
 export function validCheckpoint(cp:unknown,context:BattleContext):cp is BattleCheckpoint {
  if(!obj(cp)||cp.version!==1||!matches(cp as BattleCheckpoint,context)||!integer(cp.tick)||cp.tick<0||!integer(cp.eventCursor)||!record(cp.ack,integer)||!record(cp.actions,a=>list(a,integer,128)))return false;
  const c=cp.simulation?.core,p=cp.simulation?.coop;

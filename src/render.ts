@@ -1,5 +1,8 @@
 import { SECTOR, STATION_STRUCTURES } from './sector';
 import { RaceView } from './race-view';
+import { RaceBossView } from './race-boss-view';
+import { isRaceBossKind } from './race-boss';
+import { ArtilleryView } from './artillery-view';
 import { RACE_DISTRICT_BOUNDS } from './race-map';
 import { INTERCEPT } from './intercept';
 import { fitHud } from './view';
@@ -12,7 +15,7 @@ import { placeLootLabels, type LootLabel } from './loot-labels';
 import { addModuleParts } from './module-view';
 import { hitFeedback } from './feedback';
 import { makePickup, updatePickup } from './pickup-view';
-import { GUN } from './weapons';
+import { GUN, MORTAR_GUN } from './weapons';
 import { AimSector } from './aim-sector';
 import * as THREE from 'three';
 import { ArenaCamera, projectPoint, groundPoint, stickDirection } from './camera';
@@ -83,6 +86,8 @@ export class GameRenderer {
   private yardWorld = new THREE.Group();
   private sectorWorld = new THREE.Group();
   private raceView?: RaceView;
+  private raceBossViews=new Map<number,RaceBossView>();
+  private artilleryView=new ArtilleryView();
   private sectorPreview?: THREE.Mesh;
   private stationDish?: THREE.Group;
   private yardCargo = new THREE.Group();
@@ -127,7 +132,7 @@ export class GameRenderer {
     this.buildWorld();
     this.buildYard();
     this.buildStation();
-    this.scene.add(this.aimSector.root,this.shotTrails.root);
+    this.scene.add(this.aimSector.root,this.shotTrails.root,this.artilleryView.root);
     const hangar = new THREE.Group(); hangar.position.set(0, 0, 13.6);
     hangar.add(box(6.8, 2.8, 1, materials.concrete, 0, 1.4, 0.7), box(0.45, 3.2, 3, materials.concrete, -3.3, 1.6), box(0.45, 3.2, 3, materials.concrete, 3.3, 1.6));
     hangar.add(box(7.3, 0.4, 3.5, materials.snow, 0, 3.3));
@@ -300,7 +305,7 @@ export class GameRenderer {
       if (kind === 'flanker') { body.scale.z = HULL.flankerStretch; body.add(box(1.5, 0.18, 0.4, materials.stripe, 0, 0.8, -1)); }
       if (kind === 'sniper') { gun.scale.z = 1.8; turret.add(box(0.25, 0.25, 0.6, materials.glass, 0, 0.6)); }
       if (kind === 'shooter' || kind === 'squall') { gun.position.x = -0.25; const twin = gun.clone(); twin.position.x = 0.25; turret.add(twin); }
-      if (kind === 'mortar') { gun.rotation.x = -0.65; gun.scale.set(1.7, 1.7, 0.75); }
+      if (kind === 'mortar') { gun.rotation.x=MORTAR_GUN.pitch; gun.scale.set(MORTAR_GUN.thickness,MORTAR_GUN.thickness,MORTAR_GUN.length); }
       if (kind === 'medic') { turret.add(box(0.85, 0.08, 0.25, materials.white, 0, 0.5), box(0.25, 0.08, 0.85, materials.white, 0, 0.51)); }
       if (kind === 'saw' || kind === 'drill') for (const x of [-0.6, 0, 0.6]) { const tooth = new THREE.Mesh(sphereGeometry, materials.stripe); tooth.scale.set(0.28, 0.35, HULL.ramLength/2); tooth.position.set(x, 0.6, HULL.ramZ); body.add(tooth); }
       if (kind === 'barrier') turret.add(box(HULL.shieldWidth, 0.9, HULL.shieldLength, materials.glass, 0, 0.3, HULL.shieldZ));
@@ -368,6 +373,8 @@ export class GameRenderer {
     this.cameraRig.reset();
     this.motion.reset();
     for (const v of this.tanks.values()) this.disposeGroup(v.root); this.tanks.clear();
+    for (const v of this.raceBossViews.values()) this.scene.remove(v.root); this.raceBossViews.clear();
+    this.artilleryView.reset();
     for (const v of this.bulletViews.values()) this.scene.remove(v); this.bulletViews.clear();
     for (const v of this.portalViews.values()) { this.disposeGroup(v); v.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); if (o.material instanceof THREE.Material) o.material.dispose(); } }); } this.portalViews.clear();
     for (const p of this.particles) { this.scene.remove(p.mesh); this.particlePool.push(p.mesh); } this.particles = [];
@@ -410,6 +417,11 @@ export class GameRenderer {
     for (const e of events) {
       if(e.type==='shot'&&e.owner==='roma'&&(!sim?.network||e.source===sim.localId))this.aimSector.pulse();
       if (e.type === 'shot') for(const tip of e.muzzles ?? []) this.particle(tip,'fire',e.owner==='roma'&&(!sim?.network||e.source===sim.localId)?.24:.19,.075,e.muzzles!.length===2);
+      if(e.type==='launch'){
+        const rocket=e.artillery==='rocket';
+        this.particle(e,'fire',rocket?.59:.42,rocket?.19:.14);
+        this.particle(e,'smoke',rocket?.58:.42,.54);
+      }
       if(e.type==='upgrade')this.installFlash.set(e.actorId??0,this.clock+1);
       if(e.type==='knockback'&&!this.reducedMotion){for(let i=0;i<4;i++)this.particle(e,'smoke',.22,.4);}
       if(e.type==='zoneRepair'&&(!sim?.network||e.actorId===sim.localId))this.pickupNotice({...e,pickupKind:'heal'});
@@ -419,7 +431,9 @@ export class GameRenderer {
       if(e.type==='landing'&&!this.reducedMotion){for(let i=0;i<3;i++)this.particle(e,'smoke',.18,.3);}
       if (e.type === 'hit' && e.target === 0) { const impact=hitFeedback(e,sim?.player.hp,sim?.player.maxHp);this.shake=Math.max(this.shake,impact.shake);this.particle({...e,y:1},'fire',impact.blast,impact.duration);for(let i=0;i<impact.sparks;i++)this.particle({...e,y:1},'spark',.1,impact.duration); }
       if (e.type === 'explode' || e.type === 'crate') {
-        this.blast(e, e.tier === 'boss' ? 2.2 : e.tier === 'mini' ? 1.4 : e.owner === 'hazard' ? 0.65 : 0.9);
+        const scale=e.blastRadius!==undefined?Math.min(3.1,.75+e.blastRadius*.56)
+          :e.tier==='boss'?2.2:e.tier==='mini'?1.4:e.owner==='hazard'?.65:.9;
+        for(const impact of e.impacts??[e])this.blast(impact,scale);
         if (e.tier === 'boss') { this.shake = .28; for (let i = 1; i <= 4; i++) this.delayedBlasts.push({ at: { x: e.x + (Math.random() - 0.5) * 3, z: e.z + (Math.random() - 0.5) * 3 }, delay: i * 0.16 }); }
       }
       const count = e.type === 'power' ? 30 : e.type === 'heal' || e.type === 'pickup' ? 12 : e.type === 'hit' ? 4 : e.type === 'shield' || e.type === 'dash' ? 10 : 0;
@@ -517,7 +531,7 @@ export class GameRenderer {
     this.yardWorld.visible=!!sim.intercept;this.sectorWorld.visible=!!sim.sector;this.coopWorld.visible=!sim.pvp||!!sim.race&&!raceOnField;
     if(sim.race&&raceOnField){
       if(!this.raceView){this.raceView=new RaceView(decal);this.scene.add(this.raceView.root);}
-      this.raceView.render(sim.race,sim.elapsed,sim.hazards,dt,this.reducedMotion);
+      this.raceView.render(sim.race,sim.elapsed,sim.hazards,sim.enemies,dt,this.reducedMotion);
     }else if(this.raceView)this.raceView.root.visible=false;
     if(this.sectorPreview){
       this.sectorPreview.visible=!!sim.sector&&sim.phase==='playing'&&sim.sector.switchAt-sim.elapsed<=SECTOR.previewTime;
@@ -568,7 +582,26 @@ export class GameRenderer {
       const powered = sim.network ? (t.netPower??0)>0 : t.id === 0 && sim.powerTime > 0; v.powerGuns.visible = powered; v.gun.visible = !powered; v.shield.visible = powered || (sim.network?(t.netShield??0)>0:t.id === 0 && sim.dashTime > 0); v.root.visible = t.hp > 0; v.warning.visible = t.id > 1 && (t as Enemy).state === 'windup'; v.warning.scale.setScalar(1.4 + Math.sin(this.clock*16)*0.08);
       v.shield.rotation.y = this.clock * 0.5; v.health.visible = (t.id > 1 || sim.pvp && t.id!==sim.localId) && t.hp > 0 && t.hp < t.maxHp; v.health.scale.x = 1.3 * t.hp / t.maxHp;
     };
-    friends.forEach(t=>updateTank(t)); sim.enemies.forEach(e => updateTank(e, e.kind));
+    friends.forEach(t=>updateTank(t));
+    const bossIds=new Set<number>();
+    for(const enemy of sim.enemies){
+      if(!isRaceBossKind(enemy.kind)){updateTank(enemy,enemy.kind);continue;}
+      bossIds.add(enemy.id);
+      let view=this.raceBossViews.get(enemy.id);
+      if(!view){
+        view=new RaceBossView(enemy.kind);
+        this.raceBossViews.set(enemy.id,view);
+        this.scene.add(view.root);
+      }
+      const pose=this.motion.sample(enemy,alpha,!moving);
+      view.root.visible=!this.previewRect;
+      view.update(enemy,{x:pose.x,z:pose.z,bodyAngle:pose.bodyAngle??enemy.bodyAngle},delta,this.clock,this.reducedMotion);
+    }
+    for(const [id,view] of this.raceBossViews)if(!bossIds.has(id)){
+      this.scene.remove(view.root);
+      this.raceBossViews.delete(id);
+    }
+    this.artilleryView.update(sim.hazards,delta,this.reducedMotion);
     this.aimSector.update({ ...playerPose, recoil:sim.player.recoil, angle: playerPose.angle ?? sim.player.angle }, sim.obstacles, this.aimAllowed && sim.player.hp > 0 && sim.phase === 'playing', sim.powerTime > 0,delta,this.reducedMotion,this.aiming);
     if(this.previewRect)for(const v of this.tanks.values())v.root.visible=false;
     const open = sim.phase === 'menu' ? 0.85 : sim.phase === 'intro' || (sim.phase === 'paused' && sim.previousPhase === 'intro') ? Math.min(1, sim.introTime / 1.5) : 1;
@@ -632,5 +665,5 @@ export class GameRenderer {
     this.camera.position.x += sx; this.camera.position.y += sy; this.renderer.render(this.scene, this.camera); this.camera.position.x -= sx; this.camera.position.y -= sy; this.camera.updateMatrixWorld();
   }
   private angleLerp(a: number, b: number, t: number) { const d = Math.atan2(Math.sin(b - a), Math.cos(b - a)); return a + d * t; }
-  stats() { return { friendlySkins:[...this.tanks.entries()].filter(([id])=>id<2).map(([id,v])=>({id,appearance:v.appearance,color:((v.body.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHexString()})),drawCalls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures, trails:this.shotTrails.stats(),laser:this.aimSector.root.visible,particles: this.particles.length, tanks: this.tanks.size, bullets: this.bulletViews.size, portals: this.portalViews.size, hazards: this.hazardViews.size, pickups: this.pickupViews.size, particlePool: this.particlePool.length, pickupNotices: this.pickupNotices.length }; }
+  stats() { return { friendlySkins:[...this.tanks.entries()].filter(([id])=>id<2).map(([id,v])=>({id,appearance:v.appearance,color:((v.body.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHexString()})),drawCalls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures, trails:this.shotTrails.stats(),laser:this.aimSector.root.visible,particles: this.particles.length, tanks: this.tanks.size+this.raceBossViews.size, bullets: this.bulletViews.size, portals: this.portalViews.size, hazards: this.hazardViews.size, pickups: this.pickupViews.size, particlePool: this.particlePool.length, pickupNotices: this.pickupNotices.length }; }
 }

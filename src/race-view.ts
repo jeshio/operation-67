@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RACE, RACE_COLORS, gateOpen, raceBossPoint, raceGatePoint, raceSwitch, railPoint, railYaw, type RaceState } from './race';
+import { RACE, RACE_COLORS, gateOpen, raceGatePoint, raceSwitch, railPoint, railYaw, type RaceState } from './race';
 import { buildRaceScenery, raceBox, raceCylinder, racePaint, type RaceDecal } from './race-scenery';
 import { RACE_DISTRICT_BOUNDS } from './race-map';
 import type { Simulation } from './simulation';
@@ -169,7 +169,7 @@ export class RaceView {
     return group;
   }
 
-  render(race:RaceState,elapsed:number,hazards:Simulation['hazards'],dt:number,reducedMotion:boolean){
+  render(race:RaceState,elapsed:number,hazards:Simulation['hazards'],enemies:Simulation['enemies'],dt:number,reducedMotion:boolean){
     this.root.visible=true;
     this.carts.forEach((group,slot)=>{
       group.visible=race.carts[slot].active;
@@ -193,13 +193,15 @@ export class RaceView {
       });
     });
     const clamp=race.stops[1].clamp;
-    this.clamp.visible=!!clamp&&clamp.until>elapsed;
-    if(clamp){
-      const point=railPoint(clamp.slot,race.carts[clamp.slot].x),x=raceBossPoint(1).x;
-      this.clamp.position.set((x+point.x)/2,1.03,point.z/2);this.clamp.scale.x=Math.hypot(x-point.x,point.z);
-      this.clamp.rotation.y=-Math.atan2(-point.z,x-point.x);
+    const clampBoss=enemies.find(enemy=>enemy.id===race.stops[1].bossId);
+    this.clamp.visible=!!(clamp&&clampBoss&&clamp.until>elapsed);
+    if(clamp&&clampBoss){
+      const point=railPoint(clamp.slot,race.carts[clamp.slot].x), dx=point.x-clampBoss.x,dz=point.z-clampBoss.z;
+      this.clamp.position.set((clampBoss.x+point.x)/2,1.03,(clampBoss.z+point.z)/2);
+      this.clamp.scale.x=Math.hypot(dx,dz);
+      this.clamp.rotation.y=-Math.atan2(dz,dx);
     }
-    const runs=hazards.filter(h=>h.source===race.stops[2].bossId&&h.kind==='line'&&h.delay<=0);
+    const runs=hazards.filter(h=>h.source===race.stops[2].bossId&&h.kind==='line'&&h.delay<=0&&!h.artillery);
     this.platforms.forEach((mesh,i)=>{
       const run=runs[i];mesh.visible=!!run;
       if(run)mesh.position.set(run.x+run.length*(1-Math.max(0,run.life)/.24),0,run.z);

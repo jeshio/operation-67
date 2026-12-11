@@ -2,9 +2,12 @@ import type { Member } from './coop';
 import { CONFIG as C, type EnemyKind } from './config';
 import { PvpSimulation } from './pvp-simulation';
 import { raceCover } from './race-map';
+import { bearing, bodyPoint, isRaceBossKind, makeRaceBossCombat, raceBossMuzzle, RACE_BOSSES,
+  titanRocketMuzzle, TITAN_CHARGE, turnDistance, wreckerMortarMuzzle, type RaceBossCombat, type RaceBossKind } from './race-boss';
+import { boxesOverlap, raceBossHull } from './tank-shape';
 import { RACE, RACE_TEAMS, gateOpen, raceBossPoint, raceCartObstacle, raceCartObstacleId,
   raceMovingCover, raceStop, raceSwitch, railPoint, type RaceCart, type RaceState } from './race';
-import { circleBox, type Bullet, type Enemy, type Input, type Point } from './simulation';
+import { circleBox, type Bullet, type Enemy, type Input, type Point, type Tank } from './simulation';
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const freeLanes = [1, 2, 0, 3];
@@ -130,6 +133,7 @@ export class RaceSimulation extends PvpSimulation {
     const boss = this.createEnemy(definition.kind, raceBossPoint(index));
     boss.maxHp = boss.hp = definition.hp;
     boss.angle = boss.bodyAngle = -Math.PI / 2;
+    boss.raceBoss = makeRaceBossCombat(definition.kind,boss.bodyAngle,this.elapsed);
     stop.bossId = boss.id;
     this.strengthenBoss(boss,index,this.bossDifficulty(index,present));
     this.enemies.push(boss);
@@ -152,49 +156,138 @@ export class RaceSimulation extends PvpSimulation {
     if (holder !== null && stop.hold >= RACE.holdTime - 1e-8) stop.priority = holder;
   }
 
-  private updateBoss(boss: Enemy, index: number, active: Member[], present: Member[], dt: number) {
-    const stop = this.race.stops[index];
-    this.strengthenBoss(boss,index,this.bossDifficulty(index,present));
-    const extra = stop.difficulty-1;
-    boss.recoil = Math.max(0, boss.recoil - dt * 7);
-    boss.cooldown -= dt;
-    if (stop.clamp && stop.clamp.until <= this.elapsed) stop.clamp = null;
-    if (boss.state === 'windup' || boss.state === 'recover') {
-      boss.stateTime -= dt;
-      if (boss.stateTime > 0) return;
-      if (boss.state === 'windup') {
-        const spread = (index===3 ? 2 : 1)+Math.floor(extra/2)+(boss.enraged?1:0);
-        for (let shot=-spread;shot<=spread;shot++) {
-          this.shoot(boss,'enemy',(index===3?19:15)+extra*1.6,false,boss.kind,boss.angle+shot*.16);
-        }
-        boss.state = 'recover';
-        boss.stateTime = index===0 ? 2.05 : 1.03;
-        return;
-      }
-      boss.state = 'move';
-    }
+  private bossCanDrive(boss: Enemy, point: Point, angle: number, anchor: Point) {
+    if(Math.abs(point.x-anchor.x)>19 || Math.abs(point.z-anchor.z)>26)return false;
+    const hull=raceBossHull({...point,kind:boss.kind,bodyAngle:angle});
+    return !!hull && !this.obstacles.some(obstacle=>boxesOverlap(hull,obstacle));
+  }
 
-    const targets = active.map(member => member.tank).filter(tank => distance(tank,boss) < 40)
-      .sort((a,b) => distance(a,boss) - distance(b,boss));
+  private advanceBoss(boss: Enemy, combat: RaceBossCombat, anchor: Point, targets: Tank[], dt: number) {
     const target=targets[0];
-    if (!target) return;
-    boss.angle = Math.atan2(target.x - boss.x, target.z - boss.z);
-    if (boss.cooldown > 0) return;
-    boss.enraged = index === 3 && boss.hp <= boss.maxHp / 2;
-    boss.cooldown = (boss.enraged?3.9:index===0?5.4:5.1)-extra*.37;
-    boss.state = 'windup';
-    boss.stateTime = 1.15;
-    const gate = RACE.stops[index].x;
-    const salvo = targets.slice(0,1+Math.ceil(extra/2));
-    if (index === 0) this.addHazard(boss,boss,.82,1.15,0,'line',boss.angle,26);
-    if (index === 1) {
+    if(!target){combat.move=null;return;}
+    const now=this.elapsed, stats=C.enemy[boss.kind];
+    if(!combat.move && now>=combat.moveAt){
+      const chosen=targets[Math.floor(this.random()*Math.min(3,targets.length))];
+      const angle=bearing(boss,chosen);
+      const length=Math.min(stats.speed*2,Math.max(0,distance(boss,chosen)-5.8));
+      for(const offset of [0,(this.random()<.5?1:-1)*.86]){
+        const heading=angle+offset;
+        const goal={x:boss.x+Math.sin(heading)*length,z:boss.z+Math.cos(heading)*length};
+        if(length>1&&this.bossCanDrive(boss,goal,heading,anchor)){
+          combat.move={...goal,until:now+2.25};
+          break;
+        }
+      }
+      combat.moveAt=now+4.4+this.random()*1.6;
+    }
+    const goal=combat.move;
+    const aim=bearing(boss,goal??target);
+    const turn=turnDistance(boss.bodyAngle,aim);
+    const nextAngle=boss.bodyAngle+Math.sign(turn)*Math.min(Math.abs(turn),dt*2);
+    if(this.bossCanDrive(boss,boss,nextAngle,anchor))boss.bodyAngle=nextAngle;
+    if(!goal)return;
+    const length=distance(boss,goal);
+    if(length<.12||now>=goal.until){combat.move=null;return;}
+    if(Math.abs(turnDistance(boss.bodyAngle,aim))>.34)return;
+    const step=Math.min(length,dt*stats.speed);
+    const next={x:boss.x+Math.sin(aim)*step,z:boss.z+Math.cos(aim)*step};
+    const hull=raceBossHull({...next,kind:boss.kind,bodyAngle:boss.bodyAngle})!;
+    if(!this.bossCanDrive(boss,next,boss.bodyAngle,anchor)
+      || targets.some(tank=>circleBox(tank.x,tank.z,C.player.radius,hull))){combat.move=null;return;}
+    Object.assign(boss,next);
+  }
+
+  private fireBossGuns(boss: Enemy, kind: RaceBossKind, combat: RaceBossCombat, targets: Tank[], extra: number, dt: number) {
+    const stats=C.enemy[kind];
+    RACE_BOSSES[kind].guns.forEach((mount,index)=>{
+      const gun=combat.guns[index], neutral=boss.bodyAngle+mount.facing, pivot=bodyPoint(boss,mount.x,mount.z);
+      gun.recoil=Math.max(0,gun.recoil-dt*7);
+      const target=targets.find(tank=>distance(pivot,tank)<=stats.range
+        && Math.abs(turnDistance(neutral,bearing(pivot,tank)))<=mount.arc && this.lineOfSight(pivot,tank));
+      const aim=target?bearing(pivot,target):neutral;
+      const turn=turnDistance(gun.angle,aim);
+      gun.angle+=Math.sign(turn)*Math.min(Math.abs(turn),dt*6);
+      if(!target||Math.abs(turnDistance(gun.angle,aim))>.11||this.elapsed<gun.readyAt)return;
+      const tip=raceBossMuzzle(kind,boss,index,gun.angle,1);
+      if(this.shoot(boss,'enemy',stats.damage+extra*1.6,false,kind,gun.angle,undefined,tip))gun.recoil=1;
+      gun.readyAt=this.elapsed+stats.cooldown+(index===0?0:.32)-extra*.13-(boss.enraged?.18:0);
+    });
+    boss.angle=combat.guns[0].angle;
+  }
+
+  private updateTitanCharge(boss: Enemy, combat: RaceBossCombat, anchor: Point, targets: Tank[], extra: number, dt: number) {
+    const now=this.elapsed;
+    let charge=combat.charge;
+    if(!charge&&now>=combat.chargeAt){
+      const target=targets.find(tank=>distance(boss,tank)>=4 && distance(boss,tank)<=19 && this.lineOfSight(boss,tank));
+      if(!target){combat.chargeAt=now+.8;return false;}
+      const angle=bearing(boss,target), limit=Math.min(TITAN_CHARGE.maxDistance,distance(boss,target)+1);
+      let length=0;
+      for(let d=.25;d<=limit;d+=.25){
+        const point={x:boss.x+Math.sin(angle)*d,z:boss.z+Math.cos(angle)*d};
+        if(!this.bossCanDrive(boss,point,angle,anchor))break;
+        length=d;
+      }
+      if(length<2.8){combat.chargeAt=now+1.25;return false;}
+      const startsAt=now+TITAN_CHARGE.warning;
+      charge=combat.charge={angle,startsAt,endsAt:startsAt+length/TITAN_CHARGE.speed,length,travelled:0,hit:[]};
+      combat.move=null;
+      boss.state='windup';
+      this.addHazard(boss,boss,RACE_BOSSES.railTitan.width/2,TITAN_CHARGE.warning,0,'line',angle,length+RACE_BOSSES.railTitan.length/2);
+    }
+    if(!charge)return false;
+    const {angle,startsAt,endsAt}=charge, turn=turnDistance(boss.bodyAngle,angle);
+    if(now<startsAt){
+      const yaw=boss.bodyAngle+Math.sign(turn)*Math.min(Math.abs(turn),dt*6);
+      if(this.bossCanDrive(boss,boss,yaw,anchor))boss.bodyAngle=yaw;
+      return true;
+    }
+    boss.state='execute';
+    const direction={x:Math.sin(angle),z:Math.cos(angle)};
+    let remaining=Math.min(charge.length-charge.travelled,TITAN_CHARGE.speed*Math.max(0,Math.min(now,endsAt)-Math.max(now-dt,startsAt)));
+    let blocked=false;
+    while(remaining>1e-8){
+      const step=Math.min(.18,remaining);
+      const next={x:boss.x+direction.x*step,z:boss.z+direction.z*step};
+      if(!this.bossCanDrive(boss,next,angle,anchor)){blocked=true;break;}
+      Object.assign(boss,next,{bodyAngle:angle});
+      charge.travelled+=step;
+      remaining-=step;
+      const hull=raceBossHull(boss)!;
+      for(const tank of targets){
+        if(tank.hp<=0||charge.hit.includes(tank.id)||!circleBox(tank.x,tank.z,C.player.radius,hull)||!this.lineOfSight(boss,tank))continue;
+        charge.hit.push(tank.id);
+        this.pushTank(boss,tank,direction,boss.kind);
+        this.damageTank(tank,49+extra*5,boss.id,boss.kind);
+      }
+    }
+    if(blocked||now>=endsAt){
+      combat.charge=null;
+      combat.moveAt=now+TITAN_CHARGE.recover;
+      combat.chargeAt=now+(boss.enraged?5.8:8.1)-extra*.4;
+      boss.state='recover';
+    }
+    return true;
+  }
+
+  private useBossSpecial(boss: Enemy, kind: RaceBossKind, combat: RaceBossCombat, index: number, targets: Tank[], extra: number) {
+    const target=targets[0];
+    if(!target||this.elapsed<combat.specialAt)return;
+    const stop=this.race.stops[index], gate=RACE.stops[index].x;
+    const salvo=targets.slice(0,1+Math.ceil(extra/2));
+    combat.specialAt=this.elapsed+(boss.enraged?3.6:5.15)-extra*.36;
+    if(kind==='railWrecker'){
       const slot=this.race.lanes[target.id];
-      if(slot!==undefined && this.race.carts[slot].x>=gate-RACE.switchApproach && raceStop(this.race.carts[slot].x)===index){
+      if(slot!==undefined&&this.race.carts[slot].x>=gate-RACE.switchApproach&&raceStop(this.race.carts[slot].x)===index){
         stop.clamp={slot,until:this.elapsed+3};
       }
-      salvo.forEach((tank,i)=>this.addHazard(boss,tank,2.55,1.15+i*.16,27+extra*3));
+      const mount=RACE_BOSSES.railWrecker.mortar;
+      combat.launcherAngle=bearing(bodyPoint(boss,mount.x,mount.z),target);
+      this.launchArtillery(boss.id,wreckerMortarMuzzle(boss,combat.launcherAngle),target,{
+        style:'shell',radius:2.55,duration:1.36,damage:27+extra*3,
+      });
     }
-    if(index===2) {
+    if(kind==='railSwitcher'){
       const lanes:number[]=[];
       for(const tank of salvo){
         if(lanes.some(z=>Math.abs(tank.z-z)<3.2))continue;
@@ -202,13 +295,44 @@ export class RaceSimulation extends PvpSimulation {
       }
       lanes.forEach((z,i)=>this.addHazard(boss,{x:gate-17,z},1.95,1.15+i*.15,34+extra*3,'line',Math.PI/2,36));
     }
-    if(index===3){
-      salvo.forEach((tank,i)=>this.addHazard(boss,tank,2.7,1.15+i*.12,31+extra*3));
-      for(const x of boss.enraged?[-5,5]:[-4])this.addHazard(boss,{x:target.x+x,z:target.z},2.45,1.6,32+extra*3);
+    if(kind==='railTitan'){
+      const rack=RACE_BOSSES.railTitan.rack;
+      combat.launcherAngle=bearing(bodyPoint(boss,rack.x,rack.z),target);
+      const points:Point[]=[...salvo];
+      if(points.length<4)points.push({x:target.x-5,z:target.z});
+      if(boss.enraged&&points.length<4)points.push({x:target.x+5,z:target.z});
+      points.forEach((point,i)=>this.launchArtillery(boss.id,titanRocketMuzzle(boss,combat.launcherAngle,i),point,{
+        style:'rocket',radius:i<salvo.length?2.7:2.45,duration:1.28+i*.16,damage:31+extra*3,
+      }));
     }
   }
 
+  private updateBoss(boss: Enemy, index: number, active: Member[], present: Member[], dt: number) {
+    const kind=boss.kind, combat=boss.raceBoss;
+    if(!isRaceBossKind(kind)||!combat)return;
+    const stop=this.race.stops[index];
+    this.strengthenBoss(boss,index,this.bossDifficulty(index,present));
+    if(stop.clamp&&stop.clamp.until<=this.elapsed)stop.clamp=null;
+    const extra=stop.difficulty-1, anchor=raceBossPoint(index);
+    const targets=active.map(member=>member.tank).filter(tank=>distance(tank,boss)<46)
+      .sort((a,b)=>distance(a,boss)-distance(b,boss));
+    boss.enraged=kind==='railTitan'&&boss.hp<=boss.maxHp/2;
+    const charging=kind==='railTitan'&&this.updateTitanCharge(boss,combat,anchor,targets,extra,dt);
+    if(!charging){
+      if(this.elapsed>=combat.moveAt||boss.state!=='recover'){
+        boss.state='move';
+        this.advanceBoss(boss,combat,anchor,targets,dt);
+      }
+    }
+    this.fireBossGuns(boss,kind,combat,targets,extra,dt);
+    if(kind!=='railShield')this.useBossSpecial(boss,kind,combat,index,targets,extra);
+  }
+
   override hurtEnemy(enemy: Enemy, amount: number, from: Point, owner: 'roma'|'lev', source: number|undefined, weapon: string|undefined, direct: boolean, bullet?: Bullet) {
+    if(enemy.kind==='railShield'&&!enemy.raceBoss?.move){
+      const impact=bearing(enemy,bullet?{x:enemy.x-bullet.vx,z:enemy.z-bullet.vz}:from);
+      if(Math.abs(turnDistance(enemy.bodyAngle,impact))<.9){amount*=.42;this.emit('shield',enemy,undefined,'enemy');}
+    }
     const damaged = super.hurtEnemy(enemy, amount, from, owner, source, weapon, direct, bullet);
     if (damaged && this.race.stops[1].bossId === enemy.id) this.race.stops[1].clamp = null;
     return damaged;
@@ -221,7 +345,7 @@ export class RaceSimulation extends PvpSimulation {
       stop.bossId = null;
       stop.clamp = null;
       stop.openAt = this.elapsed;
-      this.hazards = this.hazards.filter(hazard => hazard.source !== enemy.id);
+      this.hazards = this.hazards.filter(hazard => hazard.source !== enemy.id || hazard.artillery);
     } else {
       const killer=source===undefined?undefined:this.members.get(source);
       if(killer){
@@ -304,7 +428,10 @@ export class RaceSimulation extends PvpSimulation {
     if(next<=before)return;
     const footprint=raceCartObstacle(slot,next);
     if(this.targetPlayers().some(tank=>circleBox(tank.x,tank.z,C.player.radius,footprint))
-      ||this.enemies.some(enemy=>circleBox(enemy.x,enemy.z,C.enemy[enemy.kind].radius,footprint))){
+      ||this.enemies.some(enemy=>{
+        const hull=raceBossHull(enemy);
+        return hull?boxesOverlap(hull,footprint):circleBox(enemy.x,enemy.z,C.enemy[enemy.kind].radius,footprint);
+      })){
       cart.blocked=true;
       return;
     }
