@@ -178,13 +178,16 @@ export class GameUI {
     if(boss){
       const status=stop.contested?'СТРЕЛКА ОСПАРИВАЕТСЯ':stop.priority===lane?'ВЫЕЗД ЗА ТОБОЙ':stop.priority!==null?`ПРИОРИТЕТ · ${raceLaneName(race,stop.priority)}`:'ЗАХВАТИ СТРЕЛКУ';
       this.text('point-status',status);
-      this.text('point-help',stop.clamp?.slot===lane?'Попади по Сцепщику, чтобы освободить тележку.':`Победи босса. Удержание стрелки ${RACE.holdTime} с даёт фору.`);
+      const enemy=sim.enemies.find(tank=>tank.id===stop.bossId);
+      const hint=index===0&&enemy?.state!=='recover'?'Заслон прикрывает лоб. Бей с фланга или в паузе.':`Удержание стрелки ${RACE.holdTime} с даёт фору.`;
+      this.text('point-help',stop.clamp?.slot===lane?'Попади по Сцепщику, чтобы освободить тележку.':hint);
     }else if(blocked&&stop.openAt!==null){
       this.text('point-status',`ВОРОТА ЧЕРЕЗ ${Math.ceil(stop.openAt+RACE.priorityTime-sim.elapsed)} С`);
       this.text('point-help','Встань рядом с тележкой перед открытием.');
     }else{
-      this.text('point-status',cart.moving?'ТЕЛЕЖКА ЕДЕТ':'ТЕЛЕЖКА СТОИТ');
-      this.text('point-help',near?'Двигайся вдоль своей колеи.':'Подъедь к тележке, чтобы она поехала.');
+      this.text('point-status',cart.blocked?'ПУТЬ ЗАНЯТ':cart.moving?'ТЕЛЕЖКА ЕДЕТ':'ТЕЛЕЖКА СТОИТ');
+      const wave=cart.wave&&index>=0?`Волна ${cart.wave} · `:'';
+      this.text('point-help',cart.blocked?'Освободи рельсы перед тележкой.':`${wave}${near?'Веди тележку, держась сбоку.':'Подъедь к тележке, чтобы она поехала.'}`);
     }
     this.el['point-fill'].style.width=`${boss?stop.hold/RACE.holdTime*100:raceProgress(cart.x)}%`;
     const target=renderer.screen(boss&&near?raceSwitch(index):point), origin=renderer.screen(sim.player);

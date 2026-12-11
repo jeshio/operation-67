@@ -12,6 +12,7 @@ import { RouteMesh } from './net/mesh';
 import { validSnapshot } from './net/validation';
 import { ClientPrediction } from './net/prediction';
 import type { HostCommand } from './net/host-worker';
+import { raceSnapshotCover } from './race-map';
 import { forgetRoom, readLastRoom, rememberRoom } from './last-room';
 export interface HostPort {postMessage(command:HostCommand):void;terminate():void;onmessage:((event:{data:any})=>void)|null;}
 export interface NetworkOptions {endpoint?:string;hostFactory?:()=>Promise<HostPort>;webrtc?:boolean;}
@@ -214,15 +215,17 @@ export class NetworkGame {
     const own=snapshot.state.players.find(p=>p.id===this.id);if(!own)return;
     if(previous&&(previous.players.find(p=>p.id===this.id)?.tank.controlEpoch??0)!==(own.tank.controlEpoch??0)){this.resetPrediction();this.onControlReset();}
     if(this.recoveryAt&&this.room.stage==='running'){this.pauseMs.push(this.now()-this.recoveryAt);this.pauseMs=this.pauseMs.slice(-100);this.recoveryAt=0;}
-    this.lastTick=snapshot.tick;this.state=snapshot.state;this.snapshotAt=this.now();this.recovering=this.room.stage!=='running';
+    const wireState=snapshot.state;
+    const state=wireState.race?{...wireState,obstacles:raceSnapshotCover(wireState.race,wireState.elapsed)}:wireState;
+    this.lastTick=snapshot.tick;this.state=state;this.snapshotAt=this.now();this.recovering=this.room.stage!=='running';
     if(snapshot.ack[this.id]!==undefined&&snapshot.ack[this.id]>this.ack){this.ack=snapshot.ack[this.id];for(const [seq,at] of this.commandTimes)if(seq<=this.ack){const ms=this.now()-at;this.acknowledgementMs.push(ms);this.onAcknowledgement?.(ms);this.commandTimes.delete(seq);}this.acknowledgementMs=this.acknowledgementMs.slice(-500);this.ackAt=this.now();this.sequence=Math.max(this.sequence,this.ack);}
     this.prediction.reconcile(snapshot.state,this.id,this.ack,this.now());this.predicted=this.prediction.member;
     if(old&&this.predicted&&old.hp>0&&this.predicted.tank.hp>0&&!restoring){const dx=old.x-this.predicted.tank.x,dz=old.z-this.predicted.tank.z;if(Math.hypot(dx,dz)<2){this.offset.x+=dx;this.offset.z+=dz;const n=Math.hypot(this.offset.x,this.offset.z);if(n>.75){this.offset.x*=.75/n;this.offset.z*=.75/n;}}else this.offset={x:0,z:0};}
-    this.frames.push({at:this.now(),state:snapshot.state});if(this.frames.length>8)this.frames.shift();
+    this.frames.push({at:this.now(),state});if(this.frames.length>8)this.frames.shift();
     if(restoring&&this.awayPhase){if(this.awayPhase!=='over'&&snapshot.state.phase==='over')this.awayMessage='Бой закончился, пока тебя не было';this.awayPhase=undefined;}
     if(restoring||newRound){this.events=[];this.lastEvent=snapshot.eventCursor;this.bootstrap=false;this.appliedBattle=battle;}
     else for(const e of snapshot.events)if((e.eventId??0)>this.lastEvent){this.lastEvent=e.eventId!;if(!this.prediction.suppress(e)){const actor=snapshot.state.players.find(p=>p.id===e.actorId);this.events.push({...e,target:e.target===this.id?0:e.target,callout:e.type==='lastStand'&&e.actorId!==this.id?undefined:e.callout,text:e.type==='lastStand'?(e.actorId===this.id?'ВСЯ НАДЕЖДА НА ТЕБЯ!':`Вся надежда на ${actor?.name??'напарника'}!`):e.type==='achievement'&&actor?`${actor.name} — ${e.text}`:e.text});}}
-    this.ownShots.confirm(snapshot.events,this.id);this.onSnapshot(snapshot.state,this.room);
+    this.ownShots.confirm(snapshot.events,this.id);this.onSnapshot(state,this.room);
     if(newRound)this.onRound();else if(restoring)this.onRestore();
   }
   private send(type:string,payload?:unknown){
@@ -244,13 +247,13 @@ export class NetworkGame {
   step(input:Input){
     this.checkConnection();if(!this.room||!this.connected||this.background||this.recovering||this.room.stage!=='running')return;
     if(this.needsResume)input={...emptyInput(),aim:input.aim};
-    const finite=(n:number)=>Number.isFinite(n)&&Math.abs(n)<=100;
+    const finite=(n:number,limit=100)=>Number.isFinite(n)&&Math.abs(n)<=limit;
     let aim=input.aim;
     if(this.view.pvp&&Number.isFinite(aim.x)&&Number.isFinite(aim.z)){
       const p=this.view.player, dx=aim.x-p.x, dz=aim.z-p.z, factor=20/Math.max(20,Math.hypot(dx,dz));
       aim={x:p.x+dx*factor,z:p.z+dz*factor};
     }
-    const safe:Input={...input,x:finite(input.x)?input.x:0,z:finite(input.z)?input.z:0,aim:finite(aim.x)&&finite(aim.z)?{...aim}:{x:this.view.player.x,z:this.view.player.z-1}};
+    const safe:Input={...input,x:finite(input.x)?input.x:0,z:finite(input.z)?input.z:0,aim:finite(aim.x,NET.aimLimit)&&finite(aim.z,NET.aimLimit)?{...aim}:{x:this.view.player.x,z:this.view.player.z-1}};
     const seq=++this.sequence;this.commandTimes.set(seq,this.now());while(this.commandTimes.size>180)this.commandTimes.delete(this.commandTimes.keys().next().value!);safe.shotId=`${this.room.round}:${this.room.hostEpoch}:${this.id}:${seq}`;
     const frame:InputFrame={...this.envelope,playerId:this.id,seq,controlEpoch:this.state?.players.find(p=>p.id===this.id)?.tank.controlEpoch??0,input:safe};
     this.outgoing.push(frame);if(this.outgoing.length>NET.queueFrames)this.outgoing.splice(0,this.outgoing.length-NET.queueFrames);

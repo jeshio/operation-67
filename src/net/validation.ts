@@ -52,9 +52,10 @@ function race(v:unknown,context:BattleContext,enemies:Data[]) {
  const slot=(n:number)=>integer(n)&&(v.teams?RACE_TEAMS.some(lane=>lane===n):n>=0&&n<RACE.lanes.length);
  const maybeSlot=(n:unknown)=>n===null||typeof n==='number'&&slot(n);
  if(!record(v.lanes,slot)||!record(v.respawnAt,time)||!maybeSlot(v.winner))return false;
- if(!list(v.carts,cart=>obj(cart)&&finite(cart.x)&&cart.x>=RACE.start&&cart.x<=RACE.finish&&time(cart.patrolAt)&&typeof cart.moving==='boolean',RACE.lanes.length)
+ if(!list(v.carts,cart=>obj(cart)&&finite(cart.x)&&cart.x>=RACE.start&&cart.x<=RACE.finish&&time(cart.waveAt)&&integer(cart.wave)&&cart.wave>=0&&typeof cart.active==='boolean'&&typeof cart.moving==='boolean'&&typeof cart.blocked==='boolean',RACE.lanes.length)
    ||v.carts.length!==RACE.lanes.length||!Array.isArray(v.stops)||v.stops.length!==RACE.stops.length)return false;
  return v.stops.every((stop:unknown,index:number)=>obj(stop)
+   &&integer(stop.difficulty)&&stop.difficulty>=1&&stop.difficulty<=NET.players
    &&(stop.bossId===null||integer(stop.bossId)&&stop.openAt===null&&enemies.some(enemy=>enemy.id===stop.bossId&&enemy.kind===RACE.stops[index].kind))
    &&(stop.openAt===null||time(stop.openAt))&&maybeSlot(stop.priority)&&maybeSlot(stop.holder)
    &&time(stop.hold)&&stop.hold<=RACE.holdTime&&typeof stop.contested==='boolean'
@@ -72,10 +73,11 @@ function member(v:unknown):boolean {
 function world(v:unknown,players:unknown):boolean {
  if(!obj(v)||!phase(v.phase)||!nums(v,'score wave elapsed breakTime')||v.wave<0||v.elapsed<0||v.score<0||!list(players,member,NET.maxIdentities))return false;
  if(new Set((players as Data[]).map(p=>p.id)).size!==(players as Data[]).length)return false;
- return list(v.enemies,e=>tank(e)&&kind(e.kind)&&point(e.target)&&list(e.path,point,1024)&&nums(e,'shotDelay pathTimer stateTime attack burst')&&['move','windup','execute','recover'].includes(e.state))
+ const lane=(slot:unknown)=>integer(slot)&&Number(slot)>=0&&Number(slot)<RACE.lanes.length;
+ return list(v.enemies,e=>tank(e)&&kind(e.kind)&&optional(e.lane,lane)&&point(e.target)&&list(e.path,point,1024)&&nums(e,'shotDelay pathTimer stateTime attack burst')&&['move','windup','execute','recover'].includes(e.state))
   &&list(v.bullets,b=>point(b)&&nums(b,'id vx vz damage life')&&['roma','lev','enemy'].includes(b.owner)&&typeof b.power==='boolean')
-  &&list(v.portals,p=>point(p)&&nums(p,'id remaining')&&kind(p.kind))
-  &&list(v.obstacles,o=>point(o)&&nums(o,'id w d')&&(finite(o.hp)||o.hp===Infinity)&&['cover','crate'].includes(o.kind))
+  &&list(v.portals,p=>point(p)&&nums(p,'id remaining')&&kind(p.kind)&&optional(p.lane,lane))
+  &&list(v.obstacles,o=>point(o)&&nums(o,'id w d')&&optional(o.yaw,finite)&&(finite(o.hp)||o.hp===Infinity)&&['cover','crate'].includes(o.kind))
   &&list(v.hazards,h=>point(h)&&nums(h,'id source angle radius length delay life damage')&&['circle','line'].includes(h.kind)&&optional(h.hitPlayers,ids))
   &&list(v.pickups,p=>point(p)&&nums(p,'id life')&&['heal','charge','rapid','module'].includes(p.kind)&&(p.kind!=='module'||Object.hasOwn(MODULES,p.module))&&optional(p.flight,f=>obj(f)&&point(f.from)&&nums(f,'remaining delay')))
   &&optional(v.deliveries,d=>list(d,p=>point(p)&&nums(p,'id count startAt')&&['boss','emergency','intercept'].includes(p.source)&&typeof p.landed==='boolean',128))
@@ -94,5 +96,5 @@ export function validCheckpoint(cp:unknown,context:BattleContext):cp is BattleCh
   &&nums(p,'peak lastStandWave tick eventSequence')&&ids(p.roster)&&ids(p.deaths);
 }
 export function validSnapshot(s:unknown,context:BattleContext):s is WorldSnapshot {
- return obj(s)&&s.kind==='snapshot'&&matches(s as WorldSnapshot,context)&&integer(s.tick)&&s.tick>=0&&integer(s.eventCursor)&&record(s.ack,integer)&&world(s.state,s.state?.players)&&intercept(s.state.intercept,context)&&sector(s.state.sector,context)&&race(s.state.race,context,s.state.enemies)&&events(s.events);
+ return obj(s)&&s.kind==='snapshot'&&matches(s as WorldSnapshot,context)&&integer(s.tick)&&s.tick>=0&&integer(s.eventCursor)&&record(s.ack,integer)&&world(s.state,s.state?.players)&&intercept(s.state.intercept,context)&&sector(s.state.sector,context)&&race(s.state.race,context,s.state.enemies)&&(!s.state.race||s.state.obstacles.length===0)&&events(s.events);
 }

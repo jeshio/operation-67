@@ -91,7 +91,13 @@ export class HostSimulation {
     this.events.push(...this.sim.drainEvents());if(this.events.length>NET.maxEvents)this.events.splice(0,this.events.length-NET.maxEvents);
   }
   snapshot():WorldSnapshot {
-    return structuredClone({...this.context,kind:'snapshot',tick:this.tick,state:this.sim.state(),ack:this.ack,events:this.events.splice(0),eventCursor:this.sim.eventCursor});
+    const state=this.sim.state();
+    if(state.race){
+      // Clients have the same track geometry. AI paths are needed only when restoring the host.
+      state.obstacles=[];
+      state.enemies=state.enemies.map(enemy=>({...enemy,path:[]}));
+    }
+    return structuredClone({...this.context,kind:'snapshot',tick:this.tick,state,ack:this.ack,events:this.events.splice(0),eventCursor:this.sim.eventCursor});
   }
   checkpoint():BattleCheckpoint {
     return {...this.context,version:1,tick:this.tick,simulation:this.sim.exportCheckpoint(),ack:{...this.ack},eventCursor:this.sim.eventCursor,actions:Object.fromEntries([...this.drivers].map(([id,d])=>[id,[...d.seen]]))};

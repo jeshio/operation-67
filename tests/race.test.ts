@@ -1,11 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG as C } from '../src/config';
-import { RACE, raceSwitch, railPoint } from '../src/race';
+import { RACE, raceCartObstacle, raceGatePoint, raceSwitch, railPoint } from '../src/race';
 import { RaceSimulation } from '../src/race-simulation';
 import { HostSimulation } from '../src/net/host';
 import { validCheckpoint, validSnapshot } from '../src/net/validation';
 import { BattleCoordinator } from '../server/coordinator';
+import { validInput } from '../src/protocol';
+import { emptyInput } from '../src/simulation';
+import { ClientPrediction } from '../src/net/prediction';
+import { raceSnapshotCover } from '../src/race-map';
 
 const dt = 1 / 60;
 function fixture(count = 2, seed = 67) {
@@ -17,18 +21,18 @@ function fixture(count = 2, seed = 67) {
     const player = players[index];
     const lane = sim.race.lanes[player.id]!;
     sim.race.carts[lane].x = x;
-    Object.assign(player.tank, railPoint(lane,x));
+    Object.assign(player.tank, railPoint(lane,x-2.8));
     return lane;
   };
   return { sim, players, step, ready };
 }
 
 test('all four rails and approaches to all four switches are driveable', () => {
-  const {sim} = fixture();
+  const sim = new RaceSimulation(67);
   for (let lane = 0; lane < RACE.lanes.length; lane++) {
     for (let x = RACE.start; x <= RACE.finish; x += .5) {
       const point = railPoint(lane,x);
-      assert(sim.walkable(point.x,point.z,C.player.radius));
+      assert(sim.walkable(point.x,point.z,C.player.radius),`lane ${lane} at ${x}`);
     }
     RACE.stops.forEach((stop,index) => {
       const origin = railPoint(lane, stop.x - 3), target = raceSwitch(index);
@@ -36,6 +40,8 @@ test('all four rails and approaches to all four switches are driveable', () => {
       assert(endpoint && Math.hypot(endpoint.x-target.x,endpoint.z-target.z) <= RACE.switchRadius);
     });
   }
+  for(const [index,stop] of RACE.stops.entries())assert(stop.x-(RACE.stops[index-1]?.x??RACE.start)>=90);
+  for(const x of [-173,-77,32,139])for(let lane=0;lane<3;lane++)assert(railPoint(lane+1,x).z-railPoint(lane,x).z>=29);
 });
 
 test('only the living owner pushes and a solo cart can clear every boss and finish', () => {
@@ -49,7 +55,7 @@ test('only the living owner pushes and a solo cart can clear every boss and fini
   assert.equal(sim.race.carts[lane].x,first);
   ready(0,RACE.start+1);
   sim.elapsed = 10;
-  step();
+  step(1.7);
   assert(sim.enemies.some(enemy=>['light','flanker','shooter','mortar'].includes(enemy.kind)));
   player.shield = 0;
   sim.damageTank(player.tank,100);
@@ -102,6 +108,91 @@ test('a rival can steal the switch and leave eight seconds ahead after the share
   assert(sim.race.carts[laneA].x > x);
 });
 
+test('a cart blocks movement, predicted movement and incoming fire, and waits for the track to clear', () => {
+  const {sim,players:[driver,rival],step,ready} = fixture();
+  const x = RACE.stops[0].x-7;
+  const lane = ready(0,x);
+  step();
+  const cart = sim.race.carts[lane], point = raceCartObstacle(lane,cart.x);
+  Object.assign(driver.tank,{x:point.x-2.28,z:point.z});
+  sim.move(driver.tank,.35,0,C.player.radius);
+  assert.equal(driver.tank.x,point.x-2.28);
+  const prediction=new ClientPrediction(), input={...emptyInput(),x:1,aim:{x:point.x+10,z:point.z}};
+  assert(validInput(input));
+  prediction.reconcile(sim.state(),driver.id,-1,0);
+  prediction.step({matchId:'race',round:1,hostEpoch:1,playerId:driver.id,seq:0,controlEpoch:0,input},16);
+  assert.equal(prediction.member?.tank.x,driver.tank.x);
+
+  Object.assign(driver.tank,{x:point.x-8,z:point.z});
+  Object.assign(rival.tank,{x:point.x+5,z:point.z});
+  rival.shield=0;
+  sim.shoot(driver.tank,'roma',25,false,'roma',Math.PI/2);
+  sim.updateBullets(.48);
+  assert.equal(rival.tank.hp,100);
+  assert.equal(sim.bullets.length,0);
+
+  Object.assign(driver.tank,{x:point.x-2.9,z:point.z});
+  Object.assign(rival.tank,{x:point.x+2.21,z:point.z});
+  const before=cart.x;
+  step();
+  assert(cart.blocked);
+  assert.equal(cart.x,before);
+  rival.tank.z+=4;
+  step();
+  assert(cart.x>before);
+
+  const startAim={...emptyInput(),aim:{x:RACE.start-12,z:0}};
+  assert(validInput(startAim));
+  assert(!validInput({...startAim,aim:{x:-500,z:0}}));
+});
+
+test('closed gate panels stop tanks and shots until the boss releases the lane', () => {
+  const {sim,step,ready} = fixture(1);
+  const lane=ready(0,RACE.stops[1].x);
+  const gate=raceGatePoint(1,lane);
+  step();
+  assert(!sim.walkable(gate.x,gate.z,C.player.radius));
+  assert(!sim.lineOfSight({x:gate.x-1,z:gate.z},{x:gate.x+1,z:gate.z}));
+  const boss=sim.enemies.find(enemy=>enemy.id===sim.race.stops[1].bossId)!;
+  sim.killEnemy(boss);
+  step();
+  assert(sim.walkable(gate.x,gate.z,C.player.radius));
+  assert(sim.lineOfSight({x:gate.x-1,z:gate.z},{x:gate.x+1,z:gate.z}));
+});
+
+test('reinforcements arrive in groups repeatedly even when a cart is parked', () => {
+  const {sim,players:[driver],step,ready}=fixture(1);
+  const lane=ready(0,RACE.start+13),cart=sim.race.carts[lane];
+  driver.tank.z+=8;
+  const parked=cart.x;
+  step(7);
+  assert.equal(cart.wave,1);
+  assert(sim.enemies.filter(enemy=>enemy.lane===lane).length>=3);
+  for(const enemy of [...sim.enemies])sim.killEnemy(enemy);
+  step(11);
+  assert(cart.wave>=2);
+  assert(sim.enemies.some(enemy=>enemy.lane===lane));
+  assert.equal(cart.x,parked);
+});
+
+test('bosses gain health and stronger salvos as more drivers reach their checkpoint', () => {
+  const {sim,step,ready}=fixture(4);
+  const end=RACE.stops.at(-1)!;
+  ready(0,end.x-1);
+  step();
+  const stop=sim.race.stops.at(-1)!, boss=sim.enemies.find(enemy=>enemy.id===stop.bossId)!;
+  assert.equal(boss.maxHp,end.hp);
+  boss.cooldown=0;
+  step();
+  const soloSalvo=sim.hazards.filter(hazard=>hazard.source===boss.id).length;
+  for(let player=1;player<4;player++)ready(player,end.x-1);
+  boss.state='move';boss.cooldown=0;sim.hazards=[];
+  step();
+  assert.equal(stop.difficulty,4);
+  assert(boss.maxHp>end.hp*2.7);
+  assert(sim.hazards.filter(hazard=>hazard.source===boss.id).length>soloSalvo);
+});
+
 test('four drivers get both formats across seeds and only rival fire hits on the rail map', () => {
   let team: ReturnType<typeof fixture> | undefined;
   let free = false;
@@ -122,7 +213,8 @@ test('four drivers get both formats across seeds and only rival fire hits on the
   const [shooter,...rest] = players;
   const mate = rest.find(player=>sim.race.lanes[player.id]===sim.race.lanes[shooter.id])!;
   const enemy = rest.find(player=>player!==mate)!;
-  Object.assign(shooter.tank,{x:-70,z:0});Object.assign(mate.tank,{x:-68,z:0});Object.assign(enemy.tank,{x:-65,z:0});
+  const x=RACE.start+1;
+  Object.assign(shooter.tank,{x,z:0});Object.assign(mate.tank,{x:x+2,z:0});Object.assign(enemy.tank,{x:x+5,z:0});
   mate.shield=enemy.shield=0;
   sim.shoot(shooter.tank,'roma',25,false,'roma',Math.PI/2);
   step(.35);
@@ -141,6 +233,8 @@ test('race snapshots retain gates, bosses, cart positions and assignments throug
   host.step(10);
   const snapshot=host.snapshot(), checkpoint=host.checkpoint();
   assert(validSnapshot(snapshot,assignment));
+  assert.equal(snapshot.state.obstacles.length,0);
+  assert.deepEqual(raceSnapshotCover(snapshot.state.race!,snapshot.state.elapsed),host.sim.obstacles);
   assert(validCheckpoint(checkpoint,assignment));
   assert(!validCheckpoint(checkpoint,{...assignment,battleMode:'sector'}));
   const altered=structuredClone(checkpoint);altered.simulation.race!.carts[slot].x=901;

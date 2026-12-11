@@ -1,5 +1,6 @@
 import { SECTOR, STATION_STRUCTURES } from './sector';
 import { RaceView } from './race-view';
+import { RACE_DISTRICT_BOUNDS } from './race-map';
 import { INTERCEPT } from './intercept';
 import { fitHud } from './view';
 import { HULL, PROJECTILE, enemyModelScale } from './tank-shape';
@@ -42,6 +43,8 @@ const stationPaint = {
   relay: mat(0x416474), ceramic: mat(0xdfad60), roof: mat(0xadc4ca),
   beacon: new THREE.MeshBasicMaterial({ color: 0xff6253, toneMapped:false }),
 };
+const sunTint = new THREE.Color(0xffedd3);
+const raceSunTints = [0xffe1ad,0xd3e8ff,0xbfe9ff,0xffd0aa].map(color=>new THREE.Color(color));
 
 function box(w: number, h: number, d: number, material: THREE.Material, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(boxGeometry, material); m.scale.set(w, h, d); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; return m;
@@ -510,11 +513,11 @@ export class GameRenderer {
     const playerPose=this.motion.sample(sim.player,alpha,!moving);
     const focus=sim.focus?this.motion.point(sim.focus):playerPose;
     this.cameraRig.update(focus,sim.phase,delta,this.reducedMotion,sim.previousPhase,sim.pvp?sim.arenaBounds:undefined);
-    this.yardWorld.visible=!!sim.intercept;this.sectorWorld.visible=!!sim.sector;this.coopWorld.visible=!sim.pvp;
-    if(sim.race){
+    const raceOnField=!!sim.race&&sim.phase!=='menu';
+    this.yardWorld.visible=!!sim.intercept;this.sectorWorld.visible=!!sim.sector;this.coopWorld.visible=!sim.pvp||!!sim.race&&!raceOnField;
+    if(sim.race&&raceOnField){
       if(!this.raceView){this.raceView=new RaceView(decal);this.scene.add(this.raceView.root);}
-      const slots=new Set((sim.allies??[]).map(tank=>sim.race!.lanes[tank.id]).filter((slot):slot is number=>slot!==undefined));
-      this.raceView.render(sim.race,sim.elapsed,slots,sim.hazards);
+      this.raceView.render(sim.race,sim.elapsed,sim.hazards,dt,this.reducedMotion);
     }else if(this.raceView)this.raceView.root.visible=false;
     if(this.sectorPreview){
       this.sectorPreview.visible=!!sim.sector&&sim.phase==='playing'&&sim.sector.switchAt-sim.elapsed<=SECTOR.previewTime;
@@ -527,6 +530,10 @@ export class GameRenderer {
     const lightX=sim.pvp?focus.x:0,lightZ=sim.pvp?focus.z:0;
     this.sunlight.target.position.set(lightX,0,lightZ);
     this.sunlight.position.set(lightX-15,28,lightZ+9);
+    if(raceOnField){
+      const district=RACE_DISTRICT_BOUNDS.findIndex(x=>x>focus.x)-1;
+      this.sunlight.color.lerp(raceSunTints[district]??sunTint,1-Math.exp(-delta/.34));
+    }else this.sunlight.color.copy(sunTint);
     const cargo=sim.intercept?.cargo;
     const carrier=cargo?.carrier!=null?sim.allies?.find(tank=>tank.id===cargo.carrier):undefined;
     this.yardCargo.visible=!!cargo&&sim.elapsed>=cargo.landsAt&&sim.phase==='playing';

@@ -1,25 +1,36 @@
 import type { Obstacle } from './config';
 
 export const RACE = {
-  name: 'Северный разъезд', arena: { halfWidth: 79, halfDepth: 32 },
-  start: -72, finish: 74, speed: 1.9, pushRadius: 4.2, switchRadius: 3,
-  holdTime: 3, priorityTime: 8,
-  lanes: [-17.4, -5.8, 5.8, 17.4],
-  track: [[-72,0],[-59,-3],[-42,0],[-30,4],[-20,4],[-8,0],[5,-4],[15,-4],[26,0],[39,4],[51,4],[62,0],[74,0]],
+  name: 'Северный разъезд', arena: { halfWidth: 236, halfDepth: 67 },
+  start: -210, finish: 221, speed: 1.9, pushRadius: 4.8, switchRadius: 3.2,
+  holdTime: 3, priorityTime: 8, bossApproach: 10, switchApproach: 13,
+  cart: { length: 3.1, width: 1.9 },
+  gate: { offset: 2.9, opening: 5.6, thickness: .56 },
+  lanes: [-41.4, -13.8, 13.8, 41.4],
+  // x, center of the corridor, separation multiplier. The paths open into
+  // independent sidings on the legs and come together only in the yards.
+  track: [
+    [-221,0,.93],[-205,0,.95],[-186,-4,1.11],[-159,-5,1.19],[-142,-2,.96],[-132,0,.76],[-110,0,.76],
+    [-97,3,1.04],[-75,6,1.19],[-48,4,1.12],[-34,2,1.01],[-29,0,.76],[-6,0,.76],
+    [9,-3,1.02],[32,-6,1.18],[57,-4,1.15],[70,-1,.91],[74,0,.76],[96,0,.76],
+    [111,4,1.09],[138,7,1.19],[164,5,1.12],[178,2,.97],[182,0,.76],[205,0,.76],[221,0,.86],
+  ],
   stops: [
-    { x: -42, name: 'Лесной склад', boss: 'Заслон', kind: 'barrier', hp: 380 },
-    { x: -8, name: 'Ремонтное депо', boss: 'Сцепщик', kind: 'drill', hp: 430 },
-    { x: 26, name: 'Эстакада', boss: 'Стрелочник', kind: 'hail', hp: 480 },
-    { x: 62, name: 'Выходной терминал', boss: 'Бронепоезд', kind: 'factory', hp: 680 },
+    { x: -120, name: 'Лесной склад', boss: 'Заслон', kind: 'barrier', hp: 840, theme: 'timber' },
+    { x: -18, name: 'Ремонтное депо', boss: 'Сцепщик', kind: 'drill', hp: 1050, theme: 'workshop' },
+    { x: 84, name: 'Эстакада', boss: 'Стрелочник', kind: 'hail', hp: 1280, theme: 'viaduct' },
+    { x: 192, name: 'Выходной терминал', boss: 'Бронепоезд', kind: 'factory', hp: 1720, theme: 'terminal' },
   ],
 } as const;
 
 export const RACE_COLORS = ['#d3a6ff', '#81d9ff', '#ffc089', '#a8efac'] as const;
 export const RACE_TEAMS = [1, 2] as const;
+export type RaceTheme = typeof RACE.stops[number]['theme'];
 
-export interface RaceCart { x: number; moving: boolean; patrolAt: number; }
+export interface RaceCart { x: number; active: boolean; moving: boolean; blocked: boolean; waveAt: number; wave: number; }
 export interface RaceStop {
   bossId: number | null;
+  difficulty: number;
   openAt: number | null;
   holder: number | null;
   hold: number;
@@ -36,16 +47,26 @@ export interface RaceState {
   winner: number | null;
 }
 
-export function trackZ(x: number) {
+export function railPoint(slot: number, x: number) {
+  const lane = RACE.lanes[slot];
   for (let i = 1; i < RACE.track.length; i++) {
-    const [from, a] = RACE.track[i - 1], [to, b] = RACE.track[i];
-    if (x <= to) return a + (b - a) * Math.max(0, (x - from) / (to - from));
+    const [from, a, scaleA] = RACE.track[i - 1], [to, b, scaleB] = RACE.track[i];
+    if (x > to) continue;
+    const t = Math.max(0, (x - from) / (to - from));
+    const progress = t*t*(3-2*t);
+    return { x, z: a + (b - a) * progress + lane * (scaleA + (scaleB - scaleA) * progress) };
   }
-  return RACE.track[RACE.track.length - 1][1];
+  const [,center,scale] = RACE.track[RACE.track.length - 1];
+  return { x, z: center + lane * scale };
 }
 
-export const railPoint = (slot: number, x: number) => ({ x, z: trackZ(x) + RACE.lanes[slot] });
-export const raceSwitch = (index: number) => ({ x: RACE.stops[index].x - 2, z: 0 });
+export function railYaw(slot: number, x: number) {
+  const from = railPoint(slot,x-.2), to = railPoint(slot,x+.2);
+  return -Math.atan2(to.z-from.z,.4);
+}
+
+export const raceSwitch = (index: number) => ({ x: RACE.stops[index].x - 6, z: 0 });
+export const raceBossPoint = (index: number) => ({ x: RACE.stops[index].x + 7, z: 0 });
 export const raceStop = (x: number) => RACE.stops.findIndex(stop => x <= stop.x);
 export const raceProgress = (x: number) => Math.floor(100 * (x - RACE.start) / (RACE.finish - RACE.start));
 export const gateOpen = (stop: RaceStop, slot: number, elapsed: number) => stop.openAt !== null
@@ -55,28 +76,25 @@ export function raceLaneName(race: RaceState, slot: number) {
   return race.teams ? (slot === RACE_TEAMS[0] ? 'Синие' : 'Оранжевые') : `Колея ${slot + 1}`;
 }
 
-export const RACE_COVER = [
-  { x: -62, z: -2.7, w: 11, d: 2.5, model: 'logs' },
-  { x: -56, z: 9.5, w: 8, d: 2.4, model: 'logs' },
-  { x: -51, z: -14, w: 5, d: 2.5, model: 'logs' },
-  { x: -41, z: -26, w: 8, d: 3.8, model: 'shed' },
-  { x: -32, z: 3.5, w: 8, d: 2.5, model: 'logs' },
-  { x: -26, z: 15.8, w: 8, d: 3.6, model: 'shed' },
-  { x: -21, z: -8.4, w: 7, d: 2.5, model: 'freight' },
-  { x: -8, z: -12, w: 7, d: 2.6, model: 'shed' },
-  { x: -8, z: 12, w: 7, d: 2.6, model: 'shed' },
-  { x: 4, z: -3.4, w: 8.5, d: 2.8, model: 'freight' },
-  { x: 10, z: 7.7, w: 7, d: 2.5, model: 'freight' },
-  { x: 17, z: -15.6, w: 8, d: 3.5, model: 'shed' },
-  { x: 24, z: -26, w: 10, d: 3, model: 'pier' },
-  { x: 24, z: 26, w: 10, d: 3, model: 'pier' },
-  { x: 40, z: 15.6, w: 10, d: 2.6, model: 'freight' },
-  { x: 45, z: -7.6, w: 9, d: 2.6, model: 'freight' },
-  { x: 54, z: 2.5, w: 6, d: 2.6, model: 'pier' },
-  { x: 68, z: -12, w: 6, d: 2.2, model: 'pier' },
-  { x: 68, z: 12, w: 6, d: 2.2, model: 'pier' },
-  { x: 74.4, z: 0, w: 8.2, d: 2.8, model: 'freight' },
-] as const;
+export const raceCartObstacleId = (slot: number) => 1000 + slot;
+export function raceCartObstacle(slot: number, x: number): Obstacle {
+  return {...railPoint(slot,x), yaw: railYaw(slot,x), id: raceCartObstacleId(slot),
+    w: RACE.cart.length, d: RACE.cart.width, hp: Infinity, kind: 'cover'};
+}
 
-export const raceCover = (): Obstacle[] => RACE_COVER.map(({ x,z,w,d }, index) =>
-  ({ id: 300 + index, x,z,w,d, hp: Infinity, kind: 'cover' }));
+export const raceGatePoint = (index: number, slot: number) => railPoint(slot,RACE.stops[index].x + RACE.gate.offset);
+
+export function raceMovingCover(race: RaceState, elapsed: number): Obstacle[] {
+  const cover: Obstacle[] = [];
+  for (const [slot, cart] of race.carts.entries()) {
+    if (!cart.active) continue;
+    cover.push(raceCartObstacle(slot,cart.x));
+    for (const [index, stop] of race.stops.entries()) {
+      if (gateOpen(stop,slot,elapsed)) continue;
+      const p = raceGatePoint(index,slot);
+      cover.push({...p, yaw:railYaw(slot,p.x), id:1100+index*4+slot,
+        w:RACE.gate.thickness, d:RACE.gate.opening, hp:Infinity, kind:'cover'});
+    }
+  }
+  return cover;
+}

@@ -24,7 +24,7 @@ export const CONFIG = {
 } as const;
 
 export type EnemyKind = keyof typeof CONFIG.enemy;
-export interface Obstacle { id: number; x: number; z: number; w: number; d: number; hp: number; kind: 'cover' | 'crate'; }
+export interface Obstacle { id: number; x: number; z: number; w: number; d: number; yaw?: number; hp: number; kind: 'cover' | 'crate'; }
 export const makeObstacles = (): Obstacle[] => [
   { x: -8, z: -3, w: 4.5, d: 2.8, kind: 'cover' },
   { x: 8, z: 3, w: 4.5, d: 2.8, kind: 'cover' },

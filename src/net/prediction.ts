@@ -2,6 +2,7 @@ import { CoopSimulation, type BattleState, type Member } from '../coop';
 import type { Bullet, GameEvent } from '../simulation';
 import type { InputFrame } from '../protocol';
 import { NET } from './config';
+import { raceSnapshotCover } from '../race-map';
 /** Prediction uses the exact controlled-player step used by the authoritative host. */
 export class ClientPrediction {
   private sim=new CoopSimulation();private pending:{frame:InputFrame;at:number}[]=[];
@@ -11,7 +12,8 @@ export class ClientPrediction {
   reset(){this.sim=new CoopSimulation();this.pending=[];this.ghosts.clear();this.heard.clear();this.events=[];this.member=undefined;}
   reconcile(state:BattleState,id:number,ack:number,now:number){
     this.id=id;const data=structuredClone(state);
-    Object.assign(this.sim,{intercept:data.intercept,sector:data.sector,race:data.race,phase:data.phase,wave:data.wave,elapsed:data.elapsed,obstacles:data.obstacles,enemies:data.enemies,bullets:[],hazards:data.hazards});
+    const obstacles=data.race&&!data.obstacles.length?raceSnapshotCover(data.race,data.elapsed):data.obstacles;
+    Object.assign(this.sim,{intercept:data.intercept,sector:data.sector,race:data.race,phase:data.phase,wave:data.wave,elapsed:data.elapsed,obstacles,enemies:data.enemies,bullets:[],hazards:data.hazards});
     this.sim.members=new Map(data.players.map(p=>[p.id,p]));this.member=this.sim.members.get(id);
     for(const b of state.bullets)if(b.predictionId)this.ghosts.delete(b.predictionId);
     for(const [key,g] of this.ghosts)if(g.seq<=ack||now-g.at>NET.predictionMs)this.ghosts.delete(key);
