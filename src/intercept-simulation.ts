@@ -1,9 +1,9 @@
 import { CoopSimulation, type Member } from './coop';
 import { CONFIG as C } from './config';
 import { INTERCEPT, cargoYardCover, type InterceptState } from './intercept';
-import { emptyInput, type Input, type Tank } from './simulation';
+import { emptyInput, type Enemy, type Input, type Point, type Tank } from './simulation';
 
-const distance = (a: {x:number; z:number}, b: {x:number; z:number}) => Math.hypot(a.x - b.x, a.z - b.z);
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export class InterceptSimulation extends CoopSimulation {
   declare intercept: InterceptState;
@@ -37,7 +37,8 @@ export class InterceptSimulation extends CoopSimulation {
     // Initial placement and respawns use the same pads. Maximize separation from live rivals.
     const clearance = (pad: {x:number; z:number}) => Math.min(...rivals.map(rival => distance(pad, rival)));
     const pads = [...INTERCEPT.spawns].sort((a, b) => clearance(b) - clearance(a));
-    const pad = pads.find(p => clearance(p) >= 2 * C.player.radius);
+    const pad = pads.find(p => clearance(p) >= 2 * C.player.radius
+      && this.enemies.every(enemy => distance(p, enemy) >= C.player.radius + C.enemy[enemy.kind].radius + .5));
     if (!pad) return false;
     const angle = Math.atan2(-pad.x, -pad.z);
     Object.assign(member.tank, pad, {
@@ -64,6 +65,49 @@ export class InterceptSimulation extends CoopSimulation {
     const wasAlive = tank.hp > 0;
     super.damageTank(tank, amount, source, weapon);
     if (wasAlive && tank.hp === 0) this.intercept.respawnAt[tank.id] = this.elapsed + INTERCEPT.respawnDelay;
+  }
+
+  override killEnemy(enemy: Enemy, owner: 'roma' | 'lev' = 'roma', source?: number) {
+    if (this.phase !== 'playing' || !this.enemies.includes(enemy)) return;
+    this.enemies = this.enemies.filter(candidate => candidate !== enemy);
+    this.hazards = this.hazards.filter(hazard => hazard.source !== enemy.id);
+    this.emit('explode', enemy, undefined, owner, { tier: 'boss', source, target: enemy.id, weapon: enemy.kind });
+  }
+
+  private guardPosts(cargo: Point) {
+    return Array.from({ length: 8 }, (_, index) => {
+      const angle = index * Math.PI / 4;
+      return { x: cargo.x + Math.sin(angle) * INTERCEPT.drill.patrolRadius, z: cargo.z + Math.cos(angle) * INTERCEPT.drill.patrolRadius };
+    });
+  }
+
+  private spawnDrill(cargo: Point) {
+    const tanks = this.targetPlayers(), radius = C.enemy.drill.radius;
+    const spawn = this.guardPosts(cargo).find(point =>
+      this.walkable(point.x, point.z, radius) && tanks.every(tank => distance(tank, point) > radius + C.player.radius));
+    if (!spawn) return;
+    const drill = this.createEnemy('drill', spawn);
+    drill.maxHp = drill.hp = INTERCEPT.drill.hp;
+    this.enemies.push(drill);
+  }
+
+  private updateDrill(drill: Enemy, dt: number) {
+    const cargo = this.intercept.cargo;
+    const active = [...this.members.values()].filter(member => member.present && member.connected && member.tank.hp > 0);
+    const carrier = active.find(member => member.id === cargo.carrier)?.tank;
+    const target = carrier ?? (this.elapsed >= cargo.landsAt ? active
+      .map(member => member.tank)
+      .filter(tank => distance(tank, cargo) <= INTERCEPT.drill.chaseRadius)
+      .sort((a,b) => distance(a, drill) - distance(b, drill))[0] : undefined);
+    if (target) {
+      this.updateEnemy(drill, dt, {target, waypoint: target, speed: INTERCEPT.drill.chaseSpeed, attackRange: INTERCEPT.drill.attackRange});
+      return;
+    }
+
+    const posts = this.guardPosts(cargo);
+    const start = Math.floor(this.elapsed / 2) % posts.length;
+    const waypoint = [...posts.slice(start), ...posts.slice(0, start)].find(point => this.walkable(point.x, point.z, C.enemy.drill.radius)) ?? cargo;
+    this.updateEnemy(drill, dt, {waypoint, speed: INTERCEPT.drill.patrolSpeed, attackRange: INTERCEPT.drill.attackRange});
   }
 
   private scheduleDrop(index: number) {
@@ -133,6 +177,8 @@ export class InterceptSimulation extends CoopSimulation {
       }
     }
 
+    const drill = this.enemies[0];
+    if (drill) this.updateDrill(drill, dt);
     this.updateBullets(dt);
     if (this.elapsed >= match.nextSalvoAt - INTERCEPT.warningTime) this.startShelling();
     this.updateHazards(dt);
@@ -140,6 +186,7 @@ export class InterceptSimulation extends CoopSimulation {
     if (this.elapsed < cargo.landsAt) return;
     if (this.deliveries.length) {
       this.deliveries = [];
+      if (!this.enemies.length) this.spawnDrill(cargo);
       this.emit('landing', cargo, 'Ящик на земле');
     }
 

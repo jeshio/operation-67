@@ -12,6 +12,8 @@ export interface Point { x: number; z: number; }
 export interface Input { x: number; z: number; aim: Point; fire: boolean; firePressed?: boolean; power: boolean; dash?: boolean; shotId?: string; }
 export interface Tank extends Point { id: number; angle: number; bodyAngle: number; hp: number; maxHp: number; cooldown: number; recoil: number; displayName?: string; skin?: number; netPower?: number; netShield?: number; modules?: ModuleId[]; lastDamageAt?: number; ramHits?: number[]; adrenaline?: boolean; controlEpoch?: number; knockback?:Knockback; }
 export interface Enemy extends Tank { kind: EnemyKind; shotDelay: number; path: Point[]; pathTimer: number; state: 'move' | 'windup' | 'execute' | 'recover'; stateTime: number; target: Point; attack: number; attackHit: boolean; enraged: boolean; burst: number; hitPlayers?: number[]; targetId?: number; }
+interface EnemyDirective { target?: Tank; waypoint: Point; speed: number; attackRange: number; }
+
 export interface Bullet extends Point { id: number; vx: number; vz: number; owner: 'roma' | 'lev' | 'enemy'; damage: number; life: number; power: boolean; weapon?: string; source?: number; y?: number; barrel?: number; hitIds?: number[]; pierce?: boolean; splash?: boolean; splashDamage?: number; predictionId?: string; }
 export interface Portal extends Point { id: number; remaining: number; kind: EnemyKind; }
 export interface Hazard extends Point { id: number; source: number; kind: 'circle' | 'line'; angle: number; radius: number; length: number; delay: number; life: number; damage: number; hit: boolean; blockedByCover: boolean; hitPlayers?: number[]; }
@@ -216,12 +218,17 @@ export class Simulation {
   }
   // Small bounded grid search keeps every route inside the arena and outside cover.
   findPath(from: Point, to: Point, radius = 0.7): Point[] {
-    const size = 1.5, cols = 25, rows = 19;
-    const world = (id: number): Point => ({ x: (id % cols - 12) * size, z: (Math.floor(id / cols) - 9) * size });
-    const index = (p: Point) => Math.max(0, Math.min(rows - 1, Math.round(p.z / size) + 9)) * cols + Math.max(0, Math.min(cols - 1, Math.round(p.x / size) + 12));
+    const size = 1.5, {halfWidth, halfDepth} = this.arenaBounds;
+    const halfCols = Math.floor(halfWidth / size - .5), halfRows = Math.floor(halfDepth / size - .5);
+    const cols = halfCols * 2 + 1, rows = halfRows * 2 + 1;
+    const points: Point[] = [];
+    const free: boolean[] = [];
+    const world = (id: number): Point => points[id] ??= { x: (id % cols - halfCols) * size, z: (Math.floor(id / cols) - halfRows) * size };
+    const walkable = (id: number) => free[id] ??= this.walkable(world(id).x, world(id).z, radius);
+    const index = (p: Point) => Math.max(0, Math.min(rows - 1, Math.round(p.z / size) + halfRows)) * cols + Math.max(0, Math.min(cols - 1, Math.round(p.x / size) + halfCols));
     // A shove may leave the hull inside the route planner's extra safety margin.
     // Use its actual starting clearance for the first exit segment only.
-    const clearance=Math.min(radius,C.arena.halfWidth-Math.abs(from.x),C.arena.halfDepth-Math.abs(from.z),...this.obstacles.map(o=>Math.max(0,Math.abs(from.x-o.x)-o.w/2,Math.abs(from.z-o.z)-o.d/2)));
+    const clearance=Math.min(radius,halfWidth-Math.abs(from.x),halfDepth-Math.abs(from.z),...this.obstacles.map(o=>Math.max(0,Math.abs(from.x-o.x)-o.w/2,Math.abs(from.z-o.z)-o.d/2)));
     const exitRadius=Math.max(0,clearance-1e-5);
     const nearest = (point: Point, requireConnection: boolean) => {
       const center = index(point), candidates: number[] = [];
@@ -231,18 +238,25 @@ export class Simulation {
     };
     const start = nearest(from,true), goal = nearest(to,false), open = [start], came = new Map<number, number>(), cost = new Map([[start, 0]]), closed = new Set<number>();
     let best = start, bestDist = distance(world(start), to);
+    const priority = new Map([[start, bestDist]]);
+    const moves = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]];
     while (open.length) {
-      open.sort((a, b) => (cost.get(a)! + distance(world(a), to)) - (cost.get(b)! + distance(world(b), to)));
+      open.sort((a, b) => priority.get(a)! - priority.get(b)!);
       const current = open.shift()!; if (closed.has(current)) continue; closed.add(current);
       const p = world(current), d = distance(p, to); if (d < bestDist) { best = current; bestDist = d; }
       if (current === goal) { best = current; break; }
-      for (const [dx, dz] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]]) {
+      for (const [dx, dz] of moves) {
         const col = current % cols + dx, row = Math.floor(current / cols) + dz;
         if (col < 0 || col >= cols || row < 0 || row >= rows) continue;
         const next = row * cols + col, q = world(next);
-        if (closed.has(next) || !this.walkable(q.x, q.z, radius) || !this.lineOfSight(p, q, radius)) continue;
+        if (closed.has(next) || !walkable(next) || !this.lineOfSight(p, q, radius)) continue;
         const nc = cost.get(current)! + Math.hypot(dx, dz) * size;
-        if (nc < (cost.get(next) ?? Infinity)) { cost.set(next, nc); came.set(next, current); open.push(next); }
+        if (nc < (cost.get(next) ?? Infinity)) {
+          cost.set(next, nc);
+          priority.set(next, nc + distance(q, to));
+          came.set(next, current);
+          open.push(next);
+        }
       }
     }
     const path: Point[] = []; let at = best;
@@ -296,22 +310,23 @@ export class Simulation {
     this.hazards.push({ ...p, id: this.nextId++, source: e.id, kind, radius, delay, damage, angle, length, life: 0.24, hit: false, blockedByCover });
     this.emit('warning', p, undefined, 'enemy', { source: e.id, weapon: e.kind });
   }
-  steer(e: Enemy, goal: Point, dt: number, speed = C.enemy[e.kind].speed) {
+  steer(e: Enemy, goal: Point, dt: number, speed: number = C.enemy[e.kind].speed) {
     if(e.knockback)return;
     const r = C.enemy[e.kind].radius, len = distance(e, goal);
     if (len < 0.25) return;
     if (this.lineOfSight(e, goal, r + 0.05)) this.move(e, (goal.x - e.x) / len * Math.min(len, speed * dt), (goal.z - e.z) / len * Math.min(len, speed * dt), r);
     else { if (e.pathTimer <= 0) { e.path = this.findPath(e, goal, r + 0.05); e.pathTimer = 0.7 + (e.id % 3) * 0.08; } this.follow(e, e.path, speed, r, dt); }
   }
-  updateEnemy(e: Enemy, dt: number) {
+  updateEnemy(e: Enemy, dt: number, directive?: EnemyDirective) {
     const pushed=advanceKnockback(e,dt,C.enemy[e.kind].radius,(x,z,r)=>this.walkable(x,z,r));
     const available=this.targetPlayers().filter(p=>p.hp>0);
-    const target=available.find(p=>p.id===e.targetId && (e.state==='windup'||e.state==='execute'||e.burst>0)) ?? available.sort((a,b)=>distance(e,a)-distance(e,b))[0];
-    if(!target)return;
+    const target = directive ? directive.target
+      : available.find(p=>p.id===e.targetId && (e.state==='windup'||e.state==='execute'||e.burst>0)) ?? available.sort((a,b)=>distance(e,a)-distance(e,b))[0];
+    if (!target && !directive) return;
     const cfg = C.enemy[e.kind], tier = ENEMY_META[e.kind].tier, scaling = bossScale(this.wave);
     const damage = cfg.damage * (tier === 'regular' ? 1 : scaling.damage), interval = cfg.cooldown * (tier === 'regular' ? 1 / this.scale() : scaling.interval);
+    const range = directive?.attackRange ?? cfg.range;
     e.cooldown -= dt; e.pathTimer -= dt; e.recoil = Math.max(0, e.recoil - dt * 7); e.shotDelay -= dt;
-    const d = distance(e, target), sight = this.lineOfSight(e, target);
     if (tier === 'boss' && !e.enraged && e.hp <= e.maxHp / 2) { e.enraged = true; this.emit('phase', e, `${ENEMY_META[e.kind].name}: ВТОРАЯ ФАЗА`, 'enemy', { tier, weapon: e.kind }); }
     if (e.state === 'windup') {
       e.stateTime -= dt;
@@ -346,8 +361,20 @@ export class Simulation {
       } return;
     }
     if (e.state === 'recover') { e.stateTime -= dt; if (e.stateTime <= 0) e.state = 'move'; else return; }
+    if (directive) {
+      e.targetId = target?.id;
+      if (!target) {
+        const {x,z} = directive.waypoint;
+        e.angle = Math.atan2(x - e.x, z - e.z);
+        this.steer(e, directive.waypoint, dt, directive.speed);
+        return;
+      }
+    }
+    if (!target) return;
+    const d = distance(e, target), sight = this.lineOfSight(e, target);
     e.angle = Math.atan2(target.x - e.x, target.z - e.z);
-    const goal = this.capture && e.id % 3 === 0 ? this.capture : target;
+    const goal = directive?.waypoint ?? (this.capture && e.id % 3 === 0 ? this.capture : target);
+    const approach = directive ? cfg.radius + C.player.radius + .55 : range - 1;
     if (e.kind === 'medic') {
       const ally = this.enemies.filter(q => q.id !== e.id && ENEMY_META[q.kind].tier === 'regular' && q.hp < q.maxHp).sort((a, b) => distance(e, a) - distance(e, b))[0];
       if (ally) { this.steer(e, ally, dt); if (distance(e, ally) < 5 && this.lineOfSight(e, ally) && e.cooldown <= 0) { ally.hp = Math.min(ally.maxHp, ally.hp + 15); e.cooldown = interval; this.emit('heal', ally, undefined, 'enemy', { source: e.id, target: ally.id }); } return; }
@@ -355,10 +382,10 @@ export class Simulation {
     if ((e.kind === 'flanker' || e.kind === 'squall') && sight && d < 15) {
       const a = Math.atan2(e.x - goal.x, e.z - goal.z) + (e.id % 2 ? 0.55 : -0.55);
       this.steer(e, { x: goal.x + Math.sin(a) * 7, z: goal.z + Math.cos(a) * 7 }, dt);
-    } else if (goal !== target || !sight || d > cfg.range - 1) this.steer(e, goal, dt);
+    } else if (goal !== target || !sight || d > approach) this.steer(e, goal, dt, directive?.speed);
     else if (['shooter', 'sniper', 'mortar', 'medic'].includes(e.kind) && d < 5) this.steer(e, { x: e.x + Math.sin(e.angle + Math.PI) * 2, z: e.z + Math.cos(e.angle + Math.PI) * 2 }, dt);
     if (e.burst > 0 && e.shotDelay <= 0) { if (sight) this.shoot(e, 'enemy', damage, false, e.kind); e.burst--; e.shotDelay = 0.18; }
-    if (e.cooldown > 0 || d > cfg.range + 1 || (!sight && !['mortar', 'hail'].includes(e.kind))) return;
+    if (e.cooldown > 0 || d > range + 1 || (!sight && !['mortar', 'hail'].includes(e.kind))) return;
     e.cooldown = interval; e.target = { x: target.x, z: target.z }; e.attack++; e.targetId=target.id;
     if (['light', 'shooter', 'flanker', 'medic'].includes(e.kind)) { this.shoot(e, 'enemy', damage, false, e.kind); if (e.kind === 'shooter') { e.burst = 2; e.shotDelay = 0.18; } return; }
     e.state = 'windup'; e.stateTime = 0.9;
@@ -638,9 +665,9 @@ export class Simulation {
           if(p.hp<=0||p.id===b.source)continue;const t=segmentCircle(from,end,p,C.player.radius+PROJECTILE.radius);
           if(t!==undefined&&(!found||t<time)){time=t;found=true;player=p;obstacle=undefined;}
         }
-        else for(const e of this.enemies){
+        if(b.owner!=='enemy')for(const e of this.enemies){
           if(e.hp<=0||b.hitIds?.includes(e.id))continue;const t=enemyHitTime(from,end,e);
-          if(t!==undefined&&(!found||t<time)){time=t;found=true;enemy=e;obstacle=undefined;}
+          if(t!==undefined&&(!found||t<time)){time=t;found=true;enemy=e;player=undefined;obstacle=undefined;}
         }
         b.x=from.x+(end.x-from.x)*time;b.z=from.z+(end.z-from.z)*time;
         if(!found)break;

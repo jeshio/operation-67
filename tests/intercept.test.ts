@@ -41,6 +41,106 @@ test('crate lands, projectile contact drops a rival cargo, and players respawn a
   assert(sim.walkable(a.tank.x,a.tank.z,.64));
 });
 
+test('Bur patrols the landed cargo, approaches a nearby tank and prioritizes the carrier',()=>{
+  const {sim,a,b,step}=match();
+  step(INTERCEPT.dropTime-.1);
+  assert.equal(sim.enemies.length,0);
+  step(.2);
+  const drill=sim.enemies[0];
+  assert.equal(drill.kind,'drill');
+  const start={x:drill.x,z:drill.z};
+  step(2);
+  assert.equal(drill.targetId,undefined);
+  assert(Math.hypot(drill.x-start.x,drill.z-start.z)>1,'patrol moves around the cargo');
+  assert(Math.hypot(drill.x,drill.z)<INTERCEPT.drill.patrolRadius+1);
+  drill.cooldown=100;
+  Object.assign(a.tank,{x:7,z:0});
+  step();
+  assert.equal(drill.targetId,a.id);
+  Object.assign(b.tank,INTERCEPT.drops[0]);
+  step();
+  assert.equal(sim.intercept.cargo.carrier,b.id);
+  Object.assign(b.tank,{x:25,z:0});
+  step();
+  assert.equal(drill.targetId,b.id,'a nearer player does not distract Bur from the carrier');
+  b.connected=false;
+  step();
+  assert.equal(drill.targetId,undefined);
+  assert.equal(sim.intercept.cargo.carrier,null);
+  Object.assign(a.tank,{x:20,z:0});
+  step();
+  assert.equal(drill.targetId,a.id,'Bur defends the dropped cargo at its new location');
+});
+
+test('Bur uses its charge against players who enter the guard radius',()=>{
+  const {sim,a,step}=match();
+  step(INTERCEPT.dropTime+.05);
+  const drill=sim.enemies[0];
+  Object.assign(drill,{x:0,z:-5,cooldown:0});
+  Object.assign(a.tank,INTERCEPT.drops[0]);
+  step();
+  assert.equal(drill.state,'windup');
+  assert.equal(drill.targetId,a.id);
+  step(1.3);
+  assert(a.tank.hp<100,'the charge hits the player along its telegraphed direction');
+});
+
+
+test('Bur follows its carrier around a warehouse beyond the coop arena',()=>{
+  const {sim,a,step}=match();
+  Object.assign(a.tank,INTERCEPT.drops[0]);
+  step(INTERCEPT.dropTime+.05);
+  assert.equal(sim.intercept.cargo.carrier,a.id);
+  const drill=sim.enemies[0];
+  sim.intercept.nextSalvoAt=100;
+  Object.assign(a.tank,{x:-68,z:0});
+  Object.assign(drill,{x:-51,z:0,cooldown:100,pathTimer:0,path:[]});
+  for(let i=0;i<240;i++){
+    step();
+    assert(sim.walkable(drill.x,drill.z,1.25),'Bur stays outside all cover while pursuing');
+  }
+  assert.equal(drill.targetId,a.id);
+  assert(drill.x<-63,`Bur reached the far side of the cover at x=-62: ${drill.x}, ${drill.z}`);
+});
+
+test('respawn avoids a pad occupied by Bur',()=>{
+  const {sim,a,b,step}=match();
+  step(INTERCEPT.dropTime+.05);
+  const drill=sim.enemies[0];
+  Object.assign(b.tank,INTERCEPT.spawns[0]);
+  Object.assign(drill,INTERCEPT.spawns[1]);
+  assert(sim.spawn(a,100));
+  assert(Math.hypot(a.tank.x-drill.x,a.tank.z-drill.z)>2);
+});
+
+test('shells hit the nearest tank or Bur, and a destroyed Bur returns with the next crate',()=>{
+  const {sim,a,b,step}=match();
+  step(INTERCEPT.dropTime+.1);
+  const drill=sim.enemies[0];
+  Object.assign(drill,{x:0,z:0,cooldown:100});
+  Object.assign(a.tank,{x:0,z:-8});
+  Object.assign(b.tank,{x:0,z:-2.2});
+  const fire=()=>sim.shoot(a.tank,'roma',25,false,'roma',0);
+  fire();step(.35);
+  assert.equal(b.tank.hp,75);
+  assert.equal(drill.hp,INTERCEPT.drill.hp);
+  Object.assign(b.tank,{x:0,z:4});
+  drill.hp=25;
+  fire();step(.45);
+  assert.equal(b.tank.hp,75);
+  assert.equal(sim.enemies.length,0);
+  assert.equal(sim.intercept.deliveries[a.id],undefined);
+  Object.assign(a.tank,INTERCEPT.drops[0]);step();
+  assert.equal(sim.intercept.cargo.carrier,a.id);
+  Object.assign(a.tank,INTERCEPT.exits[0]);step();
+  step(2);
+  assert.equal(sim.enemies.length,0);
+  step(1.05);
+  assert.equal(sim.enemies[0].kind,'drill');
+  assert.notEqual(sim.enemies[0].id,drill.id);
+  assert.equal(sim.intercept.deliveries[a.id],1);
+});
+
 test('Grad fires on a random match timer before anyone takes the crate',()=>{
   const {sim,step}=match();
   const impacts:number[]=[];
@@ -130,6 +230,8 @@ test('checkpoint restores cargo, delivery counts, respawns and the active salvo 
   assert.deepEqual(resumed.sim.intercept,sim.intercept);
   assert.equal(resumed.sim.hazards.length,1);
   assert.deepEqual(resumed.sim.hazards,sim.hazards);
+  assert.equal(resumed.sim.enemies[0].kind,'drill');
+  assert.deepEqual(resumed.sim.enemies,sim.enemies);
   assert.equal(resumed.sim.intercept!.cargo.carrier,-1);
   assert(resumed.sim.intercept!.respawnAt[-2]>resumed.sim.elapsed);
 });

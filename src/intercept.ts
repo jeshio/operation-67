@@ -14,6 +14,7 @@ export const INTERCEPT = {
   firstSalvo: { min: 6, max: 9 },
   salvoInterval: { min: 8, max: 12 },
   gateRadius: 2.4,
+  drill: { hp: 750, patrolRadius: 5, patrolSpeed: 2.7, chaseRadius: 10, chaseSpeed: 5.4, attackRange: 8 },
   exits: [{ x: -71, z: 0, name: 'Депо' }, { x: 71, z: 0, name: 'Ворота' }],
   drops: [{ x: 0, z: 0 }, { x: 0, z: -13 }, { x: 0, z: 13 }],
   spawns: [{ x: -14, z: -17 }, { x: 14, z: 17 }, { x: 14, z: -17 }, { x: -14, z: 17 }],
