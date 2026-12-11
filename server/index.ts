@@ -10,7 +10,7 @@ import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { RateLimit, RequestError, clientAddress, configuredOrigins, configuredProxies, object, originAllowed, readJoinBody, securityHeaders } from './security';
 import { release } from './release';
 
-const errors:Record<string,string>={VERSION:'Обнови страницу: версия игры изменилась.',FULL:'В комнате уже четыре игрока.',NOT_FOUND:'Комната не найдена или уже закрыта.',INVALID:'Проверь имя и выбранный танк.',BUSY:'Сервер временно занят. Попробуй позже.',RATE_LIMIT:'Слишком много попыток. Подожди немного.'};
+const errors:Record<string,string>={VERSION:'Обнови страницу: версия игры изменилась.',FULL:'В комнате уже четыре игрока.',NOT_FOUND:'Комната не найдена или уже закрыта.',SEAT_EXPIRED:'Время на возврат истекло. Можно присоединиться снова, если в комнате есть место.',INVALID:'Проверь имя и выбранный танк.',BUSY:'Сервер временно занят. Попробуй позже.',RATE_LIMIT:'Слишком много попыток. Подожди немного.'};
 export function roomLimitFromEnvironment(env:NodeJS.ProcessEnv=process.env){
   return Math.min(env.GAME_QA==='1'?128:64,Math.max(1,Math.floor(Number(env.MAX_ROOMS)||4)));
 }
@@ -56,7 +56,7 @@ export function createGameServer({root=resolve('dist'),origins=process.env.ALLOW
       }catch(error){
         const code=error instanceof Error&&errors[error.message]?error.message:'INVALID';
         if(error instanceof RequestError){res.setHeader('Connection','close');res.once('finish',()=>req.destroy());}
-        if(!res.destroyed)json(res,error instanceof RequestError?error.status:code==='BUSY'?503:code==='NOT_FOUND'?404:400,{code,message:errors[code]});
+        if(!res.destroyed)json(res,error instanceof RequestError?error.status:code==='BUSY'?503:code==='NOT_FOUND'?404:code==='SEAT_EXPIRED'?409:400,{code,message:errors[code]});
       }
       return;
     }

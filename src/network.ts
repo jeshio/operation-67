@@ -12,6 +12,7 @@ import { RouteMesh } from './net/mesh';
 import { validSnapshot } from './net/validation';
 import { ClientPrediction } from './net/prediction';
 import type { HostCommand } from './net/host-worker';
+import { forgetRoom, readLastRoom, rememberRoom } from './last-room';
 export interface HostPort {postMessage(command:HostCommand):void;terminate():void;onmessage:((event:{data:any})=>void)|null;}
 export interface NetworkOptions {endpoint?:string;hostFactory?:()=>Promise<HostPort>;webrtc?:boolean;}
 export function networkEndpoint(){
@@ -31,8 +32,10 @@ async function hostPort():Promise<HostPort>{
 }
 export class NetworkGame {
   readonly view=new Simulation();room?:RoomInfo;id=0;state?:BattleState;status='Подключение…';error='';connected=false;
+  rejoinMatchId?:string;
   presence:PresenceEvent[]=[];events:GameEvent[]=[];watched?:number;
   onRound=()=>{};onLeave=(_reason?:string)=>{};onConnectionLoss=()=>{};onRestore=()=>{};onControlReset=()=>{};
+  onJoined=()=>{};
   onSnapshot=(_state:BattleState,_room:RoomInfo)=>{};onCommit=(_commit:Commit)=>{};
   onAcknowledgement?: (milliseconds:number)=>void;
   onGamePacket?: (peer:number,route:'relay'|'direct',direction:'sent'|'received',kind:'input'|'snapshot',bytes:number)=>void;
@@ -54,11 +57,12 @@ export class NetworkGame {
     try{this.token=storage?.getItem(key)??'';}catch{}
     primeNetwork(this.endpoint);this.timer=setInterval(()=>this.maintenance(),50);this.timer.unref?.();
   }
-  async enter(request:JoinRequest){if(this.joining||this.room||this.leaving)return;this.join=request;if(this.stopped){this.timer=setInterval(()=>this.maintenance(),50);this.timer.unref?.();}this.stopped=false;this.joining=false;this.error='';this.needsResume=false;await this.connect();}
+  get lastRoom(){return readLastRoom(this.storage,this.key);}
+  async enter(request:JoinRequest){if(this.joining||this.room||this.leaving)return;this.join=request;if(this.stopped){this.timer=setInterval(()=>this.maintenance(),50);this.timer.unref?.();}this.stopped=false;this.joining=false;this.error='';this.rejoinMatchId=undefined;this.needsResume=false;await this.connect();}
   private async connect(){
     if(!this.join||this.joining||this.stopped)return;const generation=++this.connectGeneration;this.joining=true;
+    const request:JoinRequest=this.room?{type:'join',mode:'resume',matchId:this.room.matchId,name:this.join.name,skin:this.join.skin}:this.join;
     try{
-      const request:JoinRequest=this.room?{type:'join',mode:'code',code:this.room.code,name:this.join.name,skin:this.join.skin}:this.join;
       const response=await fetch(`${this.endpoint}/api/join`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:NET.version,token:this.token,request,foreground:!this.background,rtt:this.serverRtt??warmRtt})});
       const result=await response.json();if(!response.ok)throw Object.assign(Error(result.message),{code:result.code});
       if(generation!==this.connectGeneration||this.stopped)return;
@@ -69,7 +73,19 @@ export class NetworkGame {
       channel.send('hello');
     }catch(error){
       if(generation!==this.connectGeneration||this.stopped)return;this.joining=false;const e=error as Error&{code?:string};
-      if(this.room&&['NOT_FOUND','CLOSED'].includes(e.code??'')){this.finish('Бой завершён или сервер перезапущен. Начни новый матч.');return;}
+      if((request.mode==='resume'||request.mode==='rejoin')&&request.matchId){
+        if(['NOT_FOUND','CLOSED'].includes(e.code??'')){
+          forgetRoom(this.storage,this.key,request.matchId);
+          if(this.room)this.finish('Бой завершён или сервер перезапущен. Начни новый матч.');
+          else this.error='Последняя комната уже недоступна.';
+          return;
+        }
+        if(e.code==='SEAT_EXPIRED'){
+          if(this.room)this.finish('Время на возврат истекло. Присоединиться снова можно из ангара.');
+          else{this.rejoinMatchId=request.matchId;this.error=e.message;}
+          return;
+        }
+      }
       if(this.room)this.scheduleReconnect();else this.error=e.message||'Не удалось подключиться к игре.';
     }
   }
@@ -84,7 +100,10 @@ export class NetworkGame {
     }
     channel.reconnection.enabled=false;channel.reconnection.maxEnqueuedMessages=0;
     const on=<T>(type:string,fn:(data:T)=>void)=>channel.onMessage(type,(data:T)=>{if(this.channel===channel&&!this.stopped)fn(data);});
-    on<{id:number;info:RoomInfo}>('joined',data=>{this.id=data.id;this.view.localId=this.id;this.receiveInfo(data.info);this.setupMesh();});
+    on<{id:number;info:RoomInfo}>('joined',data=>{
+      this.id=data.id;this.view.localId=this.id;this.receiveInfo(data.info);this.setupMesh();
+      rememberRoom(this.storage,this.key,data.info);this.onJoined();
+    });
     on<RoomInfo>('info',info=>this.receiveInfo(info));
     on<PresenceEvent>('presence',event=>{if(event.id>this.lastPresence){this.lastPresence=event.id;if(!this.background)this.presence.push(event);}});
     on<HostAssignment>('prepare',assignment=>void this.prepare(assignment));
@@ -102,7 +121,13 @@ export class NetworkGame {
     on<string>('webrtc:peer-left',session=>{this.webrtcSessions.delete(session);this.updateMeshPeers();});
     channel.onStateChange((state:any)=>{if(this.channel===channel&&state.matchId){const info=state.toJSON();this.receiveInfo({...info,countdown:info.countdown<0?null:info.countdown,nextMode:info.nextMode||null,players:Object.values(info.players)} as RoomInfo);}});
     on<{nonce:number;at:number}>('pong',m=>{const rtt=this.now()-m.at;if(rtt>=0&&rtt<10000){this.serverRtt=rtt;this.pongAt=this.now();}});
-    on<GameError>('game-error',e=>{if(e.code==='SESSION_REPLACED'||e.code==='RECOVERY_TIMEOUT'||e.code==='CLOSED')this.finish(e.message);else this.error=e.message;});
+    on<GameError>('game-error',e=>{
+      if(e.code==='RECOVERY_TIMEOUT'||e.code==='CLOSED'){
+        if(this.room)forgetRoom(this.storage,this.key,this.room.matchId);
+        this.finish(e.message);
+      }else if(e.code==='SESSION_REPLACED')this.finish(e.message);
+      else this.error=e.message;
+    });
     channel.onError((_code,message)=>{if(this.channel===channel)this.status=message??'Проблема соединения';});
     const dropped=()=>{if(this.channel!==channel||this.stopped)return;this.channel=undefined;this.connected=false;this.bootstrap=true;this.recovering=true;this.needsResume=true;this.mesh?.close();this.mesh=undefined;this.webrtcSessions.clear();this.recoveryAt ||= this.now();this.resetPrediction();this.onConnectionLoss();this.scheduleReconnect();};
     channel.onLeave(dropped);channel.onDrop(dropped);
@@ -246,12 +271,12 @@ export class NetworkGame {
     if(this.stopped||!this.room||this.background)return;
     if(this.room.host!==this.id&&this.authorityUntil>0&&this.now()>=this.authorityUntil){this.recovering=true;this.recoveryAt ||= this.now();}
     if(this.connected&&((this.blockedAt&&this.now()-this.blockedAt>2000)||(this.pongAt&&this.now()-this.pongAt>3000))){this.channel?.connection.close(1000,'Connection stalled');return;}
-    if(this.recoveryAt&&this.now()-this.recoveryAt>=NET.reconnectMs)this.finish('Не удалось восстановить бой. Начни новый матч.');
+    if(this.recoveryAt&&this.now()-this.recoveryAt>=NET.reconnectMs)this.finish('Не удалось восстановить бой. Попробуй вернуться в комнату из ангара.');
   }
   get connectionNotice(){if(this.recovering)return 'Восстанавливаем бой…';if(!this.connected)return this.status;return this.snapshotAt&&this.now()-this.snapshotAt>750?'Команды задерживаются…':'';}
   private scheduleReconnect(){if(this.retry||this.stopped)return;this.status='Восстанавливаем связь…';this.retry=setTimeout(()=>{this.retry=undefined;void this.connect();},500);}
   stop(){this.stopped=true;this.joining=false;this.connectGeneration++;this.hostSerial++;this.portGeneration++;this.hostPending=undefined;clearInterval(this.timer);clearTimeout(this.retry);this.retry=undefined;this.mesh?.close();this.host?.terminate();this.host=undefined;const c=this.channel;this.channel=undefined;this.connected=false;if(c)void c.leave().catch(()=>{});}
-  leave(){if(this.leaving)return;this.leaving=true;this.send('leave');this.stop();this.onLeave();}
+  leave(){if(this.leaving)return;this.leaving=true;if(this.room)forgetRoom(this.storage,this.key,this.room.matchId);this.send('leave');this.stop();this.onLeave();}
   private finish(reason:string){this.error=reason;this.stop();this.onLeave(reason);}
   private transition(event:{at:number;reason:string}){this.transitions.push(event);if(this.transitions.length>200)this.transitions.shift();}
   diagnostics(){return{room:this.room,id:this.id,connected:this.connected,recovering:this.recovering,sequence:this.sequence,ack:this.ack,tick:this.lastTick,serverRtt:this.serverRtt,stepP95:this.stepP95,links:this.mesh?.stats()??[],sentBytes:this.sentBytes,receivedBytes:this.receivedBytes,cachedPublicRooms:warmDirectory.length,checkpointTick:this.lastCommit<0?null:this.lastCommit,checkpointAgeMs:this.commitReceivedAt?this.now()-this.commitReceivedAt:null,acknowledgementP95Ms:[...this.acknowledgementMs].sort((a,b)=>a-b)[Math.floor(this.acknowledgementMs.length*.95)]??null,pauseMs:this.pauseMs,transitions:this.transitions.slice(-30)};}

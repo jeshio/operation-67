@@ -11,6 +11,8 @@ import { GameStorage } from './storage';
 import { BattleRecords } from './records';
 import { GameUI } from './ui';
 import { NetworkGame, primeNetwork } from './network';
+import { readLastRoom } from './last-room';
+import type { JoinIntent } from './join-flow';
 import { OnlineUI } from './online-ui';
 import { emptyInput } from './simulation';
 import { guardGameGestures, measureViewport } from './viewport';
@@ -119,21 +121,37 @@ try {
     frameCount++; if (now - sampleTime > 1000) { fps = frameCount * 1000 / (now - sampleTime); frameCount = 0; sampleTime = now; }
   });
   const onlineButton=document.querySelector<HTMLButtonElement>('#online-entry')!;
-  const enterOnline=(mode:'friends'|'quick'='friends')=>{
+  const resumeButton=document.querySelector<HTMLButtonElement>('#resume-entry')!;
+  const query=new URLSearchParams(location.search);
+  const guestKey=`roma-online-token${qaMode?query.get('guest')??'qa':''}`;
+  const refreshResumeButton=()=>{resumeButton.hidden=!readLastRoom(backend,guestKey);};
+  const clearInvite=()=>{
+    const url=new URL(location.href);
+    if(!url.searchParams.has('room'))return;
+    url.searchParams.delete('room');url.searchParams.delete('match');history.replaceState(null,'',url);
+  };
+  const enterOnline=(intent?:JoinIntent)=>{
     if(network)return;saveProgress();clearInput();audio.reset();audio.unlock();document.body.classList.add('network-mode');
-    const suffix=qaMode?new URLSearchParams(location.search).get('guest')??'qa':'';
-    network=new NetworkGame(backend,`roma-online-token${suffix}`);simulation=network.view;ui.reset();renderer.reset();renderer.resize();
+    network=new NetworkGame(backend,guestKey);simulation=network.view;ui.reset();renderer.reset();renderer.resize();
     onlineUI=new OnlineUI(network,app,profile,onlineRecords,{gesture,settings:()=>{clearInput();onlineUI?.toggle(true);audio.pause();ui.settings();}});
     network.onCommit=commit=>{if(network?.room?.battleMode&&network.room.battleMode!=='coop')return;onlineRecords.observe({score:commit.state.score,wave:commit.state.wave,time:commit.state.elapsed,battleId:`${commit.matchId}:${commit.round}`,team:commit.names},commit.state.phase);};
     network.onRound=resetPresentation;network.onRestore=resetPresentation;
     network.onControlReset=clearInput;
+    network.onJoined=clearInvite;
     network.onConnectionLoss=()=>{clearInput();audio.pause();onlineUI?.toggle(true);frameReset=true;};
-    network.onLeave=(reason)=>{if(!network)return;if(reason){const notice=document.createElement('p');notice.className='network-exit-notice';notice.setAttribute('role','status');notice.textContent=reason;app.append(notice);setTimeout(()=>notice.remove(),12000);}onlineRecords.flush();const u=new URL(location.href);u.searchParams.delete('room');history.replaceState(null,'',u);ui.settings(false);onlineUI?.destroy();onlineUI=undefined;network?.stop();network=undefined;simulation=solo;simulation.phase='menu';ui.reset();document.body.classList.remove('network-mode');renderer.reset();renderer.resize();clearInput();audio.reset();guide.reset();};
-    if(mode==='quick')onlineUI.requestJoin({mode:'quick'});
+    network.onLeave=(reason)=>{if(!network)return;if(reason){const notice=document.createElement('p');notice.className='network-exit-notice';notice.setAttribute('role','status');notice.textContent=reason;app.append(notice);setTimeout(()=>notice.remove(),12000);}onlineRecords.flush();clearInvite();ui.settings(false);onlineUI?.destroy();onlineUI=undefined;network?.stop();network=undefined;simulation=solo;simulation.phase='menu';ui.reset();document.body.classList.remove('network-mode');renderer.reset();renderer.resize();clearInput();audio.reset();guide.reset();refreshResumeButton();};
+    if(intent)onlineUI.requestJoin(intent);
   };
   onlineButton.onclick=()=>enterOnline();
-  document.querySelector<HTMLButtonElement>('#quick-entry')!.onclick=()=>enterOnline('quick');
-  if(new URLSearchParams(location.search).has('room'))enterOnline();
+  document.querySelector<HTMLButtonElement>('#quick-entry')!.onclick=()=>enterOnline({mode:'quick'});
+  resumeButton.onclick=()=>{
+    const last=readLastRoom(backend,guestKey);
+    if(last)enterOnline({mode:'resume',matchId:last.matchId});else refreshResumeButton();
+  };
+  window.addEventListener('storage',refreshResumeButton);
+  window.addEventListener('pageshow',refreshResumeButton);
+  refreshResumeButton();
+  if(query.has('room'))enterOnline();
   // Only local development with an explicit query exposes controls for integration QA.
   if (import.meta.env.DEV && qaMode) {
     void import('./qa-multiplayer').then(({mountMultiplayerQA})=>{qaInput=mountMultiplayerQA(()=>enterOnline(),()=>network,()=>({fps}));});

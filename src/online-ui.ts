@@ -8,15 +8,18 @@ import { moduleList } from './module-ui';
 import { BattleRecords, recordSummary } from './records';
 import type { GameProfile } from './profile';
 import { NetworkGame } from './network';
+import { normalizeRoomCode, ROOM_CODE_LENGTH, validMatchId } from './room-code';
 import { SKINS, type BattleState, type Member } from './coop';
 import type { GameEvent } from './simulation';
 import type { GameRenderer } from './render';
 
 const roomModes:BattleMode[]=['coop','intercept','sector'];
+const entryTitles={friends:'Комната с друзьями',create:'Создать комнату',code:'Войти по коду'};
 
 export class OnlineUI {
   private refs:Record<string,HTMLElement>={};
   element:HTMLElement;private card:HTMLElement;private flow:JoinFlow;private entryStage='';private menu=false;private feed:{text:string;until:number}[]=[];private copied='';private copiedUntil=0;private savedRound=-1;private names=new Map<number,HTMLElement>();
+  private entryPage:keyof typeof entryTitles='friends';
   constructor(private game:NetworkGame,root:HTMLElement,private profile:GameProfile,private records:BattleRecords,private actions:{gesture:()=>void;settings:()=>void}){
     this.element=document.createElement('section');this.element.id='online';this.element.innerHTML=`
       <div id="net-mode-banner" role="status" hidden><b id="net-format" hidden></b><span id="net-objective"></span></div>
@@ -24,8 +27,10 @@ export class OnlineUI {
       <div id="net-names"></div><div id="net-team"></div><div id="net-feed" aria-live="polite"></div><div id="net-connection" role="status" hidden></div>
       <div id="net-observe" hidden><b>Танк подбит</b><span id="net-observe-note">Вернёшься после завершения волны — с 50 брони</span><small id="net-progress"></small><button id="net-watch">Другой напарник →</button></div>
       <div id="net-overlay"><div class="net-card" role="dialog" aria-modal="true" aria-labelledby="net-heading"><div class="net-card-header"><span class="kicker">ОПЕРАЦИЯ 67</span><button id="net-settings" class="gear-button" aria-label="Настройки">⚙</button></div><h2 id="net-heading">Твой танк. Твой отряд.</h2>
-      <div id="net-profile"><p class="entry-copy">Создай комнату или введи код приглашения.</p>
-      <div class="net-room-actions"><button class="secondary-button" type="button" id="net-create">Создать комнату</button>
+      <div id="net-profile" class="net-room-actions">
+      <button class="secondary-button" type="button" id="net-resume" hidden>Вернуться в последнюю комнату</button>
+      <button class="secondary-button" type="button" id="net-create">Создать комнату</button>
+      <button type="button" id="net-code-entry" class="secondary-button">Войти по коду</button></div>
       <div id="net-create-options" hidden>
       <fieldset class="room-options"><legend>Режим боя</legend>
       ${roomModes.map(mode=>`<label class="room-option"><input type="radio" name="room-mode" value="${mode}" ${mode==='coop'?'checked':''}> ${BATTLE_MODES[mode].name} <small>${BATTLE_MODES[mode].description}</small></label>`).join('')}
@@ -34,29 +39,51 @@ export class OnlineUI {
       <label class="room-option"><input type="radio" name="room-kind" value="private" checked> Личная <small>Вход по приглашению</small></label>
       <label class="room-option"><input type="radio" name="room-kind" value="public"> Общая <small>Можно войти через «Быстрый бой»</small></label>
       </fieldset>
-      <button id="net-confirm-create" type="button" class="secondary-button">Создать</button></div>
-      <button type="button" id="net-code-entry" class="secondary-button">Войти по коду</button><div id="net-code-box" class="net-code" hidden><input id="net-code" maxlength="6" placeholder="КОД КОМНАТЫ" aria-label="Код комнаты"><button type="button" id="net-join">Войти</button></div>
-      </div></div>
+      <button id="net-confirm-create" type="button" class="primary-button">Создать</button></div>
+      <form id="net-code-box" class="profile-field" novalidate hidden>
+      <label for="net-code">Код комнаты</label><input id="net-code" inputmode="numeric" maxlength="${ROOM_CODE_LENGTH}" placeholder="Например, 0427" autocomplete="off" enterkeyhint="go" aria-describedby="net-code-error">
+      <small id="net-code-error" class="field-error" role="status" hidden></small><button type="submit" id="net-join" class="primary-button">Войти</button></form>
       <form id="net-name-form" class="profile-field" novalidate hidden><label for="net-name">Имя над танком</label><input id="net-name" maxlength="16" autocomplete="nickname" placeholder="Например, Лев" enterkeyhint="go" aria-describedby="net-name-error"><small id="net-name-error" class="field-error" role="status"></small><button class="primary-button" type="submit">В бой</button><button id="net-name-back" type="button" class="text-button">Назад</button></form>
       <div id="net-joining" role="status" hidden><div class="joining-symbol" aria-hidden="true">67</div><p>Скоро ты будешь на арене</p></div><div id="net-entry-error" hidden><p id="net-entry-message" role="alert"></p><button id="net-retry" class="primary-button">Попробовать ещё раз</button></div>
       <div id="net-room" hidden><div class="room-composition"><p id="net-room-info"></p><div id="net-roster"></div><div class="net-two"><button id="net-copy-code">Копировать код</button><button id="net-copy-link">Ссылка другу</button></div></div><p id="net-supply" class="supply-cooldown"></p><details id="net-modules" class="module-list"><summary></summary><ul></ul></details><div id="net-results"></div><p id="net-room-hint"></p><div id="net-switch-mode" hidden>${roomModes.map(mode=>`<button id="net-switch-${mode}" class="secondary-button" hidden>${BATTLE_MODES[mode].action}</button>`).join('')}<button id="net-cancel-mode" class="secondary-button" hidden>Отменить смену режима</button></div><button id="net-start" class="primary-button">Начать бой</button><button id="net-back" class="secondary-button">Продолжить бой</button></div>
-      <p id="net-status" role="status"></p><button id="net-leave" class="text-button">Выйти в главное меню</button></div></div>`;
+      <p id="net-status" role="status"></p><button id="net-entry-back" class="text-button" hidden>Назад</button><button id="net-leave" class="text-button">Выйти в главное меню</button></div></div>`;
     root.append(this.element);for(const e of this.element.querySelectorAll<HTMLElement>('[id]'))this.refs[e.id]=e;this.card=this.element.querySelector('.net-card')!;
     this.flow=new JoinFlow(profile,request=>{actions.gesture();game.enter(request);},()=>game.stop());
     const name=this.get<HTMLInputElement>('net-name');name.value=profile.nameConfirmed?profile.name:'';
     name.oninput=()=>{this.flow.error='';name.removeAttribute('aria-invalid');};
     this.get('net-name-form').onsubmit=e=>{e.preventDefault();this.flow.confirm(name.value);name.setAttribute('aria-invalid',String(!!this.flow.error));this.paintEntry();};
     this.get('net-name-back').onclick=()=>{if(this.flow.intent?.mode==='quick')game.leave();else{this.flow.back();this.paintEntry();}};
-    this.get('net-retry').onclick=()=>{this.flow.retry();this.paintEntry();};
-    const joinByCode=()=>this.requestJoin({mode:'code',code:this.get<HTMLInputElement>('net-code').value.trim()});
-    this.get('net-create').onclick=()=>{this.get('net-create-options').hidden=!this.get('net-create-options').hidden;this.get('net-code-box').hidden=true;};
+    this.get('net-retry').onclick=()=>{
+      if(game.rejoinMatchId)this.requestJoin({mode:'rejoin',matchId:game.rejoinMatchId});
+      else{this.flow.retry();this.paintEntry();}
+    };
+    this.get('net-entry-back').onclick=()=>{
+      if(this.flow.stage==='error'&&this.flow.intent?.mode==='quick'){game.leave();return;}
+      if(this.flow.stage==='error'){this.flow.back();this.paintEntry();return;}
+      const previous=this.entryPage;
+      this.openEntry('friends');this.get(previous==='create'?'net-create':'net-code-entry').focus();
+    };
+    this.get('net-resume').onclick=()=>{
+      const last=game.lastRoom;
+      if(last)this.requestJoin({mode:'resume',matchId:last.matchId});else this.get('net-resume').hidden=true;
+    };
+    this.get('net-create').onclick=()=>this.openEntry('create');
     this.get('net-confirm-create').onclick=()=>{
       const mode=this.element.querySelector<HTMLInputElement>('[name=room-kind]:checked')?.value==='public'?'public':'private';
       const selected=this.element.querySelector<HTMLInputElement>('[name=room-mode]:checked')?.value;
       this.requestJoin({mode,battleMode:isBattleMode(selected)?selected:'coop'});
     };
-    this.get('net-code-entry').onclick=()=>{this.get('net-code-box').hidden=!this.get('net-code-box').hidden;this.get('net-create-options').hidden=true;this.get('net-code').focus();};
-    this.get('net-join').onclick=joinByCode;this.get('net-code').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();joinByCode();}};this.get('net-settings').onclick=actions.settings;
+    const query=new URLSearchParams(location.search),invitedCode=query.get('room'),inviteMatch=query.get('match');
+    const codeField=this.get<HTMLInputElement>('net-code'),codeError=this.get('net-code-error');
+    this.get('net-code-entry').onclick=()=>this.openEntry('code');
+    codeField.oninput=()=>{codeField.removeAttribute('aria-invalid');codeError.hidden=true;};
+    this.get('net-code-box').onsubmit=e=>{
+      e.preventDefault();const code=normalizeRoomCode(codeField.value);
+      if(!code){codeError.textContent='Введи четыре цифры кода комнаты.';codeError.hidden=false;codeField.setAttribute('aria-invalid','true');codeField.focus();return;}
+      const matchId=code===normalizeRoomCode(invitedCode)&&validMatchId(inviteMatch)?inviteMatch:undefined;
+      this.requestJoin({mode:'code',code,matchId});
+    };
+    this.get('net-settings').onclick=actions.settings;
     this.get('net-leave').onclick=()=>game.leave();this.get('net-start').onclick=()=>{actions.gesture();game.continue();game.start();};this.get('net-back').onclick=()=>this.toggle(false);this.get('net-watch').onclick=()=>game.nextWatch();
     for(const mode of roomModes)this.get(`net-switch-${mode}`).onclick=()=>{
       game.selectMode(mode);
@@ -64,13 +91,20 @@ export class OnlineUI {
     };
     this.get('net-cancel-mode').onclick=()=>game.selectMode(game.room?.battleMode??'coop');
     const copy=async(text:string)=>{try{await navigator.clipboard.writeText(text);this.copied='Скопировано';this.copiedUntil=performance.now()+5000;}catch{this.copied=text;this.copiedUntil=performance.now()+15000;}};
-    this.get('net-copy-code').onclick=()=>void copy(game.room?.code??'');this.get('net-copy-link').onclick=()=>{const u=new URL(location.href);u.search='';u.searchParams.set('room',game.room?.code??'');void copy(u.href);};
-    const code=new URLSearchParams(location.search).get('room');if(code){this.get<HTMLInputElement>('net-code').value=code.toUpperCase();this.get('net-code-box').hidden=false;}this.paintEntry();
+    this.get('net-copy-code').onclick=()=>void copy(game.room?.code??'');this.get('net-copy-link').onclick=()=>{
+      if(!game.room)return;
+      const u=new URL(location.href);u.search='';u.searchParams.set('room',game.room.code);u.searchParams.set('match',game.room.matchId);void copy(u.href);
+    };
+    if(invitedCode){codeField.value=invitedCode;this.openEntry('code');}else this.paintEntry();
   }
+  private openEntry(page:keyof typeof entryTitles){this.entryPage=page;this.paintEntry();}
   requestJoin(intent:JoinIntent){this.flow.request(intent);this.paintEntry();}
   private paintEntry(){
-    const room=!!this.game.room,stage=this.flow.stage;
-    this.get('net-profile').hidden=room||stage!=='friends';
+    const room=!!this.game.room,stage=this.flow.stage,entry=!room&&stage==='friends';
+    const canRejoin=stage==='error'&&!!this.game.rejoinMatchId;
+    this.get('net-profile').hidden=!entry||this.entryPage!=='friends';
+    this.get('net-create-options').hidden=!entry||this.entryPage!=='create';
+    this.get('net-code-box').hidden=!entry||this.entryPage!=='code';
     this.get('net-name-form').hidden=room||stage!=='name';
     this.get('net-joining').hidden=room||stage!=='connecting';
     this.get('net-entry-error').hidden=room||stage!=='error';
@@ -78,14 +112,24 @@ export class OnlineUI {
     this.get('net-name-error').textContent=stage==='name'?this.flow.error:'';
     this.get('net-status').hidden=!room&&stage!=='friends';
     this.get('net-settings').hidden=!room&&stage==='connecting';
-    this.get('net-leave').hidden=!room&&stage==='name';
+    this.get('net-entry-back').hidden=room||!(stage==='error'||entry&&this.entryPage!=='friends');
+    this.get('net-leave').hidden=!room&&!(stage==='connecting'||entry&&this.entryPage==='friends');
     this.get('net-leave').textContent=!room&&stage==='connecting'?'Отмена':'Выйти в главное меню';
-    if(!room)this.get('net-heading').textContent=stage==='name'?'Как тебя зовут?':stage==='connecting'?(this.flow.intent?.mode==='quick'?'Ищем отряд…':'Подключаемся…'):stage==='error'?'Не удалось войти':'Комната с друзьями';
-    if(stage!==this.entryStage){
-      this.entryStage=stage;
+    if(!room)this.get('net-heading').textContent=stage==='name'?'Как тебя зовут?':stage==='connecting'?(this.flow.intent?.mode==='quick'?'Ищем отряд…':'Подключаемся…'):canRejoin?'Вернуться в комнату':stage==='error'?'Не удалось войти':entryTitles[this.entryPage];
+    const screen=room?'room':entry?this.entryPage:stage;
+    if(screen!==this.entryStage){
+      this.entryStage=screen;
+      if(screen==='room')return;
       if(stage==='name'){const name=this.get<HTMLInputElement>('net-name');if(this.profile.nameConfirmed)name.value=this.profile.name;name.focus();}
       else if(stage==='connecting'){this.get<HTMLInputElement>('net-name').blur();this.get('net-leave').focus();}
-      else if(stage==='error')this.get('net-retry').focus();
+      else if(stage==='error'){
+        const retry=this.get('net-retry'),mode=this.flow.intent?.mode;
+        retry.textContent=canRejoin?'Присоединиться снова':'Попробовать ещё раз';
+        retry.hidden=(mode==='resume'||mode==='rejoin')&&!this.game.lastRoom;
+        (retry.hidden?this.get('net-entry-back'):retry).focus();
+      }else if(screen==='code')this.get('net-code').focus();
+      else if(screen==='create')this.element.querySelector<HTMLInputElement>('[name=room-mode]:checked')?.focus();
+      else if(screen==='friends')this.get('net-resume').hidden=!this.game.lastRoom;
     }
   }
   get<T extends HTMLElement=HTMLElement>(id:string){return this.refs[id] as T;}

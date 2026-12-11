@@ -7,9 +7,11 @@ import { NET } from '../src/net/config';
 import { isBattleMode, type BattleMode } from '../src/battle-mode';
 import { pack, unpack } from '../src/net/codec';
 import { matches, validBatch, type BattleCheckpoint, type GamePacket, type HealthReport, type RoomInfo, type JoinRequest } from '../src/protocol';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
+import { normalizeRoomCode, ROOM_CODE_LENGTH, validMatchId } from '../src/room-code';
 import { object, validSignal } from './security';
-interface JoinOptions {identity:string;name:string;skin:number;foreground:boolean;public:boolean;battleMode?:BattleMode;version:number;registry:RoomRegistry;}
+type ReturnMode='resume'|'rejoin';
+interface JoinOptions {identity:string;name:string;skin:number;foreground:boolean;public:boolean;battleMode?:BattleMode;returnMode?:ReturnMode;version:number;registry:RoomRegistry;}
 class CheckedWebRTCPlugin extends WebRTCPlugin {
   constructor(gate:(client:Client,size:number,target?:string)=>boolean){super();
     for(const [type,fn] of Object.entries(this.messages)){
@@ -73,14 +75,21 @@ export class BattleRoom extends Room<{state:RoomState}> {
     if(this.registry.draining)throw Error('BUSY');
     if(options.version!==NET.version||!this.registry.validIdentity(options.identity))throw Error('VERSION');
     if(typeof options.name!=='string'||!/^([\p{L}\p{N} _.-]){1,16}$/u.test(options.name)||!Number.isInteger(options.skin)||options.skin<0||options.skin>5||typeof options.foreground!=='boolean')throw Error('INVALID');
-    const returning=[...this.coordinator.seats.values()].some(p=>p.identity===options.identity&&p.present);
-    if(!returning&&this.coordinator.presentCount>=NET.players)throw Error('FULL');return true;
+    this.checkSeat(options.identity,options.returnMode);return true;
   }
   onJoin(client:Client,options:JoinOptions){
+    this.checkSeat(options.identity,options.returnMode);
     const old=[...this.coordinator.seats.values()].find(p=>p.identity===options.identity);
     if(old){const previous=this.peers.get(old.id);if(previous){this.identities.delete(previous.sessionId);previous.send('game-error',{code:'SESSION_REPLACED',message:'Игра открыта в другой вкладке.'});void previous.leave();}}
     const id=this.coordinator.join(options.identity,options.name,options.skin,options.foreground,client.sessionId);
     this.peers.set(id,client);this.identities.set(client.sessionId,id);
+  }
+  checkSeat(identity:string,mode?:ReturnMode){
+    if(this.coordinator.info.stage==='closed')throw Error('NOT_FOUND');
+    const seat=this.coordinator.recentSeat(identity);
+    if(mode&&!seat)throw Error('NOT_FOUND');
+    if(mode==='resume'&&seat==='released')throw Error('SEAT_EXPIRED');
+    if(seat!=='reserved'&&this.coordinator.presentCount>=NET.players)throw Error('FULL');
   }
   async replaceSession(identity:string){
     const seat=[...this.coordinator.seats.values()].find(p=>p.identity===identity),previous=seat&&this.peers.get(seat.id);
@@ -105,7 +114,14 @@ export class RoomRegistry {
   draining=false;private pending=0;
   metrics={bytesIn:0,bytesOut:0,wireBytesIn:0,wireBytesOut:0};private events:unknown[]=[];
   constructor(readonly maxRooms=4){}
-  code(){let code:string;do{code=randomBytes(3).toString('hex').toUpperCase();}while([...this.rooms.values()].some(r=>r.coordinator.info.code===code));return code;}
+  code(){
+    const used=new Set([...this.rooms.values()].map(room=>room.coordinator.info.code));
+    for(let attempt=0;attempt<32;attempt++){
+      const code=String(randomInt(10**ROOM_CODE_LENGTH)).padStart(ROOM_CODE_LENGTH,'0');
+      if(!used.has(code))return code;
+    }
+    throw Error('BUSY');
+  }
   validIdentity(identity:string){return this.guests.has(identity);}
   log(event:unknown){this.events.push({at:Date.now(),event});if(this.events.length>200)this.events.shift();}
   join(body:{version:number;token?:string;request:JoinRequest;foreground?:boolean;rtt?:number}){
@@ -120,27 +136,53 @@ export class RoomRegistry {
   private async reserve(body:{version:number;token?:string;request:JoinRequest;foreground?:boolean;rtt?:number},deadline:number){
     if(!object(body))throw Error('INVALID');
     if(body.version!==NET.version)throw Error('VERSION');const r=body.request;
-    if(!object(r)||!['quick','private','public','code'].includes(r.mode))throw Error('INVALID');
+    if(!object(r)||!['quick','private','public','code','resume','rejoin'].includes(r.mode))throw Error('INVALID');
     if(r.battleMode!==undefined&&(!isBattleMode(r.battleMode)||r.mode!=='private'&&r.mode!=='public'))throw Error('INVALID');
     if(body.token!==undefined&&body.token!==''&&(typeof body.token!=='string'||!/^[a-f0-9]{48}$/.test(body.token)))throw Error('INVALID');
     if(body.foreground!==undefined&&typeof body.foreground!=='boolean')throw Error('INVALID');
-    if(r.mode==='code'&&(typeof r.code!=='string'||!/^\s*[A-Fa-f0-9]{6}\s*$/.test(r.code)))throw Error('INVALID');
+    const code=r.mode==='code'?normalizeRoomCode(r.code):undefined;
+    if(r.mode==='code'&&!code)throw Error('INVALID');
+    const returnMode=r.mode==='resume'||r.mode==='rejoin'?r.mode:undefined;
+    if((returnMode||r.matchId!==undefined)&&(!validMatchId(r.matchId)||!returnMode&&r.mode!=='code'))throw Error('INVALID');
     const name=typeof r.name==='string'?r.name.trim().normalize('NFC'):'';
     if(!/^[\p{L}\p{N} _.-]{1,16}$/u.test(name)||!Number.isInteger(r.skin)||r.skin<0||r.skin>5)throw Error('INVALID');
     const now=Date.now();for(const [token,at] of this.guests)if(now-at>86400000)this.guests.delete(token);
-    const token=body.token&&this.guests.has(body.token)?body.token:randomBytes(24).toString('hex');
-    if(this.guests.size>=2000&&!this.guests.has(token))throw Error('BUSY');this.guests.set(token,now);
-    const options={identity:token,name,skin:r.skin,foreground:body.foreground!==false,public:r.mode!=='private',version:NET.version};
+    const existing=body.token&&this.guests.has(body.token)?body.token:undefined;
     let candidates:BattleRoom[]=[];
-    if(r.mode==='code'){
-      const room=[...this.rooms.values()].find(room=>room.coordinator.info.code===String(r.code).trim().toUpperCase());if(!room)throw Error('NOT_FOUND');candidates=[room];
+    if(returnMode){
+      const room=this.rooms.get(r.matchId!);
+      if(!room||!existing)throw Error('NOT_FOUND');
+      room.checkSeat(existing,returnMode);
+      candidates=[room];
+    }else if(r.mode==='code'){
+      const room=r.matchId?this.rooms.get(r.matchId):[...this.rooms.values()].find(room=>room.coordinator.info.code===code);
+      if(!room||room.coordinator.info.code!==code||room.coordinator.info.stage==='closed')throw Error('NOT_FOUND');
+      candidates=[room];
     }else if(r.mode==='quick'){
       // The joining player's coordinator RTT is a common additive cost for every room.
       candidates=rankRooms([...this.rooms.values()].filter(room=>{
         const c=room.coordinator,phase=c.checkpoints.at(-1)?.simulation.core.phase;return c.info.public&&c.info.stage!=='closed'&&c.presentCount<NET.players&&!['over','dying'].includes(phase??'');
       }).map(room=>({room,hostRtt:room.coordinator.hostLatency(),wave:room.coordinator.checkpoints.at(-1)?.simulation.core.wave??0,players:room.coordinator.presentCount}))).map(r=>r.room);
     }
-    for(const room of candidates){try{await room.replaceSession(token);if(this.draining||Date.now()>=deadline)throw Error('BUSY');return{token,reservation:await matchMaker.joinById(room.roomId,options)};}catch(error){if(error instanceof Error&&error.message==='BUSY')throw error;if(r.mode==='code')throw Error(room.coordinator.presentCount>=NET.players?'FULL':'NOT_FOUND');}}
+    const token=existing??randomBytes(24).toString('hex');
+    if(this.guests.size>=2000&&!existing)throw Error('BUSY');this.guests.set(token,now);
+    const options={identity:token,name,skin:r.skin,foreground:body.foreground!==false,public:r.mode!=='private',returnMode,version:NET.version};
+    for(const room of candidates){
+      try{
+        await room.replaceSession(token);
+        if(this.draining||Date.now()>=deadline)throw Error('BUSY');
+        if(returnMode)room.checkSeat(token,returnMode);
+        return{token,reservation:await matchMaker.joinById(room.roomId,options)};
+      }catch(error){
+        if(error instanceof Error&&error.message==='BUSY')throw error;
+        if(returnMode){
+          if(!this.rooms.has(room.roomId))throw Error('NOT_FOUND');
+          room.checkSeat(token,returnMode);
+          throw Error(room.locked?'FULL':'BUSY');
+        }
+        if(r.mode==='code')throw Error(room.coordinator.presentCount>=NET.players?'FULL':'NOT_FOUND');
+      }
+    }
     if(this.draining||Date.now()>=deadline||this.rooms.size>=this.maxRooms)throw Error('BUSY');
     return{token,reservation:await matchMaker.create('battle',{...options,battleMode:r.battleMode})};
   }

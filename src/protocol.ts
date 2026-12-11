@@ -3,7 +3,7 @@ import type { Input, GameEvent } from './simulation';
 import type { BattleState, CoopCheckpoint } from './coop';
 import { NET } from './net/config';
 export const PROTOCOL = NET.version;
-export type JoinRequest = {type:'join'; mode:'quick'|'private'|'public'|'code'; code?:string; battleMode?:BattleMode; name:string; skin:number};
+export type JoinRequest = {type:'join'; mode:'quick'|'private'|'public'|'code'|'resume'|'rejoin'; code?:string; matchId?:string; battleMode?:BattleMode; name:string; skin:number};
 export interface Participant {sessionId?:string; id:number; name:string; skin:number; connected:boolean; foreground:boolean; present:boolean;}
 export type RecoveryStage = 'waiting'|'preparing'|'running'|'handoff'|'recovering'|'closed';
 export interface RoomInfo {

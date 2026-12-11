@@ -41,8 +41,9 @@ test('HTTP and WebSocket security boundaries, private matchmaking and graceful d
     room.send('webrtc:offer',null);await new Promise(r=>setTimeout(r,100));assert.equal((await fetch(base+'/health')).status,200);assert.equal(app.rooms.rooms.get(room.roomId)!.clients.length,1);
     app.drain();assert.equal((await fetch(base+'/ready')).status,503);assert.equal((await post('/api/join',payload())).status,503);assert.equal((await fetch(base+'/health')).status,200);
     app.drain(false);assert.equal((await fetch(base+'/ready')).status,200);
-    for(let i=0;i<24;i++)await post('/api/join',payload('code','FFFFFF'));
-    const limited=await post('/api/join',payload('code','FFFFFF'));assert.equal(limited.status,429);assert.equal(limited.headers.get('retry-after'),'10');
+    const wrongCode=code==='0427'?'4207':'0427';
+    for(let i=0;i<24;i++)await post('/api/join',payload('code',wrongCode));
+    const limited=await post('/api/join',payload('code',wrongCode));assert.equal(limited.status,429);assert.equal(limited.headers.get('retry-after'),'10');
   }finally{channels.forEach(c=>c.connection.close());await app.close();await rm(root,{recursive:true,force:true});}
 });
 test('bounded rate limits, exact trusted proxies and production configuration',()=>{

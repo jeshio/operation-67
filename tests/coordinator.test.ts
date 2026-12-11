@@ -37,8 +37,14 @@ test('two checkpoints only, detached copies, monotonic commits and excluded depa
  f.c.disconnect(-4,true);f.c.disconnect(-1);f.advance(1501);const restored=f.activate();assert(!restored.sim.members.get(-4)!.present);assert.equal(restored.sim.score,200);
 });
 test('disconnect preserves identity for 30 seconds and no active players closes at 30 seconds',()=>{
- const f=fixture(2);f.activate();f.c.disconnect(-2);f.advance(29999);assert(f.c.seats.get(-2)!.present);
- assert.equal(f.c.join('p1','Вернулся',1),-2);f.c.disconnect(-2);f.advance(30001);assert(!f.c.seats.get(-2)!.present);
+ const f=fixture(2);f.activate();
+ const advanceWithHost=(ms:number)=>{
+  for(let elapsed=0;elapsed<ms;elapsed+=1000){
+   f.c.renew(-1,{...f.c.context,nonce:f.now()});f.advance(Math.min(1000,ms-elapsed));
+  }
+ };
+ f.c.disconnect(-2);advanceWithHost(29999);assert(f.c.seats.get(-2)!.present);assert.equal(f.c.recentSeat('p1'),'reserved');
+ assert.equal(f.c.join('p1','Вернулся',1),-2);f.c.disconnect(-2);advanceWithHost(30001);assert(!f.c.seats.get(-2)!.present);assert.equal(f.c.recentSeat('p1'),'released');
  f.c.health(-1,{foreground:false,stepP95:1,serverRtt:1,links:[]});f.advance(1);f.advance(30000);assert(f.closed());
 });
 test('best host uses worst peer latency, waits five seconds and a wave boundary, then applies cooldown',()=>{

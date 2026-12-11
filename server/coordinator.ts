@@ -39,7 +39,14 @@ export class BattleCoordinator {
     return p.id;
   }
   get presentCount(){return [...this.seats.values()].filter(p=>p.present).length;}
-  disconnect(id:number,leave=false){const p=this.seats.get(id);if(!p)return;p.connected=false;p.foreground=false;p.disconnectedAt=this.now();if(leave)p.present=false;
+  recentSeat(identity:string){
+    if(this.info.stage==='closed')return;
+    const seat=[...this.seats.values()].find(p=>p.identity===identity);
+    if(!seat)return;
+    if(seat.present&&(seat.connected||seat.disconnectedAt!==null&&this.now()-seat.disconnectedAt<NET.reconnectMs))return 'reserved';
+    if(seat.disconnectedAt!==null)return 'released';
+  }
+  disconnect(id:number,leave=false){const p=this.seats.get(id);if(!p)return;p.connected=false;p.foreground=false;p.disconnectedAt=leave?null:this.now();if(leave)p.present=false;
     if(this.info.owner===id)this.info.owner=[...this.seats.values()].find(q=>q.connected&&q.present)?.id??id;
     this.announce(p,leave?'left':'lost');this.publish();if(this.info.host===id)this.recover('host-disconnected');}
   health(id:number,report:HealthReport){const p=this.seats.get(id);if(!p||!p.connected)return;
