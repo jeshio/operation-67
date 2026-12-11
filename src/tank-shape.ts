@@ -69,8 +69,8 @@ export function obstacleHitTime(from: Point, to: Point, o: Obstacle, radius: num
   const local=(p:Point)=>({x:(p.x-o.x)*c-(p.z-o.z)*s,z:(p.x-o.x)*s+(p.z-o.z)*c});
   return segmentBox(local(from),local(to),0,0,w,d);
 }
-export function coverHitTime(from: Point, to: Point, o: Obstacle) {
-  return obstacleHitTime(from,to,o,PROJECTILE.coverRadius);
+export function coverHitTime(from: Point, to: Point, o: Obstacle, radius:number=PROJECTILE.coverRadius) {
+  return obstacleHitTime(from,to,o,radius);
 }
 export function enemyHitTime(from: Point, to: Point, e: Pick<Enemy,'x'|'z'|'bodyAngle'|'angle'|'kind'>): number | undefined {
   const hull=raceBossHull(e);

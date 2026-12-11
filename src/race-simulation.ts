@@ -1,5 +1,6 @@
 import type { Member } from './coop';
 import { CONFIG as C, type EnemyKind } from './config';
+import { activeHoliday, chooseHoliday, holidayShield, holidayStrength, HOLIDAY, HOLIDAY_EFFECTS } from './holiday';
 import { PvpSimulation } from './pvp-simulation';
 import { raceCover } from './race-map';
 import { bearing, bodyPoint, isRaceBossKind, makeRaceBossCombat, raceBossMuzzle, RACE_BOSSES, SHIELD_BURST,
@@ -50,7 +51,7 @@ export class RaceSimulation extends PvpSimulation {
 
   private newRace(): RaceState {
     return {
-      teams: false, lanes: {}, carts: RACE.lanes.map(() => this.newCart()), respawnAt: {}, winner: null,
+      teams: false, holiday:{nextAt:HOLIDAY.first.min,event:null}, lanes: {}, carts: RACE.lanes.map(() => this.newCart()), respawnAt: {}, winner: null,
       stops: RACE.stops.map(() => ({ bossId:null, difficulty:1, openAt:null, holder:null, hold:0, priority:null, contested:false, clamp:null })),
     };
   }
@@ -68,6 +69,7 @@ export class RaceSimulation extends PvpSimulation {
     for (const member of this.members.values()) if (member.present) this.assignLane(member.id);
     this.updateOccupiedLanes([...this.members.values()].filter(member=>member.present));
     super.start(false);
+    this.race.holiday.nextAt=HOLIDAY.first.min+this.random()*(HOLIDAY.first.max-HOLIDAY.first.min);
   }
 
   override beginWave() { this.rebuildCover(); }
@@ -417,6 +419,37 @@ export class RaceSimulation extends PvpSimulation {
     this.updateEnemy(enemy,dt,{target,waypoint,speed:stats.speed,attackRange:stats.range,approach:Math.max(3,stats.range-2)});
   }
 
+  private updateHoliday(present: Member[]) {
+    const holiday=this.race.holiday;
+    if(this.elapsed<holiday.nextAt)return;
+    const drivers=present.filter(member=>member.connected&&member.tank.hp>0);
+    if(!drivers.length)return;
+    const effect=chooseHoliday(holiday.event?.effect,this.random());
+    const timing={from:this.elapsed,until:this.elapsed+HOLIDAY_EFFECTS[effect].duration};
+    holiday.nextAt=this.elapsed+HOLIDAY.interval.min+this.random()*(HOLIDAY.interval.max-HOLIDAY.interval.min);
+    if(effect==='repair'){
+      const shielded:Record<number,number>={};
+      for(const driver of drivers){
+        const {tank}=driver;
+        tank.hp=Math.min(tank.maxHp,tank.hp+HOLIDAY.armor);
+        shielded[tank.id]=tank.controlEpoch??0;
+      }
+      holiday.event={effect,...timing,shielded};
+    }else{
+      holiday.event={effect,...timing};
+    }
+    this.emit('holiday',drivers[0].tank,undefined,undefined,{holiday:effect});
+  }
+
+  override damageTank(tank:Tank,amount:number,source?:number,weapon?:string) {
+    const shield=holidayShield(this.race.holiday.event??undefined,this.elapsed,tank);
+    if(shield===1&&amount>0&&tank.hp>0&&this.phase==='playing'&&this.members.get(tank.id)?.present){
+      this.emit('shield',tank,undefined,'roma',{actorId:tank.id,source,target:tank.id,damage:0,weapon});
+      return;
+    }
+    super.damageTank(tank,amount*(1-shield),source,weapon);
+  }
+
   private moveCart(slot: number, active: Member[], dt: number) {
     const cart=this.race.carts[slot], point=railPoint(slot,cart.x);
     cart.moving=cart.blocked=false;
@@ -426,7 +459,9 @@ export class RaceSimulation extends PvpSimulation {
     const index=raceStop(cart.x), stop=this.race.stops[index];
     if(stop?.clamp?.slot===slot&&stop.clamp.until>this.elapsed)return;
     const limit=stop&&!gateOpen(stop,slot,this.elapsed)?RACE.stops[index].x:RACE.finish;
-    const before=cart.x, next=Math.min(limit,before+dt*RACE.speed);
+    const holiday=activeHoliday(this.race.holiday,this.elapsed);
+    const speed=RACE.speed*(1+(holiday?.effect==='express'?(HOLIDAY.cartBoost-1)*holidayStrength(holiday,this.elapsed):0));
+    const before=cart.x, next=Math.min(limit,before+dt*speed);
     if(next<=before)return;
     const footprint=raceCartObstacle(slot,next);
     if(this.targetPlayers().some(tank=>circleBox(tank.x,tank.z,C.player.radius,footprint))
@@ -449,6 +484,7 @@ export class RaceSimulation extends PvpSimulation {
     const present=[...this.members.values()].filter(member=>member.present);
     this.updateOccupiedLanes(present);
     this.rebuildCover();
+    this.updateHoliday(present);
     this.stepDrivers(present,inputs,dt);
     const active=present.filter(member=>member.connected&&member.tank.hp>0);
     for(const cart of race.carts){

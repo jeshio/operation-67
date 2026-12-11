@@ -8,6 +8,7 @@ import { hitFeedback } from './feedback';
 import { GameProfile, NAME_ERROR } from './profile';
 import { CONFIG as C, BALANCE as B, ENEMY_META } from './config';
 import { CALLOUTS } from './announcer';
+import { activeHoliday, holidayStrength, HOLIDAY_EFFECTS } from './holiday';
 import { INTERCEPT, interceptScore } from './intercept';
 import { groupThreats, inside, edgePoint } from './view';
 import type { GameRenderer } from './render';
@@ -28,7 +29,7 @@ export class GameUI {
   private lastStandUntil = 0; private lastStandActor?: number; private bossMarkup = '';
   constructor(private root: HTMLElement, private storage: GameStorage, actions: { start: () => void; pause: () => void; resume: () => void; restart: () => void; skip: () => void; mute: () => void; music: () => void; narrator: () => void; settings:()=>void; repeat:()=>void; menu:()=>void }, private profile:GameProfile, private soloRecords:BattleRecords, private onlineRecords:BattleRecords) {
     root.insertAdjacentHTML('beforeend', `
-      <div id="vignette" aria-hidden="true"></div><div id="damage-flash" aria-hidden="true"></div><div id="shield-flash" aria-hidden="true"></div>
+      <div id="vignette" aria-hidden="true"></div><div id="holiday-glow" aria-hidden="true" hidden></div><div id="damage-flash" aria-hidden="true"></div><div id="shield-flash" aria-hidden="true"></div>
       <header class="topbar">
         <div class="brand"><span class="brand-mark">67</span><div><b>${C.player.firstName.toUpperCase()}<span class="brand-slash"> / </span>ОПЕРАЦИЯ 67</b><span class="location">${C.city.toUpperCase()} <span>—</span> ${C.sector.toUpperCase()}</span></div></div>
         <div class="top-right"><div id="run-stats" class="run-stats" hidden><div><span class="eyebrow">ВОЛНА</span><b id="wave">01</b></div><div><span class="eyebrow" id="score-label">ОЧКИ</span><b id="score">0</b></div><div class="streak-stat"><span class="eyebrow">СЕРИЯ</span><b id="streak">0</b></div><span id="time" class="timer">00:00</span></div><button id="pause" class="icon-button" title="Пауза · Esc" aria-label="Пауза" hidden>Ⅱ</button></div>
@@ -46,6 +47,7 @@ export class GameUI {
       <div id="boss-bars" class="boss-bars" hidden></div><div id="objective" class="objective" hidden><div class="objective-heading"><span id="point-arrow">↑</span><b id="point-name"></b></div><span id="point-status"></span><div class="objective-track"><i id="point-fill"></i></div><small id="point-help"></small></div><div id="achievement" class="achievement" aria-live="polite" hidden><small id="achievement-kicker">СЕРИЯ БРАТЬЕВ</small><b id="achievement-title"></b><span id="achievement-sub"></span></div>
       <div id="wave-banner" class="wave-banner" hidden><span id="wave-kicker">ПРИГОТОВЬСЯ</span><b id="wave-title">ВОЛНА 01</b></div>
       <div id="power-banner" class="power-banner" role="status" hidden>SIX <span>SEVEN</span><small>ДВОЙНЫЕ ПУШКИ · ЩИТ АКТИВЕН</small></div>
+      <div id="holiday-banner" role="status" hidden><div><b id="holiday-title"></b><span id="holiday-detail"></span></div><b id="holiday-time" aria-hidden="true"></b><i id="holiday-progress" aria-hidden="true"></i></div>
       <div id="dialogue" class="dialogue" aria-live="polite" hidden><span class="radio-icon">02</span><div><b>${C.lev.firstName.toUpperCase()}</b><p id="dialogue-text"></p></div></div>
       <div id="hud" class="bottom-hud" hidden>
         <section class="health-panel"><div class="panel-heading"><span class="eyebrow">${C.player.name} <span class="dim">/ БРОНЯ</span></span><b><span id="hp">100</span><span class="dim"> / <span id="max-hp">100</span></span></b></div><div class="health-track"><div id="health-fill"></div></div><div class="lev-status"><span>${C.lev.name} · РЕМОНТ</span><b id="heal-status">ГОТОВ</b></div><div class="dash-status"><span><kbd>SHIFT</kbd> РЫВОК</span><b id="dash-status">ГОТОВ</b></div></section>
@@ -234,6 +236,23 @@ export class GameUI {
     }
     if (sim.phase !== 'paused' && sim.phase !== 'over') { this.toastTime -= dt; this.dialogueTime -= dt; this.waveTime -= dt; this.achievementTime -= dt; this.damageTime=Math.max(0,this.damageTime-dt);if(!this.damageTime)this.damageFlash=0; this.shieldFlash = Math.max(0, this.shieldFlash - dt * 2); }
     this.show('power-banner',this.toastTime>0&&playing&&!(race&&touch));
+    const holiday=playing?activeHoliday(race?.holiday,sim.elapsed):undefined;
+    this.show('holiday-banner',!!holiday);
+    this.show('holiday-glow',!!holiday);
+    if(holiday){
+      const effect=HOLIDAY_EFFECTS[holiday.effect];
+      const age=sim.elapsed-holiday.from;
+      const level=holidayStrength(holiday,sim.elapsed);
+      const banner=this.el['holiday-banner'], glow=this.el['holiday-glow'];
+      banner.style.setProperty('--holiday-color',effect.color);
+      glow.style.setProperty('--holiday-color',effect.color);
+      glow.style.opacity=String(level*(.37+.53*Math.max(0,1-age/1.6)));
+      banner.style.opacity=String(Math.min(1,level*3));
+      this.el['holiday-progress'].style.transform=`scaleX(${Math.max(0,1-age/effect.duration)})`;
+      this.text('holiday-title',effect.title);
+      this.text('holiday-detail',effect.detail);
+      this.text('holiday-time',`${Math.ceil(holiday.until-sim.elapsed)} с`);
+    }
     this.el['damage-flash'].style.opacity = String(this.damageFlash*Math.min(1,this.damageTime/this.damageDuration)); this.el['shield-flash'].style.opacity = String(this.shieldFlash);
     this.text('streak', String(sim.streak)); this.text('dash-status', sim.dashTime > 0 ? 'РЫВОК!' : sim.dashCooldown > 0 ? `${sim.dashCooldown.toFixed(1)} С` : 'ГОТОВ');
     const bosses = sim.enemies.filter(e => ENEMY_META[e.kind].tier !== 'regular'&&(!race||Math.hypot(e.x-sim.player.x,e.z-sim.player.z)<30));

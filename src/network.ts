@@ -1,8 +1,8 @@
 import type { BattleMode } from './battle-mode';
 import { Client, type Room as ClientRoom } from '@colyseus/sdk';
-import { presentEnemies, presentFriendlyBullet } from './combat-view';
+import { presentEnemies, presentFriendlyBullet, presentHeavyShell } from './combat-view';
 import { OwnShots } from './own-shots';
-import { muzzles } from './weapons';
+import { isHeavyShell, muzzles } from './weapons';
 import { Simulation, emptyInput, type Input, type GameEvent } from './simulation';
 import type { BattleState, Member } from './coop';
 import { matches, validBatch, type GamePacket, type RoomInfo, type JoinRequest, type PresenceEvent, type InputFrame, type InputBatch, type HostAssignment, type BattleCheckpoint, type WorldSnapshot, type Commit, type GameError } from './protocol';
@@ -293,7 +293,8 @@ export class NetworkGame {
     const elapsed=state.phase==='playing'?Math.min(.05,Math.max(0,(this.now()-this.snapshotAt)/1000)):0;
     const previous=this.frames.at(-2)?.state;
     v.enemies=presentEnemies(state.enemies,previous?.enemies??[],previous?state.elapsed-previous.elapsed:0,elapsed,(x,z,r)=>v.walkable(x,z,r),(a,b,r)=>v.lineOfSight(a,b,r));
-    v.bullets=blend(b.state.bullets,a.state.bullets).filter(b=>b.owner==='enemy');v.portals=state.portals;v.hazards=state.hazards;v.pickups=state.pickups;v.lootBatch=state.lootBatch??null;v.capture=state.capture;v.deliveries=state.deliveries??[];v.repairZone=state.repairZone??null;v.emergencyReadyAt=state.emergencyReadyAt??0;
+    const enemyShots=blend(b.state.bullets,a.state.bullets).filter(b=>b.owner==='enemy'&&!isHeavyShell(b));
+    v.portals=state.portals;v.hazards=state.hazards;v.pickups=state.pickups;v.lootBatch=state.lootBatch??null;v.capture=state.capture;v.deliveries=state.deliveries??[];v.repairZone=state.repairZone??null;v.emergencyReadyAt=state.emergencyReadyAt??0;
     const tanks=blend(b.state.players.map(p=>p.tank),a.state.players.map(p=>p.tank));
     v.allies=state.players.map(m=>({...m.tank,...tanks.find(t=>t.id===m.id),netPower:m.powerTime,netShield:m.shield+m.dashTime}));
     const own=state.players.find(p=>p.id===this.id);if(own){
@@ -304,7 +305,8 @@ export class NetworkGame {
       v.kills=own.kills;
     }
     const friendly=state.bullets.filter(b=>b.owner!=='enemy').map(b=>presentFriendlyBullet(b,elapsed,v.enemies,v.obstacles));
-    v.bullets=[...v.bullets,...friendly.filter(b=>b.source!==this.id),...this.ownShots.present(friendly.filter(b=>b.source===this.id),v.player,this.now()),...this.prediction.bullets(this.now())];
+    const heavy=state.bullets.filter(isHeavyShell).map(shell=>presentHeavyShell(shell,elapsed,v.allies!,v.obstacles));
+    v.bullets=[...enemyShots,...heavy,...friendly.filter(b=>b.source!==this.id),...this.ownShots.present(friendly.filter(b=>b.source===this.id),v.player,this.now()),...this.prediction.bullets(this.now())];
     for(const e of this.events)if(e.type==='shot'&&e.source===this.id&&e.muzzles){
       const tips=muzzles(v.player,e.powered??e.muzzles.length===2);
       e.muzzles=e.muzzles.map(m=>({...m,...tips[m.barrel]}));

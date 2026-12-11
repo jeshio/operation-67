@@ -1,5 +1,6 @@
 import { SECTOR, STATION_STRUCTURES } from './sector';
 import { RaceView } from './race-view';
+import { RaceHolidayView } from './race-holiday-view';
 import { RaceBossView } from './race-boss-view';
 import { isRaceBossKind } from './race-boss';
 import { ArtilleryView } from './artillery-view';
@@ -15,7 +16,7 @@ import { placeLootLabels, type LootLabel } from './loot-labels';
 import { addModuleParts } from './module-view';
 import { hitFeedback } from './feedback';
 import { makePickup, updatePickup } from './pickup-view';
-import { GUN, MORTAR_GUN } from './weapons';
+import { GUN, HEAVY_SHELL, isHeavyShell, MORTAR_GUN } from './weapons';
 import { AimSector } from './aim-sector';
 import * as THREE from 'three';
 import { ArenaCamera, projectPoint, groundPoint, stickDirection } from './camera';
@@ -30,6 +31,18 @@ const skinPaint=SKINS.map(s=>mat(s.color));
 const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
 const cylinderGeometry = new THREE.CylinderGeometry(1, 1, 1, 10);
 const sphereGeometry = new THREE.IcosahedronGeometry(1, 0);
+const heavyShellGeometry=new THREE.LatheGeometry([
+  [0,-.5],[.71,-.5],[.88,-.36],[.88,-.27],[1,-.22],[1,.04],[.87,.2],[.54,.38],[.13,.49],[0,.5],
+].map(([radius,z])=>new THREE.Vector2(radius,z)),12).rotateX(Math.PI/2);
+const heavyShellColors=new Float32Array(heavyShellGeometry.attributes.position.count*3);
+const shellCopper=new THREE.Color(0xf05728), shellBand=new THREE.Color(0xff9a4f), shellTip=new THREE.Color(0xffefb5);
+for(let i=0;i<heavyShellGeometry.attributes.position.count;i++){
+  const z=heavyShellGeometry.attributes.position.getZ(i);
+  const color=z>.21?shellTip:z>-.27?shellBand:shellCopper;
+  color.toArray(heavyShellColors,i*3);
+}
+heavyShellGeometry.setAttribute('color',new THREE.BufferAttribute(heavyShellColors,3));
+const heavyShellMaterial=new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false});
 const ringGeometry = new THREE.RingGeometry(0.9, 1, 40);
 const flagGeometry = new THREE.PlaneGeometry(1.9, 1.2, 10, 2);
 const discGeometry = new THREE.CircleGeometry(1, 40);
@@ -47,7 +60,8 @@ const stationPaint = {
   beacon: new THREE.MeshBasicMaterial({ color: 0xff6253, toneMapped:false }),
 };
 const sunTint = new THREE.Color(0xffedd3);
-const raceSunTints = [0xffe1ad,0xd3e8ff,0xbfe9ff,0xffd0aa].map(color=>new THREE.Color(color));
+const raceSunTints = [0xc1dbff,0xbad7ff,0xb0deff,0xcacff8].map(color=>new THREE.Color(color));
+const raceSky = new THREE.Color(0x243b52);
 
 function box(w: number, h: number, d: number, material: THREE.Material, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(boxGeometry, material); m.scale.set(w, h, d); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; return m;
@@ -86,6 +100,7 @@ export class GameRenderer {
   private yardWorld = new THREE.Group();
   private sectorWorld = new THREE.Group();
   private raceView?: RaceView;
+  private raceHolidayView?: RaceHolidayView;
   private raceBossViews=new Map<number,RaceBossView>();
   private artilleryView=new ArtilleryView();
   private sectorPreview?: THREE.Mesh;
@@ -406,17 +421,34 @@ export class GameRenderer {
     mesh.material = blue ? materials.glass : mode === 'smoke' ? this.smokeMat : mode === 'fire' ? this.fireMat : mode === 'ring' ? this.ringMat : mode === 'debris' ? materials.metal : this.particleMat;
     mesh.rotation.set(mode === 'ring' ? -Math.PI / 2 : 0, 0, 0); mesh.scale.setScalar(size); mesh.position.set(at.x, at.y ?? (mode === 'ring' ? 0.08 : 0.8), at.z); this.scene.add(mesh);
     const airborne = mode === 'spark' || mode === 'debris';
-    this.particles.push({ mesh, mode, size, life, max: life, vx: airborne ? (Math.random() - 0.5) * 9 : 0, vz: airborne ? (Math.random() - 0.5) * 9 : 0, vy: airborne ? 3 + Math.random() * 6 : mode === 'smoke' ? 1.8 : 0 });
+    const particle={ mesh, mode, size, life, max: life, vx: airborne ? (Math.random() - 0.5) * 9 : 0, vz: airborne ? (Math.random() - 0.5) * 9 : 0, vy: airborne ? 3 + Math.random() * 6 : mode === 'smoke' ? 1.8 : 0 };
+    this.particles.push(particle);
+    return particle;
   }
-  private blast(at: Point, scale: number) {
-    this.particle(at, 'fire', scale * 0.8, 0.3); this.particle(at, 'ring', scale, 0.65);
+  private blast(at: Point & {y?:number}, scale: number) {
+    this.particle(at, 'fire', scale * 0.8, 0.3); this.particle({x:at.x,z:at.z}, 'ring', scale, 0.65);
     for (let i = 0; i < 7; i++) this.particle(at, 'debris', scale * (0.08 + Math.random() * 0.16), 0.8 + Math.random() * 0.5);
-    for (let i = 0; i < 5; i++) this.particle({ x: at.x + (Math.random() - 0.5) * scale, z: at.z + (Math.random() - 0.5) * scale }, 'smoke', scale * 0.4, 1 + Math.random());
+    for (let i = 0; i < 5; i++) this.particle({ x: at.x + (Math.random() - 0.5) * scale, y:at.y, z: at.z + (Math.random() - 0.5) * scale }, 'smoke', scale * 0.4, 1 + Math.random());
+  }
+  private heavyMuzzle(tip:NonNullable<GameEvent['muzzles']>[number]) {
+    this.particle(tip,'fire',.66,.15);
+    const speed=Math.hypot(tip.vx,tip.vz)||1, x=tip.vx/speed,z=tip.vz/speed;
+    const count=this.mobile||this.reducedMotion?2:4;
+    for(let i=0;i<count;i++){
+      const side=(i-(count-1)/2)*.21;
+      const puff=this.particle({x:tip.x+z*side,y:tip.y+.09*i,z:tip.z-x*side},'smoke',.38+i*.09,.53+i*.085);
+      puff.vx=x*(1.9+i*.4)+z*side*1.6;
+      puff.vz=z*(1.9+i*.4)-x*side*1.6;
+      puff.vy=.62+i*.17;
+    }
   }
   handle(events: GameEvent[], sim?:Simulation) {
     for (const e of events) {
       if(e.type==='shot'&&e.owner==='roma'&&(!sim?.network||e.source===sim.localId))this.aimSector.pulse();
-      if (e.type === 'shot') for(const tip of e.muzzles ?? []) this.particle(tip,'fire',e.owner==='roma'&&(!sim?.network||e.source===sim.localId)?.24:.19,.075,e.muzzles!.length===2);
+      if(e.type==='shot')for(const tip of e.muzzles??[]){
+        if(isHeavyShell(e))this.heavyMuzzle(tip);
+        else this.particle(tip,'fire',e.owner==='roma'&&(!sim?.network||e.source===sim.localId)?.24:.19,.075,e.muzzles!.length===2);
+      }
       if(e.type==='launch'){
         const rocket=e.artillery==='rocket';
         this.particle(e,'fire',rocket?.59:.42,rocket?.19:.14);
@@ -531,8 +563,14 @@ export class GameRenderer {
     this.yardWorld.visible=!!sim.intercept;this.sectorWorld.visible=!!sim.sector;this.coopWorld.visible=!sim.pvp||!!sim.race&&!raceOnField;
     if(sim.race&&raceOnField){
       if(!this.raceView){this.raceView=new RaceView(decal);this.scene.add(this.raceView.root);}
+      if(!this.raceHolidayView){this.raceHolidayView=new RaceHolidayView();this.scene.add(this.raceHolidayView.root);}
+      this.raceHolidayView.root.visible=true;
+      this.raceHolidayView.update(sim.race,sim.elapsed,focus,this.camera,(sim.allies??[sim.player]).map(tank=>({...tank,...this.motion.sample(tank,alpha,!moving)})),this.mobile,this.reducedMotion);
       this.raceView.render(sim.race,sim.elapsed,sim.hazards,sim.enemies,dt,this.reducedMotion);
-    }else if(this.raceView)this.raceView.root.visible=false;
+    }else{
+      if(this.raceView)this.raceView.root.visible=false;
+      if(this.raceHolidayView)this.raceHolidayView.root.visible=false;
+    }
     if(this.sectorPreview){
       this.sectorPreview.visible=!!sim.sector&&sim.phase==='playing'&&sim.sector.switchAt-sim.elapsed<=SECTOR.previewTime;
       if(sim.sector){
@@ -544,6 +582,8 @@ export class GameRenderer {
     const lightX=sim.pvp?focus.x:0,lightZ=sim.pvp?focus.z:0;
     this.sunlight.target.position.set(lightX,0,lightZ);
     this.sunlight.position.set(lightX-15,28,lightZ+9);
+    this.sunlight.intensity=raceOnField?1.86:3.1;
+    this.scene.background=raceOnField?raceSky:null;
     if(raceOnField){
       const district=RACE_DISTRICT_BOUNDS.findIndex(x=>x>focus.x)-1;
       this.sunlight.color.lerp(raceSunTints[district]??sunTint,1-Math.exp(-delta/.34));
@@ -608,17 +648,27 @@ export class GameRenderer {
     this.doorLeft.position.x = -1.48 - open * 2.4; this.doorRight.position.x = 1.48 + open * 2.4;
     const bulletIds = new Set(sim.bullets.map(b => b.id));
     for (const [id, mesh] of this.bulletViews) if (!bulletIds.has(id)) { this.scene.remove(mesh); this.bulletViews.delete(id); }
-    const ownTraces:TrailShot[]=[];
+    const traces:TrailShot[]=[];
     for (const b of sim.bullets) {
-      let mesh = this.bulletViews.get(b.id); if (!mesh) { mesh = box(b.power ? 0.2 : 0.12, 0.12, b.owner === 'enemy' ? 0.55 : 0.85, b.owner === 'enemy' ? this.enemyShotMaterial : b.power ? this.powerShotMaterial : this.shotMaterial); mesh.castShadow = false; this.scene.add(mesh); this.bulletViews.set(b.id, mesh); }
+      const heavy=isHeavyShell(b);
+      let mesh=this.bulletViews.get(b.id);
+      if(!mesh){
+        mesh=heavy?new THREE.Mesh(heavyShellGeometry,heavyShellMaterial):new THREE.Mesh(boxGeometry,this.shotMaterial);
+        this.scene.add(mesh);
+        this.bulletViews.set(b.id,mesh);
+      }
       const own = b.owner === 'roma' && (!sim.network || b.source === sim.localId);
-      mesh.scale.set(own ? .24 : b.power ? .2 : .12, own ? .17 : .12, own ? .7 : b.owner === 'enemy' ? .55 : .85);
-      mesh.material = own ? this.ownShotMaterial : b.owner === 'enemy' ? this.enemyShotMaterial : b.power ? this.powerShotMaterial : this.shotMaterial;
-      const pose=this.motion.sample(b,alpha,!moving); const speed=Math.hypot(b.vx,b.vz)||1, behind=mesh.scale.z/2-PROJECTILE.radius;
+      if(heavy)mesh.scale.set(HEAVY_SHELL.radius,HEAVY_SHELL.radius,HEAVY_SHELL.length);
+      else{
+        mesh.scale.set(own ? .24 : b.power ? .2 : .12, own ? .17 : .12, own ? .7 : b.owner === 'enemy' ? .55 : .85);
+        mesh.material=own?this.ownShotMaterial:b.owner==='enemy'?this.enemyShotMaterial:b.power?this.powerShotMaterial:this.shotMaterial;
+      }
+      const pose=this.motion.sample(b,alpha,!moving),speed=Math.hypot(b.vx,b.vz)||1;
+      const behind=mesh.scale.z/2-(heavy?HEAVY_SHELL.radius:PROJECTILE.radius);
       mesh.position.set(pose.x-b.vx/speed*behind, b.y ?? .75, pose.z-b.vz/speed*behind); mesh.rotation.y = Math.atan2(b.vx, b.vz);
-      if(own)ownTraces.push({id:b.id,x:pose.x,z:pose.z,y:b.y??.75,vx:b.vx,vz:b.vz,power:b.power});
+      if(own||heavy)traces.push({id:b.id,x:pose.x,z:pose.z,y:b.y??.75,vx:b.vx,vz:b.vz,power:b.power,heavy});
     }
-    this.shotTrails.update(ownTraces,sim.obstacles,delta,this.reducedMotion);
+    this.shotTrails.update(traces,sim.obstacles,delta,this.reducedMotion);
     const portalIds = new Set(sim.portals.map(p => p.id));
     for (const [id, group] of this.portalViews) if (!portalIds.has(id)) { this.disposeGroup(group); group.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); if (o.material instanceof THREE.Material) o.material.dispose(); } }); this.portalViews.delete(id); }
     for (const p of sim.portals) {
@@ -658,7 +708,11 @@ export class GameRenderer {
       this.trackMesh.instanceMatrix.needsUpdate = true;
       if (this.trackMesh.instanceColor) this.trackMesh.instanceColor.needsUpdate = true;
     }
-    for (let i = 0; i < this.flakes.length; i++) { const p = this.flakes[i]; if (!this.reducedMotion) { p.y -= delta * (0.5 + i % 4 * 0.1); p.x += delta * 0.15; if (p.y < 0) p.y = 18; } this.scratch.position.copy(p); this.scratch.scale.setScalar(0.035 + i % 3 * 0.015); this.scratch.updateMatrix(); this.snow.setMatrixAt(i, this.scratch.matrix); } this.snow.instanceMatrix.needsUpdate = true;
+    this.snow.visible=!raceOnField;
+    if(this.snow.visible){
+      for (let i = 0; i < this.flakes.length; i++) { const p = this.flakes[i]; if (!this.reducedMotion) { p.y -= delta * (0.5 + i % 4 * 0.1); p.x += delta * 0.15; if (p.y < 0) p.y = 18; } this.scratch.position.copy(p); this.scratch.scale.setScalar(0.035 + i % 3 * 0.015); this.scratch.updateMatrix(); this.snow.setMatrixAt(i, this.scratch.matrix); }
+      this.snow.instanceMatrix.needsUpdate = true;
+    }
     this.auroras.forEach((a, i) => { a.position.y = this.reducedMotion ? 0 : Math.sin(this.clock * 0.2 + i) * 0.5; });
     this.shake = Math.max(0, this.shake - delta * 1.2);
     const sx = !this.reducedMotion && moving ? Math.sin(this.clock * 101) * this.shake : 0, sy = !this.reducedMotion && moving ? Math.cos(this.clock * 83) * this.shake * 0.6 : 0;

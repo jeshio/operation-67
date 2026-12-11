@@ -50,7 +50,48 @@
   text-shadow:none;
 }
 #power-banner small{font-size:9px;letter-spacing:.5px;margin-top:4px;line-height:1.2}
-.battle-menu-open #power-banner,.settings-open #power-banner{visibility:hidden}
+#holiday-glow{
+  position:absolute;
+  inset:0;
+  z-index:11;
+  pointer-events:none;
+  box-shadow:inset 0 0 clamp(28px,9vmin,100px) color-mix(in srgb,var(--holiday-color) 76%,transparent);
+  background:radial-gradient(ellipse at center,transparent 58%,color-mix(in srgb,var(--holiday-color) 62%,transparent));
+}
+#holiday-banner:not([hidden]){
+  position:absolute;
+  z-index:18;
+  top:calc(var(--view-top,112px) + 6px);
+  left:50%;
+  transform:translateX(-50%);
+  display:flex;
+  align-items:center;
+  gap:12px;
+  width:max-content;
+  max-width:calc(100% - var(--safe-left,16px) - var(--safe-right,16px));
+  padding:7px 10px 9px;
+  overflow:hidden;
+  border:1px solid color-mix(in srgb,var(--holiday-color) 68%,transparent);
+  border-radius:8px;
+  background:#172a33f5;
+  color:var(--holiday-color);
+  box-shadow:0 2px 16px color-mix(in srgb,var(--holiday-color) 28%,transparent);
+  pointer-events:none;
+}
+#holiday-banner #holiday-title{display:block;font-size:12px}
+#holiday-detail{display:block;color:#e5f1ed;font-size:10px;line-height:1.2}
+#holiday-time{font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#holiday-progress{position:absolute;inset:auto 0 0;height:2px;background:var(--holiday-color);transform-origin:left}
+#app:has(#power-banner:not([hidden])) #holiday-banner{top:calc(var(--view-top,112px) + 68px)}
+@media(min-width:760px){
+  #app #holiday-banner:not([hidden]),#app:has(#power-banner:not([hidden])) #holiday-banner{
+    top:calc(var(--safe-top,26px) + 52px);
+    left:auto;
+    right:var(--safe-right,32px);
+    transform:none;
+  }
+}
+.battle-menu-open #power-banner,.settings-open #power-banner,.battle-menu-open #holiday-banner,.settings-open #holiday-banner,.battle-menu-open #holiday-glow,.settings-open #holiday-glow{visibility:hidden}
 #battle-stack #last-stand{font-size:17px;color:#ffe0b0;font-weight:900;border-color:#e2ac6f88}
 #battle-stack #dialogue{padding:7px 10px;min-height:0;justify-content:center;border-radius:8px;background:#193843ef;border:0}
 #battle-stack .radio-icon{display:none}#battle-stack #dialogue>div{display:flex;align-items:baseline;gap:7px;min-width:0}

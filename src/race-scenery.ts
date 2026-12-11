@@ -21,7 +21,7 @@ const tooth = racePaint(0x3c4248), linePaint = racePaint(0xcbb27a), whiteLine = 
 export type RaceDecal = (text:string,w:number,d:number,color?:string)=>THREE.Mesh;
 
 // A batch per material and map chunk lets the renderer cull scenery beyond the current yard.
-class SceneryBatch {
+export class SceneryBatch {
   private object = new THREE.Object3D();
   private batches = new Map<string,{material:THREE.Material;geometry:THREE.BufferGeometry;shadow:boolean;matrices:THREE.Matrix4[]}>();
   put(x:number,y:number,z:number,w:number,h:number,d:number,material:THREE.Material,
@@ -33,13 +33,13 @@ class SceneryBatch {
     this.object.position.set(x,y,z);this.object.scale.set(w,h,d);this.object.rotation.set(tilt,yaw,roll);this.object.updateMatrix();
     batch.matrices.push(this.object.matrix.clone());
   }
-  beam(x:number,y:number,z:number,ax:number,ay:number,az:number,thickness:number,material:THREE.Material){
+  beam(x:number,y:number,z:number,ax:number,ay:number,az:number,thickness:number,material:THREE.Material,shadow=true){
     const direction=new THREE.Vector3(ax-x,ay-y,az-z);
     this.object.position.set((x+ax)/2,(y+ay)/2,(z+az)/2);this.object.scale.set(thickness,direction.length(),thickness);
     this.object.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction.normalize());this.object.updateMatrix();
-    const key=`${Math.floor(x/44)}:${Math.floor(z/44)}:${raceBox.id}:${material.uuid}:1`;
+    const key=`${Math.floor(x/44)}:${Math.floor(z/44)}:${raceBox.id}:${material.uuid}:${Number(shadow)}`;
     let batch=this.batches.get(key);
-    if(!batch){batch={material,geometry:raceBox,shadow:true,matrices:[]};this.batches.set(key,batch);}
+    if(!batch){batch={material,geometry:raceBox,shadow,matrices:[]};this.batches.set(key,batch);}
     batch.matrices.push(this.object.matrix.clone());
   }
   mount(group:THREE.Group){

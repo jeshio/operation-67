@@ -54,6 +54,14 @@ for (const [index, stop] of RACE.stops.entries()) {
 export const RACE_COVER = [...blocks,...districts];
 export const RACE_DISTRICT_BOUNDS = [-236,-103,1,104,236];
 
+export const RACE_HOLIDAY_TREES = [RACE.start+7,...RACE.stops.map(stop=>stop.x-9),RACE.finish-4].flatMap((x,index)=>{
+  const slots=index===0?[0,1,2,3]:[1,2];
+  return slots.map(slot=>{
+    const side=slot<2?-1:1;
+    return {x,z:railPoint(slot,x).z+side*(index===0?5.7:5.2),size:index===0?1:index===5?1.18:.86};
+  });
+});
+
 const columns = RACE.stops.flatMap((_,index)=>RACE.lanes.flatMap((_,slot)=>{
   const p = raceGatePoint(index,slot);
   return [-1,1].map(side=>({x:p.x,z:p.z+side*(RACE.gate.opening/2+.63),w:1.75,d:1.25}));
@@ -66,7 +74,8 @@ const gantryPosts = [0,1,3].flatMap(index=>{
 });
 for(const z of [-18.2,18.2])gantryPosts.push({x:RACE.stops[1].x-11.3,z,w:.6,d:.6});
 
-export const raceCover = (): Obstacle[] => [...RACE_COVER,...columns,...gantryPosts].map(({x,z,w,d}, index) =>
+const treeTrunks=RACE_HOLIDAY_TREES.map(({x,z,size})=>({x,z,w:.92*size,d:.92*size}));
+export const raceCover = (): Obstacle[] => [...RACE_COVER,...columns,...gantryPosts,...treeTrunks].map(({x,z,w,d}, index) =>
   ({ id: 300+index, x,z,w,d, hp:Infinity, kind:'cover' }));
 
 const fixedCover=raceCover();

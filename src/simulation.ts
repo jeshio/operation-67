@@ -1,3 +1,4 @@
+import { activeHoliday, holidayStrength, HOLIDAY, type HolidayEffect } from './holiday';
 import { SECTOR, type SectorState } from './sector';
 import { RACE, type RaceState } from './race';
 import { INTERCEPT, type InterceptState } from './intercept';
@@ -7,7 +8,7 @@ import { isRaceBossKind, makeRaceBossCombat, type RaceBossCombat } from './race-
 import { advanceKnockback, RAM_PUSH, type Knockback } from './knockback';
 import { breakDuration, type Delivery, type RepairZone } from './support';
 import { MODULES, hasModule, tankStats, chooseModules, type ModuleId, type BigBoss } from './modules';
-import { muzzles, GUN, type Muzzle } from './weapons';
+import { HEAVY_SHELL, isHeavyShell, muzzles, GUN, type Muzzle } from './weapons';
 import { CONFIG as C, BALANCE as B, ENEMY_META, POINTS, makeObstacles, type EnemyKind, type Obstacle } from './config';
 import { planWave, bossScale, bossCaption, captureDuration, wavePacing, type WavePlan } from './waves';
 import { CALLOUTS, type Callout } from './announcer';
@@ -24,7 +25,7 @@ export interface Hazard extends Point { id: number; source: number; kind: 'circl
 export interface Pickup extends Point { id: number; kind: 'heal' | 'charge' | 'rapid' | 'module'; life: number; module?: ModuleId; flight?: { from: Point; remaining: number; delay: number }; landedAt?: number; batchId?: number; deliveryId?:number; reward?:'mini'|'boss'|'emergency'; }
 export interface LootBatch { id:number; eligible:number[]; claimed:number[]; }
 export interface Capture extends Point { name: string; progress: number; hold: number; duration: number; status: 'capture' | 'hold' | 'contested' | 'away' | 'complete'; }
-export interface GameEvent extends Point { shotId?: string; type: 'shot' | 'launch' | 'hit' | 'explode' | 'heal' | 'power' | 'ready' | 'wave' | 'over' | 'line' | 'crate' | 'shield' | 'dash' | 'pickup' | 'capture' | 'warning' | 'phase' | 'achievement' | 'lastStand' | 'landing' | 'upgrade' | 'supply' | 'supplyLand' | 'zoneRepair' | 'knockback'; owner?: string; text?: string; source?: number; target?: number; weapon?: string; damage?: number; hpAfter?: number; maxHp?: number; tier?: 'regular' | 'mini' | 'boss'; module?: ModuleId; pickupKind?: Pickup['kind']; amount?: number; callout?: Callout; actorId?: number; eventId?: number; tick?: number; powered?: boolean; y?:number; artillery?:ArtilleryKind; blastRadius?:number; impacts?:Point[]; muzzles?: (Muzzle & { bulletId: number; vx: number; vz: number })[]; }
+export interface GameEvent extends Point { shotId?: string; type: 'shot' | 'launch' | 'hit' | 'explode' | 'heal' | 'power' | 'ready' | 'holiday' | 'wave' | 'over' | 'line' | 'crate' | 'shield' | 'dash' | 'pickup' | 'capture' | 'warning' | 'phase' | 'achievement' | 'lastStand' | 'landing' | 'upgrade' | 'supply' | 'supplyLand' | 'zoneRepair' | 'knockback'; owner?: string; text?: string; source?: number; target?: number; weapon?: string; damage?: number; hpAfter?: number; maxHp?: number; tier?: 'regular' | 'mini' | 'boss'; module?: ModuleId; pickupKind?: Pickup['kind']; amount?: number; callout?: Callout; actorId?: number; eventId?: number; tick?: number; powered?: boolean; y?:number; artillery?:ArtilleryKind; holiday?:HolidayEffect; blastRadius?:number; impacts?:Point[]; muzzles?: (Muzzle & { bulletId: number; vx: number; vz: number })[]; }
 export const emptyInput = (): Input => ({ x: 0, z: 0, aim: { x: 0, z: -4 }, fire: false, power: false, dash: false });
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const tank = (id: number, x: number, z: number, hp: number): Tank => ({ id, x, z, hp, maxHp: hp, angle: Math.PI, bodyAngle: Math.PI, cooldown: 0, recoil: 0 });
@@ -298,15 +299,18 @@ export class Simulation {
     this.move(t, (p.x - t.x) / len * step, (p.z - t.z) / len * step, radius);
   }
   shoot(t: Tank, owner: Bullet['owner'], damage: number, power = false, weapon: string = owner, angle = t.angle, predictionId?: string, enemyTip?:Muzzle) {
-    const sx = Math.sin(angle), sz = Math.cos(angle), speed = owner === 'enemy' ? (enemyTip?15:10) : tankStats(t).bulletSpeed;
+    const heavy=isHeavyShell({owner,weapon});
+    const sx=Math.sin(angle),sz=Math.cos(angle);
+    const speed=heavy?HEAVY_SHELL.speed:owner==='enemy'?(enemyTip?15:10):tankStats(t).bulletSpeed;
+    const impactDamage=heavy?damage*HEAVY_SHELL.damageMultiplier:damage;
     const tips = owner === 'enemy' ? [enemyTip??{ x: t.x + sx * 1.25, z: t.z + sz * 1.25, y: .75, barrel: 0 }]
       : muzzles({ ...t, angle, recoil: 1 }, power, owner === 'lev' ? GUN.levScale : 1);
     const shots: NonNullable<GameEvent['muzzles']> = [];
     for (const tip of tips) {
       if (this.bullets.length >= C.limits.bullets) break;
-      if (!this.lineOfSight(t, tip)) { this.emit('hit', t); continue; }
+      if (!this.lineOfSight(t,tip,heavy?HEAVY_SHELL.radius:undefined)) { this.emit('hit', t); continue; }
       const id = this.nextId++, vx = sx * speed, vz = sz * speed;
-      this.bullets.push({ ...tip, id, vx, vz, owner, damage, life: 4, power, weapon, source: t.id, pierce:hasModule(t,'pierce'), splash:hasModule(t,'splash'), splashDamage:12*tankStats(t).damageMultiplier, hitIds:[], ...(predictionId ? {predictionId: `${predictionId}:${tip.barrel}`} : {}) });
+      this.bullets.push({ ...tip, id, vx, vz, owner, damage:impactDamage, life: 4, power, weapon, source: t.id, pierce:hasModule(t,'pierce'), splash:hasModule(t,'splash'), splashDamage:12*tankStats(t).damageMultiplier, hitIds:[], ...(predictionId ? {predictionId: `${predictionId}:${tip.barrel}`} : {}) });
       shots.push({ ...tip, bulletId: id, vx, vz });
     }
     if (shots.length) { t.recoil = 1; this.emit('shot', t, undefined, owner, { source: t.id, weapon, powered: power, muzzles: shots, ...(predictionId ? {shotId: predictionId} : {}) }); }
@@ -635,12 +639,20 @@ export class Simulation {
       }
     }
     const pushed=advanceKnockback(this.player,dt,C.player.radius,(x,z,r)=>this.walkable(x,z,r));
+    const holiday=activeHoliday(this.race?.holiday,this.elapsed);
+    const holidayLevel=holidayStrength(holiday,this.elapsed);
+    const drivingSpeed=stats.speed*(1-(holiday?.effect==='blizzard'?(1-HOLIDAY.snowSpeed)*holidayLevel:0));
     const norm = Math.hypot(input.x, input.z), start = { x: this.player.x, z: this.player.z };
     if (!pushed && this.dashTime > 0) this.move(this.player, this.dashDirection.x * B.dash.speed * dt, this.dashDirection.z * B.dash.speed * dt, C.player.radius);
-    else if (!pushed && norm) this.move(this.player, input.x / Math.max(1, norm) * stats.speed * dt, input.z / Math.max(1, norm) * stats.speed * dt, C.player.radius);
+    else if (!pushed && norm) this.move(this.player, input.x / Math.max(1, norm) * drivingSpeed * dt, input.z / Math.max(1, norm) * drivingSpeed * dt, C.player.radius);
     this.moved += distance(start, this.player); this.player.angle = Math.atan2(input.aim.x - this.player.x, input.aim.z - this.player.z);
     this.player.cooldown -= dt; this.player.recoil = Math.max(0, this.player.recoil - dt * 7);
-    if ((input.fire || input.firePressed) && this.player.cooldown <= 0) { const shots = this.shoot(this.player, 'roma', stats.damage, this.powerTime > 0, 'roma', this.player.angle, input.shotId); this.player.cooldown = stats.cooldown / (this.powerTime > 0 || this.rapidTime > 0 ? 2 : 1); if (shots) this.fired++; }
+    if ((input.fire || input.firePressed) && this.player.cooldown <= 0) {
+      const shots = this.shoot(this.player, 'roma', stats.damage, this.powerTime > 0, 'roma', this.player.angle, input.shotId);
+      const fireRate=this.powerTime>0||this.rapidTime>0 ? 2 : 1+(holiday?.effect==='rapid'?(HOLIDAY.rapidBoost-1)*holidayLevel:0);
+      this.player.cooldown=stats.cooldown/fireRate;
+      if(shots)this.fired++;
+    }
   }
   updatePickups(dt: number) {
     this.advanceLoot(dt);
@@ -699,11 +711,24 @@ export class Simulation {
     for(const e of [...this.enemies])if(!b.hitIds?.includes(e.id)&&distance(b,e)<=1.5&&this.lineOfSight(b,e))this.hurtEnemy(e,b.splashDamage??12,b,b.owner,b.source,'splash',false);
   }
 
+  private detonateHeavyShell(shell:Bullet,directTarget:number|undefined) {
+    this.emit('explode',shell,undefined,'enemy',{
+      tier:'regular',source:shell.source,weapon:shell.weapon,y:shell.y,blastRadius:HEAVY_SHELL.blastRadius,
+    });
+    for(const tank of this.targetPlayers()){
+      if(tank.id===directTarget||tank.hp<=0||distance(shell,tank)>HEAVY_SHELL.blastRadius||!this.lineOfSight(shell,tank))continue;
+      this.damageTank(tank,shell.damage*HEAVY_SHELL.splashFraction,shell.source,shell.weapon);
+    }
+  }
+
   updateBullets(dt: number) {
     const keep: Bullet[] = [];
     for (const b of this.bullets) {
       if (this.phase !== 'playing') break;
-      b.life -= dt; let hit = false;
+      b.life-=dt;
+      let hit=false, directTarget:number|undefined;
+      const heavy=isHeavyShell(b), radius=heavy?HEAVY_SHELL.radius:PROJECTILE.radius;
+      const coverRadius=heavy?HEAVY_SHELL.radius:PROJECTILE.coverRadius;
       const end={x:b.x+b.vx*dt,z:b.z+b.vz*dt};
       const teams=b.owner==='enemy'?undefined:this.intercept?.teams?.sides ?? (this.race?.teams ? this.race.lanes : undefined);
       const side=b.source===undefined?undefined:teams?.[b.source];
@@ -712,10 +737,10 @@ export class Simulation {
       for(let pass=0;pass<2&&!hit;pass++) {
         const from={x:b.x,z:b.z};let time=1,found=false;
         let obstacle:Obstacle|undefined,enemy:Enemy|undefined,player:Tank|undefined;
-        for(const o of this.obstacles){const t=coverHitTime(from,end,o);if(t!==undefined&&(!found||t<time)){time=t;found=true;obstacle=o;}}
+        for(const o of this.obstacles){const t=coverHitTime(from,end,o,coverRadius);if(t!==undefined&&(!found||t<time)){time=t;found=true;obstacle=o;}}
         if(b.owner==='enemy'||this.pvp)for(const p of this.targetPlayers()){
           if(p.hp<=0||p.id===b.source||side!==undefined&&side===teams?.[p.id])continue;
-          const t=segmentCircle(from,end,p,C.player.radius+PROJECTILE.radius);
+          const t=segmentCircle(from,end,p,C.player.radius+radius);
           if(t!==undefined&&(!found||t<time)){time=t;found=true;player=p;obstacle=undefined;}
         }
         if(b.owner!=='enemy')for(const e of this.enemies){
@@ -730,14 +755,19 @@ export class Simulation {
           if(obstacle.hp<=0){this.obstacles=this.obstacles.filter(o=>o.id!==obstacle!.id);this.emit('crate',obstacle);this.dropCrateBonus(obstacle);}
           // Keep a splash on the near side of the surface.
           b.x=from.x+(end.x-from.x)*Math.max(0,time-1e-6);b.z=from.z+(end.z-from.z)*Math.max(0,time-1e-6);
-        } else if(player)this.damageTank(player,b.damage,b.source,b.weapon);
-        else if(enemy){
+        }else if(player){
+          directTarget=player.id;
+          this.damageTank(player,b.damage,b.source,b.weapon);
+        }else if(enemy){
           const damaged=this.hurtEnemy(enemy,b.damage,b,b.owner as 'roma'|'lev',b.source,b.weapon,true,b);
           (b.hitIds??=[]).push(enemy.id);
           if(damaged&&b.pierce&&b.hitIds.length===1){hit=false;b.damage*=.5;}
         }
       }
-      if(hit)this.burstBullet(b);
+      if(hit){
+        if(heavy)this.detonateHeavyShell(b,directTarget);
+        else this.burstBullet(b);
+      }
       if (!hit && b.life > 0 && Math.abs(b.x) < this.arenaBounds.halfWidth + 3 && Math.abs(b.z) < this.arenaBounds.halfDepth + 3) keep.push(b);
     }
     this.bullets = keep;

@@ -4,7 +4,8 @@ import { Simulation, type Bullet, type Enemy, type Point } from '../src/simulati
 import { CONFIG as C, type EnemyKind } from '../src/config';
 import { HULL, PROJECTILE, enemyHitTime, enemyModelScale } from '../src/tank-shape';
 import { isRaceBossKind, RACE_BOSSES } from '../src/race-boss';
-import { presentEnemies, presentFriendlyBullet } from '../src/combat-view';
+import { presentEnemies, presentFriendlyBullet, presentHeavyShell } from '../src/combat-view';
+import { HEAVY_SHELL } from '../src/weapons';
 
 function arena(){const s=new Simulation();s.start(false);s.obstacles=[];s.enemies=[];s.bullets=[];s.drainEvents();return s;}
 function world(e:Enemy,x:number,z:number):Point{return{x:e.x+Math.cos(e.bodyAngle)*x+Math.sin(e.bodyAngle)*z,z:e.z-Math.sin(e.bodyAngle)*x+Math.cos(e.bodyAngle)*z};}
@@ -67,4 +68,17 @@ test('friendly extrapolation stops at the same visible hull surface and does not
   const shown=presentFriendlyBullet(b,.05,[e],[]);assert(Math.abs(shown.z-(b.z+b.vz*.05*expected))<1e-8);assert(shown.z<0);assert.equal(e.hp,e.maxHp);assert.equal(s.events.length,0);
   const inside={...b,x:e.x,z:e.z,hitIds:[e.id]};assert(presentFriendlyBullet(inside,.05,[e],[]).z>inside.z,'confirmed piercing may leave its first target');
   const covered=presentFriendlyBullet(b,.05,[],[{id:99,x:0,z:-2.5,w:5,d:.1,kind:'cover',hp:Infinity}]);assert(covered.z<-2.5);
+});
+
+test('a fast heavy round is presented up to the cover or tank surface without crossing it',()=>{
+  const sim=arena();
+  const shell:Bullet={id:1,x:-.8,z:0,vx:HEAVY_SHELL.speed,vz:0,owner:'enemy',weapon:'railTitan',damage:38,power:false,life:1};
+  const obstacle={id:2,x:0,z:0,w:.1,d:2,kind:'cover' as const,hp:Infinity};
+  const blocked=presentHeavyShell(shell,.05,[],[obstacle]);
+  assert(Math.abs(blocked.x+.05+HEAVY_SHELL.radius)<1e-8);
+  Object.assign(sim.player,{x:.9,z:0});
+  const atTank=presentHeavyShell(shell,.05,[sim.player],[]);
+  assert(Math.abs(atTank.x-(.9-C.player.radius-HEAVY_SHELL.radius))<1e-8);
+  assert.equal(shell.x,-.8);
+  assert.equal(sim.player.hp,100);
 });

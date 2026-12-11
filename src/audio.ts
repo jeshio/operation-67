@@ -3,13 +3,17 @@ import { hitFeedback } from './feedback';
 import { ENEMY_META } from './config';
 import { AnnouncerGate, CALLOUTS, type Callout } from './announcer';
 import type { GameEvent, Simulation } from './simulation';
+import { isHeavyShell } from './weapons';
+import { buildWeaponReports, type WeaponReport } from './weapon-audio';
 export interface AudioOptions { muted: boolean; musicMuted: boolean; narratorMuted: boolean; }
 type Bus = 'sfx' | 'music' | 'voice';
 export class GameAudio {
   private ctx?: AudioContext; private buses?: Record<Bus, GainNode>; private noise?: AudioBuffer;
+  private reports?:Record<WeaponReport,AudioBuffer>;
   private cleanup=new Map<AudioScheduledSourceNode,()=>void>();
   private sources = new Set<AudioScheduledSourceNode>(); private voice?: AudioBufferSourceNode;
   private clips = new Map<Callout, AudioBuffer>(); private gate = new AnnouncerGate();
+  private santaLaugh?:AudioBuffer;
   private nextBeat = 0; private beat = 0; private duckUntil = 0; private lastMoved = 0;
   private engine?: OscillatorNode; private engineGain?: GainNode;
   options: AudioOptions;
@@ -28,7 +32,11 @@ export class GameAudio {
       for(const bus of Object.values(this.buses))bus.connect(ctx.destination);
       this.noise=ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate);
       const data=this.noise.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
+      this.reports=buildWeaponReports(ctx);
       for(const key of Object.keys(CALLOUTS) as Callout[])if(!this.clips.has(key))void fetch(`./audio/${key}.wav`).then(r=>{if(!r.ok)throw Error('audio');return r.arrayBuffer();}).then(b=>ctx.decodeAudioData(b)).then(b=>{if(generation===this.generation)this.clips.set(key,b);}).catch(()=>{});
+      // Edited from canucklovingbrit's CC0 recording: https://freesound.org/people/canucklovingbrit/sounds/110642/
+      if(!this.santaLaugh)void fetch('./audio/santa-laugh.wav').then(r=>{if(!r.ok)throw Error('audio');return r.arrayBuffer();})
+        .then(b=>ctx.decodeAudioData(b)).then(b=>{if(generation===this.generation)this.santaLaugh=b;}).catch(()=>{});
     }
     this.setOptions(this.options);return this.ctx;
   }
@@ -50,11 +58,15 @@ export class GameAudio {
   }
   pause() { this.recovery.stop();this.stopSources();if(this.ctx&&this.ctx.state!=='closed')void this.ctx.suspend().catch(() => {}); }
   resume() { return this.unlock(); }
-  private play(source: OscillatorNode | AudioBufferSourceNode, duration: number, bus: Bus, volume: number, delay = 0, pan = 0) {
+  private play(source: OscillatorNode | AudioBufferSourceNode, duration: number, bus: Bus, volume: number, delay = 0, pan = 0, release = duration) {
     if (!this.ctx || !this.buses || this.sources.size >= 48) return;
     const ctx = this.ctx, start = ctx.currentTime + delay, gain = ctx.createGain(), panner = ctx.createStereoPanner();
     panner.pan.value = Math.max(-0.85, Math.min(0.85, pan));
-    gain.gain.setValueAtTime(0.001, start); gain.gain.exponentialRampToValueAtTime(Math.max(0.002, volume), start + 0.008); gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+    const level=Math.max(.002,volume);
+    gain.gain.setValueAtTime(.001,start);
+    gain.gain.exponentialRampToValueAtTime(level,start+.008);
+    if(release<duration)gain.gain.setValueAtTime(level,start+duration-release);
+    gain.gain.exponentialRampToValueAtTime(.001,start+duration);
     source.connect(gain); gain.connect(panner); panner.connect(this.buses[bus]); source.start(start); source.stop(start + duration + 0.025); this.sources.add(source);
     const dispose=()=>{source.disconnect();gain.disconnect();panner.disconnect();this.sources.delete(source);this.cleanup.delete(source);};this.cleanup.set(source,dispose);source.onended=dispose;
   }
@@ -66,19 +78,30 @@ export class GameAudio {
     if (!this.ctx || !this.noise || (bus === 'sfx' && this.options.muted) || (bus === 'music' && this.options.musicMuted)) return;
     const b = this.ctx.createBufferSource(); b.buffer = this.noise; b.playbackRate.value = 0.5 + Math.random() * 0.4; this.play(b, duration, bus, volume, 0, pan);
   }
+  private weaponReport(report:WeaponReport,volume:number,pan:number,pitch=1) {
+    if(!this.ctx||!this.reports||this.options.muted)return;
+    const source=this.ctx.createBufferSource(), buffer=this.reports[report];
+    source.buffer=buffer;
+    source.playbackRate.value=pitch*(.95+Math.random()*.1);
+    this.play(source,buffer.duration/source.playbackRate.value,'sfx',volume,0,pan,.009);
+  }
   handle(events: GameEvent[], sim: Simulation) {
     if(this.ctx?.state!=='running')return;
+    const rocketSalvos=new Set<string>();
     for (const e of events) {
       if(sim.race && e.actorId!==sim.localId && e.type==='ready')continue;
       const pan = ((e.x - sim.player.x) * 0.76 - (e.z - sim.player.z) * 0.65) / 16;
       const volume = 1 / (1 + Math.hypot(e.x - sim.player.x, e.z - sim.player.z) * 0.07);
       if (e.type === 'shot') {
-        const f = e.owner === 'enemy' ? ({ light: 90, shooter: 135, flanker: 180, squall: 210, barrier: 70, factory: 55 } as Record<string, number>)[e.weapon ?? ''] ?? 110 : e.owner === 'lev' ? 250 : sim.powerTime > 0 ? 65 : 145;
-        this.tone(f * (0.95 + Math.random() * 0.1), 0.1, e.owner === 'lev' ? 'triangle' : 'sawtooth', volume * 0.4, 35, 'sfx', 0, pan); this.burst(volume * 0.09, 0.05, pan);
+        if(isHeavyShell(e))this.weaponReport('heavy',.31+.94*volume,pan);
+        else if(e.powered)this.weaponReport('heavy',.99*volume,pan,1.26);
+        else this.weaponReport('cannon',.88*volume,pan,e.owner==='lev'?1.24:e.owner==='enemy'?.9:1);
       } else if(e.type==='launch'){
         const rocket=e.artillery==='rocket';
-        this.tone(rocket?154:110,rocket?.28:.15,'triangle',volume*.29,rocket?58:42,'sfx',0,pan);
-        this.burst(volume*(rocket?.18:.13),rocket?.28:.105,pan);
+        const key=`${e.source}/${e.tick}`;
+        if(rocket&&rocketSalvos.has(key))continue;
+        if(rocket)rocketSalvos.add(key);
+        this.weaponReport(rocket?'rocket':'mortar',rocket?.34+.95*volume:.2+.76*volume,pan);
       } else if (e.type === 'explode' || e.type === 'crate') {
         const size = e.blastRadius!==undefined?Math.min(1.7,.9+e.blastRadius*.19):e.tier==='boss'?2.4:e.tier==='mini'?1.5:1;
         this.tone(60 + Math.random() * 30, 0.4 * size, 'sine', volume * 0.7, 22, 'sfx', 0, pan); this.burst(volume * 0.3 * size, 0.3 * size, pan);
@@ -99,6 +122,17 @@ export class GameAudio {
         const local = !sim.race || e.actorId===sim.localId;
         if(local)this.duckUntil = sim.elapsed + 1.8;
         [196, 294, 392, 587, 784].forEach((f, i) => this.tone(f, 0.22, 'square', 0.17*(local?1:volume), f, 'sfx', i * 0.1,local?0:pan));
+      }
+      else if(e.type==='holiday'){
+        [880,1174,1567].forEach((f,i)=>{
+          this.tone(f,.34,'sine',.16,f,'sfx',i*.11);
+          this.tone(f*1.52,.23,'sine',.055,f*1.52,'sfx',i*.11);
+        });
+        if(this.santaLaugh&&!this.options.narratorMuted){
+          const laugh=this.ctx.createBufferSource();
+          laugh.buffer=this.santaLaugh;
+          this.play(laugh,laugh.buffer.duration,'voice',.42,.09,.08,.11);
+        }
       }
       else if (e.type === 'over') [230, 174, 116].forEach((f, i) => this.tone(f, 0.28, 'triangle', 0.3, f, 'sfx', i * 0.16));
     }

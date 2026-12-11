@@ -1,3 +1,4 @@
+import type { HolidayState } from './holiday';
 import type { Obstacle } from './config';
 
 export const RACE = {
@@ -40,6 +41,7 @@ export interface RaceStop {
 }
 export interface RaceState {
   teams: boolean;
+  holiday: HolidayState;
   lanes: Partial<Record<number, number>>;
   carts: RaceCart[];
   stops: RaceStop[];
