@@ -24,9 +24,11 @@ export class TankCondition {
  }
  update(t:Tank,time:number,reduced:boolean,flash=false){
   const stage=damageStage(t.hp,t.maxHp);this.scars.visible=stage>=1;this.smoke.visible=stage>=2;this.fire.visible=stage>=3;
+  const fury=t.role==='assault'&&(t.netPower??0)>0;
   const heat=!!t.adrenaline&&t.hp>0;
   for(const p of this.paints){p.material.color.copy(p.base);p.material.emissive.copy(p.emissive);p.material.emissiveIntensity=p.intensity;
    if(heat){p.material.color.lerp(hot,.66);p.material.emissive.setHex(0x9d2307);p.material.emissiveIntensity=.4;}
+   if(fury&&!p.module){p.material.emissive.setHex(0xff630d);p.material.emissiveIntensity=reduced?.52:.52+.09*Math.sin(time*5);}
    if(flash&&p.module){p.material.emissive.copy(p.base);p.material.emissiveIntensity=.8;}
   }
   this.fire.scale.y=reduced?1:1+Math.sin(time*13+t.id)*.1;this.smoke.position.y=reduced?0:Math.sin(time*2+t.id)*.04;

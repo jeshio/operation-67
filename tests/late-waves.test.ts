@@ -9,13 +9,19 @@ test('bosses double strictly after wave 30 and retain both rotations through lat
   const big=['drill','hail','factory'],mini=['saw','squall','barrier'];
   for(let wave=1;wave<=120;wave++){
     const p=planWave(wave),copies=wave>30?2:1;
-    assert.deepEqual(p.bosses.filter(k=>ENEMY_META[k].tier==='boss'),wave%5===0?Array(copies).fill(big[(wave/5-1)%3]):[]);
-    assert.deepEqual(p.bosses.filter(k=>ENEMY_META[k].tier==='mini'),wave%3===0?Array(copies).fill(mini[(wave/3-1)%3]):[]);
+    if(wave===67){assert.deepEqual(p.bosses,['citadel']);assert.equal(p.count,1);assert.equal(p.captureIndex,null);continue;}
+    const main=p.bosses.filter(k=>ENEMY_META[k].tier==='boss');
+    const small=p.bosses.filter(k=>ENEMY_META[k].tier==='mini');
+    assert.equal(main.length,wave%5?0:copies);
+    assert.equal(small.length,wave%3?0:copies);
+    if(main.length)assert.equal(main[0],big[(wave/5-1)%3]);
+    if(small.length)assert.equal(small[0],mini[(wave/3-1)%3]);
+    assert.equal(new Set(p.bosses).size,p.bosses.length);
     assert(p.count<=24);assert.equal(p.captureIndex!==null,[2,7,13].includes((wave-1)%15+1));
   }
   assert.deepEqual(planWave(30).bosses,['factory','saw']);assert.deepEqual(planWave(31).bosses,[]);
-  assert.deepEqual(planWave(33).bosses,['squall','squall']);assert.deepEqual(planWave(35).bosses,['drill','drill']);
-  assert.equal(bossCaption(planWave(45).bosses),'ЗАВОД ×2 + БАРЬЕР ×2');
+  assert.deepEqual(planWave(33).bosses,['squall','barrier']);assert.deepEqual(planWave(35).bosses,['drill','hail']);
+  assert.equal(bossCaption(planWave(45).bosses),'ЗАВОД + БУР + БАРЬЕР + ПИЛА');
   assert.equal(bossCaption(planWave(30).bosses),'ЗАВОД + ПИЛА');
 });
 
@@ -26,8 +32,8 @@ test('four boss slots stay reserved against summons for 1–4 players; live plus
     for(let i=0;i<8;i++)assert(s.queueEnemy('light'));
     assert(!s.queueEnemy('light'),'summons cannot take the four reserved slots');
     for(let i=0;i<4;i++)assert(s.queueEnemy());
-    assert.deepEqual(s.portals.slice(-4).map(p=>p.kind),['factory','factory','barrier','barrier']);
-    assert.equal(s.portals.length,12);assert.equal(s.remainingToSpawn,20);assert(!s.queueEnemy());
+    assert.deepEqual(s.portals.slice(-4).map(p=>p.kind),['factory','drill','barrier','saw']);
+    assert.equal(s.portals.length,12);assert.equal(s.remainingToSpawn,[18,24,28,32][n-1]-4);assert(!s.queueEnemy());
     s.spawnTimer=999;for(let i=0;i<92;i++){s.updateAll(1/60,new Map());assert(s.enemies.length+s.portals.length<=12);}
     assert.equal(s.enemies.filter(e=>ENEMY_META[e.kind].tier==='boss').length,2);assert.equal(s.enemies.filter(e=>ENEMY_META[e.kind].tier==='mini').length,2);
     for(const e of s.enemies.filter(e=>ENEMY_META[e.kind].tier!=='regular'))assert.equal(e.maxHp,C.enemy[e.kind].hp*bossScale(45).hp*s.multiplier(e.kind));

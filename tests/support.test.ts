@@ -14,16 +14,18 @@ const step=(s:CoopSimulation,seconds:number)=>{for(let i=0;i<Math.round(seconds*
 const advance=(s:Simulation,time:number)=>{s.elapsed=time;s.advanceSupport(1/60);};
 test('all 45 waves choose breaks from completed composition; respawn occurs once at every break, preserving modules',()=>{
  for(let w=1;w<=45;w++){const s=team(),a=s.members.get(-1)!,b=s.members.get(-2)!;s.wave=w;a.tank.modules=['armor','repair'];a.tank.maxHp=130;s.damageTank(a.tank,500);assert.equal(a.tank.hp,0);b.tank.adrenaline=true;
-  s.finishWave();assert.equal(s.breakTime,w%5===0?20:w%3===0?10:6);assert.equal(s.breakTime,breakDuration(w));assert.equal(a.tank.hp,50);assert.deepEqual(a.tank.modules,['armor','repair']);assert.equal(a.tank.lastDamageAt,s.elapsed);assert(!b.tank.adrenaline);
+  s.finishWave();assert.equal(s.breakTime,w%5===0?(w%3===1?47:35):w%3===1?12:w%3===0?10:6);assert.equal(s.breakTime,breakDuration(w));assert.equal(a.tank.hp,50);assert.deepEqual(a.tank.modules,['armor','repair']);assert.equal(a.tank.lastDamageAt,s.elapsed);assert(!b.tank.adrenaline);
   a.tank.hp=62;s.finishWave();assert.equal(a.tank.hp,62);s.beginWave();assert.equal(a.tank.hp,62);
  }
 });
 test('boss warning is in final five seconds; break allows controls and no portals or hostile bullets',()=>{
- const s=team();s.wave=4;s.finishWave();s.drainEvents();step(s,.5);assert(!s.drainEvents().some(e=>e.text?.includes('босс')));step(s,.6);assert.equal(s.drainEvents().filter(e=>e.text?.includes('босс')).length,1);
+ const s=team();s.wave=4;s.finishWave();s.drainEvents();step(s,6.5);assert(!s.drainEvents().some(e=>e.text?.includes('босс')));step(s,.6);assert.equal(s.drainEvents().filter(e=>e.text?.includes('босс')).length,1);
  const m=s.members.get(-1)!,x=m.tank.x;s.updateAll(1/60,new Map([[m.id,{...emptyInput(),x:1,fire:true}]]));assert(m.tank.x>x);assert(s.bullets.length>0);assert.equal(s.enemies.length+s.portals.length,0);
 });
 test('unsafe respawn defers until clear ground, never grants twice at next wave',()=>{
- const s=team(),m=s.members.get(-1)!;s.damageTank(m.tank,200);s.obstacles=[{id:999,x:0,z:0,w:40,d:40,kind:'cover',hp:Infinity}];s.finishWave();assert.equal(m.tank.hp,0);assert.equal(m.pendingSpawnHP,50);s.obstacles=[];step(s,1/60);assert.equal(m.tank.hp,50);m.tank.hp=77;s.beginWave();assert.equal(m.tank.hp,77);
+ const s=team(),m=s.members.get(-1)!;s.damageTank(m.tank,200);const {halfWidth,halfDepth}=s.arenaBounds;
+ s.obstacles=[{id:999,x:0,z:0,w:2*halfWidth,d:2*halfDepth,kind:'cover',hp:Infinity}];
+ s.finishWave();assert.equal(m.tank.hp,0);assert.equal(m.pendingSpawnHP,50);s.obstacles=[];step(s,1/60);assert.equal(m.tank.hp,50);m.tank.hp=77;s.beginWave();assert.equal(m.tank.hp,77);
 });
 test('boss modules are immediate, aircraft starts at +5 and crate at +8 for 1–4 reserved humans; mini repairs independent',()=>{
  for(let n=1;n<=4;n++){const s=team(n),last=s.members.get(-n)!;last.tank.hp=0;last.connected=false;s.elapsed=20;s.dropBossLoot({x:10,z:8},'drill');assert.equal(s.pickups.length,n);assert(s.pickups.every(p=>p.kind==='module'));
@@ -33,6 +35,18 @@ test('boss modules are immediate, aircraft starts at +5 and crate at +8 for 1–
   s.dropBossLoot({x:10,z:8},'hail');assert.equal(s.pickups.filter(p=>p.reward==='mini').length,n);assert.equal(s.deliveries.length,1);
  }
  const solo=new Simulation();solo.start(false);solo.dropBossLoot({x:0,z:0},'drill');assert.equal(solo.pickups.length,1);assert.equal(solo.deliveries[0].count,2);
+});
+test('boss repairs remain collectible through the last choice and are cleared on travel',()=>{
+ const s=team();s.wave=10;s.dropBossLoot({x:10,z:8},'drill');s.finishWave();
+ step(s,46);
+ const repair=s.pickups.find(p=>p.reward==='boss'&&!p.flight);
+ assert(repair);assert(s.breakTime>0&&s.breakTime<1.01);
+ const m=s.members.get(-1)!;
+ Object.assign(m.tank,{x:repair.x,z:repair.z,hp:50});step(s,1/60);
+ assert(m.tank.hp>50);assert(!s.pickups.includes(repair));
+ assert(s.pickups.some(p=>p.reward==='boss'));
+ s.advanceBreak(s.breakTime);
+ assert.equal(s.wave,11);assert(!s.pickups.some(p=>p.reward==='boss'));
 });
 test('missing modules become air repairs; full health leaves every repair, dynamic max and cap16 protect modules',()=>{
  const s=team(4);for(const m of s.members.values())m.tank.modules=Object.keys(MODULES) as ModuleId[];s.dropBossLoot({x:0,z:0},'factory');assert.equal(s.pickups.length,0);assert.equal(s.deliveries[0].count,9);

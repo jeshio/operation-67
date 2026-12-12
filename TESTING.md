@@ -1,3 +1,11 @@
+# Диагностика GitHub Actions — 17 сентября 2026
+
+В CI на main ([запуск 35216812994](https://github.com/jeshio/operation-67/actions/runs/35216812994)) и в PR Dependabot ([35217085726](https://github.com/jeshio/operation-67/actions/runs/35217085726)) Semgrep остановился с `Permission denied`. `mkdtemp` создаёт snapshot с правами 0700 владельца runner; root контейнера с `--cap-drop=ALL` не может его прочитать. Исправлен запуск с UID/GID текущего пользователя: права snapshot, read-only mount, отсутствие сети и capabilities сохранены. Локальный Linux fixture с владельцем 1001:1001 воспроизвёл исходный exit 2, а с исправлением прошёл сканирование и запись отчёта (exit 0). Повторные `pnpm verify` и `pnpm security:tools` прошли; журналы — `test-artifacts/security/ci-fix-*.log` и `semgrep-permissions-*.log`. Исправленная версия в GitHub ещё не запускалась.
+
+Оба npm-запуска Dependabot завершились с `ERR_PNPM_NO_MATURE_MATCHING_VERSION`: обновлятор применил `minimumReleaseAge=4320` к уже закреплённому `@colyseus/schema@5.0.32`. По официальным метаданным npm версия опубликована 14 сентября в 15:40:03.977 UTC; трёхдневное ожидание заканчивается 17 сентября в 20:40:03.977 по Екатеринбургу. После этого следует повторить обновление; это устраняет именно возрастной блокер, но не гарантирует отсутствие других ошибок. Исключения и отключение cooldown не добавлялись. [Период ожидания Dependabot](https://docs.github.com/en/code-security/concepts/supply-chain-security/dependabot-version-updates).
+
+В основном CI проверки приложения, зависимостей и Actions advisories прошли; браузерные и архивные шаги были пропущены после ошибки Semgrep. Security Watcher [35216812937](https://github.com/jeshio/operation-67/actions/runs/35216812937) завершился успешно.
+
 # Проверки безопасности — 17 сентября 2026
 
 Исходная точка: main, cd9039bd9562263dea14140f5219c418f8e4ce29. Результат текущего этапа: [SECURITY_BASELINE](docs/security/SECURITY_BASELINE.md). Все тесты этого этапа локальные; записи о публикациях ниже относятся к предыдущим работам.

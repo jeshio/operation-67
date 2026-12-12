@@ -1,3 +1,4 @@
+import { ROLES } from './roles';
 import { Tutorial, type Lesson } from './tutorial';
 import type { GameRenderer } from './render';
 import type { Simulation, GameEvent } from './simulation';
@@ -23,12 +24,13 @@ export class GuideView {
   update(sim: Simulation, dt: number, renderer: GameRenderer, active: boolean) {
     const touch = document.body.classList.contains('touch-mode');
     if (touch !== this.lesson.touch) { this.lesson.touch = touch; this.reset(); }
-    const available = { dash: sim.dashCooldown <= 0, power: sim.charge >= 67 && sim.powerTime <= 0 };
+    const available = { dash: sim.dashCooldown <= 0||!!sim.player.extraDash&&sim.dashTime<=0, power: sim.charge >= 67 && sim.powerTime <= 0 };
     for (const key of ['dash','power'] as const) {
       const button = document.querySelector<HTMLElement>(touch ? `#touch-${key}` : key === 'power' ? '#power-panel' : '.dash-status')!;
       if (active && available[key] && !this.ready[key] && this.lesson.knows(key)) { button.classList.remove('ready-pulse'); void button.offsetWidth; button.classList.add('ready-pulse'); }
     }
     if (active) this.ready = available;
+    if(sim.pvp){this.hide();return;}
     const next = this.lesson.update(dt, active, available.dash, available.power);
     if (!next) { this.hide(); return; }
     if (next !== this.last) { this.hide(); this.last = next; this.card.dataset.lesson = next; }
@@ -37,7 +39,7 @@ export class GuideView {
     const rect = button?.getBoundingClientRect();
     const target = rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : { x: Math.min(r.free.right - 24, player.x + 70), y: Math.max(r.free.top + 128, Math.min(r.free.bottom - 50, player.y - 70)) };
     button?.classList.add('teaching'); this.card.hidden = false;
-    this.card.querySelector('b')!.textContent = next === 'fire' ? 'Отклони — стреляй' : next === 'dash' ? 'Рывок + защита' : 'Две пушки + щит · 7 с';
+    this.card.querySelector('b')!.textContent = next === 'fire' ? 'Отклони — стреляй' : next === 'dash' ? sim.player.role==='scout'?'Двойной рывок':'Рывок + защита' : sim.player.role?'67 · '+ROLES[sim.player.role].power:'Две пушки + щит · 7 с';
     this.card.querySelector('small')!.textContent = touch ? '' : next === 'dash' ? 'SHIFT' : 'ПРОБЕЛ';
     const width = Math.min(240, r.width - 32);
     this.card.style.width = `${width}px`;

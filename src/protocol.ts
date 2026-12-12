@@ -1,12 +1,16 @@
+import { type Role } from './roles';
+import { validChoice } from './tactics';
+import type { BattleMode } from './battle-mode';
 import type { Input, GameEvent } from './simulation';
 import type { BattleState, CoopCheckpoint } from './coop';
 import { NET } from './net/config';
 export const PROTOCOL = NET.version;
-export type JoinRequest = {type:'join'; mode:'quick'|'private'|'public'|'code'; code?:string; name:string; skin:number};
-export interface Participant {sessionId?:string; id:number; name:string; skin:number; connected:boolean; foreground:boolean; present:boolean;}
+export type JoinRequest = {type:'join'; mode:'quick'|'private'|'public'|'code'|'resume'|'rejoin'; code?:string; matchId?:string; battleMode?:BattleMode; role?:Role; name:string; skin:number};
+export interface Participant {role?:Role; sessionId?:string; id:number; name:string; skin:number; connected:boolean; foreground:boolean; present:boolean;}
 export type RecoveryStage = 'waiting'|'preparing'|'running'|'handoff'|'recovering'|'closed';
 export interface RoomInfo {
   revision:number; reason:string; code:string; matchId:string; public:boolean; owner:number; round:number; countdown:number|null;
+  battleMode?:BattleMode; nextMode?:BattleMode|null;
   host:number; backup:number; hostEpoch:number; stage:RecoveryStage; players:Participant[];
 }
 export interface PresenceEvent {id:number; playerId:number; name:string; kind:'joined'|'left'|'lost'|'returned';}
@@ -19,17 +23,19 @@ export interface WorldSnapshot extends Envelope {
 export interface BattleCheckpoint extends Envelope {
   version:1; tick:number; simulation:CoopCheckpoint; ack:Record<string,number>; eventCursor:number; actions:Record<string,number[]>;
 }
-export interface HostAssignment extends Envelope {host:number; checkpoint:BattleCheckpoint|null; players:Participant[]; nonce:string;}
+export interface HostAssignment extends Envelope {battleMode?:BattleMode;host:number; checkpoint:BattleCheckpoint|null; players:Participant[]; nonce:string;}
 export interface LinkStats {peerId:number; directRtt:number|null; relayRtt:number|null; loss:number; route:'relay'|'direct';}
-export interface HealthReport {foreground:boolean; stepP95:number|null; serverRtt:number|null; links:LinkStats[];}
-export interface Commit extends Envelope {tick:number; state:Pick<BattleState,'score'|'wave'|'elapsed'|'phase'>; names:string[];}
+export interface HealthReport {foreground:boolean; stepP95:number|null; serverRtt:number|null; frameP95Ms?:number|null; fps?:number|null; links:LinkStats[];}
+export interface Commit extends Envelope {tick:number; eclipse?:{ticks:number;size:number}; state:Pick<BattleState,'score'|'wave'|'elapsed'|'phase'>; names:string[];}
 export interface GameError {code:'VERSION'|'FULL'|'NOT_FOUND'|'INVALID'|'BUSY'|'CLOSED'|'SESSION_REPLACED'|'RECOVERY_TIMEOUT'; message:string;}
 export type GamePacket = InputBatch | WorldSnapshot | {kind:'ping'|'pong'; id:number; at:number} | {kind:'route-request'|'route-ready';id:number};
 export function validInput(value:unknown):value is Input {
   if (!value || typeof value!=='object') return false;
   const i=value as Input;
-  return [i.x,i.z,i.aim?.x,i.aim?.z].every(n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<=100)
+  return [i.x,i.z].every(n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<=100)
+    &&[i.aim?.x,i.aim?.z].every(n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<=NET.aimLimit)
     &&typeof i.fire==='boolean'&&typeof i.power==='boolean'
+    &&(i.tactic===undefined||validChoice(i.tactic))
     &&(i.dash===undefined||typeof i.dash==='boolean')&&(i.firePressed===undefined||typeof i.firePressed==='boolean')
     &&(i.shotId===undefined||(typeof i.shotId==='string'&&i.shotId.length<=100));
 }

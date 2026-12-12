@@ -1,21 +1,28 @@
+import { voting } from './expedition';
+import { type Role } from './roles';
+import { offerAfter,talentWindow } from './tactics';
+import type { BattleMode } from './battle-mode';
 import { Client, type Room as ClientRoom } from '@colyseus/sdk';
-import { presentEnemies, presentFriendlyBullet } from './combat-view';
+import { presentEnemies, presentFriendlyBullet, presentHeavyShell } from './combat-view';
 import { OwnShots } from './own-shots';
-import { muzzles } from './weapons';
+import { isHeavyShell, muzzles } from './weapons';
 import { Simulation, emptyInput, type Input, type GameEvent } from './simulation';
 import type { BattleState, Member } from './coop';
-import { matches, validBatch, type GamePacket, type RoomInfo, type JoinRequest, type PresenceEvent, type InputFrame, type InputBatch, type HostAssignment, type BattleCheckpoint, type WorldSnapshot, type Commit, type GameError } from './protocol';
+import { matches, validBatch, type Envelope, type GamePacket, type RoomInfo, type JoinRequest, type PresenceEvent, type InputFrame, type InputBatch, type HostAssignment, type BattleCheckpoint, type WorldSnapshot, type Commit, type GameError } from './protocol';
 import { NET } from './net/config';
 import { pack, unpack } from './net/codec';
 import { RouteMesh } from './net/mesh';
 import { validSnapshot } from './net/validation';
 import { ClientPrediction } from './net/prediction';
 import type { HostCommand } from './net/host-worker';
+import { FrameMetrics } from './net/frame-metrics';
+import { raceSnapshotCover } from './race-map';
+import { forgetRoom, readLastRoom, rememberRoom } from './last-room';
 export interface HostPort {postMessage(command:HostCommand):void;terminate():void;onmessage:((event:{data:any})=>void)|null;}
 export interface NetworkOptions {endpoint?:string;hostFactory?:()=>Promise<HostPort>;webrtc?:boolean;}
 export function networkEndpoint(){
   const configured=import.meta.env?.VITE_SERVER_URL;if(configured)return configured.replace(/^ws/,'http').replace(/\/ws\/?$/,'');
-  const url=new URL('/',location.href);if(['5177','5178','5197'].includes(url.port))url.port='5179';return url.origin;
+  const url=new URL('/',location.href);if(['5177','5197'].includes(url.port))url.port='5179';return url.origin;
 }
 let warmRtt:number|null=null;let warmDirectory:unknown[]=[];
 export function primeNetwork(endpoint=networkEndpoint()){
@@ -29,9 +36,12 @@ async function hostPort():Promise<HostPort>{
   port={onmessage:null,postMessage:command=>runner.receive(command),terminate:()=>runner.stop()};return port;
 }
 export class NetworkGame {
+  readonly frameMetrics=new FrameMetrics();
   readonly view=new Simulation();room?:RoomInfo;id=0;state?:BattleState;status='Подключение…';error='';connected=false;
+  rejoinMatchId?:string;
   presence:PresenceEvent[]=[];events:GameEvent[]=[];watched?:number;
   onRound=()=>{};onLeave=(_reason?:string)=>{};onConnectionLoss=()=>{};onRestore=()=>{};onControlReset=()=>{};
+  onJoined=()=>{};
   onSnapshot=(_state:BattleState,_room:RoomInfo)=>{};onCommit=(_commit:Commit)=>{};
   onAcknowledgement?: (milliseconds:number)=>void;
   onGamePacket?: (peer:number,route:'relay'|'direct',direction:'sent'|'received',kind:'input'|'snapshot',bytes:number)=>void;
@@ -53,11 +63,12 @@ export class NetworkGame {
     try{this.token=storage?.getItem(key)??'';}catch{}
     primeNetwork(this.endpoint);this.timer=setInterval(()=>this.maintenance(),50);this.timer.unref?.();
   }
-  async enter(request:JoinRequest){if(this.joining||this.room||this.leaving)return;this.join=request;if(this.stopped){this.timer=setInterval(()=>this.maintenance(),50);this.timer.unref?.();}this.stopped=false;this.joining=false;this.error='';this.needsResume=false;await this.connect();}
+  get lastRoom(){return readLastRoom(this.storage,this.key);}
+  async enter(request:JoinRequest){if(this.joining||this.room||this.leaving)return;this.join=request;if(this.stopped){this.timer=setInterval(()=>this.maintenance(),50);this.timer.unref?.();}this.stopped=false;this.joining=false;this.error='';this.rejoinMatchId=undefined;this.needsResume=false;await this.connect();}
   private async connect(){
     if(!this.join||this.joining||this.stopped)return;const generation=++this.connectGeneration;this.joining=true;
+    const request:JoinRequest=this.room?{type:'join',mode:'resume',matchId:this.room.matchId,name:this.join.name,skin:this.join.skin}:this.join;
     try{
-      const request=this.room?{...this.join,mode:'code' as const,code:this.room.code}:this.join;
       const response=await fetch(`${this.endpoint}/api/join`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:NET.version,token:this.token,request,foreground:!this.background,rtt:this.serverRtt??warmRtt})});
       const result=await response.json();if(!response.ok)throw Object.assign(Error(result.message),{code:result.code});
       if(generation!==this.connectGeneration||this.stopped)return;
@@ -68,7 +79,19 @@ export class NetworkGame {
       channel.send('hello');
     }catch(error){
       if(generation!==this.connectGeneration||this.stopped)return;this.joining=false;const e=error as Error&{code?:string};
-      if(this.room&&['NOT_FOUND','CLOSED'].includes(e.code??'')){this.finish('Бой завершён или сервер перезапущен. Начни новый матч.');return;}
+      if((request.mode==='resume'||request.mode==='rejoin')&&request.matchId){
+        if(['NOT_FOUND','CLOSED'].includes(e.code??'')){
+          forgetRoom(this.storage,this.key,request.matchId);
+          if(this.room)this.finish('Бой завершён или сервер перезапущен. Начни новый матч.');
+          else this.error='Последняя комната уже недоступна.';
+          return;
+        }
+        if(e.code==='SEAT_EXPIRED'){
+          if(this.room)this.finish('Время на возврат истекло. Присоединиться снова можно из ангара.');
+          else{this.rejoinMatchId=request.matchId;this.error=e.message;}
+          return;
+        }
+      }
       if(this.room)this.scheduleReconnect();else this.error=e.message||'Не удалось подключиться к игре.';
     }
   }
@@ -83,7 +106,10 @@ export class NetworkGame {
     }
     channel.reconnection.enabled=false;channel.reconnection.maxEnqueuedMessages=0;
     const on=<T>(type:string,fn:(data:T)=>void)=>channel.onMessage(type,(data:T)=>{if(this.channel===channel&&!this.stopped)fn(data);});
-    on<{id:number;info:RoomInfo}>('joined',data=>{this.id=data.id;this.view.localId=this.id;this.receiveInfo(data.info);this.setupMesh();});
+    on<{id:number;info:RoomInfo}>('joined',data=>{
+      this.id=data.id;this.view.localId=this.id;this.receiveInfo(data.info);this.setupMesh();
+      rememberRoom(this.storage,this.key,data.info);this.onJoined();
+    });
     on<RoomInfo>('info',info=>this.receiveInfo(info));
     on<PresenceEvent>('presence',event=>{if(event.id>this.lastPresence){this.lastPresence=event.id;if(!this.background)this.presence.push(event);}});
     on<HostAssignment>('prepare',assignment=>void this.prepare(assignment));
@@ -99,9 +125,15 @@ export class NetworkGame {
     on<string[]>('webrtc:peers',sessions=>{this.webrtcSessions=new Set(sessions);this.updateMeshPeers();});
     on<string>('webrtc:peer-joined',session=>{this.webrtcSessions.add(session);this.updateMeshPeers();});
     on<string>('webrtc:peer-left',session=>{this.webrtcSessions.delete(session);this.updateMeshPeers();});
-    channel.onStateChange((state:any)=>{if(this.channel===channel&&state.matchId){const info=state.toJSON();this.receiveInfo({...info,countdown:info.countdown<0?null:info.countdown,players:Object.values(info.players)} as RoomInfo);}});
+    channel.onStateChange((state:any)=>{if(this.channel===channel&&state.matchId){const info=state.toJSON();this.receiveInfo({...info,countdown:info.countdown<0?null:info.countdown,nextMode:info.nextMode||null,players:Object.values(info.players)} as RoomInfo);}});
     on<{nonce:number;at:number}>('pong',m=>{const rtt=this.now()-m.at;if(rtt>=0&&rtt<10000){this.serverRtt=rtt;this.pongAt=this.now();}});
-    on<GameError>('game-error',e=>{if(e.code==='SESSION_REPLACED'||e.code==='RECOVERY_TIMEOUT'||e.code==='CLOSED')this.finish(e.message);else this.error=e.message;});
+    on<GameError>('game-error',e=>{
+      if(e.code==='RECOVERY_TIMEOUT'||e.code==='CLOSED'){
+        if(this.room)forgetRoom(this.storage,this.key,this.room.matchId);
+        this.finish(e.message);
+      }else if(e.code==='SESSION_REPLACED')this.finish(e.message);
+      else this.error=e.message;
+    });
     channel.onError((_code,message)=>{if(this.channel===channel)this.status=message??'Проблема соединения';});
     const dropped=()=>{if(this.channel!==channel||this.stopped)return;this.channel=undefined;this.connected=false;this.bootstrap=true;this.recovering=true;this.needsResume=true;this.mesh?.close();this.mesh=undefined;this.webrtcSessions.clear();this.recoveryAt ||= this.now();this.resetPrediction();this.onConnectionLoss();this.scheduleReconnect();};
     channel.onLeave(dropped);channel.onDrop(dropped);
@@ -186,17 +218,20 @@ export class NetworkGame {
     if(!this.room||this.background||snapshot.tick<=this.lastTick||!validSnapshot(snapshot,this.room))return;
     const previous=this.state,old=this.predicted?.tank,battle=`${this.room.matchId}:${this.room.round}`,newRound=battle!==this.appliedBattle,restoring=this.bootstrap;
     const own=snapshot.state.players.find(p=>p.id===this.id);if(!own)return;
-    if(previous&&(previous.players.find(p=>p.id===this.id)?.tank.controlEpoch??0)!==(own.tank.controlEpoch??0)){this.resetPrediction();this.onControlReset();}
+    const reset=previous&&(previous.players.find(p=>p.id===this.id)?.tank.controlEpoch??0)!==(own.tank.controlEpoch??0);
+    if(reset){this.resetPrediction();this.onControlReset();}
     if(this.recoveryAt&&this.room.stage==='running'){this.pauseMs.push(this.now()-this.recoveryAt);this.pauseMs=this.pauseMs.slice(-100);this.recoveryAt=0;}
-    this.lastTick=snapshot.tick;this.state=snapshot.state;this.snapshotAt=this.now();this.recovering=this.room.stage!=='running';
+    const wireState=snapshot.state;
+    const state=wireState.race?{...wireState,obstacles:raceSnapshotCover(wireState.race,wireState.elapsed)}:wireState;
+    this.lastTick=snapshot.tick;this.state=state;this.snapshotAt=this.now();this.recovering=this.room.stage!=='running';
     if(snapshot.ack[this.id]!==undefined&&snapshot.ack[this.id]>this.ack){this.ack=snapshot.ack[this.id];for(const [seq,at] of this.commandTimes)if(seq<=this.ack){const ms=this.now()-at;this.acknowledgementMs.push(ms);this.onAcknowledgement?.(ms);this.commandTimes.delete(seq);}this.acknowledgementMs=this.acknowledgementMs.slice(-500);this.ackAt=this.now();this.sequence=Math.max(this.sequence,this.ack);}
     this.prediction.reconcile(snapshot.state,this.id,this.ack,this.now());this.predicted=this.prediction.member;
-    if(old&&this.predicted&&old.hp>0&&this.predicted.tank.hp>0&&!restoring){const dx=old.x-this.predicted.tank.x,dz=old.z-this.predicted.tank.z;if(Math.hypot(dx,dz)<2){this.offset.x+=dx;this.offset.z+=dz;const n=Math.hypot(this.offset.x,this.offset.z);if(n>.75){this.offset.x*=.75/n;this.offset.z*=.75/n;}}else this.offset={x:0,z:0};}
-    this.frames.push({at:this.now(),state:snapshot.state});if(this.frames.length>8)this.frames.shift();
+    if(!reset&&old&&this.predicted&&old.hp>0&&this.predicted.tank.hp>0&&!restoring){const dx=old.x-this.predicted.tank.x,dz=old.z-this.predicted.tank.z;if(Math.hypot(dx,dz)<2){this.offset.x+=dx;this.offset.z+=dz;const n=Math.hypot(this.offset.x,this.offset.z);if(n>.75){this.offset.x*=.75/n;this.offset.z*=.75/n;}}else this.offset={x:0,z:0};}
+    this.frames.push({at:this.now(),state});if(this.frames.length>8)this.frames.shift();
     if(restoring&&this.awayPhase){if(this.awayPhase!=='over'&&snapshot.state.phase==='over')this.awayMessage='Бой закончился, пока тебя не было';this.awayPhase=undefined;}
     if(restoring||newRound){this.events=[];this.lastEvent=snapshot.eventCursor;this.bootstrap=false;this.appliedBattle=battle;}
     else for(const e of snapshot.events)if((e.eventId??0)>this.lastEvent){this.lastEvent=e.eventId!;if(!this.prediction.suppress(e)){const actor=snapshot.state.players.find(p=>p.id===e.actorId);this.events.push({...e,target:e.target===this.id?0:e.target,callout:e.type==='lastStand'&&e.actorId!==this.id?undefined:e.callout,text:e.type==='lastStand'?(e.actorId===this.id?'ВСЯ НАДЕЖДА НА ТЕБЯ!':`Вся надежда на ${actor?.name??'напарника'}!`):e.type==='achievement'&&actor?`${actor.name} — ${e.text}`:e.text});}}
-    this.ownShots.confirm(snapshot.events,this.id);this.onSnapshot(snapshot.state,this.room);
+    this.ownShots.confirm(snapshot.events,this.id);this.onSnapshot(state,this.room);
     if(newRound)this.onRound();else if(restoring)this.onRestore();
   }
   private send(type:string,payload?:unknown){
@@ -208,18 +243,39 @@ export class NetworkGame {
   private flush(force=false){
     if(!this.room||!this.outgoing.length||(!force&&this.now()-this.sentAt+.1<1000/NET.inputRate))return;
     const frames=this.outgoing.splice(0),batch:InputBatch={...this.envelope,kind:'input',frames};
-    const actions=frames.filter(f=>f.input.power||f.input.dash||f.input.firePressed);
+    const actions=frames.filter(f=>f.input.power||f.input.dash||f.input.firePressed||f.input.tactic);
     if(this.room.host===this.id)this.host?.postMessage({type:'input',batch,sender:this.id});
     else if(this.mesh){this.mesh.send(this.room.host,batch);if(actions.length)this.mesh.send(this.room.host,{...batch,frames:actions},true);}
     else this.send('relay',{targets:[this.room.host],bytes:pack(batch)});
     this.sentAt=this.now();this.pendingAt ||= this.now();
   }
   private get envelope(){const r=this.room!;return{matchId:r.matchId,round:r.round,hostEpoch:r.hostEpoch};}
+  private choice?:{context:Envelope;order:NonNullable<Input['tactic']>;epoch:number};
+  chooseTactic(slot:0|1|2){
+    const s=this.state,own=s?.players.find(m=>m.id===this.id);
+    if(!this.room||!s||!own||s.phase!=='playing'||s.breakTime<=0||this.view.pvp)return;
+    const talent=own.offer&&talentWindow(s.wave,s.breakTime);
+    const route=s.expedition?.fork&&voting(s.wave,s.breakTime);
+    const order=route?(slot===2?null:{wave:s.wave,slot,route:true as const}):talent?{wave:s.wave,slot,talent:true as const}:slot!==2&&offerAfter(s.wave)?{wave:s.wave,slot}:null;
+    if(order)this.choice={context:this.envelope,order,epoch:own.tank.controlEpoch??0};
+  }
   step(input:Input){
     this.checkConnection();if(!this.room||!this.connected||this.background||this.recovering||this.room.stage!=='running')return;
+    if(this.choice){
+      const {context,order,epoch}=this.choice;
+      this.choice=undefined;
+      const s=this.state;
+      if(matches(context,this.envelope)&&s?.wave===order.wave&&s.breakTime>0
+        &&epoch===(s.players.find(m=>m.id===this.id)?.tank.controlEpoch??0))input={...input,tactic:order};
+    }
     if(this.needsResume)input={...emptyInput(),aim:input.aim};
-    const finite=(n:number)=>Number.isFinite(n)&&Math.abs(n)<=100;
-    const safe:Input={...input,x:finite(input.x)?input.x:0,z:finite(input.z)?input.z:0,aim:finite(input.aim.x)&&finite(input.aim.z)?{...input.aim}:{x:this.view.player.x,z:this.view.player.z-1}};
+    const finite=(n:number,limit=100)=>Number.isFinite(n)&&Math.abs(n)<=limit;
+    let aim=input.aim;
+    if(this.view.pvp&&Number.isFinite(aim.x)&&Number.isFinite(aim.z)){
+      const p=this.view.player, dx=aim.x-p.x, dz=aim.z-p.z, factor=20/Math.max(20,Math.hypot(dx,dz));
+      aim={x:p.x+dx*factor,z:p.z+dz*factor};
+    }
+    const safe:Input={...input,x:finite(input.x)?input.x:0,z:finite(input.z)?input.z:0,aim:finite(aim.x,NET.aimLimit)&&finite(aim.z,NET.aimLimit)?{...aim}:{x:this.view.player.x,z:this.view.player.z-1}};
     const seq=++this.sequence;this.commandTimes.set(seq,this.now());while(this.commandTimes.size>180)this.commandTimes.delete(this.commandTimes.keys().next().value!);safe.shotId=`${this.room.round}:${this.room.hostEpoch}:${this.id}:${seq}`;
     const frame:InputFrame={...this.envelope,playerId:this.id,seq,controlEpoch:this.state?.players.find(p=>p.id===this.id)?.tank.controlEpoch??0,input:safe};
     this.outgoing.push(frame);if(this.outgoing.length>NET.queueFrames)this.outgoing.splice(0,this.outgoing.length-NET.queueFrames);
@@ -227,24 +283,27 @@ export class NetworkGame {
     this.prediction.step(frame,this.now());this.predicted=this.prediction.member;this.events.push(...this.prediction.events.splice(0));this.flush();
   }
   releaseInput(){this.outgoing=[];if(this.room&&this.connected&&!this.background&&!this.recovering){this.step({...emptyInput(),aim:{x:this.view.player.x,z:this.view.player.z-1}});this.flush(true);}}
-  sleep(){if(this.background)return;this.awayPhase=this.state?.phase;this.releaseInput();this.background=true;this.needsResume=!!this.room;this.resetPrediction();this.report();if(this.room?.host===this.id)this.host?.postMessage({type:'stop',checkpoint:true});}
+  sleep(){if(this.background)return;this.frameMetrics.clear();this.awayPhase=this.state?.phase;this.releaseInput();this.background=true;this.needsResume=!!this.room;this.resetPrediction();this.report();if(this.room?.host===this.id)this.host?.postMessage({type:'stop',checkpoint:true});}
   wake(){if(!this.background)return;this.background=false;this.bootstrap=true;this.recovering=!!this.room;this.pongAt=this.now();this.report();if(this.connected)this.send('hello');else this.scheduleReconnect();}
   continue(){this.needsResume=false;this.awayMessage='';this.releaseInput();}
   start(){this.send('start');}
+  selectRole(role:Role){if(this.room)this.send('squad-role',{...this.envelope,role});}
+  selectMode(battleMode:BattleMode){if(this.room)this.send('battle-mode',{...this.envelope,battleMode});}
   nextWatch(){const alive=this.state?.players.filter(p=>p.tank.hp>0)??[];this.watched=alive[(alive.findIndex(p=>p.id===this.watched)+1)%Math.max(1,alive.length)]?.id;}
-  private resetPrediction(){this.commandTimes.clear();this.prediction.reset();this.predicted=undefined;this.previousPosition=undefined;this.offset={x:0,z:0};this.frames=[];this.outgoing=[];this.ownShots.reset();this.events=[];}
-  private report(){this.reportAt=this.now();this.send('health',{foreground:!this.background,stepP95:this.stepP95,serverRtt:this.serverRtt,links:this.mesh?.stats()??[]});}
+  private resetPrediction(){this.choice=undefined;this.commandTimes.clear();this.prediction.reset();this.predicted=undefined;this.previousPosition=undefined;this.offset={x:0,z:0};this.frames=[];this.outgoing=[];this.ownShots.reset();this.events=[];}
+  private report(){this.reportAt=this.now();this.send('health',{foreground:!this.background,stepP95:this.stepP95,serverRtt:this.serverRtt,...this.frameMetrics.read(this.now()),links:this.mesh?.stats()??[]});}
+  recordFrame(ms:number){if(!this.background)this.frameMetrics.record(ms,this.now());}
   private maintenance(){if(this.stopped)return;this.mesh?.tick();if(this.now()-this.heartbeatAt>=NET.heartbeatMs)this.renew();if(this.now()-this.reportAt>=NET.probeMs){this.report();this.send('ping',{at:this.now()});}this.checkConnection();}
   private checkConnection(){
     if(this.stopped||!this.room||this.background)return;
     if(this.room.host!==this.id&&this.authorityUntil>0&&this.now()>=this.authorityUntil){this.recovering=true;this.recoveryAt ||= this.now();}
     if(this.connected&&((this.blockedAt&&this.now()-this.blockedAt>2000)||(this.pongAt&&this.now()-this.pongAt>3000))){this.channel?.connection.close(1000,'Connection stalled');return;}
-    if(this.recoveryAt&&this.now()-this.recoveryAt>=NET.reconnectMs)this.finish('Не удалось восстановить бой. Начни новый матч.');
+    if(this.recoveryAt&&this.now()-this.recoveryAt>=NET.reconnectMs)this.finish('Не удалось восстановить бой. Попробуй вернуться в комнату из ангара.');
   }
   get connectionNotice(){if(this.recovering)return 'Восстанавливаем бой…';if(!this.connected)return this.status;return this.snapshotAt&&this.now()-this.snapshotAt>750?'Команды задерживаются…':'';}
   private scheduleReconnect(){if(this.retry||this.stopped)return;this.status='Восстанавливаем связь…';this.retry=setTimeout(()=>{this.retry=undefined;void this.connect();},500);}
   stop(){this.stopped=true;this.joining=false;this.connectGeneration++;this.hostSerial++;this.portGeneration++;this.hostPending=undefined;clearInterval(this.timer);clearTimeout(this.retry);this.retry=undefined;this.mesh?.close();this.host?.terminate();this.host=undefined;const c=this.channel;this.channel=undefined;this.connected=false;if(c)void c.leave().catch(()=>{});}
-  leave(){if(this.leaving)return;this.leaving=true;this.send('leave');this.stop();this.onLeave();}
+  leave(){if(this.leaving)return;this.leaving=true;if(this.room)forgetRoom(this.storage,this.key,this.room.matchId);this.send('leave');this.stop();this.onLeave();}
   private finish(reason:string){this.error=reason;this.stop();this.onLeave(reason);}
   private transition(event:{at:number;reason:string}){this.transitions.push(event);if(this.transitions.length>200)this.transitions.shift();}
   diagnostics(){return{room:this.room,id:this.id,connected:this.connected,recovering:this.recovering,sequence:this.sequence,ack:this.ack,tick:this.lastTick,serverRtt:this.serverRtt,stepP95:this.stepP95,links:this.mesh?.stats()??[],sentBytes:this.sentBytes,receivedBytes:this.receivedBytes,cachedPublicRooms:warmDirectory.length,checkpointTick:this.lastCommit<0?null:this.lastCommit,checkpointAgeMs:this.commitReceivedAt?this.now()-this.commitReceivedAt:null,acknowledgementP95Ms:[...this.acknowledgementMs].sort((a,b)=>a-b)[Math.floor(this.acknowledgementMs.length*.95)]??null,pauseMs:this.pauseMs,transitions:this.transitions.slice(-30)};}
@@ -254,22 +313,25 @@ export class NetworkGame {
     for(let i=1;i<this.frames.length;i++)if(this.frames[i].at>=target){a=this.frames[i-1];b=this.frames[i];break;}
     const alpha=b.at<=a.at?1:Math.max(0,Math.min(1,(target-a.at)/(b.at-a.at)));
     const blend=<T extends {id:number;x:number;z:number;angle?:number;bodyAngle?:number}>(current:T[],before:T[])=>current.map(t=>{const old=before.find(p=>p.id===t.id);if(!old||Math.hypot(t.x-old.x,t.z-old.z)>4)return{...t};return{...t,x:old.x+(t.x-old.x)*alpha,z:old.z+(t.z-old.z)*alpha,angle:t.angle===undefined?undefined:(old.angle??t.angle)+Math.atan2(Math.sin(t.angle-(old.angle??t.angle)),Math.cos(t.angle-(old.angle??t.angle)))*alpha,bodyAngle:t.bodyAngle===undefined?undefined:(old.bodyAngle??t.bodyAngle)+Math.atan2(Math.sin(t.bodyAngle-(old.bodyAngle??t.bodyAngle)),Math.cos(t.bodyAngle-(old.bodyAngle??t.bodyAngle)))*alpha};});
-    const v=this.view;v.obstacles=state.obstacles;v.phase=state.phase;v.wave=state.wave;v.score=state.score;v.elapsed=state.elapsed;v.breakTime=state.breakTime;v.remainingToSpawn=state.remaining;
+    const v=this.view;v.expedition=state.expedition;v.peak=state.peak;v.intercept=state.intercept;v.sector=state.sector;v.race=state.race;v.holiday=state.holiday;v.obstacles=state.obstacles;v.phase=state.phase;v.wave=state.wave;v.score=state.score;v.elapsed=state.elapsed;v.breakTime=state.breakTime;v.remainingToSpawn=state.remaining;
     const elapsed=state.phase==='playing'?Math.min(.05,Math.max(0,(this.now()-this.snapshotAt)/1000)):0;
     const previous=this.frames.at(-2)?.state;
     v.enemies=presentEnemies(state.enemies,previous?.enemies??[],previous?state.elapsed-previous.elapsed:0,elapsed,(x,z,r)=>v.walkable(x,z,r),(a,b,r)=>v.lineOfSight(a,b,r));
-    v.bullets=blend(b.state.bullets,a.state.bullets).filter(b=>b.owner==='enemy');v.portals=state.portals;v.hazards=state.hazards;v.pickups=state.pickups;v.lootBatch=state.lootBatch??null;v.capture=state.capture;v.deliveries=state.deliveries??[];v.repairZone=state.repairZone??null;v.emergencyReadyAt=state.emergencyReadyAt??0;
+    const enemyShots=blend(b.state.bullets,a.state.bullets).filter(b=>b.owner==='enemy'&&!isHeavyShell(b));
+    v.portals=state.portals;v.hazards=state.hazards;v.pickups=state.pickups;v.lootBatch=state.lootBatch??null;v.capture=state.capture;v.deliveries=state.deliveries??[];v.repairZone=state.repairZone??null;v.emergencyReadyAt=state.emergencyReadyAt??0;
     const tanks=blend(b.state.players.map(p=>p.tank),a.state.players.map(p=>p.tank));
-    v.allies=state.players.map(m=>({...m.tank,...tanks.find(t=>t.id===m.id),netPower:m.powerTime,netShield:m.shield+m.dashTime}));
+    v.allies=state.players.map(m=>({...m.tank,...tanks.find(t=>t.id===m.id),netInactive:!m.connected||m.away,netRepairing:(m.repairingUntil??0)>state.elapsed,netPower:m.powerTime,netShield:m.shield+m.dashTime}));
+    v.rescueSites=state.players.filter(m=>m.rescueProgress!==undefined&&m.tank.hp<=0&&m.connected&&!m.away).map(m=>m.tank);
     const own=state.players.find(p=>p.id===this.id);if(own){
       const predicted=this.predicted??own;this.offset.x*=Math.exp(-dt/.1);this.offset.z*=Math.exp(-dt/.1);
       const previous=this.previousPosition??predicted.tank;const blendOwn=own.tank.hp>0&&Math.hypot(previous.x-predicted.tank.x,previous.z-predicted.tank.z)<2?Math.max(0,Math.min(1,fraction)):1;
-      v.player={...own.tank,...predicted.tank,x:previous.x+(predicted.tank.x-previous.x)*blendOwn+this.offset.x,z:previous.z+(predicted.tank.z-previous.z)*blendOwn+this.offset.z,netPower:own.powerTime,netShield:own.shield+predicted.dashTime};
+      v.player={...own.tank,...predicted.tank,x:previous.x+(predicted.tank.x-previous.x)*blendOwn+this.offset.x,z:previous.z+(predicted.tank.z-previous.z)*blendOwn+this.offset.z,netInactive:!own.connected||own.away,netRepairing:(own.repairingUntil??0)>state.elapsed,netPower:own.powerTime,netShield:own.shield+predicted.dashTime};
       v.allies=v.allies.map(t=>t.id===this.id?v.player:t);for(const k of ['charge','powerTime','dashTime','dashCooldown','rapidTime','streak','moved','fired'] as const)v[k]=own[k];
       v.kills=own.kills;
     }
     const friendly=state.bullets.filter(b=>b.owner!=='enemy').map(b=>presentFriendlyBullet(b,elapsed,v.enemies,v.obstacles));
-    v.bullets=[...v.bullets,...friendly.filter(b=>b.source!==this.id),...this.ownShots.present(friendly.filter(b=>b.source===this.id),v.player,this.now()),...this.prediction.bullets(this.now())];
+    const heavy=state.bullets.filter(isHeavyShell).map(shell=>presentHeavyShell(shell,elapsed,v.allies!,v.obstacles));
+    v.bullets=[...enemyShots,...heavy,...friendly.filter(b=>b.source!==this.id),...this.ownShots.present(friendly.filter(b=>b.source===this.id),v.player,this.now()),...this.prediction.bullets(this.now())];
     for(const e of this.events)if(e.type==='shot'&&e.source===this.id&&e.muzzles){
       const tips=muzzles(v.player,e.powered??e.muzzles.length===2);
       e.muzzles=e.muzzles.map(m=>({...m,...tips[m.barrel]}));

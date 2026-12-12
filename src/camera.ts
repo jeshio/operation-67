@@ -25,25 +25,28 @@ export class ArenaCamera {
   constructor(readonly camera: THREE.OrthographicCamera) {}
   configure(layout: ArenaLayout) { this.layout=layout;this.dirty=true; }
   reset() {this.focus=undefined;this.dirty=true;}
-  update(player: Point, phase: Phase, dt: number, reducedMotion=false, previousPhase?: Phase) {
+  update(player: Point, phase: Phase, dt: number, reducedMotion=false, previousPhase?: Phase, followBounds?: {halfWidth:number; halfDepth:number},district=false) {
     const l=this.layout;
     if (!l) return;
     if (!this.dirty && (phase==='paused'||phase==='over')) return;
-    if (!l.portrait) {
+    if (!l.portrait && !followBounds) {
       const halfH=Math.max(20.5,29/(l.width/l.height));
       this.camera.left=-halfH*l.width/l.height;this.camera.right=-this.camera.left;this.camera.top=halfH;this.camera.bottom=-halfH;
       this.camera.position.set(29,43,34);this.camera.lookAt(0,0,0);this.finish();this.focus=undefined;return;
     }
     const effective=phase==='paused'?previousPhase:phase;
-    const target=effective==='menu'||effective==='intro'?{x:0,z:12}:{x:clamp(player.x,-13,13),z:clamp(player.z,-9,9)};
+    const wide=district&&!l.portrait;
+    const maxX=followBounds?followBounds.halfWidth-(wide?13:5):13;
+    const maxZ=followBounds?followBounds.halfDepth-(wide?10:5):9;
+    const target=effective==='menu'||effective==='intro'?{x:0,z:12}:{x:clamp(player.x,-maxX,maxX),z:clamp(player.z,-maxZ,maxZ)};
     if (!this.focus || reducedMotion) this.focus={...target};
     else {const a=1-Math.exp(-dt/.15);this.focus.x+=(target.x-this.focus.x)*a;this.focus.z+=(target.z-this.focus.z)*a;}
     this.camera.position.set(29+this.focus.x,43.75,34+this.focus.z);this.camera.lookAt(this.focus.x,.75,this.focus.z);
-    const halfW=12, halfH=halfW*l.height/l.width, shift=(l.anchor.y/l.height-.5)*2*halfH;
+    const halfW=l.portrait?12:wide?Math.max(29,20.5*l.width/l.height):19*l.width/l.height, halfH=halfW*l.height/l.width, shift=l.portrait?(l.anchor.y/l.height-.5)*2*halfH:0;
     this.camera.left=-halfW;this.camera.right=halfW;this.camera.top=halfH+shift;this.camera.bottom=-halfH+shift;this.finish();
     // Pan the projection only as far as necessary to keep the hull clear of HUD and fingers.
     if (effective!=='menu' && effective!=='intro' && phase!=='over') {
-      const p=projectPoint(this.camera,l,player), r=l.free, units=24/l.width;
+      const p=projectPoint(this.camera,l,player), r=l.free, units=2*halfW/l.width;
       const dx=(p.x-clamp(p.x,r.left+24,r.right-24))*units, dy=(clamp(p.y,r.top+24,r.bottom-24)-p.y)*units;
       this.camera.left+=dx;this.camera.right+=dx;this.camera.top+=dy;this.camera.bottom+=dy;this.finish();
     }

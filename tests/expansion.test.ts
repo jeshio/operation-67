@@ -14,7 +14,7 @@ test('45 wave schedule: capture rotation, bosses together, independent mini rota
     const p = planWave(wave), copies=wave>30?2:1; assert.equal(p.bosses.filter(k => ENEMY_META[k].tier === 'boss').length, +(wave % 5 === 0)*copies); assert.equal(p.bosses.filter(k => ENEMY_META[k].tier === 'mini').length, +(wave % 3 === 0)*copies);
     assert.equal(p.captureIndex !== null, [2, 7, 13].includes((wave - 1) % 15 + 1)); assert.ok(p.count <= 24);
   }
-  assert.deepEqual(planWave(15).bosses, ['factory', 'squall']); assert.deepEqual(planWave(30).bosses, ['factory', 'saw']); assert.deepEqual(planWave(45).bosses, ['factory', 'factory', 'barrier', 'barrier']);
+  assert.deepEqual(planWave(15).bosses, ['factory', 'squall']); assert.deepEqual(planWave(30).bosses, ['factory', 'saw']); assert.deepEqual(planWave(45).bosses, ['factory', 'drill', 'barrier', 'saw']);
   assert.equal(planWave(11).roster.length, 6); assert.deepEqual(bossScale(16), {hp:1.35, damage:1.15, interval:0.9299999999999999});
   const s = arena(20), boss = s.createEnemy('drill', {x:0,z:-8}); assert.equal(boss.hp, 2400 * 1.35); assert.equal(s.createEnemy('light', {x:5,z:5}).hp, C.enemy.light.hp * s.scale());
 });

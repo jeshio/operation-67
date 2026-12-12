@@ -1,3 +1,4 @@
+import { mortarMuzzle } from './artillery';
 import { MODULES, type ModuleId } from './modules';
 import { checkTouchControls, checkOnlineTouch } from './touch-qa';
 import type { NetworkGame } from './network';
@@ -45,7 +46,7 @@ export function mountQA(sim: Simulation, render: GameRenderer, start: (intro: bo
     const sniper=sim.createEnemy('sniper',{x:-17,z:12});sniper.angle=Math.atan2(-sniper.x,-sniper.z);sniper.state='windup';sniper.stateTime=.9;
     const mortar=sim.createEnemy('mortar',{x:17,z:-12});mortar.state='windup';mortar.stateTime=1.2;
     const factory=sim.createEnemy('factory',{x:-17,z:9});factory.state='windup';factory.stateTime=.9;
-    sim.enemies=[sniper,mortar,factory];sim.addHazard(sniper,sniper,.32,.9,20,'line',sniper.angle,30,true);sim.addHazard(mortar,sim.player,1.8,1.2,16);
+    sim.enemies=[sniper,mortar,factory];sim.addHazard(sniper,sniper,.32,.9,20,'line',sniper.angle,30,true);sim.launchArtillery(mortar.id,mortarMuzzle(mortar),sim.player,{style:'shell',radius:1.8,duration:1.2,damage:16});
     sim.portals.push({id:999001,x:17,z:12,kind:'light',remaining:1.5});
   });
   button('Камера по краям', async () => {

@@ -27,4 +27,4 @@ fi
 
 print 'Операция 67 запущена. Оставьте это окно открытым, пока играете.'
 print 'Чтобы остановить игру, нажмите Control+C.'
-exec node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5177 --strictPort --open
+exec node --import tsx scripts/dev.mjs --open

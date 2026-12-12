@@ -1,0 +1,169 @@
+import type { BattleState, Member } from './coop';
+import { CONFIG } from './config';
+import { echoWaiting, isHidden } from './eclipse';
+import type { GameRenderer } from './render';
+import { roleIcon } from './role-picker';
+import { powerBonus, ROLES } from './roles';
+import { markedUntil, protector, SUPPORT, supporting } from './squad-support';
+import type { Enemy } from './simulation';
+import { clamp, inside, type ViewRect } from './view';
+
+const targetIcon='<svg aria-hidden="true" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4"><path d="M3 13V3H13 M27 3H37V13 M37 27V37H27 M13 37H3V27"/></svg>';
+
+export function signalGuide(){
+  return `<details id="signal-guide" hidden><summary>Как читать значки отряда</summary>
+    <p>Кольцо вокруг роли показывает заряд. Цифра 67 означает готовность. После активации видны оставшиеся секунды.</p>
+    <div style="--role:${ROLES.assault.color}">${roleIcon('assault')}<span><b>Ярость</b> · Штурмовик ведёт двойной огонь. Пометь ему цель или накрой куполом.</span></div>
+    <div style="--role:${ROLES.guardian.color}">${roleIcon('guardian')}<span><b>Щит</b> · рядом с Защитником урон по тебе −15%. В куполе урон не проходит, темп огня +15%.</span></div>
+    <div style="--role:${ROLES.engineer.color}">${roleIcon('engineer')}<span><b>Ремонт</b> · держись в зелёном круге. Крест появится, когда танк чинят. Запас до 20 брони действует 8 с.</span></div>
+    <div style="--role:${ROLES.scout.color}">${targetIcon}<span><b>Метка</b> · бей по цели в скобках. Напарники Разведчика наносят на 20% больше урона в течение 3 с.</span></div>
+  </details>`;
+}
+
+export function roleDial(m:Member){
+  const dial=document.createElement('i'),role=m.tank.role??'assault';
+  dial.className='role-dial';
+  dial.style.setProperty('--role',ROLES[role].color);
+  dial.setAttribute('role','img');
+  dial.innerHTML=roleIcon(role)+'<small></small>';
+  return dial;
+}
+
+// Keep the four rows mounted as health changes and timers count down.
+export function updateDial(line:HTMLElement,m:Member){
+  const dial=line.firstElementChild as HTMLElement;
+  const live=supporting(m),active=live&&m.powerTime>0,ready=live&&!active&&m.charge>=CONFIG.power.max;
+  const fraction=active?m.powerTime/(CONFIG.power.duration+powerBonus(m.tank)):m.charge/CONFIG.power.max;
+  const percent=live?Math.floor(clamp(fraction,0,1)*100):0;
+  const extra=Math.ceil(m.reserve?.hp??0);
+  const state=active?'active':ready?'ready':live?'charging':'inactive';
+  const key=[state,percent,Math.ceil(m.powerTime),Math.ceil(m.tank.hp),extra,m.connected,m.away].join('/');
+  if(dial.dataset.value===key)return;
+  dial.dataset.value=key;
+  dial.dataset.state=state;
+  dial.style.setProperty('--filled',percent+'%');
+  const role=ROLES[m.tank.role??'assault'];
+  const caption=active?Math.ceil(m.powerTime)+' с':ready?'67':!live?'':percent+'%';
+  dial.querySelector('small')!.textContent=active||ready?caption:'';
+  dial.setAttribute('aria-label',role.name+' · '+role.power+(active?' · осталось '+caption:ready?' · готово':live?' · '+caption:''));
+  const hp=line.lastElementChild as HTMLElement;
+  hp.textContent=!m.connected?'Нет связи':m.tank.hp<=0?'Подбит':m.away?'Отошёл':Math.ceil(m.tank.hp)+' ♥';
+  if(live&&extra){
+    const value=document.createElement('em');value.textContent='+'+extra;hp.append(value);
+  }
+}
+
+function conditions(s:BattleState,m:Member){
+  const guard=protector(s.players,m);
+  const dome=!!guard&&guard.powerTime>0;
+  return {guard:!!guard,dome,repair:(m.repairingUntil??0)>s.elapsed,extra:Math.ceil(m.reserve?.hp??0),
+    fury:m.tank.role==='assault'&&m.powerTime>0};
+}
+
+export function paintName(label:HTMLElement,text:string,m:Member,s:BattleState){
+  const fx=s.expedition&&m.tank.hp>0?conditions(s,m):undefined;
+  const key=[text,fx?.guard,fx?.dome,fx?.repair,fx?.fury,fx?.extra].join('/');
+  if(label.dataset.status===key)return;
+  label.dataset.status=key;
+  const title=document.createElement('b');
+  title.textContent=text;label.replaceChildren(title);
+  if(!fx)return;
+  const add=(effect:string,icon:string,description:string)=>{
+    const chip=document.createElement('i');chip.className='status-'+effect;
+    chip.innerHTML=icon;chip.setAttribute('role','img');chip.setAttribute('aria-label',description);
+    label.append(chip);
+  };
+  if(fx.fury)add('fury',roleIcon('assault'),'Ярость');
+  if(fx.guard)add(fx.dome?'dome':'guard',roleIcon('guardian'),fx.dome?'Бастион · защита и ускорение огня':'Защита союзника');
+  if(fx.repair)add('repair',roleIcon('engineer'),'Идёт ремонт');
+  if(fx.extra)add('extra','+'+fx.extra,'Временная броня +'+fx.extra);
+}
+
+const tips={
+  mark:'Бей по метке · +20% урона',
+  scout:'Цель отмечена · союзникам +20% урона',
+  dome:'Под куполом · защита и +15% к темпу огня',
+  extra:'Временная броня принимает урон первой',
+  repair:'Инженер восстанавливает броню',
+  guard:'Рядом защитник · урон по тебе −15%',
+};
+type Tip=keyof typeof tips;
+const colors={mark:'scout',scout:'scout',dome:'guardian',guard:'guardian',repair:'engineer',extra:'engineer'} as const;
+
+export class SquadSignals {
+  private marks:HTMLElement[]=[];
+  private learned=new Set<Tip>();
+  private cue?:{type:Tip;since:number};
+  private next=0;
+  private round=-1;
+
+  constructor(private layer:HTMLElement){}
+
+  private bracket(i:number,e:Enemy,renderer:GameRenderer,remaining:number){
+    let el=this.marks[i];
+    if(!el){
+      el=document.createElement('i');
+      el.className='target-mark';el.setAttribute('aria-hidden','true');
+      el.innerHTML=targetIcon;
+      this.layer.prepend(el);this.marks.push(el);
+    }
+    const p=renderer.screen(e);
+    const edge=renderer.screen({x:e.x+CONFIG.enemy[e.kind].radius,z:e.z});
+    const size=clamp(3*Math.hypot(edge.x-p.x,edge.y-p.y),39,88);
+    el.hidden=false;
+    el.style.width=size+'px';
+    el.style.transform='translate('+Math.round(p.x-size/2)+'px,'+Math.round(p.y-size*.68)+'px)';
+    el.style.setProperty('--life',String(clamp(remaining/SUPPORT.markSeconds,0,1)));
+    el.classList.toggle('danger',e.state==='windup');
+  }
+
+  update(s:BattleState|undefined,enemies:Enemy[],id:number,round:number,renderer:GameRenderer,visible:boolean,feed:HTMLElement,free:boolean,field:ViewRect){
+    if(round!==this.round){this.round=round;this.learned.clear();this.cue=undefined;this.next=0;}
+    const me=s?.players.find(m=>m.id===id);
+    const enabled=visible&&s?.expedition&&s.phase==='playing'&&s.breakTime<=0&&s.players.length>1&&me;
+    let n=0,own=false,ally=false;
+    if(enabled&&s){
+      for(const e of enemies){
+        if(e.hp<=0||isHidden(e)||echoWaiting(e))continue;
+        let until=0,fromAlly=false,fromMe=false;
+        for(const m of s.players){
+          const end=markedUntil(m,e.id);
+          if(end<=s.elapsed)continue;
+          if(m===me)fromMe=true;else fromAlly=true;
+          until=Math.max(until,end);
+        }
+        if(until&&inside(renderer.screen(e),field)){
+          own||=fromMe;ally||=fromAlly;
+          this.bracket(n++,e,renderer,until-s.elapsed);
+        }
+      }
+    }
+    for(;n<this.marks.length;n++)this.marks[n].hidden=true;
+    const busy=!free||!enabled||!s||!me||me.tank.hp<=0||feed.parentElement?.hidden||
+      s.players.some(p=>p.rescueProgress!==undefined)||s.enemies.some(e=>e.state==='windup')||
+      s.hazards.some(h=>h.delay>0)||s.expedition?.eclipse?.marked||
+      !document.querySelector<HTMLElement>('#eclipse-message')?.hidden||
+      !document.querySelector<HTMLElement>('#power-banner')?.hidden;
+    if(busy||!s||!me){
+      if(this.cue&&s)this.next=s.elapsed+1;
+      this.cue=undefined;return;
+    }
+    const fx=conditions(s,me);
+    const available={mark:ally,scout:own,dome:fx.dome,extra:!!fx.extra,repair:fx.repair,guard:fx.guard&&!fx.dome};
+    const now=s.elapsed;
+    if(this.cue){
+      const {since,type}=this.cue;
+      if(now-since>=.85||type==='repair')this.learned.add(type);
+      if((!available[type]&&type!=='repair')||now-since>=2.4){this.cue=undefined;this.next=now+1.5;}
+    }
+    if(!this.cue&&now>=this.next){
+      const type=(Object.keys(tips) as Tip[]).find(k=>available[k]&&!this.learned.has(k));
+      if(type)this.cue={type,since:now};
+    }
+    if(this.cue){
+      const type=this.cue.type;
+      feed.style.setProperty('--cue',ROLES[colors[type]].color);
+      return tips[type];
+    }
+  }
+}

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Point } from './simulation';
 import type { Obstacle } from './config';
 import { sectorReach } from './aim-sector';
-export interface TrailShot extends Point {id:number;y:number;vx:number;vz:number;power:boolean;}
+export interface TrailShot extends Point {id:number;y:number;vx:number;vz:number;power:boolean;heavy?:boolean;}
 interface Trail {id:number;mesh:THREE.Mesh<THREE.PlaneGeometry,THREE.ShaderMaterial>;x:number;z:number;travel:number;life:number;}
 const LIMIT=32,FADE=.12;
 const vertexShader='varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}';
@@ -26,11 +26,11 @@ export class ShotTrails {
     if(!t){const material=new THREE.ShaderMaterial({uniforms:{tint:{value:new THREE.Color()},strength:{value:.52}},vertexShader,fragmentShader,transparent:true,depthWrite:false,depthTest:true,side:THREE.DoubleSide,toneMapped:false});t={id:s.id,mesh:new THREE.Mesh(this.geometry,material),x:s.x,z:s.z,travel:0,life:FADE};this.root.add(t.mesh);}
     t.id=s.id;t.x=s.x;t.z=s.z;t.travel=0;this.active.set(s.id,t);
    }
-   const moved=Math.hypot(s.x-t.x,s.z-t.z);
-   t.travel=moved>4?0:Math.min(1.4,t.travel+moved);t.x=s.x;t.z=s.z;t.life=FADE;
-   const angle=Math.atan2(s.vx,s.vz),length=sectorReach(s,angle+Math.PI,obstacles,Math.min(reducedMotion?.65:1.4,t.travel));
-   t.mesh.visible=length>.025;t.mesh.position.set(s.x-Math.sin(angle)*length,s.y,s.z-Math.cos(angle)*length);t.mesh.rotation.y=angle;t.mesh.scale.set(1,1,length);
-   t.mesh.material.uniforms.tint.value.setHex(s.power?0xffd38e:0x8eefdd);t.mesh.material.uniforms.strength.value=.52;
+   const moved=Math.hypot(s.x-t.x,s.z-t.z), maxLength=s.heavy?2.45:1.4;
+   t.travel=moved>4?0:Math.min(maxLength,t.travel+moved);t.x=s.x;t.z=s.z;t.life=FADE;
+   const angle=Math.atan2(s.vx,s.vz),length=sectorReach(s,angle+Math.PI,obstacles,Math.min(reducedMotion?.65:maxLength,t.travel));
+   t.mesh.visible=length>.025;t.mesh.position.set(s.x-Math.sin(angle)*length,s.y,s.z-Math.cos(angle)*length);t.mesh.rotation.y=angle;t.mesh.scale.set(s.heavy?1.9:1,1,length);
+   t.mesh.material.uniforms.tint.value.setHex(s.heavy?0xffac63:s.power?0xffd38e:0x8eefdd);t.mesh.material.uniforms.strength.value=.52;
   }
  }
  stats(){return{active:this.active.size,allocated:this.root.children.length};}

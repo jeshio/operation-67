@@ -11,6 +11,8 @@ import { GameStorage } from './storage';
 import { BattleRecords } from './records';
 import { GameUI } from './ui';
 import { NetworkGame, primeNetwork } from './network';
+import { readLastRoom } from './last-room';
+import type { JoinIntent } from './join-flow';
 import { OnlineUI } from './online-ui';
 import { emptyInput } from './simulation';
 import { guardGameGestures, measureViewport } from './viewport';
@@ -42,11 +44,11 @@ try {
   const gesture=()=>{clearInput();void audio.unlock();};
   const resume = () => { gesture();simulation.resume();frameReset=true; };
   const start = (intro: boolean) => { saveProgress();soloBattle=`solo:${Date.now()}:${Math.random().toString(36).slice(2)}`;audio.reset();gesture();simulation.start(intro);simulation.player.skin=profile.skin;frameReset=true; renderer.reset(); ui.reset(); guide?.reset(); storage.seenIntro = true; storage.save(); };
-  const pause = () => { if(ui.settingsOpen){ui.settings(false);return;}if(network){onlineUI?.toggle();clearInput();if(onlineUI?.blocked)audio.pause();else audio.resume();return;} if (simulation.phase === 'paused') { resume(); } else if (simulation.phase === 'playing' || simulation.phase === 'intro' || simulation.phase === 'dying') { simulation.pause(); audio.pause(); } clearInput(); };
+  const pause = () => { if(ui.settingsOpen){ui.settings(false);return;}if(network){if(onlineUI?.backFromEntry())return;onlineUI?.toggle();clearInput();if(onlineUI?.blocked)audio.pause();else audio.resume();return;} if (simulation.phase === 'paused') { resume(); } else if (simulation.phase === 'playing' || simulation.phase === 'intro' || simulation.phase === 'dying') { simulation.pause(); audio.pause(); } clearInput(); };
   const ui = new GameUI(app, storage, {
-    start: () => start(true), restart: () => start(false), pause,
+    restart: () => start(false), pause,
     resume,
-    settings:()=>{clearInput();if(network)onlineUI?.toggle(true);else simulation.pause();audio.pause();ui.settings(true,!network&&simulation.phase==='menu');},
+    settings:()=>{clearInput();if(network)onlineUI?.toggle(true);else simulation.pause();audio.pause();ui.settings();},
     repeat:()=>guide.repeat(),
     menu:()=>{saveProgress();clearInput();simulation.phase='menu';renderer.reset();ui.reset();audio.reset();guide.reset();},
     skip: () => simulation.skipIntro(),
@@ -71,10 +73,10 @@ try {
     app.style.setProperty('--app-height',`${viewport.height}px`);
     renderer.resize();
   };
-  controls = new Controls(renderer.renderer.domElement, renderer, () => simulation.phase === 'playing' && simulation.player.hp>0 && !backgrounded&&!ui.settingsOpen&&(!network || !onlineUI?.blocked), pause, syncOrientation);
+  controls = new Controls(renderer.renderer.domElement, renderer, () => simulation.phase === 'playing' && simulation.player.hp>0 && !backgrounded&&!ui.settingsOpen&&(!network || !onlineUI?.controlsBlocked), pause, syncOrientation);
   if (qaMode && new URLSearchParams(location.search).has('touch')) controls.setTouchMode(true);
   applyViewport();
-  guardGameGestures(app,()=>!ui.settingsOpen&&(!network||!onlineUI?.blocked)&&['playing','intro','dying'].includes(simulation.phase));
+  guardGameGestures(app,()=>!ui.settingsOpen&&(!network||!onlineUI?.controlsBlocked)&&['playing','intro','dying'].includes(simulation.phase));
   window.addEventListener('blur', suspend);
   document.addEventListener('visibilitychange', () => { if(document.hidden)hide();else wake(); });
   window.addEventListener('pagehide',hide);window.addEventListener('pageshow',wake);
@@ -96,11 +98,12 @@ try {
     if(backgrounded||document.hidden){previous=now;accumulator=0;return;}
     applyViewport();
     if(frameReset){previous=now;accumulator=0;sampleTime=now;frameCount=0;frameReset=false;}
+    network?.recordFrame(now-previous);
     const dt = Math.min((now - previous) / 1000, 0.1); previous = now;
     const input = qaInput?.() ?? controls.read(simulation.player); queuedPower ||= input.power; queuedDash ||= !!input.dash; queuedFire ||= !!input.firePressed;
     accumulator += dt;
     while (accumulator >= 1 / 60) {
-      if(network){network.step(ui.settingsOpen||onlineUI?.blocked||simulation.player.hp<=0?{...emptyInput(),aim:input.aim}:{...input,power:queuedPower,dash:queuedDash,firePressed:queuedFire});queuedPower=queuedDash=queuedFire=false;accumulator-=1/60;continue;}
+      if(network){network.step(simulation.opening||ui.settingsOpen||onlineUI?.controlsBlocked||simulation.player.hp<=0?{...emptyInput(),aim:input.aim}:{...input,power:queuedPower,dash:queuedDash,firePressed:queuedFire});queuedPower=queuedDash=queuedFire=false;accumulator-=1/60;continue;}
       if (simulation.phase!=='paused' && simulation.phase!=='over') renderer.captureMotion(simulation);
       simulation.update(1 / 60, { ...input, power: queuedPower, dash: queuedDash, firePressed: queuedFire }); queuedPower = false; queuedDash = false; queuedFire = false; accumulator -= 1 / 60;
     }
@@ -108,32 +111,63 @@ try {
     const alive=simulation.player.hp>0;if(alive!==wasAlive){clearInput();wasAlive=alive;}
     if(network){const blocked=ui.settingsOpen||!!onlineUI?.blocked;if(blocked!==networkAudioBlocked){networkAudioBlocked=blocked;if(blocked)audio.pause();else audio.resume();}}
     const events = network?network.events.splice(0):simulation.drainEvents(); renderer.handle(events,simulation); if(!ui.settingsOpen&&(!network||!onlineUI?.blocked)){audio.handle(events, simulation);audio.update(simulation);} ui.handle(events,simulation);guide.handle(events,simulation);
-    renderer.hangar(profile.skin,!network&&simulation.phase==='menu'?document.querySelector<HTMLElement>('#hangar-preview')!.getBoundingClientRect():undefined);
-    const controllable=simulation.phase==='playing'&&alive&&!ui.settingsOpen&&(!network||!onlineUI?.blocked);
+    // Prepare the arena under the lobby before the host starts sending battle frames.
+    renderer.kit=profile.career.equipped;
+    renderer.hangar(profile.skin,!network&&simulation.phase==='menu'?document.querySelector<HTMLElement>('#hangar-preview')!.getBoundingClientRect():undefined,profile.role);
+    const controllable=simulation.phase==='playing'&&!simulation.opening&&alive&&!ui.settingsOpen&&(!network||!onlineUI?.controlsBlocked);
     renderer.aimAllowed=controllable;renderer.aiming=controllable&&(controls.aiming||!!input.firePressed);
-    if(!graphicsLost)renderer.render(simulation, dt, network?1:accumulator*60); ui.update(simulation, dt, renderer);onlineUI?.update(events,renderer);
+    if(!graphicsLost)renderer.render(simulation, dt, network?1:accumulator*60,network?.state?.players); ui.update(simulation, dt, renderer);onlineUI?.update(events,renderer);
     ui.audioRecovery(audio.needsAction,()=>{void audio.retry();});
-    document.body.dataset.controls=controllable?'active':'inactive';
+    const state=controllable?'active':'inactive';
+    if(document.body.dataset.controls!==state)document.body.dataset.controls=state;
     guide.update(simulation,dt,renderer,controllable&&!ui.noticeBusy);
     ui.arrange(simulation,renderer);
     frameCount++; if (now - sampleTime > 1000) { fps = frameCount * 1000 / (now - sampleTime); frameCount = 0; sampleTime = now; }
   });
   const onlineButton=document.querySelector<HTMLButtonElement>('#online-entry')!;
-  const enterOnline=(mode:'friends'|'quick'='friends')=>{
+  const resumeButton=document.querySelector<HTMLButtonElement>('#resume-entry')!;
+  const query=new URLSearchParams(location.search);
+  const guestKey=`roma-online-token${qaMode?query.get('guest')??'qa':''}`;
+  const refreshResumeButton=()=>{resumeButton.hidden=!readLastRoom(backend,guestKey);};
+  const clearInvite=()=>{
+    const url=new URL(location.href);
+    if(!url.searchParams.has('room'))return;
+    url.searchParams.delete('room');url.searchParams.delete('match');history.replaceState(null,'',url);
+  };
+  const enterOnline=(intent?:JoinIntent,entry:'create'|'code'='create')=>{
+    const trigger=document.activeElement;
     if(network)return;saveProgress();clearInput();audio.reset();audio.unlock();document.body.classList.add('network-mode');
-    const suffix=qaMode?new URLSearchParams(location.search).get('guest')??'qa':'';
-    network=new NetworkGame(backend,`roma-online-token${suffix}`);simulation=network.view;ui.reset();renderer.reset();renderer.resize();
-    onlineUI=new OnlineUI(network,app,profile,onlineRecords,{gesture,settings:()=>{clearInput();onlineUI?.toggle(true);audio.pause();ui.settings();}});
-    network.onCommit=commit=>onlineRecords.observe({score:commit.state.score,wave:commit.state.wave,time:commit.state.elapsed,battleId:`${commit.matchId}:${commit.round}`,team:commit.names},commit.state.phase);
+    network=new NetworkGame(backend,guestKey);simulation=network.view;ui.reset();renderer.reset();renderer.resize();
+    onlineUI=new OnlineUI(network,app,profile,onlineRecords,{gesture,clearInput,settings:()=>{clearInput();onlineUI?.toggle(true);audio.pause();ui.settings();}},entry);
+    network.onCommit=commit=>{
+      const mode=network?.room?.battleMode??'coop';
+      profile.career.observe(commit,mode);
+      if(mode!=='coop')return;
+      if(commit.eclipse){
+        onlineRecords.survival(commit.matchId+':'+commit.round,commit.eclipse,commit.state.phase);
+        return;
+      }
+      onlineRecords.observe({score:commit.state.score,wave:commit.state.wave,time:commit.state.elapsed,battleId:`${commit.matchId}:${commit.round}`,team:commit.names},commit.state.phase);};
     network.onRound=resetPresentation;network.onRestore=resetPresentation;
     network.onControlReset=clearInput;
+    network.onJoined=clearInvite;
     network.onConnectionLoss=()=>{clearInput();audio.pause();onlineUI?.toggle(true);frameReset=true;};
-    network.onLeave=(reason)=>{if(!network)return;if(reason){const notice=document.createElement('p');notice.className='network-exit-notice';notice.setAttribute('role','status');notice.textContent=reason;app.append(notice);setTimeout(()=>notice.remove(),12000);}onlineRecords.flush();const u=new URL(location.href);u.searchParams.delete('room');history.replaceState(null,'',u);ui.settings(false);onlineUI?.destroy();onlineUI=undefined;network?.stop();network=undefined;simulation=solo;simulation.phase='menu';ui.reset();document.body.classList.remove('network-mode');renderer.reset();renderer.resize();clearInput();audio.reset();guide.reset();};
-    if(mode==='quick')onlineUI.requestJoin({mode:'quick'});
+    network.onLeave=(reason)=>{if(!network)return;if(reason){const notice=document.createElement('p');notice.className='network-exit-notice';notice.setAttribute('role','status');notice.textContent=reason;app.append(notice);setTimeout(()=>notice.remove(),12000);}onlineRecords.flush();clearInvite();ui.settings(false);onlineUI?.destroy();onlineUI=undefined;network?.stop();network=undefined;simulation=solo;simulation.phase='menu';ui.reset();document.body.classList.remove('network-mode');renderer.reset();renderer.resize();clearInput();audio.reset();guide.reset();refreshResumeButton();
+      requestAnimationFrame(()=>{if(!network)(trigger instanceof HTMLButtonElement && !trigger.hidden ? trigger : onlineButton).focus({preventScroll:true});});
+    };
+    if(intent)onlineUI.requestJoin(intent);
   };
   onlineButton.onclick=()=>enterOnline();
-  document.querySelector<HTMLButtonElement>('#quick-entry')!.onclick=()=>enterOnline('quick');
-  if(new URLSearchParams(location.search).has('room'))enterOnline();
+  document.querySelector<HTMLButtonElement>('#code-entry')!.onclick=()=>enterOnline(undefined,'code');
+  document.querySelector<HTMLButtonElement>('#quick-entry')!.onclick=()=>enterOnline({mode:'quick'});
+  resumeButton.onclick=()=>{
+    const last=readLastRoom(backend,guestKey);
+    if(last)enterOnline({mode:'resume',matchId:last.matchId});else refreshResumeButton();
+  };
+  window.addEventListener('storage',refreshResumeButton);
+  window.addEventListener('pageshow',refreshResumeButton);
+  refreshResumeButton();
+  if(query.has('room'))enterOnline();
   // Only local development with an explicit query exposes controls for integration QA.
   if (import.meta.env.DEV && qaMode) {
     void import('./qa-multiplayer').then(({mountMultiplayerQA})=>{qaInput=mountMultiplayerQA(()=>enterOnline(),()=>network,()=>({fps}));});

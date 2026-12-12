@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#081b32"/><stop offset=".38" stop-color="#1b536e"/><stop offset=".6" stop-color="#719eab"/><stop offset=".81" stop-color="#123147"/><stop offset="1" stop-color="#081827"/>
+    </linearGradient>
+    <linearGradient id="glow" x2=".22" y2="1">
+      <stop stop-color="#49ffbf" stop-opacity="0"/><stop offset=".7" stop-color="#45edcd" stop-opacity=".5"/><stop offset="1" stop-color="#72fae9" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="ice" x2="0" y2="1"><stop stop-color="#558599"/><stop offset="1" stop-color="#0b2132"/></linearGradient>
+    <path id="pine" d="M0 0l-10 27 5-2-11 20 7-2-14 24 20-4v9h6v-9l20 4L9 43l7 2L5 25l5 2z"/>
+    <g id="forest"><use xlink:href="#pine"/><use xlink:href="#pine" transform="translate(24 22) scale(.7)"/><use xlink:href="#pine" transform="translate(52 -15) scale(1.25)"/><use xlink:href="#pine" transform="translate(80 14) scale(.85)"/><use xlink:href="#pine" transform="translate(105 -2)"/></g>
+    <pattern id="stars" width="249" height="207" patternUnits="userSpaceOnUse" fill="#eaffff">
+      <circle cx="23" cy="27" r="1.5"/><circle cx="168" cy="79" r="1"/><circle cx="213" cy="157" r="2"/><circle cx="132" cy="14" r=".7"/><circle cx="122" cy="134" r=".9"/><circle cx="64" cy="101" r=".7"/><circle cx="13" cy="144" r="1"/><circle cx="74" cy="187" r="1.3"/><circle cx="196" cy="43" r=".7"/>
+    </pattern>
+    <pattern id="trees" width="124" height="140" patternUnits="userSpaceOnUse"><use xlink:href="#forest" x="6" y="46" fill="#18374e"/></pattern>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1440v900H0z"/>
+  <path fill="url(#glow)" d="M-80 68C120 95 330-45 565 24S845 120 1034 0L972 287C712 360 698 96 451 199S122 393-55 345Z"/>
+  <path fill="url(#glow)" opacity=".6" d="M-75-117C231-82 312 19 474-87L325 149Q143 266-90 193Z"/>
+  <path fill="url(#stars)" opacity=".62" d="M0 0h1440v576H0z"/>
+  <path fill="#6192a5" d="M0 400 155 313 201 341 289 305 456 388 641 286 843 385 902 354 946 372 1164 221 1440 400V600H0Z"/>
+  <path fill="#9abac1" d="m52 371 103-58 46 28-45-7-25 16-6-10zm507-40 82-45 79 39-66-12-13-14-38 28zm470-16 135-94 114 74-89-25-24-27-50 47 4-18z"/>
+  <path fill="#365e77" d="m0 328 118 63 79-19 147 48 262-78 108 57 115-41 179 36 198-67 234 68v192H0Z"/>
+  <path fill="#274960" d="M0 410Q260 488 455 430T920 433 1440 359V600H0Z"/>
+  <path fill="url(#trees)" d="M0 432h1440v121H0Z"/>
+  <path fill="#18374e" d="M0 524h1440v110H0Z"/>
+  <path fill="url(#ice)" d="M0 572Q330 527 655 564T1440 554V900H0Z"/>
+  <g stroke="#18354b" stroke-width="5" fill="none">
+    <path d="M749 518 780 241 812 518m-64-25 55-51-43-48 38-42-31-28 25-35-16-15M780 266v-79m-21 124h42m-54 99h65M763 350h34"/>
+    <path stroke-width="2" d="M770 326Q560 491 0 362m796-35q235 154 644-54"/>
+  </g>
+  <circle cx="780" cy="188" r="6" fill="#ffb57d"/><circle cx="780" cy="188" r="14" fill="#ff8b67" opacity=".18"/>
+  <g fill="#102b40">
+    <use xlink:href="#forest" transform="translate(0 408) scale(2.4)"/>
+    <use xlink:href="#forest" transform="translate(1252 333) scale(3.2)"/>
+    <use xlink:href="#forest" transform="translate(910 453) scale(1.45)"/>
+  </g>
+  <g fill="#0c253a"><use xlink:href="#pine" transform="translate(18 232) scale(5.5)"/><use xlink:href="#pine" transform="translate(137 340) scale(3.8)"/></g>
+  <path fill="#0f2a40" d="M0 564 173 584 328 577 430 591 710 576 1034 588 1280 547 1440 532v101L785 615 392 637 0 605Z"/>
+  <path fill="#7095a8" opacity=".6" d="M0 608 260 646 738 627 386 665 124 648 0 662zm1288-3 152 6v80l-127-28-363-15z"/>
+  <path fill="url(#stars)" opacity=".48" transform="translate(79 10) scale(1.83)" d="M0 0h800v455H0Z"/>
+</svg>

@@ -1,3 +1,7 @@
+import { roundArena } from '../arenas';
+import { SectorSimulation } from '../sector-simulation';
+import { RaceSimulation } from '../race-simulation';
+import { InterceptSimulation } from '../intercept-simulation';
 import { CoopSimulation } from '../coop';
 import { emptyInput, type Input } from '../simulation';
 import { matches, validBatch, type BattleCheckpoint, type Envelope, type HostAssignment, type InputBatch, type InputFrame, type Participant, type WorldSnapshot } from '../protocol';
@@ -5,20 +9,34 @@ import { NET } from './config';
 
 interface Driver {
   last:Input; at:number; received:number; controlEpoch:number; floor:number; commands:Set<number>; queue:{frame:InputFrame;at:number}[];
+  tacticSeq?:number;
   actions:Map<number,{input:Input;at:number}>; seen:Set<number>;
 }
 export class HostSimulation {
-  readonly sim=new CoopSimulation();
+  private squad=false;
+  sim:CoopSimulation=new CoopSimulation();
   context:Envelope={matchId:'',round:0,hostEpoch:0};
   tick=0; ack:Record<string,number>={}; private drivers=new Map<number,Driver>();
   private events:WorldSnapshot['events']=[];
   load(assignment:HostAssignment) {
     this.context={matchId:assignment.matchId,round:assignment.round,hostEpoch:assignment.hostEpoch};
-    const cp=assignment.checkpoint;
+    const previous=assignment.checkpoint?.simulation;
+    const mode=assignment.battleMode??(previous?.race?'race':previous?.sector?'sector':previous?.intercept?'intercept':'coop');
+    this.squad=mode==='coop';
+    const seed=Array.from(assignment.matchId).reduce((hash,c)=>Math.imul(hash,31)+c.charCodeAt(0)|0, assignment.round);
+    this.sim=mode==='race'?new RaceSimulation(seed):mode==='sector'?new SectorSimulation(seed):mode==='intercept'?new InterceptSimulation(seed):new CoopSimulation(seed,seed,roundArena(assignment.matchId,assignment.round));
+    const available=assignment.checkpoint;
+    const cp=available?.round===assignment.round?available:null;
     if(cp)this.sim.importCheckpoint(cp.simulation);
     this.tick=cp?.tick??0;this.ack=cp&&matches(cp,this.context)?{...cp.ack}:{};this.drivers.clear();this.events=[];
     this.syncMembers(assignment.players);
-    if(assignment.round>0&&cp?.round!==assignment.round){this.sim.start(false);this.tick=0;this.ack={};}
+    if(assignment.round>0&&cp?.round!==assignment.round){
+      if(this.sim instanceof InterceptSimulation||this.sim instanceof RaceSimulation){
+        const lineup=assignment.players.filter(p=>p.present&&p.connected&&p.foreground).map(p=>p.id);
+        this.sim.start(false,lineup);
+      }else this.sim.start(false);
+      this.tick=0;this.ack={};
+    }
     this.sim.drainEvents();
     if(cp&&matches(cp,this.context))for(const [id,seen] of Object.entries(cp.actions??{}))this.driver(Number(id)).seen=new Set(seen);
   }
@@ -28,7 +46,8 @@ export class HostSimulation {
     for(const p of present.values()){
       let m=this.sim.members.get(p.id);
       if(!m?.present)m=this.sim.addMember(p.id,p.name,p.skin);
-      m.name=p.name;m.skin=p.skin;m.tank.displayName=p.name;m.tank.skin=p.skin;m.connected=p.connected;
+      if(this.squad&&p.role&&(!m.tank.role||this.sim.phase==='menu'))this.sim.assignRole(m,p.role);
+      m.name=p.name;m.skin=p.skin;m.tank.displayName=p.name;m.tank.skin=p.skin;m.connected=p.connected;m.away=!p.foreground;
       if(!p.connected||!p.foreground)this.drivers.delete(p.id);
     }
   }
@@ -44,12 +63,12 @@ export class HostSimulation {
       d.commands.add(f.seq);while(d.commands.size>128)d.commands.delete(d.commands.values().next().value!);
       // A reliable action can arrive after newer fast frames; reject it once the input timeline has moved on.
       const recent=f.seq>=d.received-Math.ceil(NET.inputExpiryMs*NET.tickRate/1000);
-      if(recent&&(f.input.firePressed||f.input.power||f.input.dash)&&!d.seen.has(f.seq)&&!d.actions.has(f.seq)){
+      if(recent&&(f.input.firePressed||f.input.power||f.input.dash||f.input.tactic)&&!d.seen.has(f.seq)&&!d.actions.has(f.seq)){
         if(d.actions.size<30)d.actions.set(f.seq,{input:{...f.input},at:now});
       }
       if(f.seq<=d.received)continue;d.received=f.seq;
       if(!f.input.x&&!f.input.z&&!f.input.fire&&!f.input.firePressed&&!f.input.dash&&!f.input.power)d.queue=[];
-      d.queue.push({frame:{...f,input:{...f.input,firePressed:false,power:false,dash:false}},at:now});
+      d.queue.push({frame:{...f,input:{...f.input,firePressed:false,power:false,dash:false,tactic:undefined}},at:now});
       if(d.queue.length>NET.queueFrames)d.queue.splice(0,d.queue.length-NET.queueFrames);
     }
     return true;
@@ -67,6 +86,10 @@ export class HostSimulation {
       for(const [seq,action] of d.actions){
         if(now-action.at<=NET.inputExpiryMs&&seq>(this.ack[m.id]??-1))continue;
         d.actions.delete(seq);d.seen.add(seq);
+        if(now-action.at<=NET.inputExpiryMs&&action.input.tactic&&seq>(d.tacticSeq??-1)){
+          input.tactic=action.input.tactic;
+          d.tacticSeq=seq;
+        }
         if(now-action.at<=NET.inputExpiryMs){if(action.input.firePressed)input.shotId=action.input.shotId;input.firePressed ||= action.input.firePressed;input.power ||= action.input.power;input.dash ||= action.input.dash;}
       }
       while(d.seen.size>128)d.seen.delete(d.seen.values().next().value!);
@@ -77,7 +100,13 @@ export class HostSimulation {
     this.events.push(...this.sim.drainEvents());if(this.events.length>NET.maxEvents)this.events.splice(0,this.events.length-NET.maxEvents);
   }
   snapshot():WorldSnapshot {
-    return structuredClone({...this.context,kind:'snapshot',tick:this.tick,state:this.sim.state(),ack:this.ack,events:this.events.splice(0),eventCursor:this.sim.eventCursor});
+    const state=this.sim.state();
+    if(state.race){
+      // Clients have the same track geometry. AI paths are needed only when restoring the host.
+      state.obstacles=[];
+      state.enemies=state.enemies.map(enemy=>({...enemy,path:[]}));
+    }
+    return structuredClone({...this.context,kind:'snapshot',tick:this.tick,state,ack:this.ack,events:this.events.splice(0),eventCursor:this.sim.eventCursor});
   }
   checkpoint():BattleCheckpoint {
     return {...this.context,version:1,tick:this.tick,simulation:this.sim.exportCheckpoint(),ack:{...this.ack},eventCursor:this.sim.eventCursor,actions:Object.fromEntries([...this.drivers].map(([id,d])=>[id,[...d.seen]]))};

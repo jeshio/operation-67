@@ -1,3 +1,5 @@
+import { isRole, type Role } from '../src/roles';
+import { isBattleMode, minPlayers, type BattleMode } from '../src/battle-mode';
 import { randomBytes } from 'node:crypto';
 import { NET } from '../src/net/config';
 import { validCheckpoint } from '../src/net/host';
@@ -8,7 +10,7 @@ export interface CoordinatorHooks {
   changed(info:RoomInfo):void;
   closed():void;
 }
-interface Seat extends Participant {identity:string; disconnectedAt:number|null; health:HealthReport; failedAt:number;}
+interface Seat extends Participant {identity:string; disconnectedAt:number|null; health:HealthReport; healthAt?:number; failedAt:number;}
 export class BattleCoordinator {
   readonly seats=new Map<number,Seat>();readonly checkpoints:BattleCheckpoint[]=[];
   readonly info:RoomInfo; private nextId=-1;private presence=0;
@@ -17,36 +19,76 @@ export class BattleCoordinator {
   private countdownAt:number|null=null;private bestSince=0;private bestId=0;private lastHostChange=-Infinity;
   private benchmarkAt=-Infinity;
   checkpointAt=0;lastReason='created';
-  constructor(matchId:string,code:string,isPublic:boolean,private hooks:CoordinatorHooks,private now=()=>performance.now()){
-    this.info={revision:0,reason:'created',matchId,code,public:isPublic,owner:0,round:0,countdown:isPublic?3:null,host:0,backup:0,hostEpoch:0,stage:'waiting',players:[]};
-    if(isPublic)this.countdownAt=this.now()+3000;
+  constructor(matchId:string,code:string,isPublic:boolean,private hooks:CoordinatorHooks,private now=()=>performance.now(),battleMode:BattleMode='coop'){
+    const autoCountdown=isPublic&&battleMode==='coop';
+    this.info={revision:0,reason:'created',matchId,code,public:isPublic,owner:0,round:0,battleMode,nextMode:null,countdown:autoCountdown?3:null,host:0,backup:0,hostEpoch:0,stage:'waiting',players:[]};
+    if(autoCountdown)this.countdownAt=this.now()+3000;
   }
-  private publish(){this.info.reason=this.lastReason;this.info.revision++;this.info.players=[...this.seats.values()].filter(p=>p.present).map(({id,name,skin,connected,foreground,present,sessionId})=>({id,name,skin,connected,foreground,present,sessionId}));this.hooks.changed(structuredClone(this.info));}
+  private publish(){this.info.reason=this.lastReason;this.info.revision++;this.info.players=[...this.seats.values()].filter(p=>p.present).map(({id,name,skin,role,connected,foreground,present,sessionId})=>({id,name,skin,role,connected,foreground,present,sessionId}));this.hooks.changed(structuredClone(this.info));}
   private announce(p:Seat,kind:PresenceEvent['kind']){this.hooks.broadcast('presence',{id:++this.presence,playerId:p.id,name:p.name,kind});}
-  join(identity:string,name:string,skin:number,foreground=true,sessionId?:string):number {
+  join(identity:string,name:string,skin:number,foreground=true,sessionId?:string,role:Role='assault'):number {
     let p=[...this.seats.values()].find(p=>p.identity===identity);
     if(!p?.present&&this.presentCount>=NET.players)throw Error('FULL');
     if(!p&&this.seats.size>=NET.maxIdentities)throw Error('FULL');
     const used=new Set([...this.seats.values()].filter(s=>s.present&&s!==p).map(s=>s.name));let display=name;
     for(let n=2;used.has(display);n++)display=`${name.slice(0,12)} ·${n}`;
     const returning=!!p?.present;
-    if(!p){p={id:this.nextId--,identity,name:display,skin,connected:true,foreground,present:true,disconnectedAt:null,health:{foreground,stepP95:null,serverRtt:null,links:[]},failedAt:-Infinity};this.seats.set(p.id,p);}
+    if(!p){p={id:this.nextId--,identity,name:display,skin,role,connected:true,foreground,present:true,disconnectedAt:null,health:{foreground,stepP95:null,serverRtt:null,links:[]},failedAt:-Infinity};this.seats.set(p.id,p);}
     Object.assign(p,{name:display,skin,connected:true,foreground,present:true,disconnectedAt:null,sessionId});p.health.foreground=foreground;
     if(!this.seats.get(this.info.owner)?.connected)this.info.owner=p.id;
     this.inactiveAt=null;this.publish();this.announce(p,returning?'returned':'joined');
     return p.id;
   }
   get presentCount(){return [...this.seats.values()].filter(p=>p.present).length;}
-  disconnect(id:number,leave=false){const p=this.seats.get(id);if(!p)return;p.connected=false;p.foreground=false;p.disconnectedAt=this.now();if(leave)p.present=false;
+  recentSeat(identity:string){
+    if(this.info.stage==='closed')return;
+    const seat=[...this.seats.values()].find(p=>p.identity===identity);
+    if(!seat)return;
+    if(seat.present&&(seat.connected||seat.disconnectedAt!==null&&this.now()-seat.disconnectedAt<NET.reconnectMs))return 'reserved';
+    if(seat.disconnectedAt!==null)return 'released';
+  }
+  disconnect(id:number,leave=false){const p=this.seats.get(id);if(!p)return;p.connected=false;p.foreground=false;p.disconnectedAt=leave?null:this.now();if(leave)p.present=false;
     if(this.info.owner===id)this.info.owner=[...this.seats.values()].find(q=>q.connected&&q.present)?.id??id;
     this.announce(p,leave?'left':'lost');this.publish();if(this.info.host===id)this.recover('host-disconnected');}
   health(id:number,report:HealthReport){const p=this.seats.get(id);if(!p||!p.connected)return;
-    const changed=p.foreground!==report.foreground;p.health=report;p.foreground=report.foreground;
+    const changed=p.foreground!==report.foreground;p.health=report;p.healthAt=this.now();p.foreground=report.foreground;
     if(changed){this.publish();if(!p.foreground&&this.info.host===id)this.handoff(0,'host-background');}
   }
-  start(id:number){if(id!==this.info.owner)return;if(this.countdownAt!==null||this.nextRound!==null)return;
-    const phase=this.checkpoints.at(-1)?.simulation.core.phase??'menu';if(!['menu','over'].includes(phase))return;
-    this.countdownAt=this.now()+3000;this.info.countdown=3;this.publish();}
+  start(id:number){
+    if(id!==this.info.owner||this.countdownAt!==null||this.nextRound!==null)return;
+    const phase=this.roundCore()?.phase??'menu';
+    if(!['menu','over'].includes(phase)||!this.canPlay(this.info.nextMode??this.info.battleMode))return;
+    this.beginCountdown();
+  }
+  private beginCountdown(){this.countdownAt=this.now()+3000;this.info.countdown=3;this.publish();}
+  selectRole(id:number,request:unknown){
+    const player=this.seats.get(id);
+    if(!player?.connected||!player.present||this.nextRound!==null||this.info.stage!=='running')return;
+    if((this.info.nextMode??this.info.battleMode)!=='coop'||(this.info.round!==0&&this.roundCore()?.phase!=='over'))return;
+    const choice=request as (Pick<RoomInfo,'matchId'|'round'|'hostEpoch'> & {role?:unknown})|null;
+    if(!choice||!matches(choice,this.context)||!isRole(choice.role)||choice.role===player.role)return;
+    player.role=choice.role;
+    this.publish();
+  }
+  selectMode(id:number,request:unknown){
+    if(id!==this.info.owner||!this.seats.get(id)?.connected||this.nextRound!==null||this.info.stage!=='running')return;
+    const choice=request as Partial<RoomInfo>|null;
+    if(!choice||!isBattleMode(choice.battleMode)||!matches(choice as RoomInfo,this.context)||!this.canPlay(choice.battleMode))return;
+    if(choice.battleMode===this.info.battleMode){
+      if(this.info.nextMode===null)return;
+      this.info.nextMode=null;this.countdownAt=null;this.info.countdown=null;this.publish();return;
+    }
+    const core=this.roundCore();
+    if(!core)return;
+    this.info.nextMode=choice.battleMode;
+    if(core.phase==='menu'||core.phase==='over')this.beginCountdown();
+    else this.publish();
+  }
+  private canPlay(mode?:BattleMode|null){return !mode||mode==='coop'||this.active().length>=minPlayers(mode);}
+  private roundCore(){
+    const checkpoint=this.checkpoints.at(-1);
+    return checkpoint?.round===this.info.round?checkpoint.simulation.core:undefined;
+  }
   private active(){return [...this.seats.values()].filter(p=>p.present&&p.connected&&p.foreground);}
   private score(p:Seat){
     if(p.health.stepP95!==null&&p.health.stepP95>1000/NET.tickRate)return Infinity;
@@ -62,10 +104,15 @@ export class BattleCoordinator {
     if(this.now()<this.leaseUntil)return;
     const candidate=this.active().find(p=>p.id===target&&this.now()-p.failedAt>5000&&Number.isFinite(this.score(p)))??this.best();
     if(!candidate){this.recover('no-host');return;}
-    this.info.host=candidate.id;this.info.hostEpoch++;if(this.nextRound!==null){this.info.round=this.nextRound;this.nextRound=null;}
+    this.info.host=candidate.id;this.info.hostEpoch++;
+    if(this.nextRound!==null){
+      const mode=this.info.nextMode??this.info.battleMode;
+      if(this.canPlay(mode)){this.info.round=this.nextRound;this.info.battleMode=mode;}
+      this.nextRound=null;this.info.nextMode=null;
+    }
     this.info.stage='preparing';this.prepareAt=this.now();this.prepareNonce=randomBytes(12).toString('hex');
     this.info.backup=this.best(candidate.id)?.id??0;this.publish();
-    const assignment:HostAssignment={...this.context,host:candidate.id,checkpoint:this.checkpoints.at(-1)??null,players:this.info.players,nonce:this.prepareNonce};
+    const assignment:HostAssignment={...this.context,host:candidate.id,battleMode:this.info.battleMode,checkpoint:this.checkpoints.at(-1)??null,players:this.info.players,nonce:this.prepareNonce};
     this.hooks.send(candidate.id,'prepare',assignment);
   }
   ready(id:number,nonce:string){if(id!==this.info.host||nonce!==this.prepareNonce||this.info.stage!=='preparing')return;
@@ -82,11 +129,13 @@ export class BattleCoordinator {
   get context(){const {matchId,round,hostEpoch}=this.info;return{matchId,round,hostEpoch};}
   authorized(id:number){return id===this.info.host&&this.now()<this.leaseUntil&&['running','handoff'].includes(this.info.stage);}
   checkpoint(id:number,cp:BattleCheckpoint,stopped=false){
-    if(id!==this.info.host||!validCheckpoint(cp,this.context)||(!stopped&&!this.authorized(id)))return false;
+    if(id!==this.info.host||!validCheckpoint(cp,this.info)||(!stopped&&!this.authorized(id)))return false;
     const latest=this.checkpoints.at(-1);
     if(latest&&matches(latest,cp)&&cp.tick<latest.tick)return false;
     if(!latest||!matches(latest,cp)||cp.tick>latest.tick){this.checkpoints.push(structuredClone(cp));if(this.checkpoints.length>2)this.checkpoints.shift();this.checkpointAt=this.now();
       const c=cp.simulation.core;const commit:Commit={...this.context,tick:cp.tick,state:{score:c.score,wave:c.wave,elapsed:c.elapsed,phase:c.phase},names:cp.simulation.coop.members.filter(p=>p.present).map(p=>p.name)};
+      const night=c.expedition?.eclipse;
+      if(night)commit.eclipse={ticks:night.ticks,size:night.size};
       this.hooks.broadcast('commit',commit);
       const backup=this.best(this.info.host)?.id??0;if(this.info.backup!==backup){this.info.backup=backup;this.publish();}
       if(backup)this.hooks.send(backup,'backup',cp);
@@ -107,8 +156,19 @@ export class BattleCoordinator {
     const active=this.active();
     if(!active.length){this.inactiveAt??=now;if(this.info.stage==='running')this.handoff(0,'no-active-players');if(now-this.inactiveAt>=NET.reconnectMs){this.close('Бой закрыт: все игроки отключились.');return;}}
     else this.inactiveAt=null;
+    const mode=this.info.nextMode??this.info.battleMode;
+    if(!this.canPlay(mode)&&this.nextRound===null&&(this.info.nextMode||this.countdownAt!==null)){
+      this.info.nextMode=null;this.countdownAt=null;this.info.countdown=null;this.publish();
+    }
+    if(this.info.public&&this.info.round===0&&this.info.battleMode!=='coop'&&this.canPlay(this.info.battleMode)&&
+       this.info.stage==='running'&&this.countdownAt===null&&this.nextRound===null)this.beginCountdown();
+    const core=this.roundCore();
+    if(this.info.nextMode&&this.countdownAt===null&&this.nextRound===null&&this.info.stage==='running'&&core&&
+       (core.phase==='over'||core.phase==='menu'||this.info.battleMode==='coop'&&core.breakTime>0)){
+      this.nextRound=this.info.round+1;this.handoff(this.info.host,'new-round');
+    }
     if(this.countdownAt!==null){const remaining=Math.max(0,Math.ceil((this.countdownAt-now)/1000));if(this.info.countdown!==remaining){this.info.countdown=remaining;this.publish();}
-      if(!remaining&&this.info.stage==='running'){this.countdownAt=null;this.info.countdown=null;this.nextRound=this.info.round+1;this.handoff(this.info.host,'new-round');}}
+      if(!remaining&&this.info.stage==='running'){this.countdownAt=null;this.info.countdown=null;if(this.canPlay(this.info.nextMode??this.info.battleMode)){this.nextRound=this.info.round+1;this.handoff(this.info.host,'new-round');}else this.publish();}}
     if(this.info.stage==='waiting')this.prepare();
     else if(this.info.stage==='preparing'&&now-this.prepareAt>=(this.info.hostEpoch===1?NET.initialPrepareMs:NET.prepareMs)){const p=this.seats.get(this.info.host);if(p)p.failedAt=now;this.recover('candidate-timeout');}
     else if(['handoff','recovering'].includes(this.info.stage)&&now>=this.leaseUntil)this.prepare(this.handoffTarget);
@@ -128,4 +188,7 @@ export class BattleCoordinator {
   close(message:string){this.info.stage='closed';this.leaseUntil=0;this.publish();this.hooks.broadcast('game-error',{code:'RECOVERY_TIMEOUT',message});this.hooks.closed();}
   debug(){return{...this.info,checkpointAgeMs:this.checkpointAt?this.now()-this.checkpointAt:null,checkpointTicks:this.checkpoints.map(c=>c.tick),reason:this.lastReason};}
   hostLatency(){return this.seats.get(this.info.host)?.health.serverRtt??null;}
+  operatorNow(){return this.now();}
+  operatorSeats(){return [...this.seats.values()].filter(p=>p.present).slice(0,4).map(p=>
+    ({id:p.id,connected:p.connected,foreground:p.foreground,age:p.healthAt===undefined?null:this.now()-p.healthAt,health:p.health}));}
 }

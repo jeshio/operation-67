@@ -43,15 +43,18 @@ export function fitHud(layout:ArenaLayout,top:number,bottom:number):ArenaLayout 
   const free={...layout.free,top:lo,bottom:hi};
   return {...layout,free,anchor:{...layout.anchor,y:layout.portrait?clamp(layout.height*.45,lo+24,hi-24):layout.anchor.y}};
 }
-export interface NameTag extends ScreenPoint {id:number;width:number;height:number;}
+export interface NameTag extends ScreenPoint {id:number;width:number;height:number;status?:boolean;}
 /** Keep neighbouring tank names apart, never inside the HUD or on a nearby hull. */
 export function placeNames(tags:NameTag[],free:ViewRect){
   const placed:{id:number;x:number;y:number;width:number;height:number}[]=[];
   for(const tag of tags){
-    const width=Math.min(tag.width,free.right-free.left),x=clamp(tag.x-width/2,free.left,free.right-width);
-    for(let step=0;step<2;step++){
-      const y=tag.y-38-tag.height-step*(tag.height+3);
-      if(y<free.top||y+tag.height>free.bottom)break;
+    const width=Math.min(tag.width,free.right-free.left);
+    // For active buffs, try below or diagonally beside a tight formation too.
+    for(let step=0;step<(tag.status?6:2);step++){
+      const offset=step===4?width:step===5?0:width/2;
+      const x=clamp(tag.x-offset,free.left,free.right-width);
+      const y=step<2?tag.y-38-tag.height-step*(tag.height+3):tag.y+25+(step===3?tag.height+3:0);
+      if(y<free.top||y+tag.height>free.bottom)continue;
       if(placed.some(p=>x<p.x+p.width+3&&x+width+3>p.x&&y<p.y+p.height+3&&y+tag.height+3>p.y))continue;
       if(tags.some(t=>x<t.x+24&&x+width>t.x-24&&y<t.y+20&&y+tag.height>t.y-20))continue;
       placed.push({id:tag.id,x,y,width,height:tag.height});break;

@@ -1,11 +1,26 @@
+import { NET } from './net/config';
+import { clockText, eclipseTitle, seconds, SHADES, waveArrival } from './eclipse';
+import { evolution, patternName } from './boss-patterns';
+import { rolePicker,bindRoles,paintRole } from './role-picker';
+import { powerBonus,powerEffect,ROLES } from './roles';
+import { openCareer } from './career-view';
+import { DistrictMap } from './district-map';
+import { ARENAS, DISTRICTS, arenaId } from './arenas';
+import { icon } from './ui-icons';
+import { TACTICS, vulnerability } from './tactics';
+import { breakHint } from './break-hint';
+import { SECTOR } from './sector';
+import { RACE, gateOpen, raceLaneName, raceProgress, raceStop, raceSwitch, railPoint } from './race';
 import { MODULES } from './modules';
 import { UpgradeNotice, MODULE_DETAILS, moduleIcon } from './upgrade-notice';
 import { moduleList } from './module-ui';
 import { SKINS } from './coop';
 import { hitFeedback } from './feedback';
 import { GameProfile, NAME_ERROR } from './profile';
-import { CONFIG as C, BALANCE as B, ENEMY_META } from './config';
+import { FINALE, CONFIG as C, BALANCE as B, ENEMY_META } from './config';
 import { CALLOUTS } from './announcer';
+import { activeHoliday, holidayStrength, HOLIDAY_EFFECTS } from './holiday';
+import { INTERCEPT, interceptScore } from './intercept';
 import { groupThreats, inside, edgePoint } from './view';
 import type { GameRenderer } from './render';
 import { bossCaption, planWave } from './waves';
@@ -15,38 +30,61 @@ import { BattleRecords, recordSummary } from './records';
 export const formatTime = (seconds: number) => `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`;
 const number = (n: number) => Math.floor(n).toLocaleString('ru-RU');
 export class GameUI {
+  private districtMap=new DistrictMap();
   private el: Record<string, HTMLElement> = {}; private toastTime = 0; private dialogueTime = 0; private waveTime = 0; private lastPhase = ''; private isRecord = false; private achievementTime = 0; private damageFlash = 0; private damageTime=0;private damageDuration=.3; private shieldFlash = 0;
   private settingsFocus?:HTMLElement;
   private upgrades=new UpgradeNotice(); private upgradeMarkup='';
-  get noticeBusy(){return this.upgrades.waiting||this.toastTime>0||this.lastStandUntil>0||this.achievementTime>0||this.waveTime>0;}
+  get noticeBusy(){return this.upgrades.waiting||this.lastStandUntil>0||this.achievementTime>0||this.waveTime>0;}
 
   private shots = new Map<number, number>();
   private markerEls: HTMLElement[] = [];
   private lastStandUntil = 0; private lastStandActor?: number; private bossMarkup = '';
-  constructor(private root: HTMLElement, private storage: GameStorage, actions: { start: () => void; pause: () => void; resume: () => void; restart: () => void; skip: () => void; mute: () => void; music: () => void; narrator: () => void; settings:()=>void; repeat:()=>void; menu:()=>void }, private profile:GameProfile, private soloRecords:BattleRecords, private onlineRecords:BattleRecords) {
+  constructor(private root: HTMLElement, private storage: GameStorage, actions: { pause: () => void; resume: () => void; restart: () => void; skip: () => void; mute: () => void; music: () => void; narrator: () => void; settings:()=>void; repeat:()=>void; menu:()=>void }, private profile:GameProfile, private soloRecords:BattleRecords, private onlineRecords:BattleRecords) {
     root.insertAdjacentHTML('beforeend', `
-      <div id="vignette" aria-hidden="true"></div><div id="damage-flash" aria-hidden="true"></div><div id="shield-flash" aria-hidden="true"></div>
+      <div id="vignette" aria-hidden="true"></div><div id="holiday-glow" aria-hidden="true" hidden></div><div id="damage-flash" aria-hidden="true"></div><div id="shield-flash" aria-hidden="true"></div>
       <header class="topbar">
-        <div class="brand"><span class="brand-mark">67</span><div><b>${C.player.firstName.toUpperCase()}<span class="brand-slash"> / </span>ОПЕРАЦИЯ 67</b><span class="location">${C.city.toUpperCase()} <span>—</span> ${C.sector.toUpperCase()}</span></div></div>
-        <div class="top-right"><div id="run-stats" class="run-stats" hidden><div><span class="eyebrow">ВОЛНА</span><b id="wave">01</b></div><div><span class="eyebrow">ОЧКИ</span><b id="score">0</b></div><div class="streak-stat"><span class="eyebrow">СЕРИЯ</span><b id="streak">0</b></div><span id="time" class="timer">00:00</span></div><button id="pause" class="icon-button" title="Пауза · Esc" aria-label="Пауза" hidden>Ⅱ</button></div>
+        <div class="brand"><span class="brand-mark">67</span><div><b>${C.player.firstName.toUpperCase()}<span class="brand-slash"> / </span>ОПЕРАЦИЯ 67</b><span class="location" id="arena-name">${C.city.toUpperCase()} <span>—</span> ${C.sector.toUpperCase()}</span></div></div>
+        <div class="top-right"><div id="run-stats" class="run-stats" hidden><div><span class="eyebrow">ВОЛНА</span><b id="wave">01</b></div><div><span class="eyebrow" id="score-label">ОЧКИ</span><b id="score">0</b></div><div class="streak-stat"><span class="eyebrow" id="streak-label">СЕРИЯ</span><b id="streak">0</b></div><span id="time" class="timer">00:00</span></div><button id="pause" class="icon-button" title="Пауза · Esc" aria-label="Пауза" hidden>Ⅱ</button></div>
       </header>
       <section id="menu" class="hangar-menu">
-        <header class="hangar-header"><div class="hangar-logo"><span>67</span><div>ОПЕРАЦИЯ<br><small>АНГАР БРАТЬЕВ</small></div></div><button id="menu-settings" class="gear-button" aria-label="Настройки">⚙</button></header>
-        <div class="hangar-body"><div class="hangar-display"><div id="hangar-preview" aria-label="Предпросмотр выбранного танка"><span>СЕКТОР 67 <i>•</i> ХАНТЫ-МАНСИЙСК</span></div>
-          <div class="hangar-skins"><div class="skin-heading"><span>ТВОЙ ТАНК</span><b id="skin-name"></b></div><div id="skin-picker">${SKINS.map((skin,i)=>`<button data-skin="${i}" style="--paint:#${skin.color.toString(16).padStart(6,'0')}" aria-label="${skin.name}" title="${skin.name}"><span class="skin-swatch"></span><i>✓</i></button>`).join('')}</div></div></div>
-          <div class="hangar-actions"><div class="hangar-welcome"><span class="kicker">ЭКИПАЖ НА МЕСТЕ</span><h1>Готов к<br>приключениям?</h1><p>Рома и Лев. Один отряд.</p></div><button id="quick-entry" class="primary-button">Быстрый бой</button><button id="online-entry" class="secondary-button">Комната с друзьями</button><div class="menu-records"><div><span>Рекорд в отряде</span><b id="menu-online-record">Пока нет</b></div></div></div>
+        <header class="hangar-header">
+          <div class="hangar-logo"><svg width="43" height="44" viewBox="0 0 44 44" aria-hidden="true"><path fill="#ffb749" d="M2 3h40v24L22 42 2 27z"/><path fill="#102738" d="m7 20 9-12 5 7 6-9 10 14-10-6-6 7-5-5zM7 23l15 6 15-6v3L22 37 7 26z"/></svg><div>АНГАР БРАТЬЕВ<small>ХАНТЫ-МАНСИЙСК</small></div></div>
+          <div class="hangar-tools">
+          <button id="career-open" aria-label="Карьера и оформление танка" aria-haspopup="dialog">${icon('trophy')}<span class="career-label">Карьера</span><span id="career-level"></span></button>
+          <button id="menu-settings" aria-label="Настройки"><span id="profile-name"></span>${icon('settings')}</button></div>
+        </header>
+        <div class="hangar-body">
+          <div class="hangar-display">
+            <div id="hangar-preview" aria-label="Предпросмотр выбранного танка"></div>
+            <div class="hangar-skins">
+              <div class="skin-heading"><span>Цвет танка</span><b id="skin-name" aria-live="polite"></b></div>
+              <div id="skin-picker" role="group" aria-label="Цвет танка">${SKINS.map((skin,i)=>`<button data-skin="${i}" style="--paint:#${skin.color.toString(16).padStart(6,'0')}" aria-label="${skin.name}" title="${skin.name}"><span class="skin-swatch">${icon('check')}</span></button>`).join('')}</div>
+            </div>
+          </div>
+          <div class="hangar-actions">
+            <h1>ОПЕРАЦИЯ <em>67</em></h1>
+            ${rolePicker('hangar-role')}
+            <button id="resume-entry" hidden>${icon('resume')} Вернуться в комнату</button>
+            <button id="quick-entry" aria-label="Быстрый бой">${icon('play')}<span>Быстрый бой<small>Найти общую комнату</small></span><i aria-hidden="true"></i></button>
+            <div class="hangar-rooms">
+              <button id="online-entry">${icon('create')}Создать комнату</button>
+              <button id="code-entry">${icon('code')}Войти по коду</button>
+            </div>
+            <div class="squad-record">${icon('trophy')} Рекорд отряда <b id="menu-online-record"></b></div>
+          </div>
         </div>
       </section>
-      <div id="settings" class="settings-backdrop" hidden><section class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settings-title"><header><h2 id="settings-title">Настройки</h2><button id="settings-close" class="gear-button" aria-label="Закрыть настройки">×</button></header><form id="settings-profile" class="profile-field" novalidate><label for="settings-name">Имя в отряде</label><div class="name-edit"><input id="settings-name" maxlength="16" autocomplete="nickname" aria-describedby="settings-name-hint settings-name-error"><button class="text-button" type="submit">Сохранить</button></div><small id="settings-name-hint">Для следующего входа в комнату</small><small id="settings-name-error" class="field-error" role="status"></small></form><div class="settings-channels"><button id="sound"><span>Эффекты</span><i></i></button><button id="music"><span>Музыка</span><i></i></button><button id="narrator"><span>Диктор</span><i></i></button></div><button id="settings-guide" class="secondary-button">Повторить подсказки</button><small id="settings-note" role="status"></small><section id="settings-solo" class="settings-solo"><h3>Одиночная игра</h3><div class="menu-records"><div><span>Одиночный рекорд</span><b id="menu-record">Пока нет</b></div></div><button id="start" class="secondary-button">Играть одному</button></section></section></div>
+      <div id="settings" class="settings-backdrop" hidden><section class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settings-title"><header><h2 id="settings-title">Настройки</h2><button id="settings-close" class="gear-button" aria-label="Закрыть настройки">${icon('close')}</button></header><form id="settings-profile" class="profile-field" novalidate><label for="settings-name">Имя в отряде</label><div class="name-edit"><input id="settings-name" maxlength="16" autocomplete="nickname" aria-describedby="settings-name-hint settings-name-error"><button class="text-button" type="submit">Сохранить</button></div><small id="settings-name-hint">Для следующего входа в комнату</small><small id="settings-name-error" class="field-error" role="status"></small></form><div class="settings-channels"><button id="sound"><span>Эффекты</span><i></i></button><button id="music"><span>Музыка</span><i></i></button><button id="narrator"><span>Диктор</span><i></i></button></div><button id="settings-guide" class="secondary-button">Повторить подсказки</button><small id="settings-note" role="status"></small></section></div>
       <button id="audio-retry" hidden>Включить звук</button>
       <div id="intro" class="intro-caption" hidden><span class="eyebrow">СЕКРЕТНЫЙ АНГАР · ДОСТУП ОТКРЫТ</span><h2>Экипаж братьев — на выезд.</h2><button id="skip" class="text-button">Пропустить вступление</button></div>
       <div id="boss-bars" class="boss-bars" hidden></div><div id="objective" class="objective" hidden><div class="objective-heading"><span id="point-arrow">↑</span><b id="point-name"></b></div><span id="point-status"></span><div class="objective-track"><i id="point-fill"></i></div><small id="point-help"></small></div><div id="achievement" class="achievement" aria-live="polite" hidden><small id="achievement-kicker">СЕРИЯ БРАТЬЕВ</small><b id="achievement-title"></b><span id="achievement-sub"></span></div>
       <div id="wave-banner" class="wave-banner" hidden><span id="wave-kicker">ПРИГОТОВЬСЯ</span><b id="wave-title">ВОЛНА 01</b></div>
-      <div id="power-banner" class="power-banner" hidden>SIX <span>SEVEN</span><small>ДВОЙНЫЕ ПУШКИ · ЩИТ АКТИВЕН</small></div>
+      <div id="power-banner" class="power-banner" role="status" hidden>SIX <span>SEVEN</span><small>ДВОЙНЫЕ ПУШКИ · ЩИТ АКТИВЕН</small></div>
+      <div id="holiday-banner" role="status" hidden><div><b id="holiday-title"></b><span id="holiday-detail"></span></div><b id="holiday-time" aria-hidden="true"></b><i id="holiday-progress" aria-hidden="true"></i></div>
       <div id="dialogue" class="dialogue" aria-live="polite" hidden><span class="radio-icon">02</span><div><b>${C.lev.firstName.toUpperCase()}</b><p id="dialogue-text"></p></div></div>
       <div id="hud" class="bottom-hud" hidden>
         <section class="health-panel"><div class="panel-heading"><span class="eyebrow">${C.player.name} <span class="dim">/ БРОНЯ</span></span><b><span id="hp">100</span><span class="dim"> / <span id="max-hp">100</span></span></b></div><div class="health-track"><div id="health-fill"></div></div><div class="lev-status"><span>${C.lev.name} · РЕМОНТ</span><b id="heal-status">ГОТОВ</b></div><div class="dash-status"><span><kbd>SHIFT</kbd> РЫВОК</span><b id="dash-status">ГОТОВ</b></div></section>
-        <div id="hint" class="control-hint"><span><kbd>W A S D</kbd> движение</span><span><kbd>МЫШЬ</kbd> прицел и огонь</span><span><kbd>ПРОБЕЛ</kbd> режим 67</span><span><kbd>SHIFT</kbd> рывок и защита</span></div>
+        <div id="hint" class="control-hint"><span><kbd>W A S D</kbd> движение</span><span><kbd>ЛКМ</kbd> огонь</span><span class="power-hint"><kbd>ПРОБЕЛ</kbd> режим 67</span><span><kbd>SHIFT</kbd> рывок и защита</span></div>
         <section id="power-panel" class="power-panel"><div class="power-number" id="charge">0<span>/67</span></div><div class="power-copy"><span class="eyebrow" id="power-label">ЗАРЯД ХАОСА</span><b id="power-action">Попадай. Копи. Удивляй.</b><div class="power-track"><div id="power-fill"></div></div></div><kbd id="power-key">ПРОБЕЛ</kbd></section>
       </div>
       <div id="break-note" class="break-note" hidden></div>
@@ -54,24 +92,27 @@ export class GameUI {
       <div id="touch-controls" class="touch-controls" aria-label="Сенсорное управление">
         <div id="move-stick" class="stick move-stick" data-touch-action="move" role="group" aria-label="Левый стик — движение"><span class="stick-thumb"></span><small>ДВИЖЕНИЕ</small></div>
         <div id="aim-stick" class="stick aim-stick" data-touch-action="aim" role="group" aria-label="Правый стик — башня и огонь"><span class="stick-thumb"></span><small>БАШНЯ · ОГОНЬ</small></div>
-        <div class="touch-abilities"><button id="touch-dash" data-touch-action="dash" aria-label="Рывок"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M7 5h12v12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></b><small id="touch-dash-value">РЫВОК</small></button><button id="touch-power" data-touch-action="power" aria-label="SIX SEVEN"><b>67</b><small id="touch-power-value">0 / 67</small><span class="ability-caption">УСИЛЕНИЕ</span></button></div>
+        <div class="touch-abilities"><button id="touch-dash" data-touch-action="dash" aria-label="Рывок"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M7 5h12v12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></b><small id="touch-dash-value">РЫВОК</small></button><button id="touch-power" data-touch-action="power" aria-label="SIX SEVEN"><b>67</b><small id="touch-power-value">0 / 67</small><span id="touch-power-name" class="ability-caption">УСИЛЕНИЕ</span></button></div>
       </div>
       <div id="last-stand" role="status" hidden></div><div id="support-status" class="support-status" hidden></div><div id="adrenaline-status" hidden>АДРЕНАЛИН <span>УРОН +30% · СКОРОСТЬ +25%</span></div><div id="supply-marker" class="edge-marker supply-marker" hidden><i>↑</i><b>+</b></div>
       <div id="edge-markers" aria-hidden="true"></div><div id="point-marker" class="edge-marker point-marker" hidden><i>↑</i><b>⚑</b></div>
 
     `);
     root.insertAdjacentHTML('beforeend', `<div id="battle-stack" hidden><div id="squad-slot"></div><div id="context-slot"></div><div id="notice-slot"><aside id="upgrade-notice" role="status" hidden><div id="upgrade-icon"></div><div class="upgrade-copy"><small>УСТАНОВЛЕНО · ДО КОНЦА БОЯ</small><b id="upgrade-title"></b><p id="upgrade-detail"></p></div><i id="upgrade-progress"></i></aside></div><div id="guide-slot"></div><div id="feed-slot"></div></div>`);
+    root.append(this.districtMap.canvas);
     for (const e of root.querySelectorAll<HTMLElement>('[id]')) this.el[e.id] = e;
     for(const id of ['boss-bars','objective','break-note','support-status','adrenaline-status'])this.el['context-slot'].append(this.el[id]);
-    for(const id of ['last-stand','power-banner','achievement','wave-banner','dialogue'])this.el['notice-slot'].append(this.el[id]);
-    for (const [id, fn] of Object.entries({ start: ()=>{this.settings(false);actions.start();}, pause: actions.pause, resume: actions.resume, restart: actions.restart, skip: actions.skip, sound: actions.mute, music: actions.music, narrator: actions.narrator, "menu-settings":actions.settings,"pause-settings":actions.settings,"solo-menu":actions.menu })) this.el[id].addEventListener('click', () => { fn(); if (id !== 'pause') this.el[id].blur(); });
+    for(const id of ['last-stand','achievement','wave-banner','dialogue'])this.el['notice-slot'].append(this.el[id]);
+    for (const [id, fn] of Object.entries({ pause: actions.pause, resume: actions.resume, restart: actions.restart, skip: actions.skip, sound: actions.mute, music: actions.music, narrator: actions.narrator, "menu-settings":actions.settings,"pause-settings":actions.settings,"solo-menu":actions.menu })) this.el[id].addEventListener('click', () => { fn(); if (id !== 'pause' && document.activeElement===this.el[id]) this.el[id].blur(); });
+    this.el['career-open'].onclick=()=>openCareer(profile.career);
     this.el['settings-close'].onclick=()=>this.settings(false);
     this.el['settings-profile'].onsubmit=e=>{e.preventDefault();const input=this.el['settings-name'] as HTMLInputElement;
       const ok=profile.rename(input.value);input.setAttribute('aria-invalid',String(!ok));
-      this.el['settings-name-error'].textContent=ok?'Имя сохранено':NAME_ERROR;if(ok)input.value=profile.name;
+      this.el['settings-name-error'].textContent=ok?'Имя сохранено':NAME_ERROR;if(ok){input.value=profile.name;this.paintProfile();}
     };
     this.el['settings-name'].oninput=()=>{this.el['settings-name-error'].textContent='';this.el['settings-name'].removeAttribute('aria-invalid');};
     this.el['settings-guide'].onclick=()=>{actions.repeat();this.el['settings-note'].textContent='Подсказки появятся в следующем бою';};
+    bindRoles(this.el['hangar-role'],role=>{profile.selectRole(role);this.paintProfile();});
     this.el['skin-picker'].querySelectorAll<HTMLElement>('[data-skin]').forEach(b=>b.onclick=()=>{profile.select(Number(b.dataset.skin));this.paintProfile();});this.paintProfile();
     this.el['modal'].addEventListener('keydown', e => {
       if (e.key !== 'Tab') return;
@@ -82,11 +123,11 @@ export class GameUI {
     this.refreshRecords(); this.sound();
   }
   get settingsOpen(){return !this.el.settings.hidden;}
-  settings(open=true,allowSolo=false){if(open)this.settingsFocus=document.activeElement as HTMLElement;this.el.settings.hidden=!open;for(const child of this.root.children)if(child instanceof HTMLElement&&child.id!=='settings'&&child.id!=='audio-retry')child.inert=open;document.body.classList.toggle('settings-open',open);if(open){this.sound();this.refreshRecords();this.el['settings-solo'].hidden=!allowSolo;(this.el['settings-name'] as HTMLInputElement).value=this.profile.nameConfirmed?this.profile.name:'';this.el['settings-name-error'].textContent='';this.el['settings-name'].removeAttribute('aria-invalid');this.el['settings-note'].textContent='';this.el['settings-close'].focus();}else this.settingsFocus?.focus();}
-  paintProfile(){this.el['skin-name'].textContent=SKINS[this.profile.skin].name;this.el['skin-picker'].querySelectorAll<HTMLElement>('[data-skin]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.skin)===this.profile.skin)));}
+  settings(open=true){if(open)this.settingsFocus=document.activeElement as HTMLElement;this.el.settings.hidden=!open;for(const child of this.root.children)if(child instanceof HTMLElement&&child.id!=='settings'&&child.id!=='audio-retry')child.inert=open;document.body.classList.toggle('settings-open',open);if(open){this.sound();this.refreshRecords();(this.el['settings-name'] as HTMLInputElement).value=this.profile.nameConfirmed?this.profile.name:'';this.el['settings-name-error'].textContent='';this.el['settings-name'].removeAttribute('aria-invalid');this.el['settings-note'].textContent='';this.el['settings-close'].focus();}else{this.settingsFocus?.focus({preventScroll:true});this.settingsFocus=undefined;}}
+  paintProfile(){paintRole(this.el['hangar-role'],this.profile.role);this.text('career-level',String(this.profile.career.level));this.text('profile-name',this.profile.nameConfirmed?this.profile.name:'');this.el['skin-name'].textContent=SKINS[this.profile.skin].name;this.el['skin-picker'].querySelectorAll<HTMLElement>('[data-skin]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.skin)===this.profile.skin)));}
   audioRecovery(needed:boolean,retry:()=>void){this.el['audio-retry'].hidden=!needed;this.el['audio-retry'].onclick=retry;}
-  private refreshRecords(){this.text('menu-record',recordSummary(this.soloRecords.storage.record));this.text('menu-online-record',recordSummary(this.onlineRecords.storage.record));}
-  private show(id: string, visible: boolean) { this.el[id].hidden = !visible; }
+  private refreshRecords(){this.text('menu-online-record',recordSummary(this.onlineRecords.storage.record));}
+  private show(id: string, visible: boolean) { const el=this.el[id];if(el.hidden===visible)el.hidden=!visible; }
   private text(id: string, value: string) { if (this.el[id].textContent!==value) this.el[id].textContent=value; }
   sound() {
     for (const [id, muted, name] of [['sound', this.storage.muted, 'эффекты'], ['music', this.storage.musicMuted, 'музыку'], ['narrator', this.storage.narratorMuted, 'диктора']] as const) {
@@ -100,19 +141,37 @@ export class GameUI {
     const awards = events.filter(e => e.type === 'achievement' && e.callout).sort((a, b) => CALLOUTS[b.callout!].priority - CALLOUTS[a.callout!].priority);
     if (awards[0]) { const e = awards[0]; this.achievementTime = 2.5; this.el['achievement-title'].textContent = e.text!; this.el.achievement.dataset.level = e.callout; this.el['achievement-sub'].textContent = e.callout === 'legend' ? 'РОМА И ЛЕВ' : e.callout === 'six' ? '6 ВРАГОВ · 7 СЕКУНД' : ''; this.el['achievement-kicker'].textContent = ['steel', 'unstoppable', 'master', 'legend'].includes(e.callout!) ? 'СЕРИЯ БРАТЬЕВ · БЕЗ УРОНА' : 'ОПЕРАЦИЯ 67'; }
     for (const e of events) {
+      if (sim?.network && e.actorId!==sim.localId && (e.type==='ready'||e.type==='power')) continue;
       if(e.type==='shot' && e.owner==='enemy' && e.source!==undefined) this.shots.set(e.source,.45);
       if(e.type==='hit'&&e.target===0){const impact=hitFeedback(e,sim?.player.hp,sim?.player.maxHp);this.damageFlash=Math.max(this.damageFlash,impact.opacity);this.damageTime=this.damageDuration=impact.duration;}
+      if (e.type === 'rescue') {
+        this.lastStandUntil=0;
+        if(e.text&&e.actorId===sim?.localId){this.el['dialogue-text'].textContent=e.text;this.dialogueTime=2;}
+      }
       if (e.type === 'shield' && e.target === 0) this.shieldFlash = 0.45;
-      if (e.text && ['line', 'heal', 'ready', 'power'].includes(e.type)) { this.el['dialogue-text'].textContent = document.body.classList.contains('portrait-mode') ? this.shortLine(e) : e.text; this.dialogueTime = document.body.classList.contains('portrait-mode') ? 2 : 4; this.show('dialogue', true); }
-      if (e.type === 'power') { this.toastTime = 1.8; this.show('power-banner', true); }
-      if (e.type === 'wave') { this.el['wave-title'].textContent = `ВОЛНА ${e.text!.padStart(2, '0')}`; this.el['wave-kicker'].textContent = planWave(Number(e.text)).bosses.length ? bossCaption(planWave(Number(e.text)).bosses) : planWave(Number(e.text)).captureIndex !== null ? 'ЗАХВАТ И УДЕРЖАНИЕ' : 'ДЕРЖИ ОБОРОНУ'; this.waveTime = 2; this.show('wave-banner', true); }
+      if (e.text && ['line', 'heal', 'ready'].includes(e.type)) { this.el['dialogue-text'].textContent = document.body.classList.contains('portrait-mode') ? this.shortLine(e) : e.text; this.dialogueTime = document.body.classList.contains('portrait-mode') ? 2 : 4; this.show('dialogue', true); }
+      if (e.type === 'power') {
+        this.toastTime = 1.8;
+        const role=sim?.player.role;
+        this.el['power-banner'].querySelector('small')!.textContent=role&&sim?ROLES[role].power.toUpperCase()+' · '+powerEffect(sim.player,sim.soloCrew):'ДВОЙНЫЕ ПУШКИ · ЩИТ АКТИВЕН';
+      }
+      if (e.type === 'wave') {
+        const wave=Number(e.text),arena=sim?.expedition?.arena,plan=planWave(wave,arena);
+        this.el['wave-title'].textContent = 'ВОЛНА '+e.text!.padStart(2,'0');
+        this.el['wave-kicker'].textContent=plan.bosses.length?bossCaption(plan.bosses):plan.captureIndex!==null?'ЗАХВАТ И УДЕРЖАНИЕ':'ДЕРЖИ ОБОРОНУ';
+        if(arena!==undefined&&wave%5===1)
+          this.el['wave-kicker'].textContent=ARENAS[arena]+' · '+DISTRICTS[arena].effect;
+        else if(sim?.player.tactic&&!sim.pvp&&sim.wave%3===2){
+          const tactic=TACTICS[sim.player.tactic];
+          this.el['wave-kicker'].textContent=tactic.name+' · '+tactic.effect;
+        }
+        this.waveTime = 2; this.show('wave-banner', true); }
     }
   }
   private shortLine(event: GameEvent) {
     const text=event.text ?? '';
     if(event.type==='heal')return 'Броня восстановлена!';
     if(event.type==='ready')return 'Рома, жми 67!';
-    if(event.type==='power')return 'Вот это SIX SEVEN!';
     if(text.includes('Захватим'))return 'На точку! Я прикрою.';
     if(text.includes('стрелк'))return 'Стрелки! Держись укрытий.';
     if(text.includes('Большой'))return 'Босс! Береги усиление.';
@@ -126,7 +185,7 @@ export class GameUI {
     const layout=renderer.layout, playing=sim.phase==='playing';
     for(const marker of this.markerEls)marker.hidden=true;
     this.show('point-marker',false);this.show('supply-marker',false);
-    const destination=sim.deliveries.find(d=>!d.landed)??sim.deliveries[0];
+    const destination=sim.intercept?undefined:(sim.deliveries.find(d=>!d.landed)??sim.deliveries[0]);
     if(playing&&destination){
       const target=renderer.screen(destination),r=layout.free,touch=document.body.classList.contains('touch-mode');
       const panelsBottom=Math.max(0,...['boss-bars','objective','support-status','adrenaline-status','break-note'].filter(id=>!this.el[id].hidden).map(id=>this.el[id].getBoundingClientRect().bottom));
@@ -137,18 +196,23 @@ export class GameUI {
         el.querySelector('i')!.style.transform=`rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
       }
     }
-    if(!layout.portrait || !playing)return;
+    if(!playing)return;
     const origin=renderer.screen(sim.player);
-    const threats=[...sim.enemies.map(e=>({...renderer.screen(e),id:e.id,boss:ENEMY_META[e.kind].tier!=='regular',attacking:e.state==='windup'||e.state==='execute'||this.shots.has(e.id)||sim.hazards.some(h=>h.source===e.id&&h.delay>0),portal:false})),...sim.portals.map(p=>({...renderer.screen(p),id:p.id,boss:ENEMY_META[p.kind].tier!=='regular',attacking:false,portal:true}))];
-    for(const marker of groupThreats(threats,origin,layout.free)) {
-      const el=this.markerEls[marker.sector];el.hidden=false;el.style.left=`${marker.x}px`;el.style.top=`${marker.y}px`;
-      el.classList.toggle('attacking',marker.attacking);el.classList.toggle('boss',marker.boss);el.classList.toggle('portal',marker.portal);
-      el.querySelector('i')!.style.transform=`rotate(${marker.angle+Math.PI/2}rad)`;
-      el.querySelector('b')!.textContent=marker.boss?'◆':marker.portal?'!':'';
-      el.querySelector('small')!.textContent=marker.count>1?String(marker.count):'';
+    if(layout.portrait){
+      const threats=[...sim.enemies.map(e=>({...renderer.screen(e),id:e.id,boss:ENEMY_META[e.kind].tier!=='regular',attacking:e.state==='windup'||e.state==='execute'||this.shots.has(e.id)||sim.hazards.some(h=>h.source===e.id&&h.delay>0),portal:false})),...sim.portals.map(p=>({...renderer.screen(p),id:p.id,boss:ENEMY_META[p.kind].tier!=='regular',attacking:false,portal:true}))];
+      for(const marker of groupThreats(threats,origin,layout.free)) {
+        const el=this.markerEls[marker.sector];el.hidden=false;el.style.left=`${marker.x}px`;el.style.top=`${marker.y}px`;
+        el.classList.toggle('attacking',marker.attacking);el.classList.toggle('boss',marker.boss);el.classList.toggle('portal',marker.portal);
+        el.querySelector('i')!.style.transform=`rotate(${marker.angle+Math.PI/2}rad)`;
+        el.querySelector('b')!.textContent=marker.boss?'◆':marker.portal?'!':'';
+        el.querySelector('small')!.textContent=marker.count>1?String(marker.count):'';
+      }
     }
-    if(sim.capture && sim.capture.status!=='complete') {
-      const target=renderer.screen(sim.capture);
+    const lane=sim.race?.lanes[sim.localId];
+    const marker=lane!==undefined&&sim.race?railPoint(lane,sim.race.carts[lane].x)
+      :(layout.portrait||sim.sector||sim.expedition)&&sim.capture?.status!=='complete'?sim.capture:null;
+    if(marker) {
+      const target=renderer.screen(marker);
       if(!inside(target,layout.free)) {
         // The point uses an inner border so its flag never hides a threat marker.
         const r=layout.free, gap=Math.min(26,(r.bottom-r.top)/4,(r.right-r.left)/4), inner={left:r.left+gap,right:r.right-gap,top:r.top+gap,bottom:r.bottom-gap};
@@ -157,8 +221,42 @@ export class GameUI {
       }
     }
   }
+  private raceObjective(sim: Simulation, renderer: GameRenderer, touch: boolean) {
+    const race=sim.race!, lane=race.lanes[sim.localId];
+    if(lane===undefined||sim.phase!=='playing'){this.show('objective',false);return;}
+    const cart=race.carts[lane], point=railPoint(lane,cart.x), index=raceStop(cart.x), stop=race.stops[index];
+    const near=Math.hypot(sim.player.x-point.x,sim.player.z-point.z)<=RACE.pushRadius;
+    const boss=stop?.bossId!==null&&stop?.bossId!==undefined;
+    const blocked=stop&&cart.x>=RACE.stops[index].x&&!gateOpen(stop,lane,sim.elapsed);
+    this.show('objective',true);
+    this.text('point-name',index<0?'Финиш':RACE.stops[index].name);
+    this.el.objective.dataset.status=boss?(stop.contested?'contested':stop.priority===lane?'hold':'capture'):'away';
+    if(boss){
+      const clamped=stop.clamp?.slot===lane;
+      const enemy=sim.enemies.find(tank=>tank.id===stop.bossId);
+      const ram=index===3&&enemy?.state==='windup';
+      const status=stop.contested?'СТРЕЛКА ОСПАРИВАЕТСЯ':stop.priority===lane?'ВЫЕЗД ЗА ТОБОЙ':stop.priority!==null?`ПРИОРИТЕТ · ${raceLaneName(race,stop.priority)}`:'ЗАХВАТИ СТРЕЛКУ';
+      this.text('point-status',touch&&ram?'ТАРАН':touch&&clamped?'ТЕЛЕЖКА ЗАЖАТА':status);
+      const hint=index===0&&!enemy?.raceBoss?.move?'Заслон прикрывает лоб. Бей с фланга или пока он едет.'
+        :ram?'Бронепоезд готовится к тарану. Уйди с его пути.':`Удержание стрелки ${RACE.holdTime} с даёт фору.`;
+      const shortHint=ram?'Уйди с пути Бронепоезда':clamped?'Попади по Сцепщику'
+        :index===0&&!enemy?.raceBoss?.move?'Обойди Заслона с фланга':`Удерживай стрелку ${RACE.holdTime} с`;
+      this.text('point-help',touch?shortHint:clamped?'Попади по Сцепщику, чтобы освободить тележку.':hint);
+    }else if(blocked&&stop.openAt!==null){
+      this.text('point-status',`ВОРОТА ЧЕРЕЗ ${Math.ceil(stop.openAt+RACE.priorityTime-sim.elapsed)} С`);
+      this.text('point-help','Встань рядом с тележкой перед открытием.');
+    }else{
+      this.text('point-status',cart.blocked?'ПУТЬ ЗАНЯТ':cart.moving?'ТЕЛЕЖКА ЕДЕТ':touch&&!near?'ПОДЪЕДЬ К ТЕЛЕЖКЕ':'ТЕЛЕЖКА СТОИТ');
+      const wave=cart.wave&&index>=0?`Волна ${cart.wave} · `:'';
+      this.text('point-help',cart.blocked?'Освободи рельсы перед тележкой.':`${wave}${near?'Веди тележку, держась сбоку.':'Подъедь к тележке, чтобы она поехала.'}`);
+    }
+    this.el['point-fill'].style.width=`${boss?stop.hold/RACE.holdTime*100:raceProgress(cart.x)}%`;
+    const target=renderer.screen(boss&&near?raceSwitch(index):point), origin=renderer.screen(sim.player);
+    this.el['point-arrow'].style.transform=`rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
+  }
   update(sim: Simulation, dt: number, renderer: GameRenderer) {
-    if(sim.phase==='menu')this.refreshRecords();
+    this.districtMap.update(sim);
+    if(sim.phase==='menu'&&this.lastPhase!=='menu'){this.refreshRecords();this.paintProfile();}
     if(sim.phase==='playing')for(const [id,time] of this.shots){if(time<=dt)this.shots.delete(id);else this.shots.set(id,time-dt);}
 
     const playerScreen=renderer.screen(sim.player);
@@ -166,17 +264,22 @@ export class GameUI {
     document.body.style.setProperty('--notice-y',`${noticeY}px`);
     const playing = sim.phase === 'playing', intro = sim.phase === 'intro';
     const alive=sim.player.hp>0;document.body.classList.toggle('tank-dead', !alive);
-    this.text('pause',sim.network?'Меню':'Ⅱ');this.el.pause.setAttribute('aria-label',sim.network?'Меню':'Пауза');this.el.pause.title=sim.network?'Меню · Esc':'Пауза · Esc';
+    if(this.lastPhase!==sim.phase){
+      const name=sim.network?'Меню':'Пауза';
+      this.text('pause',sim.network?name:'Ⅱ');
+      this.el.pause.setAttribute('aria-label',name);
+      this.el.pause.title=name+' · Esc';
+    }
     if(playing)this.lastStandUntil=Math.max(0,this.lastStandUntil-dt);
     const survivor=sim.allies?.find(t=>t.id===this.lastStandActor&&t.hp>0);
     this.show('last-stand',playing&&this.lastStandUntil>0&&!!survivor);
     if(survivor){const p=renderer.screen(survivor);this.el['last-stand'].style.left=`${Math.max(140,Math.min(renderer.layout.width-140,p.x))}px`;this.el['last-stand'].style.top=`${Math.max(renderer.layout.free.top+12,Math.min(renderer.layout.free.bottom-50,p.y-78))}px`;}
-    const touch = document.body.classList.contains('touch-mode');
+    const touch = document.body.classList.contains('touch-mode'),race=sim.race;
     this.text('pause-hint', touch ? 'Вернись в бой, когда будешь готов' : 'ESC — вернуться в бой');
     if (sim.phase !== this.lastPhase) {
       this.show('menu', sim.phase === 'menu'); this.show('intro', intro);
       this.show('run-stats', sim.phase !== 'menu'); this.show('pause', playing || intro); this.show('hud', sim.phase !== 'menu' && !intro);
-      this.show('modal', sim.phase === 'paused' || sim.phase === 'over');
+      this.show('modal', !sim.network && (sim.phase === 'paused' || sim.phase === 'over'));
       document.body.dataset.phase = sim.phase;
       if (sim.phase === 'paused') {
         this.text('modal-kicker', 'ПЕРЕДЫШКА'); this.text('modal-title', 'Бой на паузе'); this.text('modal-copy', `${C.player.firstName} и ${C.lev.firstName} ждут тебя на позиции.`);
@@ -192,27 +295,112 @@ export class GameUI {
       this.lastPhase = sim.phase;
     }
     if (sim.phase !== 'paused' && sim.phase !== 'over') { this.toastTime -= dt; this.dialogueTime -= dt; this.waveTime -= dt; this.achievementTime -= dt; this.damageTime=Math.max(0,this.damageTime-dt);if(!this.damageTime)this.damageFlash=0; this.shieldFlash = Math.max(0, this.shieldFlash - dt * 2); }
-    this.show('power-banner', this.toastTime > 0 && playing); this.show('dialogue', this.dialogueTime > 0 && (playing || intro)); this.show('wave-banner', this.waveTime > 0 && playing && this.achievementTime <= 0 && this.toastTime <= 0);
-    this.show('achievement', playing && this.achievementTime > 0 && this.toastTime <= 0);
+    this.show('power-banner',this.toastTime>0&&playing&&!(race&&touch));
+    const holiday=playing?activeHoliday(sim.holiday,sim.elapsed):undefined;
+    this.show('holiday-banner',!!holiday);
+    this.show('holiday-glow',!!holiday);
+    if(holiday){
+      const effect=HOLIDAY_EFFECTS[holiday.effect];
+      const age=sim.elapsed-holiday.from;
+      const level=holidayStrength(holiday,sim.elapsed);
+      const banner=this.el['holiday-banner'], glow=this.el['holiday-glow'];
+      banner.style.setProperty('--holiday-color',effect.color);
+      glow.style.setProperty('--holiday-color',effect.color);
+      glow.style.opacity=String(level*(.37+.53*Math.max(0,1-age/1.6)));
+      banner.style.opacity=String(Math.min(1,level*3));
+      this.el['holiday-progress'].style.transform=`scaleX(${Math.max(0,1-age/effect.duration)})`;
+      this.text('holiday-title',effect.title);
+      this.text('holiday-detail',effect.detail);
+      this.text('holiday-time',`${Math.ceil(holiday.until-sim.elapsed)} с`);
+    }
     this.el['damage-flash'].style.opacity = String(this.damageFlash*Math.min(1,this.damageTime/this.damageDuration)); this.el['shield-flash'].style.opacity = String(this.shieldFlash);
-    this.text('streak', String(sim.streak)); this.text('dash-status', sim.dashTime > 0 ? 'РЫВОК!' : sim.dashCooldown > 0 ? `${sim.dashCooldown.toFixed(1)} С` : 'ГОТОВ');
-    const bosses = sim.enemies.filter(e => ENEMY_META[e.kind].tier !== 'regular');
-    this.el['boss-bars'].classList.toggle('crowded', bosses.length > 2);
-    this.show('boss-bars', bosses.length > 0 && playing);
-    const bossMarkup = bosses.map(e => `<div class="boss-bar ${ENEMY_META[e.kind].tier}"><div><b>${ENEMY_META[e.kind].name}</b><span>${e.enraged ? 'ФАЗА 2 · ' : ''}${e.state === 'windup' ? 'АТАКА!' : `${Math.ceil(e.hp)} / ${Math.ceil(e.maxHp)}`}</span></div><i><em style="width:${Math.max(0, e.hp / e.maxHp * 100)}%"></em></i></div>`).join('');
+    const role=sim.player.role&&ROLES[sim.player.role];
+    const dashBlocked=sim.dashCooldown>0&&!sim.player.extraDash;
+    const scoutDash=sim.player.role==='scout'?(sim.dashCooldown>0?'×1':'×2'):'';
+    const night=sim.expedition?.eclipse;
+    const best=night&&this.onlineRecords.storage.eclipseBest[night.size-1];
+    this.text('streak-label',night?'РЕКОРД':'СЕРИЯ');
+    this.text('streak',night?(best?clockText(best/NET.tickRate):'—'):String(sim.streak));
+    this.text('dash-status', sim.dashTime > 0 ? 'РЫВОК!' : dashBlocked ? `${sim.dashCooldown.toFixed(1)} С` : 'ГОТОВ '+scoutDash);
+    const pad=sim.districtBonus(sim.player);
+    const location=pad!==undefined?ARENAS[pad]+' · '+DISTRICTS[pad].effect:C.city+' · '+ARENAS[sim.expedition?.arena??arenaId(sim.obstacles)];
+    this.text('arena-name',(sim.pvp?C.city:location).toUpperCase());
+    const bosses = sim.enemies.filter(e => ENEMY_META[e.kind].tier !== 'regular'&&(!race||Math.hypot(e.x-sim.player.x,e.z-sim.player.z)<30));
+    const groups=new Map<string|number,{enemy:typeof bosses[number];count:number;hp:number;maxHp:number}>();
+    for(const enemy of bosses){
+      const key=night&&enemy.shade?enemy.shade.type:enemy.id;
+      const group=groups.get(key);
+      if(group){
+        group.count++;group.hp+=enemy.hp;group.maxHp+=enemy.maxHp;
+        if(enemy.state==='windup')group.enemy=enemy;
+      }else groups.set(key,{enemy,count:1,hp:enemy.hp,maxHp:enemy.maxHp});
+    }
+    const compact=groups.size>=2&&!race;
+    this.el['boss-bars'].classList.toggle('crowded',compact||groups.size>2);
+    this.el['boss-bars'].classList.toggle('compact',compact);
+    const arrival=!sim.pvp&&!bosses.length?sim.portals.find(p=>ENEMY_META[p.kind].tier!=='regular'):undefined;
+    this.show('boss-bars', (!!arrival||bosses.length > 0) && playing);
+    const warning=arrival?.shade?'ПОГЛОЩЁННЫЕ':arrival?.kind==='drill'?'Уходи от тарана вбок':arrival?.kind==='hail'?'Выходи из красных зон':
+      arrival?.kind==='factory'?'Оставь путь для отхода':'Держи дистанцию';
+    const bossMarkup = arrival?
+      `<div class="boss-bar arrival"><div><b>⚠ ${arrival.shade?SHADES[arrival.shade].name:ENEMY_META[arrival.kind].name}</b><span>${warning}</span></div><i><em style="width:${Math.round(100*(1-arrival.remaining/C.waves.warning))}%"></em></i></div>`
+      :[...groups.values()].map(({enemy:e,count,hp,maxHp}) => {
+      const stop=race?.stops.findIndex(item=>item.bossId===e.id)??-1;
+      const rank=sim.expedition&&!night?evolution(sim.wave,e):1;
+      const pattern=sim.expedition&&e.state==='windup'&&(e.kind==='citadel'||e.attack%2)?patternName(sim.wave,e):undefined;
+      const multiplier=vulnerability(e);
+      let arrivalTime=Infinity;
+      if(e.shade?.type==='bell')for(const h of sim.hazards){
+        if(h.ring&&bosses.some(b=>b.id===h.source))arrivalTime=Math.min(arrivalTime,waveArrival(h,sim.player));
+      }
+      const ring=arrivalTime<Infinity;
+      const dodge=arrivalTime<=.32&&!dashBlocked&&sim.dashTime<=0&&sim.powerTime<=0;
+      const warning=ring||e.state==='windup';
+      const percent=Math.max(0,Math.ceil(hp/maxHp*100));
+      const full=eclipseTitle(e);
+      const name=compact&&e.shade?.type==='crimson'?'ЦИТАДЕЛЬ':full;
+      const status=compact?(
+        ring?(dodge?'РЫВОК!':'ВОЛНА!'):pattern?pattern.toUpperCase()+'!':warning?(e.kind==='drill'?'ВБОК!':'АТАКА!'):
+        multiplier>1?'×'+String(multiplier).replace('.',',')+' · '+Math.ceil(e.stateTime)+' с':
+        (e.enraged&&e.kind!=='citadel'?'II · ':'')+percent+'%'
+      ):ring?(dodge?'УХОДИ РЫВКОМ':'ЗВУКОВАЯ ВОЛНА'):multiplier>1
+        ? `УРОН ×${String(multiplier).replace('.',',')} · ${(Math.ceil(e.stateTime*10)/10).toFixed(1).replace('.',',')} с`
+        : pattern?pattern.toUpperCase()+'!'
+        : e.state==='windup' && e.kind==='drill' ? 'ТАРАН · УЙДИ ВБОК'
+        : (e.enraged&&e.kind!=='citadel'?'ФАЗА 2 · ':'')+(e.state==='windup'?'АТАКА!':`${Math.ceil(hp)} / ${Math.ceil(maxHp)}`);
+      return `<div class="boss-bar ${ENEMY_META[e.kind].tier}${e.enraged?' enraged':''}${multiplier>1?' vulnerable':''}${warning?' danger':''}"><div><b>${RACE.stops[stop]?.boss??name}${count>1?' ×'+count:''}${rank>1?' '+['','I','II','III'][rank]:''}</b><span>${status}</span></div><i><em style="width:${compact?percent:Math.max(0, hp / maxHp * 100)}%"></em></i></div>`;
+    }).join('');
     if (bossMarkup!==this.bossMarkup) { this.el['boss-bars'].innerHTML=bossMarkup;this.bossMarkup=bossMarkup; }
+    const sector=sim.sector;
     const point = sim.capture; this.show('objective', playing && !!point && point.status !== 'complete');
     if (point) {
       const holding = point.progress >= B.capture.capture, remaining = Math.max(0, point.duration - point.progress - point.hold);
       this.text('point-name', point.name); this.el.objective.dataset.status = point.status;
-      this.text('point-status', `${point.status === 'contested' ? 'ОСПАРИВАЕТСЯ' : point.status === 'away' ? 'ДВИГАЙСЯ К ТОЧКЕ' : holding ? 'УДЕРЖАНИЕ' : 'ЗАХВАТ'} · ${remaining.toFixed(1)} С`);
+      if(sector){
+        const shift=Math.max(0,sector.switchAt-sim.elapsed);
+        const holder=sim.allies?.find(tank=>tank.id===sector.holder);
+        const status=point.status==='contested'?'ОСПАРИВАЕТСЯ':holder?.id===sim.localId?'ТЫ ДЕРЖИШЬ ТОЧКУ':holder?`ДЕРЖИТ ${holder.displayName??'ИГРОК'}`:'ТОЧКА СВОБОДНА';
+        this.text('point-status',status);
+        this.text('point-help',shift<=SECTOR.previewTime
+          ? `Следующая — ${SECTOR.sites[sector.nextSite].name} через ${Math.ceil(shift)} с`
+          : `Смена точки через ${Math.ceil(shift)} с`);
+      }else{
+        this.text('point-status', `${point.status === 'contested' ? 'ОСПАРИВАЕТСЯ' : point.status === 'away' ? 'ДВИГАЙСЯ К ТОЧКЕ' : holding ? 'УДЕРЖАНИЕ' : 'ЗАХВАТ'} · ${remaining.toFixed(1)} С`);
+        this.text('point-help', point.status === 'contested' ? 'Убери врагов из круга' : point.status === 'away' ? 'Встань в светящийся круг' : 'Оставайся в круге до конца захвата');
+      }
       this.el['point-fill'].style.width = `${((point.progress + point.hold) / point.duration) * 100}%`;
-      this.text('point-help', point.status === 'contested' ? 'Убери врагов из круга' : point.status === 'away' ? 'Встань в светящийся круг' : 'Оставайся в круге. Лев прикроет.');
       const target=renderer.screen(point), origin=renderer.screen(sim.player);
       this.el['point-arrow'].style.transform = `rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
     }
-    this.text('wave', String(sim.wave || 1).padStart(2, '0')); this.text('score', number(sim.score)); this.text('time', formatTime(sim.elapsed));
-    this.text('hp', String(Math.ceil(sim.player.hp))); this.text('max-hp',String(sim.player.maxHp)); moduleList(this.el['solo-modules'],sim.player.modules??[]); this.el['health-fill'].style.width = `${100*sim.player.hp/sim.player.maxHp}%`; this.el['health-fill'].classList.toggle('low', sim.player.hp/sim.player.maxHp < .35);
+    if(race)this.raceObjective(sim,renderer,touch);
+    const intercept=sim.intercept;
+    const cart=race?.carts[race.lanes[sim.localId]??-1];
+    this.text('score-label',night?'ВРЕМЯ':race?'МАРШРУТ':sector?'КОНТРОЛЬ':intercept?'ДОСТАВКИ':'ОЧКИ');
+    this.text('wave',night?'∞':String(sim.wave || 1).padStart(2, '0'));
+    this.text('score',night?clockText(seconds(night)):race?`${cart?raceProgress(cart.x):0}%`:sector?`${Math.floor((sector.control[sim.localId]??0)+1e-8)}/${SECTOR.controlToWin} с`:intercept?`${interceptScore(intercept,sim.localId)}/${INTERCEPT.deliveriesToWin}`:number(sim.score));
+    const remainingTime=sector?SECTOR.duration-sim.elapsed:INTERCEPT.duration-sim.elapsed;
+    this.text('time',night?'×'+night.kills:intercept?.overtime||sector?.overtime?'ОВЕРТАЙМ':formatTime(!race&&sim.pvp?Math.max(0,Math.ceil(remainingTime)):sim.elapsed));
+    this.text('hp', String(Math.ceil(sim.player.hp))); this.text('max-hp',String(sim.player.maxHp)); moduleList(this.el['solo-modules'],sim.player.modules??[],!!night); this.el['health-fill'].style.width = `${100*sim.player.hp/sim.player.maxHp}%`; this.el['health-fill'].classList.toggle('low', sim.player.hp/sim.player.maxHp < .35);
     this.text('solo-supply',`Экстренный ремонт с воздуха: ${sim.elapsed>=sim.emergencyReadyAt?'готов':`через ${Math.ceil(sim.emergencyReadyAt-sim.elapsed)} с`}`);
     this.show('adrenaline-status',playing&&!!sim.player.adrenaline&&alive);
     const delivery=sim.deliveries.find(d=>!d.landed)??sim.deliveries[0],zone=sim.repairZone;
@@ -220,26 +408,32 @@ export class GameUI {
     this.text('support-status',[supplyText,zone?`Ремонтная зона · ${Math.ceil(zone.until-sim.elapsed)} с`:null].filter(Boolean).join(' / '));this.show('support-status',playing&&!!(delivery||zone));
     this.text('heal-status', sim.healTimer > 0 ? `${Math.ceil(sim.healTimer)} С` : 'ГОТОВ');
     const power = sim.powerTime > 0, ready = sim.charge >= C.power.max;
-    this.text('touch-dash-value', sim.dashCooldown > 0 ? `${sim.dashCooldown.toFixed(1)} С` : 'РЫВОК');
-    this.el['touch-dash'].setAttribute('aria-disabled', String(!playing || !alive || sim.dashCooldown > 0));
+    this.text('touch-dash-value', dashBlocked ? `${sim.dashCooldown.toFixed(1)} С` : 'РЫВОК'+scoutDash);
+    this.el['touch-dash'].setAttribute('aria-disabled', String(!playing || !alive || dashBlocked || sim.dashTime>0));
+    this.text('touch-power-name',role?role.power.toUpperCase():'УСИЛЕНИЕ');
     this.text('touch-power-value', power ? `${sim.powerTime.toFixed(1)} С` : ready ? 'ГОТОВО' : `${sim.charge} / 67`);
     this.el['touch-power'].setAttribute('aria-disabled', String(!playing || !alive || !ready || power));
     this.el['touch-power'].classList.toggle('ready', ready || power);
-    this.el['touch-power'].style.setProperty('--charge', `${power ? sim.powerTime / 7 * 100 : sim.charge / 67 * 100}%`);
+    this.el['touch-power'].style.setProperty('--charge', `${power ? sim.powerTime / (C.power.duration+powerBonus(sim.player)) * 100 : sim.charge / 67 * 100}%`);
     const chargeMarkup = power ? `${sim.powerTime.toFixed(1)}<span>СЕК</span>` : `${sim.charge}<span>/67</span>`;
     if (this.el.charge.innerHTML!==chargeMarkup) this.el.charge.innerHTML=chargeMarkup;
-    this.el['power-fill'].style.width = `${power ? sim.powerTime / 7 * 100 : sim.charge / 67 * 100}%`;
-    this.text('power-label', power ? 'SIX SEVEN АКТИВЕН' : ready ? 'ГОТОВО К ХАОСУ' : 'ЗАРЯД ХАОСА');
-    this.text('power-action', power ? 'Двойные пушки. Полная защита.' : ready ? `${C.player.firstName}, жми пробел!` : sim.rapidTime > 0 ? `Скорострельность ×2 · ${sim.rapidTime.toFixed(1)} с` : 'Попадания заряжают режим');
+    this.el['power-fill'].style.width = `${power ? sim.powerTime / (C.power.duration+powerBonus(sim.player)) * 100 : sim.charge / 67 * 100}%`;
+    this.text('power-label', role?'67 / '+role.power.toUpperCase():power ? 'SIX SEVEN АКТИВЕН' : ready ? 'ГОТОВО К ХАОСУ' : 'ЗАРЯД ХАОСА');
+    let powerHint = race ? 'Попадай по танкам ИИ' : sim.network && !sim.pvp ? 'Рывок в момент удара даёт +7' : 'Попадания заряжают режим';
+    if (sim.rapidTime>0) powerHint=`Скорострельность ×2 · ${sim.rapidTime.toFixed(1)} с`;
+    if (ready) powerHint='Нажми пробел для усиления';
+    if (power) powerHint=role?powerEffect(sim.player,sim.soloCrew):'Двойные пушки. Полная защита.';
+    this.text('power-action', powerHint);
     this.el['power-panel'].classList.toggle('ready', ready || power); this.el['power-key'].classList.toggle('charged', ready);
-    this.show('hint', playing && alive && !(sim.moved > 8 && sim.fired >= 3));
-    this.show('break-note',playing&&sim.breakTime>0);
-    if(sim.breakTime>0){const title=`${(sim.wave+1)%5===0&&sim.breakTime<=5?'БОСС ЧЕРЕЗ':'ПЕРЕДЫШКА'} · ${Math.ceil(sim.breakTime)} с`;const markup=`<strong>${title}</strong><span>Соберите ремонт<br>и выберите модули</span>`;if(this.el['break-note'].innerHTML!==markup)this.el['break-note'].innerHTML=markup;}
+    this.show('hint', playing && alive && sim.elapsed<15 && !(sim.moved > 8 && sim.fired >= 3));
+    const victoryVote=sim.expedition?.fork?.maps===null&&sim.expedition.fork.locked===undefined;
+    this.show('break-note',playing&&sim.breakTime>0&&!victoryVote);
+    if(sim.breakTime>0){const title=`${sim.wave===FINALE?'ПОБЕДА':(sim.wave+1)%5===0&&sim.breakTime<=5?'БОСС ЧЕРЕЗ':'ПЕРЕДЫШКА'} · ${Math.ceil(sim.breakTime)} с`;const markup=`<strong>${title}</strong><span>${breakHint(sim)}</span>`;if(this.el['break-note'].innerHTML!==markup)this.el['break-note'].innerHTML=markup;}
 
-    const priority=playing&&this.lastStandUntil>0&&!!survivor?'last-stand':playing&&this.toastTime>0?'power-banner':playing&&this.upgrades.waiting?'upgrade-notice':playing&&this.achievementTime>0?'achievement':playing&&this.waveTime>0?'wave-banner':(playing||intro)&&this.dialogueTime>0&&sim.breakTime<=0?'dialogue':null;
+    const priority=playing&&this.lastStandUntil>0&&!!survivor?'last-stand':playing&&this.upgrades.waiting?'upgrade-notice':playing&&this.achievementTime>0?'achievement':playing&&this.waveTime>0?'wave-banner':(playing||intro)&&this.dialogueTime>0&&sim.breakTime<=0?'dialogue':null;
     // On the shortest viewports, the installation/major announcement temporarily owns
     // the secondary status row. Delivery markers and tank effects remain visible.
-    if(touch&&renderer.layout.height<600&&priority&&priority!=='dialogue'){this.show('support-status',false);this.show('adrenaline-status',false);}
+    if(touch&&renderer.layout.height<700&&priority&&priority!=='dialogue'){this.show('support-status',false);this.show('adrenaline-status',false);}
     const menuOpen=this.settingsOpen||document.body.classList.contains('battle-menu-open');
     this.upgrades.update(dt,priority==='upgrade-notice'&&!menuOpen);
     const module=this.upgrades.current;
@@ -250,7 +444,7 @@ export class GameUI {
       card.dataset.module=module;
     }
     this.el['upgrade-progress'].style.transform=`scaleX(${this.upgrades.progress})`;
-    for(const id of ['last-stand','power-banner','achievement','wave-banner','dialogue','upgrade-notice'])this.show(id,id===priority&&(id!=='upgrade-notice'||!!module));
+    for(const id of ['last-stand','achievement','wave-banner','dialogue','upgrade-notice'])this.show(id,id===priority&&(id!=='upgrade-notice'||!!module));
     this.el['notice-slot'].hidden=!priority;
     this.el['feed-slot'].hidden=!!priority;
     this.show('battle-stack',playing||intro);
@@ -259,13 +453,25 @@ export class GameUI {
   arrange(sim:Simulation,renderer:GameRenderer){
     if(this.root.scrollTop||this.root.scrollLeft)this.root.scrollTo(0,0);
     const header=this.root.querySelector<HTMLElement>('.topbar')!,health=this.root.querySelector<HTMLElement>('.health-panel')!;
-    const touch=document.body.classList.contains('touch-mode'),stack=this.el['battle-stack'];
-    const headerBottom=Math.max(header.getBoundingClientRect().bottom,touch&&!this.el.hud.hidden?health.getBoundingClientRect().bottom:0);
-    stack.style.top=`${Math.round(headerBottom+6)}px`;
+    const touch=document.body.classList.contains('touch-mode'),compactRace=touch&&!!sim.race,stack=this.el['battle-stack'];
+    const healthBounds=health.getBoundingClientRect();
+    const headerBottom=Math.max(header.getBoundingClientRect().bottom,touch&&!this.el.hud.hidden?healthBounds.bottom:0);
+    let stackTop=headerBottom+6;
+    if(compactRace&&!renderer.layout.portrait&&!stack.hidden){
+      const stackBounds=stack.getBoundingClientRect();
+      const statsBounds=header.querySelector<HTMLElement>('.top-right')!.getBoundingClientRect();
+      if(stackBounds.left>=healthBounds.right+8&&stackBounds.right<=statsBounds.left-8)stackTop=renderer.layout.insets.top;
+    }
+    stack.style.top=`${Math.round(stackTop)}px`;
     const guide=this.root.querySelector<HTMLElement>('#guide');if(guide&&guide.parentElement!==this.el['guide-slot'])this.el['guide-slot'].append(guide);
-    const controls=this.root.querySelector<HTMLElement>('.touch-abilities');
-    const bottom=touch&&sim.player.hp>0&&controls?controls.getBoundingClientRect().top-22:renderer.layout.height-(touch?160:150);
-    renderer.setHudBounds(stack.hidden?headerBottom:stack.getBoundingClientRect().bottom+20,bottom);
+    let bottom=renderer.layout.height-(touch?160:150);
+    if(touch&&sim.player.hp>0){
+      const rects=[...this.root.querySelectorAll<HTMLElement>('.touch-abilities,.touch-controls .stick')]
+        .map(control=>control.getBoundingClientRect()).filter(rect=>rect.height>0);
+      if(rects.length)bottom=Math.min(...rects.map(rect=>rect.top))-(compactRace?14:22);
+    }
+    const top=stack.hidden?headerBottom:Math.max(headerBottom,stack.getBoundingClientRect().bottom+(compactRace?12:20));
+    renderer.setHudBounds(top,bottom);
     this.markers(sim,renderer,0);
   }
 }

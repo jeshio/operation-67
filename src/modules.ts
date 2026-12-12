@@ -1,4 +1,7 @@
+import { ROLES,hasTalent,type Loadout } from './roles';
+import type { Tactic } from './tactics';
 import { CONFIG as C, BALANCE as B } from './config';
+const capacitorEffect=(bonus:number)=>'+'+bonus+' заряда за уничтожение';
 export const MODULES = {
   armor: { labelBg:'#285347', boss:'drill', name:'Бронекомплект', effect:'+30 максимальной брони', mark:'БР', color:0x729a86 },
   cannon: { labelBg:'#70412e', boss:'drill', name:'Усиленная пушка', effect:'+20% урона', mark:'УД', color:0xb89465 },
@@ -9,18 +12,22 @@ export const MODULES = {
   pierce: { labelBg:'#626122', boss:'hail', name:'Бронебойный сердечник', effect:'Пробивает двух врагов', mark:'ББ', color:0xa9a575 },
   ballistics: { labelBg:'#334878', boss:'hail', name:'Баллистический модуль', effect:'+25% скорости снарядов', mark:'БЛ', color:0x7d9eac },
   repair: { labelBg:'#315d32', boss:'factory', name:'Ремонтный блок', effect:'Авторемонт: 2 брони/с', mark:'РМ', color:0x72a787 },
-  capacitor: { labelBg:'#71532b', boss:'factory', name:'Конденсатор', effect:'+3 заряда за уничтожение', mark:'КН', color:0xb8a268 },
+  capacitor: { labelBg:'#71532b', boss:'factory', name:'Конденсатор', effect:capacitorEffect(C.power.capacitor), mark:'КН', color:0xb8a268 },
   magnet: { labelBg:'#693d67', boss:'factory', name:'Магнит', effect:'Подбор с 2,2 м', mark:'МГ', color:0x9e829e },
   tracks: { labelBg:'#285c5b', boss:'factory', name:'Усиленная ходовая', effect:'+15% скорости', mark:'ХД', color:0x839c9b },
 } as const;
 export type ModuleId = keyof typeof MODULES;
+export function moduleEffect(id:ModuleId,eclipse:boolean){
+  return id==='capacitor'&&eclipse?capacitorEffect(C.power.eclipse.capacitor):MODULES[id].effect;
+}
 export type BigBoss = typeof MODULES[ModuleId]['boss'];
-export interface Equipped { modules?: ModuleId[]; adrenaline?: boolean; }
+export interface Equipped extends Loadout { tactic?:Tactic; modules?: ModuleId[]; adrenaline?: boolean; }
 export const hasModule = (t: Equipped, id: ModuleId) => !!t.modules?.includes(id);
 export function tankStats(t: Equipped) {
-  return { maxHp:C.player.hp+(hasModule(t,'armor')?30:0), damageMultiplier:t.adrenaline?1.3:1, damage:C.player.damage*(hasModule(t,'cannon')?1.2:1)*(t.adrenaline?1.3:1),
-    speed:C.player.speed*(hasModule(t,'tracks')?1.15:1)*(t.adrenaline?1.25:1), cooldown:C.player.cooldown/(hasModule(t,'loader')?1.15:1),
-    dashCooldown:hasModule(t,'turbo')?3:B.dash.cooldown, bulletSpeed:24*(hasModule(t,'ballistics')?1.25:1), pickupRadius:hasModule(t,'magnet')?2.2:B.pickups.radius };
+  const role=t.role&&ROLES[t.role];
+  return { maxHp:(role?.hp??C.player.hp)+(hasModule(t,'armor')?30:0), damageMultiplier:t.adrenaline?1.3:1, damage:C.player.damage*(t.role==='assault'?1.2:1)*(hasModule(t,'cannon')?1.2:1)*(t.adrenaline?1.3:1),
+    speed:C.player.speed*((role?.speed??100)/100)*(hasTalent(t,'drive')?1.1:1)*(hasModule(t,'tracks')?1.15:1)*(t.adrenaline?1.25:1)*(t.tactic==='mobility'?1.2:1), cooldown:C.player.cooldown/(hasTalent(t,'haste')?1.1:1)/(hasModule(t,'loader')?1.15:1)/(t.tactic==='tempo'?1.2:1),
+    dashCooldown:(hasTalent(t,'drift')?.8:1)*(hasModule(t,'turbo')?3:B.dash.cooldown)*(t.tactic==='sprint'?.75:1), bulletSpeed:24*(hasTalent(t,'precision')?1.3:1)*(hasModule(t,'ballistics')?1.25:1), pickupRadius:(hasModule(t,'magnet')?2.2:B.pickups.radius)+(hasTalent(t,'reach')?1:0) };
 }
 // Enumerate distinct sets, then find a matching. Randomness is uniform over maximal sets,
 // not over assignments (which would bias sets with more possible recipients).

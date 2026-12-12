@@ -1,7 +1,8 @@
 import { CONFIG as C } from './config';
-import type { Bullet, Enemy, Point } from './simulation';
+import type { Bullet, Enemy, Point, Tank } from './simulation';
 import type { Obstacle } from './config';
-import { coverHitTime, enemyHitTime } from './tank-shape';
+import { coverHitTime, enemyHitTime, segmentCircle } from './tank-shape';
+import { HEAVY_SHELL } from './weapons';
 
 /** Enemies and friendly shells share the latest snapshot clock (up to 50 ms ahead).
  * No extra interpolation delay on targets while a local shell uses fresh state. */
@@ -27,4 +28,15 @@ export function presentFriendlyBullet(b:Bullet,elapsed:number,enemies:Enemy[],ob
     const t=enemyHitTime(b,end,e);if(t!==undefined)time=Math.min(time,t);
   }
   return {...b,x:b.x+(end.x-b.x)*time,z:b.z+(end.z-b.z)*time};
+}
+
+export function presentHeavyShell(shell:Bullet,elapsed:number,targets:Tank[],obstacles:Obstacle[]):Bullet {
+  if(elapsed<=0)return shell;
+  const lead=Math.min(.05,elapsed), end={x:shell.x+shell.vx*lead,z:shell.z+shell.vz*lead};
+  let time=1;
+  for(const obstacle of obstacles)time=Math.min(time,coverHitTime(shell,end,obstacle,HEAVY_SHELL.radius)??1);
+  for(const target of targets)if(target.hp>0){
+    time=Math.min(time,segmentCircle(shell,end,target,C.player.radius+HEAVY_SHELL.radius)??1);
+  }
+  return {...shell,x:shell.x+(end.x-shell.x)*time,z:shell.z+(end.z-shell.z)*time};
 }

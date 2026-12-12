@@ -30,6 +30,16 @@ export function resolutions(text){
   }
   if(!result.size)throw Error('Empty dependency graph.');return result;
 }
+// Reviewed tarball includes dist/index.js. Installation still uses --ignore-scripts.
+// The record authorizes this exact metadata in the report, never running prepare.
+export function reviewedHooks({name,version},integrity,hooks){
+  if(Object.keys(hooks).length===0)return true;
+  if(Object.keys(hooks).length!==1)return false;
+  if(name==='esbuild')return hooks.postinstall==='node install.js';
+  return name==='content-type'&&version==='2.1.0'
+    &&integrity==='sha512-mj7UPXE0jaqaOsukNZRUEfEi2AcL7C/vwmwcHV0O97eO1E1pxBZuyjlZrx5seTaNBg1U6+o35wpa35Qfcc+7ag=='
+    &&hooks.prepare==='ts-scripts install && npm run build';
+}
 export async function review(base,head){
   if(![base,head].every(s=>/^[a-f0-9]{40}$/.test(s)))throw Error('Expected explicit base/head commit SHAs.');
   mkdirSync('test-artifacts/security',{recursive:true});const temp=mkdtempSync(resolve('test-artifacts/security/graph-'));
@@ -55,7 +65,7 @@ export async function review(base,head){
       const locked=/integrity:\s*([^,} ]+)/.exec(locks.get(head).get(`${p.name}@${p.version}`)??'')?.[1];
       if(locked!==data.dist.integrity)throw Error('Registry and lockfile integrity differ.');
       const hooks=Object.fromEntries(Object.entries(data.scripts??{}).filter(([name])=>['preinstall','install','postinstall','prepare'].includes(name)));
-      if(Object.keys(hooks).length&&!(p.name==='esbuild'&&Object.keys(hooks).length===1&&hooks.postinstall==='node install.js'))throw Error(`Install/prepare hooks require review for ${p.name}.`);
+      if(!reviewedHooks(p,locked,hooks))throw Error(`Install/prepare hooks require review for ${p.name}.`);
       packages.push({...p,hooks,deprecated:!!data.deprecated});
       if(data.deprecated)throw Error(`Deprecated new dependency requires review: ${p.name}.`);
     }
