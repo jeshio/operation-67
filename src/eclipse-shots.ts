@@ -57,6 +57,45 @@ void main(){
   float aa=clamp(length(fwidth(p))*.43,.01,.11);
   float a=atan(p.y,p.x+.00001);
   float t=clock*8.+seed;
+  if(watcher){
+    // The Watcher fires a travelling eye, not a locked line. Keep the pupil
+    // centred on the live projectile and build a tapered wake behind it.
+    if(age>=0.){
+      float wave=.16+.64*sqrt(age);
+      float iris=abs(p.y)+p.x*p.x*1.35;
+      float tear=soft(.06,aa,abs(iris-wave*.49))*soft(wave+.08,aa,abs(p.x));
+      float flash=soft((1.-age)*.095,aa,abs(p.y)+.11*abs(p.x));
+      float shards=soft(.14,aa,abs(r-wave))*pow(max(0.,cos(10.*a+seed)),12.);
+      float spark=max(shards,max(tear,flash));
+      vec3 col=mix(ink,red,soft(.25,.38,r)+.24);
+      gl_FragColor=vec4(mix(col,heat,spark),max(spark,.91*soft(.43,.34,r))*(1.-age*age));
+      return;
+    }
+    float u=clamp(-p.x/max(.001,fx.w),0.,1.);
+    float tail=smoothstep(.03,.34,-p.x)*(1.-smoothstep(.72,1.,u));
+    float y=abs(p.y);
+    float tongue=.36*(1.-u)+.055*sin(18.*u-t);
+    float fork=abs(y-tongue);
+    float spur=soft(.045,aa,abs(y-.58*(1.-u)-.12*sin(12.*u+t)));
+    float ember=soft(.13*(1.-u),aa,fork);
+    float edge=soft(tongue+.12,aa,y);
+    vec3 col=mix(ink,red,clamp(ember+.6*spur,0.,1.));
+    col=mix(col,heat,max(.75*spur,soft(.058,aa,y)*(1.-u)));
+    float opacity=tail*max(edge,max(ember,spur));
+    float lid=y+.68*p.x*p.x;
+    float flare=soft(.52,.46,r);
+    float outside=soft(.52,aa,lid);
+    float iris=soft(.38,aa,r);
+    float slit=soft(.08,aa,abs(p.x)+p.y*p.y*1.29);
+    vec3 eye=mix(red,ink,outside);
+    eye=mix(eye,red,soft(.37,aa,lid));
+    eye=mix(eye,heat,iris);
+    eye=mix(eye,vec3(1.),soft(.24,aa,r));
+    eye=mix(eye,ink,slit);
+    float mask=max(outside,.64*flare);
+    gl_FragColor=vec4(mix(col,eye,mask),max(opacity,mask));
+    return;
+  }
   if(age>=0.){
     // A black star opens into a broken rim and sheds tapering shards.
     float spoke=pow(abs(cos(a*(boss?7.:5.)+seed+.25*sin(3.*a))),9.);
@@ -100,7 +139,7 @@ void main(){
   eye=mix(eye,red,rim);
   eye=mix(eye,heat,iris);
   eye=mix(eye,vec3(1.,1.,.95),soft(.195,aa,r));
-  eye=mix(eye,ink,pupil*(boss||watcher?1.:.28));
+  eye=mix(eye,ink,pupil*(boss?1.:.28));
   float mask=max(halo,glow*(boss?.79:.61));
   gl_FragColor=vec4(mix(col,eye,mask),max(opacity,mask));
 }`;
@@ -151,13 +190,13 @@ export class EclipseShots {
           continue;
         }
         const flash={x:tip.x,y:tip.y+.26,z:tip.z,kind,born:time,seed:tip.bulletId%31,
-          size:kind===3?1.66:1.28,duration:.21};
+          size:kind===3?1.66:kind===1?2.16:1.28,duration:.21};
         volleys.set(key,flash);
         this.flashes.push(flash);
       }else if(e.type==='launch'&&e.artillery==='shell'){
         this.flashes.push({x:e.x,y:e.y??1,z:e.z,kind:3,born:time,seed:(e.eventId??0)%31,size:1.55,duration:.23});
       }else if(e.type==='hit'&&(e.owner==='enemy'||(e.owner==='roma'&&e.actorId!==undefined&&(e.source??0)>1))){
-        this.flashes.push({x:e.x,y:e.y??1.32,z:e.z,kind,born:time,seed:(e.eventId??0)%31,size:1.58,duration:.26});
+        this.flashes.push({x:e.x,y:e.y??1.32,z:e.z,kind,born:time,seed:(e.eventId??0)%31,size:kind===1?2.08:1.58,duration:.26});
       }
     }
     if(this.flashes.length>flashLimit)this.flashes.splice(0,this.flashes.length-flashLimit);
@@ -191,8 +230,8 @@ export class EclipseShots {
     const speed=Math.hypot(b.vx,b.vz);
     if(!speed)return false;
     const kind=style(b.weapon);
-    const size=kind===3?.94:kind===1?.86:.72;
-    const length=reduced?.7:kind===3?3.55:kind===1?3.1:2.45;
+    const size=kind===3?.94:kind===1?1.06:.72;
+    const length=reduced?.7:kind===3?3.55:kind===1?4.6:2.45;
     // The host sweeps a straight segment through cover. Restrict the wake to
     // distance already flown, including when a peer first sees it mid-flight.
     const travel=Math.max(0,(BULLET_LIFETIME-b.life)*speed-Math.hypot(b.x-pose.x,b.z-pose.z));

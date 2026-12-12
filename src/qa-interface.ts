@@ -59,7 +59,8 @@ if(mode==='talent'||mode==='roles'){
     s.player.netPower=5;s.members.get(-1)!.powerTime=s.powerTime=5;s.allies![2].hp=50;
   }
 }
-if(mode==='night'||mode==='shades'||mode==='echoes'||mode==='lost'){
+const marksman=mode==='sniper'||mode==='watcher';
+if(mode==='night'||mode==='shades'||mode==='echoes'||mode==='lost'||mode==='watcher'||marksman&&params.has('night')){
   s.wave=67;s.breakTime=0;
   const roles=['guardian','engineer','scout','assault'] as const;
   for(const [i,m] of [...s.members.values()].entries()){
@@ -123,8 +124,41 @@ if(mode==='gallery'){s.breakTime=0;s.obstacles=[];s.player.z=9;s.pickups=[];Obje
 if(mode==='detail'){s.breakTime=0;s.obstacles=[];s.player.z=8;s.pickups=[{id:9200,x:0,z:2,kind:'module',module,life:999}];}
 if(mode==='break')s.scheduleDelivery('boss',5,0);
 if(params.has('stress')){s.player.adrenaline=true;s.scheduleDelivery('boss',5,0);}
-const nav=document.createElement('details');nav.style.cssText='position:fixed;z-index:60;bottom:0;left:0;background:#123849;color:white;font:10px Arial';nav.innerHTML='<summary>QA</summary>'+['break','tactic','route','victory','final','drone','night','shades','echoes','lost','rescue','opening','boss','upgrade','capture','gallery','detail'].map(c=>`<a style="color:white;padding:5px" href="?case=${c}">${c}</a>`).join('')+Object.keys(MODULES).map(id=>`<a style="color:white;padding:5px" href="?case=detail&module=${id}">${id}</a>`).join('')+'<button id="qa-menu">Меню отряда</button><pre id="layout-report"></pre>';app.append(nav);document.getElementById('qa-menu')!.onclick=()=>online.toggle();
+// Loop a real attack against a stationary driver. 'at' freezes the host clock for frame comparisons.
+let previewShot:((dt:number)=>void)|undefined;
+if(marksman){
+  const watcher=mode==='watcher';
+  s.breakTime=0;
+  if(!s.expedition?.eclipse)s.wave=6;
+  for(const m of s.members.values())if(m.id!==s.localId)m.present=false;
+  s.allies=[s.player];s.members.get(s.localId)!.shield=0;
+  Object.assign(s.player,{x:4,z:3.6,angle:-1.93,bodyAngle:-1.93});
+  const e=s.createEnemy('sniper',watcher?{x:-7,z:-.5}:{x:-12,z:-2.4});
+  e.angle=e.bodyAngle=Math.atan2(s.player.x-e.x,s.player.z-e.z);
+  if(watcher)infect(s,e,'watcher');
+  s.enemies=[e];
+  const restart=()=>{
+    s.player.hp=s.player.maxHp;s.bullets=[];s.hazards=[];e.state='move';e.cooldown=0;
+    s.drainEvents();
+    if(watcher)s.shoot(e,'enemy',20,false,e.kind);
+    else s.updateEnemy(e,0);
+  };
+  let age=0;
+  const advance=(dt:number)=>{
+    if(age>=2.1){age=0;restart();}
+    age+=dt;s.elapsed+=dt;
+    if(!watcher)s.updateEnemy(e,dt);
+    s.updateHazards(dt);s.updateBullets(dt);
+    r.handle(s.drainEvents(),s);
+  };
+  restart();
+  if(params.has('at')){
+    const frames=Math.min(120,Math.max(0,Math.round(Number(params.get('at'))*60)));
+    for(let i=0;i<frames;i++)advance(1/60);
+  }else previewShot=advance;
+}
+const nav=document.createElement('details');nav.style.cssText='position:fixed;z-index:60;bottom:0;left:0;background:#123849;color:white;font:10px Arial';nav.innerHTML='<summary>QA</summary>'+['sniper','watcher','break','tactic','route','victory','final','drone','night','shades','echoes','lost','rescue','opening','boss','upgrade','capture','gallery','detail'].map(c=>`<a style="color:white;padding:5px" href="?case=${c}">${c}</a>`).join('')+Object.keys(MODULES).map(id=>`<a style="color:white;padding:5px" href="?case=detail&module=${id}">${id}</a>`).join('')+'<button id="qa-menu">Меню отряда</button><pre id="layout-report"></pre>';app.append(nav);document.getElementById('qa-menu')!.onclick=()=>online.toggle();
 window.addEventListener('resize',()=>r.resize());let last=performance.now();
-function frame(now:number){const dt=Math.min(.05,(now-last)/1000);last=now;game.state=s.state();r.render(s,dt,1,game.state.players);ui.update(s,mode==='upgrade'?0:dt,r);online.update([],r);ui.arrange(s,r);
+function frame(now:number){const dt=Math.min(.05,(now-last)/1000);last=now;previewShot?.(dt);game.state=s.state();r.render(s,dt,1,game.state.players);ui.update(s,mode==='upgrade'?0:dt,r);online.update([],r);ui.arrange(s,r);
  document.getElementById('layout-report')!.textContent=JSON.stringify({free:r.layout.free,player:r.screen(s.player),stats:r.stats()});requestAnimationFrame(frame);}
 requestAnimationFrame(frame);

@@ -4,7 +4,7 @@ import { KITS } from './career';
 import { ENEMY_META, type EnemyKind } from './config';
 import { Miniature, circle, corners, miniature, type XY } from './miniature';
 import { HULL } from './tank-shape';
-import { GUN, MORTAR_GUN } from './weapons';
+import { GUN, MORTAR_GUN, SNIPER } from './weapons';
 
 const ink=0x152536, rubber=0x1d2c3d,steel=0x44576b,edge=0x8194a2;
 const white=0xfff8de,gold=0xffad21,ice=0x64ffef,red=0xff5739;
@@ -255,6 +255,19 @@ function opponentTop(m:Miniature,kind:EnemyKind,paint:number){
 }
 
 function nose(m:Miniature,kind:EnemyKind,hero:boolean,showroom:boolean){
+  if(!hero&&kind==='sniper'){
+    const end=SNIPER.tip;
+    m.block(ink,0,GUN.y,.68,.57,.45,.96,.08,.07);
+    m.drum(0xff72ce,0,GUN.y,1.88,.085,2.52,'z',8);
+    for(const d of sides){
+      m.block(steel,d*.17,GUN.y,2.03,.15,.25,2.1,.035);
+      m.block(0x9f60cd,d*.17,GUN.y+.12,2.22,.13,.06,1.27);
+      for(let i=0;i<3;i++)m.block(0xfaa7ff,d*.17,GUN.y+.16,1.31+i*.25,.15,.04,.12);
+      m.block(ink,d*.203,GUN.y,end-.23,.22,.38,.46,.05,.04);
+      m.block(0xf188ff,d*.203,GUN.y+.192,end-.17,.13,.024,.18);
+    }
+    return;
+  }
   const pair=!hero&&(kind==='shooter'||kind==='squall');
   const tip=GUN.normalTip,n=showroom?12:6;
   for(const x of pair?[-.318,.318]:[0]){
@@ -299,12 +312,11 @@ export function buildTankModel(kind:EnemyKind,hero:boolean,paint:THREE.MeshStand
   const top=miniature('top/'+key+'/'+(role??''),m=>hero?playerTop(m,color,kit,showroom,role):opponentTop(m,kind,color));
   turret.position.y=GUN.turretY;
   turret.add(top,gun,powerGuns);
-  const noseKey=hero?'crew/'+Number(showroom):kind==='mortar'?'arc':kind==='shooter'||kind==='squall'?'double':'single';
+  const noseKey=hero?'crew/'+Number(showroom):kind==='sniper'?'sniper':kind==='mortar'?'arc':kind==='shooter'||kind==='squall'?'double':'single';
   gun.add(miniature('nose/'+noseKey,m=>nose(m,kind,hero,showroom)));
   if(hero)powerGuns.add(miniature('power',power));
   powerGuns.visible=false;
   if(!hero&&kind==='flanker')body.scale.z=HULL.flankerStretch;
-  if(!hero&&kind==='sniper')gun.scale.z=1.8;
   if(!hero&&kind==='mortar'){
     gun.rotation.x=MORTAR_GUN.pitch;
     gun.scale.set(MORTAR_GUN.thickness,MORTAR_GUN.thickness,MORTAR_GUN.length);

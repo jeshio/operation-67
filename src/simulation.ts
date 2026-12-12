@@ -14,7 +14,7 @@ import { isRaceBossKind, makeRaceBossCombat, type RaceBossCombat } from './race-
 import { advanceKnockback, RAM_PUSH, type Knockback } from './knockback';
 import { breakDuration, type Delivery, type RepairZone } from './support';
 import { MODULES, hasModule, tankStats, chooseModules, type ModuleId, type BigBoss } from './modules';
-import { BULLET_LIFETIME, HEAVY_SHELL, isHeavyShell, muzzles, GUN, type Muzzle } from './weapons';
+import { BULLET_LIFETIME, HEAVY_SHELL, isHeavyShell, isSniperLine, muzzles, GUN, SNIPER, type Muzzle } from './weapons';
 import { CONFIG as C, BALANCE as B, ENEMY_META, POINTS, makeObstacles, type EnemyKind, type Obstacle } from './config';
 import { planWave, bossScale, bossCaption, captureDuration, wavePacing, type WavePlan } from './waves';
 import { CALLOUTS, type Callout } from './announcer';
@@ -439,7 +439,7 @@ export class Simulation {
     const wave=kind==='ring'?(e.shade?.type==='bell'?'bell':'mourner'):undefined;
     this.hazards.push({ x:p.x,z:p.z, id:this.nextId++, source:e.id, kind:kind==='ring'?'circle':kind,
       radius,delay,damage,angle,length,hit:false,blockedByCover,
-      ...(wave?{ring:true,life:SOUND_WAVE[wave]/SOUND_WAVE.speed}:{life:.24}) });
+      ...(wave?{ring:true,life:SOUND_WAVE[wave]/SOUND_WAVE.speed}:{life:e.kind==='sniper'?SNIPER.duration:.24}) });
     const area=kind==='circle'&&this.expedition?.eclipse;
     this.emit('warning',p,undefined,'enemy',{source:e.id,weapon:wave??(area?'circle':e.kind)});
   }
@@ -546,10 +546,10 @@ export class Simulation {
     if (e.cooldown > 0 || d > range + 1 || (!sight && !['mortar', 'hail', 'citadel'].includes(e.kind))) return;
     e.cooldown = interval; e.target = { x: target.x, z: target.z }; e.attack++; e.targetId=target.id;
     if (['light', 'shooter', 'flanker', 'medic'].includes(e.kind)) { this.shoot(e, 'enemy', damage, false, e.kind); if (e.kind === 'shooter') { e.burst = 2; e.shotDelay = 0.18; } return; }
-    e.state = 'windup'; e.stateTime = 0.9;
+    e.state = 'windup'; e.stateTime = e.kind==='sniper'?SNIPER.charge:.9;
     if(this.expedition&&tier!=='regular')windup(this,e,damage);
     if(e.kind==='citadel')return;
-    if (e.kind === 'sniper') this.addHazard(e, e, 0.32, 0.9, damage, 'line', e.angle, 30, true);
+    if (e.kind === 'sniper') this.addHazard(e,e,SNIPER.radius,e.stateTime,damage,'line',e.angle,SNIPER.length,true);
     else if (e.kind === 'mortar') this.launchArtillery(e.id,mortarMuzzle(e),e.target,{style:'shell',radius:1.8,duration:1.2,damage});
     else if (e.kind === 'saw' || e.kind === 'drill') this.addHazard(e, e, cfg.radius, 0.9, 0, 'line', e.angle, e.kind === 'drill' ? 12 : 9);
     else if (e.kind === 'hail') {
@@ -582,6 +582,8 @@ export class Simulation {
           this.emit('explode',center,undefined,'hazard',{tier:'regular',weapon:h.kind,source:h.source,artillery:h.artillery.style,blastRadius:h.radius,impacts});
         }else if(this.expedition?.eclipse&&h.kind==='circle'){
           this.emit('explode',h,undefined,'hazard',{tier:'regular',source:h.source,weapon:h.ring?'ring':'circle'});
+        }else if(isSniperLine(h)){
+          this.emit('explode',h,undefined,'hazard',{tier:'regular',source:h.source,weapon:'sniper'});
         }else this.emit('explode',h,undefined,'hazard',{tier:'regular',weapon:h.kind});
         h.hit=true;
       }
