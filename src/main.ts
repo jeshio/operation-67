@@ -44,11 +44,11 @@ try {
   const gesture=()=>{clearInput();void audio.unlock();};
   const resume = () => { gesture();simulation.resume();frameReset=true; };
   const start = (intro: boolean) => { saveProgress();soloBattle=`solo:${Date.now()}:${Math.random().toString(36).slice(2)}`;audio.reset();gesture();simulation.start(intro);simulation.player.skin=profile.skin;frameReset=true; renderer.reset(); ui.reset(); guide?.reset(); storage.seenIntro = true; storage.save(); };
-  const pause = () => { if(ui.settingsOpen){ui.settings(false);return;}if(network){onlineUI?.toggle();clearInput();if(onlineUI?.blocked)audio.pause();else audio.resume();return;} if (simulation.phase === 'paused') { resume(); } else if (simulation.phase === 'playing' || simulation.phase === 'intro' || simulation.phase === 'dying') { simulation.pause(); audio.pause(); } clearInput(); };
+  const pause = () => { if(ui.settingsOpen){ui.settings(false);return;}if(network){if(onlineUI?.backFromEntry())return;onlineUI?.toggle();clearInput();if(onlineUI?.blocked)audio.pause();else audio.resume();return;} if (simulation.phase === 'paused') { resume(); } else if (simulation.phase === 'playing' || simulation.phase === 'intro' || simulation.phase === 'dying') { simulation.pause(); audio.pause(); } clearInput(); };
   const ui = new GameUI(app, storage, {
-    start: () => start(true), restart: () => start(false), pause,
+    restart: () => start(false), pause,
     resume,
-    settings:()=>{clearInput();if(network)onlineUI?.toggle(true);else simulation.pause();audio.pause();ui.settings(true,!network&&simulation.phase==='menu');},
+    settings:()=>{clearInput();if(network)onlineUI?.toggle(true);else simulation.pause();audio.pause();ui.settings();},
     repeat:()=>guide.repeat(),
     menu:()=>{saveProgress();clearInput();simulation.phase='menu';renderer.reset();ui.reset();audio.reset();guide.reset();},
     skip: () => simulation.skipIntro(),
@@ -110,6 +110,7 @@ try {
     const alive=simulation.player.hp>0;if(alive!==wasAlive){clearInput();wasAlive=alive;}
     if(network){const blocked=ui.settingsOpen||!!onlineUI?.blocked;if(blocked!==networkAudioBlocked){networkAudioBlocked=blocked;if(blocked)audio.pause();else audio.resume();}}
     const events = network?network.events.splice(0):simulation.drainEvents(); renderer.handle(events,simulation); if(!ui.settingsOpen&&(!network||!onlineUI?.blocked)){audio.handle(events, simulation);audio.update(simulation);} ui.handle(events,simulation);guide.handle(events,simulation);
+    // Prepare the arena under the lobby before the host starts sending battle frames.
     renderer.hangar(profile.skin,!network&&simulation.phase==='menu'?document.querySelector<HTMLElement>('#hangar-preview')!.getBoundingClientRect():undefined);
     const controllable=simulation.phase==='playing'&&alive&&!ui.settingsOpen&&(!network||!onlineUI?.blocked);
     renderer.aimAllowed=controllable;renderer.aiming=controllable&&(controls.aiming||!!input.firePressed);
@@ -130,19 +131,23 @@ try {
     if(!url.searchParams.has('room'))return;
     url.searchParams.delete('room');url.searchParams.delete('match');history.replaceState(null,'',url);
   };
-  const enterOnline=(intent?:JoinIntent)=>{
+  const enterOnline=(intent?:JoinIntent,entry:'create'|'code'='create')=>{
+    const trigger=document.activeElement;
     if(network)return;saveProgress();clearInput();audio.reset();audio.unlock();document.body.classList.add('network-mode');
     network=new NetworkGame(backend,guestKey);simulation=network.view;ui.reset();renderer.reset();renderer.resize();
-    onlineUI=new OnlineUI(network,app,profile,onlineRecords,{gesture,settings:()=>{clearInput();onlineUI?.toggle(true);audio.pause();ui.settings();}});
+    onlineUI=new OnlineUI(network,app,profile,onlineRecords,{gesture,settings:()=>{clearInput();onlineUI?.toggle(true);audio.pause();ui.settings();}},entry);
     network.onCommit=commit=>{if(network?.room?.battleMode&&network.room.battleMode!=='coop')return;onlineRecords.observe({score:commit.state.score,wave:commit.state.wave,time:commit.state.elapsed,battleId:`${commit.matchId}:${commit.round}`,team:commit.names},commit.state.phase);};
     network.onRound=resetPresentation;network.onRestore=resetPresentation;
     network.onControlReset=clearInput;
     network.onJoined=clearInvite;
     network.onConnectionLoss=()=>{clearInput();audio.pause();onlineUI?.toggle(true);frameReset=true;};
-    network.onLeave=(reason)=>{if(!network)return;if(reason){const notice=document.createElement('p');notice.className='network-exit-notice';notice.setAttribute('role','status');notice.textContent=reason;app.append(notice);setTimeout(()=>notice.remove(),12000);}onlineRecords.flush();clearInvite();ui.settings(false);onlineUI?.destroy();onlineUI=undefined;network?.stop();network=undefined;simulation=solo;simulation.phase='menu';ui.reset();document.body.classList.remove('network-mode');renderer.reset();renderer.resize();clearInput();audio.reset();guide.reset();refreshResumeButton();};
+    network.onLeave=(reason)=>{if(!network)return;if(reason){const notice=document.createElement('p');notice.className='network-exit-notice';notice.setAttribute('role','status');notice.textContent=reason;app.append(notice);setTimeout(()=>notice.remove(),12000);}onlineRecords.flush();clearInvite();ui.settings(false);onlineUI?.destroy();onlineUI=undefined;network?.stop();network=undefined;simulation=solo;simulation.phase='menu';ui.reset();document.body.classList.remove('network-mode');renderer.reset();renderer.resize();clearInput();audio.reset();guide.reset();refreshResumeButton();
+      requestAnimationFrame(()=>{if(!network)(trigger instanceof HTMLButtonElement && !trigger.hidden ? trigger : onlineButton).focus({preventScroll:true});});
+    };
     if(intent)onlineUI.requestJoin(intent);
   };
   onlineButton.onclick=()=>enterOnline();
+  document.querySelector<HTMLButtonElement>('#code-entry')!.onclick=()=>enterOnline(undefined,'code');
   document.querySelector<HTMLButtonElement>('#quick-entry')!.onclick=()=>enterOnline({mode:'quick'});
   resumeButton.onclick=()=>{
     const last=readLastRoom(backend,guestKey);

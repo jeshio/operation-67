@@ -18,7 +18,7 @@ export interface HostPort {postMessage(command:HostCommand):void;terminate():voi
 export interface NetworkOptions {endpoint?:string;hostFactory?:()=>Promise<HostPort>;webrtc?:boolean;}
 export function networkEndpoint(){
   const configured=import.meta.env?.VITE_SERVER_URL;if(configured)return configured.replace(/^ws/,'http').replace(/\/ws\/?$/,'');
-  const url=new URL('/',location.href);if(['5177','5178','5197'].includes(url.port))url.port='5179';return url.origin;
+  const url=new URL('/',location.href);if(['5177','5197'].includes(url.port))url.port='5179';return url.origin;
 }
 let warmRtt:number|null=null;let warmDirectory:unknown[]=[];
 export function primeNetwork(endpoint=networkEndpoint()){

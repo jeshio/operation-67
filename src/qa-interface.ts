@@ -6,9 +6,9 @@ const storage=new GameStorage(null),records=new BattleRecords(storage),profile=n
 for(const [i,name] of ['Дядя Гоша','Пук пук','Лев','Командир Рома'].entries())s.addMember(-i-1,name,i);
 s.start(false);s.player=s.members.get(-1)!.tank;s.localId=-1;s.player.hp=84;s.player.x=0;s.player.z=4;s.allies=[...s.members.values()].map(m=>m.tank);s.wave=3;s.score=2950;s.streak=4;s.charge=37;s.enemies=[];s.portals=[];s.drainEvents();s.breakTime=12;
 for(const [i,t] of s.allies.entries()){t.x=i===0?0:i*3-6;t.z=i===0?4:0;}
-const game={view:s,id:-1,state:s.state(),room:{code:'QA0001',public:false,owner:-1,round:1,countdown:null},connected:true,recovering:false,needsResume:false,status:'',error:'',awayMessage:'',presence:[],connectionNotice:'',continue(){},stop(){},enter(){},leave(){},start(){},nextWatch(){}} as unknown as NetworkGame;
+const game={view:s,id:-1,state:s.state(),room:{code:'0001',public:false,owner:-1,round:1,countdown:null,battleMode:'coop',players:s.state().players.map(p=>({...p,foreground:true}))},connected:true,recovering:false,needsResume:false,status:'',error:'',awayMessage:'',presence:[],connectionNotice:'',continue(){},stop(){},enter(){},leave(){},start(){},nextWatch(){}} as unknown as NetworkGame;
 let online:OnlineUI;const noop=()=>{};
-const ui=new GameUI(app,storage,{start:noop,pause:()=>online.toggle(),resume:noop,restart:noop,skip:noop,mute:noop,music:noop,narrator:noop,settings:()=>ui.settings(),repeat:noop,menu:noop},profile,records,records);
+const ui=new GameUI(app,storage,{pause:()=>online.toggle(),resume:noop,restart:noop,skip:noop,mute:noop,music:noop,narrator:noop,settings:()=>ui.settings(),repeat:noop,menu:noop},profile,records,records);
 online=new OnlineUI(game,app,profile,records,{gesture:noop,settings:()=>ui.settings()});
 const controls=new Controls(r.renderer.domElement,r,()=>false,()=>online.toggle(),()=>r.resize());controls.setTouchMode(params.get('desktop')!=='1');document.body.classList.add('network-mode');document.body.dataset.controls='active';
 const mode=params.get('case')??'break',module=(params.get('module')??'turbo') as ModuleId;

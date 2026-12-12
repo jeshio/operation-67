@@ -10,7 +10,7 @@ if ! command -v node >/dev/null 2>&1; then
   read '?Нажмите Enter, чтобы закрыть окно.'
   exit 1
 fi
-if ! node scripts/lan.mjs; then
+if ! node --import tsx scripts/lan.mjs; then
   print 'Игра не запустилась. Проверьте сообщение выше. Если порт 5178 уже занят игрой, используйте открытое окно запуска.'
   read '?Нажмите Enter, чтобы закрыть окно.'
   exit 1

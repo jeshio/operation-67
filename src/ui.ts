@@ -1,3 +1,5 @@
+import { icon } from './ui-icons';
+import { breakHint } from './break-hint';
 import { SECTOR } from './sector';
 import { RACE, gateOpen, raceLaneName, raceProgress, raceStop, raceSwitch, railPoint } from './race';
 import { MODULES } from './modules';
@@ -27,7 +29,7 @@ export class GameUI {
   private shots = new Map<number, number>();
   private markerEls: HTMLElement[] = [];
   private lastStandUntil = 0; private lastStandActor?: number; private bossMarkup = '';
-  constructor(private root: HTMLElement, private storage: GameStorage, actions: { start: () => void; pause: () => void; resume: () => void; restart: () => void; skip: () => void; mute: () => void; music: () => void; narrator: () => void; settings:()=>void; repeat:()=>void; menu:()=>void }, private profile:GameProfile, private soloRecords:BattleRecords, private onlineRecords:BattleRecords) {
+  constructor(private root: HTMLElement, private storage: GameStorage, actions: { pause: () => void; resume: () => void; restart: () => void; skip: () => void; mute: () => void; music: () => void; narrator: () => void; settings:()=>void; repeat:()=>void; menu:()=>void }, private profile:GameProfile, private soloRecords:BattleRecords, private onlineRecords:BattleRecords) {
     root.insertAdjacentHTML('beforeend', `
       <div id="vignette" aria-hidden="true"></div><div id="holiday-glow" aria-hidden="true" hidden></div><div id="damage-flash" aria-hidden="true"></div><div id="shield-flash" aria-hidden="true"></div>
       <header class="topbar">
@@ -35,13 +37,31 @@ export class GameUI {
         <div class="top-right"><div id="run-stats" class="run-stats" hidden><div><span class="eyebrow">ВОЛНА</span><b id="wave">01</b></div><div><span class="eyebrow" id="score-label">ОЧКИ</span><b id="score">0</b></div><div class="streak-stat"><span class="eyebrow">СЕРИЯ</span><b id="streak">0</b></div><span id="time" class="timer">00:00</span></div><button id="pause" class="icon-button" title="Пауза · Esc" aria-label="Пауза" hidden>Ⅱ</button></div>
       </header>
       <section id="menu" class="hangar-menu">
-        <header class="hangar-header"><div class="hangar-logo"><span>67</span><div>ОПЕРАЦИЯ<br><small>АНГАР БРАТЬЕВ</small></div></div><button id="menu-settings" class="gear-button" aria-label="Настройки">⚙</button></header>
-        <div class="hangar-body"><div class="hangar-display"><div id="hangar-preview" aria-label="Предпросмотр выбранного танка"><span>СЕКТОР 67 <i>•</i> ХАНТЫ-МАНСИЙСК</span></div>
-          <div class="hangar-skins"><div class="skin-heading"><span>ТВОЙ ТАНК</span><b id="skin-name"></b></div><div id="skin-picker">${SKINS.map((skin,i)=>`<button data-skin="${i}" style="--paint:#${skin.color.toString(16).padStart(6,'0')}" aria-label="${skin.name}" title="${skin.name}"><span class="skin-swatch"></span><i>✓</i></button>`).join('')}</div></div></div>
-          <div class="hangar-actions"><div class="hangar-welcome"><span class="kicker">ЭКИПАЖ НА МЕСТЕ</span><h1>Готов к<br>приключениям?</h1><p>Рома и Лев. Один отряд.</p></div><button id="quick-entry" class="primary-button">Быстрый бой</button><button id="online-entry" class="secondary-button">Комната с друзьями</button><button id="resume-entry" class="secondary-button" hidden>Вернуться в последнюю комнату</button><div class="menu-records"><div><span>Рекорд в отряде</span><b id="menu-online-record">Пока нет</b></div></div></div>
+        <header class="hangar-header">
+          <div class="hangar-logo"><svg width="43" height="44" viewBox="0 0 44 44" aria-hidden="true"><path fill="#ffb749" d="M2 3h40v24L22 42 2 27z"/><path fill="#102738" d="m7 20 9-12 5 7 6-9 10 14-10-6-6 7-5-5zM7 23l15 6 15-6v3L22 37 7 26z"/></svg><div>АНГАР БРАТЬЕВ<small>ХАНТЫ-МАНСИЙСК</small></div></div>
+          <button id="menu-settings" aria-label="Настройки"><span id="profile-name"></span>${icon('settings')}</button>
+        </header>
+        <div class="hangar-body">
+          <div class="hangar-display">
+            <div id="hangar-preview" aria-label="Предпросмотр выбранного танка"></div>
+            <div class="hangar-skins">
+              <div class="skin-heading"><span>Цвет танка</span><b id="skin-name" aria-live="polite"></b></div>
+              <div id="skin-picker" role="group" aria-label="Цвет танка">${SKINS.map((skin,i)=>`<button data-skin="${i}" style="--paint:#${skin.color.toString(16).padStart(6,'0')}" aria-label="${skin.name}" title="${skin.name}"><span class="skin-swatch">${icon('check')}</span></button>`).join('')}</div>
+            </div>
+          </div>
+          <div class="hangar-actions">
+            <h1>ОПЕРАЦИЯ <em>67</em></h1>
+            <button id="resume-entry" hidden>${icon('resume')} Вернуться в комнату</button>
+            <button id="quick-entry" aria-label="Быстрый бой">${icon('play')}<span>Быстрый бой<small>Найти общую комнату</small></span><i aria-hidden="true"></i></button>
+            <div class="hangar-rooms">
+              <button id="online-entry">${icon('create')}Создать комнату</button>
+              <button id="code-entry">${icon('code')}Войти по коду</button>
+            </div>
+            <div class="squad-record">${icon('trophy')} Рекорд отряда <b id="menu-online-record"></b></div>
+          </div>
         </div>
       </section>
-      <div id="settings" class="settings-backdrop" hidden><section class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settings-title"><header><h2 id="settings-title">Настройки</h2><button id="settings-close" class="gear-button" aria-label="Закрыть настройки">×</button></header><form id="settings-profile" class="profile-field" novalidate><label for="settings-name">Имя в отряде</label><div class="name-edit"><input id="settings-name" maxlength="16" autocomplete="nickname" aria-describedby="settings-name-hint settings-name-error"><button class="text-button" type="submit">Сохранить</button></div><small id="settings-name-hint">Для следующего входа в комнату</small><small id="settings-name-error" class="field-error" role="status"></small></form><div class="settings-channels"><button id="sound"><span>Эффекты</span><i></i></button><button id="music"><span>Музыка</span><i></i></button><button id="narrator"><span>Диктор</span><i></i></button></div><button id="settings-guide" class="secondary-button">Повторить подсказки</button><small id="settings-note" role="status"></small><section id="settings-solo" class="settings-solo"><h3>Одиночная игра</h3><div class="menu-records"><div><span>Одиночный рекорд</span><b id="menu-record">Пока нет</b></div></div><button id="start" class="secondary-button">Играть одному</button></section></section></div>
+      <div id="settings" class="settings-backdrop" hidden><section class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settings-title"><header><h2 id="settings-title">Настройки</h2><button id="settings-close" class="gear-button" aria-label="Закрыть настройки">${icon('close')}</button></header><form id="settings-profile" class="profile-field" novalidate><label for="settings-name">Имя в отряде</label><div class="name-edit"><input id="settings-name" maxlength="16" autocomplete="nickname" aria-describedby="settings-name-hint settings-name-error"><button class="text-button" type="submit">Сохранить</button></div><small id="settings-name-hint">Для следующего входа в комнату</small><small id="settings-name-error" class="field-error" role="status"></small></form><div class="settings-channels"><button id="sound"><span>Эффекты</span><i></i></button><button id="music"><span>Музыка</span><i></i></button><button id="narrator"><span>Диктор</span><i></i></button></div><button id="settings-guide" class="secondary-button">Повторить подсказки</button><small id="settings-note" role="status"></small></section></div>
       <button id="audio-retry" hidden>Включить звук</button>
       <div id="intro" class="intro-caption" hidden><span class="eyebrow">СЕКРЕТНЫЙ АНГАР · ДОСТУП ОТКРЫТ</span><h2>Экипаж братьев — на выезд.</h2><button id="skip" class="text-button">Пропустить вступление</button></div>
       <div id="boss-bars" class="boss-bars" hidden></div><div id="objective" class="objective" hidden><div class="objective-heading"><span id="point-arrow">↑</span><b id="point-name"></b></div><span id="point-status"></span><div class="objective-track"><i id="point-fill"></i></div><small id="point-help"></small></div><div id="achievement" class="achievement" aria-live="polite" hidden><small id="achievement-kicker">СЕРИЯ БРАТЬЕВ</small><b id="achievement-title"></b><span id="achievement-sub"></span></div>
@@ -51,7 +71,7 @@ export class GameUI {
       <div id="dialogue" class="dialogue" aria-live="polite" hidden><span class="radio-icon">02</span><div><b>${C.lev.firstName.toUpperCase()}</b><p id="dialogue-text"></p></div></div>
       <div id="hud" class="bottom-hud" hidden>
         <section class="health-panel"><div class="panel-heading"><span class="eyebrow">${C.player.name} <span class="dim">/ БРОНЯ</span></span><b><span id="hp">100</span><span class="dim"> / <span id="max-hp">100</span></span></b></div><div class="health-track"><div id="health-fill"></div></div><div class="lev-status"><span>${C.lev.name} · РЕМОНТ</span><b id="heal-status">ГОТОВ</b></div><div class="dash-status"><span><kbd>SHIFT</kbd> РЫВОК</span><b id="dash-status">ГОТОВ</b></div></section>
-        <div id="hint" class="control-hint"><span><kbd>W A S D</kbd> движение</span><span><kbd>МЫШЬ</kbd> прицел и огонь</span><span><kbd>ПРОБЕЛ</kbd> режим 67</span><span><kbd>SHIFT</kbd> рывок и защита</span></div>
+        <div id="hint" class="control-hint"><span><kbd>W A S D</kbd> движение</span><span><kbd>ЛКМ</kbd> огонь</span><span class="power-hint"><kbd>ПРОБЕЛ</kbd> режим 67</span><span><kbd>SHIFT</kbd> рывок и защита</span></div>
         <section id="power-panel" class="power-panel"><div class="power-number" id="charge">0<span>/67</span></div><div class="power-copy"><span class="eyebrow" id="power-label">ЗАРЯД ХАОСА</span><b id="power-action">Попадай. Копи. Удивляй.</b><div class="power-track"><div id="power-fill"></div></div></div><kbd id="power-key">ПРОБЕЛ</kbd></section>
       </div>
       <div id="break-note" class="break-note" hidden></div>
@@ -69,11 +89,11 @@ export class GameUI {
     for (const e of root.querySelectorAll<HTMLElement>('[id]')) this.el[e.id] = e;
     for(const id of ['boss-bars','objective','break-note','support-status','adrenaline-status'])this.el['context-slot'].append(this.el[id]);
     for(const id of ['last-stand','achievement','wave-banner','dialogue'])this.el['notice-slot'].append(this.el[id]);
-    for (const [id, fn] of Object.entries({ start: ()=>{this.settings(false);actions.start();}, pause: actions.pause, resume: actions.resume, restart: actions.restart, skip: actions.skip, sound: actions.mute, music: actions.music, narrator: actions.narrator, "menu-settings":actions.settings,"pause-settings":actions.settings,"solo-menu":actions.menu })) this.el[id].addEventListener('click', () => { fn(); if (id !== 'pause') this.el[id].blur(); });
+    for (const [id, fn] of Object.entries({ pause: actions.pause, resume: actions.resume, restart: actions.restart, skip: actions.skip, sound: actions.mute, music: actions.music, narrator: actions.narrator, "menu-settings":actions.settings,"pause-settings":actions.settings,"solo-menu":actions.menu })) this.el[id].addEventListener('click', () => { fn(); if (id !== 'pause' && document.activeElement===this.el[id]) this.el[id].blur(); });
     this.el['settings-close'].onclick=()=>this.settings(false);
     this.el['settings-profile'].onsubmit=e=>{e.preventDefault();const input=this.el['settings-name'] as HTMLInputElement;
       const ok=profile.rename(input.value);input.setAttribute('aria-invalid',String(!ok));
-      this.el['settings-name-error'].textContent=ok?'Имя сохранено':NAME_ERROR;if(ok)input.value=profile.name;
+      this.el['settings-name-error'].textContent=ok?'Имя сохранено':NAME_ERROR;if(ok){input.value=profile.name;this.paintProfile();}
     };
     this.el['settings-name'].oninput=()=>{this.el['settings-name-error'].textContent='';this.el['settings-name'].removeAttribute('aria-invalid');};
     this.el['settings-guide'].onclick=()=>{actions.repeat();this.el['settings-note'].textContent='Подсказки появятся в следующем бою';};
@@ -87,10 +107,10 @@ export class GameUI {
     this.refreshRecords(); this.sound();
   }
   get settingsOpen(){return !this.el.settings.hidden;}
-  settings(open=true,allowSolo=false){if(open)this.settingsFocus=document.activeElement as HTMLElement;this.el.settings.hidden=!open;for(const child of this.root.children)if(child instanceof HTMLElement&&child.id!=='settings'&&child.id!=='audio-retry')child.inert=open;document.body.classList.toggle('settings-open',open);if(open){this.sound();this.refreshRecords();this.el['settings-solo'].hidden=!allowSolo;(this.el['settings-name'] as HTMLInputElement).value=this.profile.nameConfirmed?this.profile.name:'';this.el['settings-name-error'].textContent='';this.el['settings-name'].removeAttribute('aria-invalid');this.el['settings-note'].textContent='';this.el['settings-close'].focus();}else this.settingsFocus?.focus();}
-  paintProfile(){this.el['skin-name'].textContent=SKINS[this.profile.skin].name;this.el['skin-picker'].querySelectorAll<HTMLElement>('[data-skin]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.skin)===this.profile.skin)));}
+  settings(open=true){if(open)this.settingsFocus=document.activeElement as HTMLElement;this.el.settings.hidden=!open;for(const child of this.root.children)if(child instanceof HTMLElement&&child.id!=='settings'&&child.id!=='audio-retry')child.inert=open;document.body.classList.toggle('settings-open',open);if(open){this.sound();this.refreshRecords();(this.el['settings-name'] as HTMLInputElement).value=this.profile.nameConfirmed?this.profile.name:'';this.el['settings-name-error'].textContent='';this.el['settings-name'].removeAttribute('aria-invalid');this.el['settings-note'].textContent='';this.el['settings-close'].focus();}else{this.settingsFocus?.focus({preventScroll:true});this.settingsFocus=undefined;}}
+  paintProfile(){this.text('profile-name',this.profile.nameConfirmed?this.profile.name:'');this.el['skin-name'].textContent=SKINS[this.profile.skin].name;this.el['skin-picker'].querySelectorAll<HTMLElement>('[data-skin]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.skin)===this.profile.skin)));}
   audioRecovery(needed:boolean,retry:()=>void){this.el['audio-retry'].hidden=!needed;this.el['audio-retry'].onclick=retry;}
-  private refreshRecords(){this.text('menu-record',recordSummary(this.soloRecords.storage.record));this.text('menu-online-record',recordSummary(this.onlineRecords.storage.record));}
+  private refreshRecords(){this.text('menu-online-record',recordSummary(this.onlineRecords.storage.record));}
   private show(id: string, visible: boolean) { this.el[id].hidden = !visible; }
   private text(id: string, value: string) { if (this.el[id].textContent!==value) this.el[id].textContent=value; }
   sound() {
@@ -201,7 +221,7 @@ export class GameUI {
     this.el['point-arrow'].style.transform=`rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
   }
   update(sim: Simulation, dt: number, renderer: GameRenderer) {
-    if(sim.phase==='menu')this.refreshRecords();
+    if(sim.phase==='menu'&&this.lastPhase!=='menu'){this.refreshRecords();this.paintProfile();}
     if(sim.phase==='playing')for(const [id,time] of this.shots){if(time<=dt)this.shots.delete(id);else this.shots.set(id,time-dt);}
 
     const playerScreen=renderer.screen(sim.player);
@@ -219,7 +239,7 @@ export class GameUI {
     if (sim.phase !== this.lastPhase) {
       this.show('menu', sim.phase === 'menu'); this.show('intro', intro);
       this.show('run-stats', sim.phase !== 'menu'); this.show('pause', playing || intro); this.show('hud', sim.phase !== 'menu' && !intro);
-      this.show('modal', sim.phase === 'paused' || sim.phase === 'over');
+      this.show('modal', !sim.network && (sim.phase === 'paused' || sim.phase === 'over'));
       document.body.dataset.phase = sim.phase;
       if (sim.phase === 'paused') {
         this.text('modal-kicker', 'ПЕРЕДЫШКА'); this.text('modal-title', 'Бой на паузе'); this.text('modal-copy', `${C.player.firstName} и ${C.lev.firstName} ждут тебя на позиции.`);
@@ -312,18 +332,18 @@ export class GameUI {
     this.text('power-label', power ? 'SIX SEVEN АКТИВЕН' : ready ? 'ГОТОВО К ХАОСУ' : 'ЗАРЯД ХАОСА');
     let powerHint = race ? 'Попадай по танкам ИИ' : 'Попадания заряжают режим';
     if (sim.rapidTime>0) powerHint=`Скорострельность ×2 · ${sim.rapidTime.toFixed(1)} с`;
-    if (ready) powerHint=race?'Жми пробел!':`${C.player.firstName}, жми пробел!`;
+    if (ready) powerHint='Нажми пробел для усиления';
     if (power) powerHint='Двойные пушки. Полная защита.';
     this.text('power-action', powerHint);
     this.el['power-panel'].classList.toggle('ready', ready || power); this.el['power-key'].classList.toggle('charged', ready);
-    this.show('hint', playing && alive && !(sim.moved > 8 && sim.fired >= 3));
+    this.show('hint', playing && alive && sim.elapsed<15 && !(sim.moved > 8 && sim.fired >= 3));
     this.show('break-note',playing&&sim.breakTime>0);
-    if(sim.breakTime>0){const title=`${(sim.wave+1)%5===0&&sim.breakTime<=5?'БОСС ЧЕРЕЗ':'ПЕРЕДЫШКА'} · ${Math.ceil(sim.breakTime)} с`;const markup=`<strong>${title}</strong><span>Соберите ремонт<br>и выберите модули</span>`;if(this.el['break-note'].innerHTML!==markup)this.el['break-note'].innerHTML=markup;}
+    if(sim.breakTime>0){const title=`${(sim.wave+1)%5===0&&sim.breakTime<=5?'БОСС ЧЕРЕЗ':'ПЕРЕДЫШКА'} · ${Math.ceil(sim.breakTime)} с`;const markup=`<strong>${title}</strong><span>${breakHint(sim)}</span>`;if(this.el['break-note'].innerHTML!==markup)this.el['break-note'].innerHTML=markup;}
 
     const priority=playing&&this.lastStandUntil>0&&!!survivor?'last-stand':playing&&this.upgrades.waiting?'upgrade-notice':playing&&this.achievementTime>0?'achievement':playing&&this.waveTime>0?'wave-banner':(playing||intro)&&this.dialogueTime>0&&sim.breakTime<=0?'dialogue':null;
     // On the shortest viewports, the installation/major announcement temporarily owns
     // the secondary status row. Delivery markers and tank effects remain visible.
-    if(touch&&renderer.layout.height<600&&priority&&priority!=='dialogue'){this.show('support-status',false);this.show('adrenaline-status',false);}
+    if(touch&&renderer.layout.height<700&&priority&&priority!=='dialogue'){this.show('support-status',false);this.show('adrenaline-status',false);}
     const menuOpen=this.settingsOpen||document.body.classList.contains('battle-menu-open');
     this.upgrades.update(dt,priority==='upgrade-notice'&&!menuOpen);
     const module=this.upgrades.current;

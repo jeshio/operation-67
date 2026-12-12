@@ -4,11 +4,11 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 5177 --strictPort",
+    "dev": "node --import tsx scripts/dev.mjs",
     "build": "pnpm typecheck && node scripts/security/build-release.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 4177 --strictPort",
     "test": "node --import tsx --test --test-timeout=120000 tests/*.test.ts",
-    "mobile": "node scripts/lan.mjs",
+    "mobile": "node --import tsx scripts/lan.mjs",
     "build:server": "node scripts/security/build-release.mjs --server-only",
     "server": "tsx server/index.ts",
     "start": "node dist-server/index.js",

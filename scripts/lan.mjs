@@ -1,5 +1,5 @@
 import { networkInterfaces } from 'node:os';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -23,7 +23,9 @@ console.log('Подключите телефон к тому же Wi-Fi и от�
 for (const { name, address } of addresses) console.log(`  http://${address}:5178/  (${name === wifi ? 'Wi-Fi' : name})`);
 console.log('Можно играть вертикально или горизонтально. Оставьте компьютер и это окно включёнными.');
 console.log('Остановка: Control+C. Публикации в интернете нет.\n');
-const server=spawn(process.execPath,[vite,'preview','--host','0.0.0.0','--port','5178','--strictPort'],{stdio:'inherit'});
-for (const signal of ['SIGINT','SIGTERM']) process.on(signal,()=>server.kill(signal));
-server.on('error',error=>{console.error(error.message);process.exitCode=1;});
-server.on('exit',(code,signal)=>{process.exitCode=signal ? 0 : code ?? 1;});
+// Serve the client and the room API on the same origin, preserving phone saves on 5178.
+const { createGameServer } = await import('../server/index.ts');
+const origins = ['127.0.0.1', 'localhost', ...addresses.map(({ address }) => address)].map(host => `http://${host}:5178`);
+const server = createGameServer({ origins, qa: false });
+await server.listen(5178,'0.0.0.0');
+for (const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>void server.close());

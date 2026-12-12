@@ -246,3 +246,96 @@
 @media(max-width:300px){
   .touch-mode.race-mode.portrait-mode .touch-abilities{bottom:calc(var(--safe-bottom) + var(--race-stick-size) + 6px)}
 }
+
+/* Identity survives duplicate paint colours, even when names have to stack. */
+#net-names .net-name {
+  transform:none;max-width:155px;padding:3px 7px;line-height:16px;border-radius:6px;
+  background:#0b2137ea;border-left:3px solid var(--paint);color:#fff;text-shadow:none;
+  font:700 13px/16px Arial;box-shadow:0 2px 3px #001c3336;
+}
+#net-names .net-name.self {background:#103e45;border:1px solid #90ffee;color:#a7fff0;padding:2px 8px}
+#net-team .self b:after {content:' · Вы';color:#9ff3e1}
+.network-mode #pause {font-size:13px;min-height:44px;padding:0 12px}
+#battle-stack #net-team:has(>div:only-child){grid-template-columns:1fr}
+#battle-stack #net-feed:empty,#battle-stack>div:not(:has(>:not([hidden]))) {display:none}
+#battle-stack #feed-slot:has(#net-feed:empty) {display:none}
+#battle-stack #net-team b {min-width:0}
+#battle-stack #net-team span{font-variant-numeric:tabular-nums}
+#battle-stack #net-mode-banner {font-family:Arial;font-size:13px}
+@media(min-width:1000px){
+  body:not(.touch-mode) .topbar {padding:22px 28px 0}
+  body:not(.touch-mode) #battle-stack {width:min(440px,40vw)}
+  #battle-stack #net-team>div {font-size:14px;padding:6px 10px}
+  #battle-stack #net-team span,#battle-stack #net-feed,#battle-stack #point-help,
+  #battle-stack #point-status,#battle-stack .boss-bar span,#battle-stack #support-status,
+  #battle-stack #break-note span {font-size:13px}
+  #battle-stack .objective-heading b,#battle-stack .boss-bar>div,#break-note strong {font-size:15px}
+  #battle-stack #objective {padding:10px 14px}
+  body.network-mode .health-panel .eyebrow:before,.run-stats .eyebrow,.power-copy .eyebrow,.dash-status,.power-panel>kbd {font-size:12px}
+  .power-copy b {font-size:14px}
+  .network-mode #pause {min-width:68px;font-size:14px}
+}
+@media(max-width:999px){
+  .network-mode .brand b:after{font-size:12px}
+  body:not(.touch-mode) .topbar{padding:16px 18px 0}
+}
+@media(max-width:820px) {
+  body.network-mode .brand {display:none}
+  .network-mode .topbar {justify-content:flex-end}
+}
+.portrait-mode #net-names .net-name {font-size:12px;line-height:14px;max-width:120px}
+.portrait-mode .run-stats .eyebrow {font-size:9px;letter-spacing:0}
+.portrait-mode #battle-stack #net-team>div {font-size:12px;padding:4px 6px}
+.portrait-mode #battle-stack #net-team span,.portrait-mode #battle-stack #point-status {font-size:11px}
+.portrait-mode #battle-stack #net-team>div {gap:4px}
+.portrait-mode #battle-stack #point-help {font-size:12px}
+.portrait-mode #battle-stack #objective{padding:7px 10px}
+.portrait-mode #battle-stack #break-note span {font-size:12px}
+.portrait-mode #battle-stack #net-feed {font-size:12px;max-height:42px;overflow:hidden;padding:4px 8px}
+.portrait-mode.network-mode #pause {padding:0 6px;min-width:48px;font-size:12px}
+.portrait-mode #battle-stack #boss-bars.crowded {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.portrait-mode #battle-stack .crowded .boss-bar {padding:4px 7px}
+@media(max-width:370px){
+  .portrait-mode .streak-stat{display:none}
+  .portrait-mode #battle-stack #net-team span {font-size:10px}
+}
+
+@media(min-width:1000px) and (min-height:560px){
+  body.network-mode:not(.touch-mode) #hint:not([hidden]){
+    display:grid;grid-template-columns:repeat(2,auto);gap:8px 12px;align-self:flex-end;
+    padding:12px 16px;background:#10293ce8;border:1px solid #ffffff26;border-radius:12px;
+    color:#e4f2f7;font-size:13px;
+  }
+  #hint kbd{font-size:11px;margin-right:5px}
+  .pvp-mode:not(.race-mode) .power-hint{display:none}
+}
+@media(max-width:1110px){
+  body.network-mode:not(.touch-mode) #hint:not([hidden]){grid-template-columns:1fr}
+}
+/* Short screens keep space between the announcement stack and thumb controls. */
+@media(max-height:740px){
+  .portrait-mode #battle-stack #upgrade-notice {gap:8px;padding:7px 10px 10px}
+  .portrait-mode #upgrade-icon {flex-basis:36px;height:36px}
+  .portrait-mode #upgrade-icon svg {width:32px;height:32px}
+  .portrait-mode .upgrade-copy small {display:none}
+  .portrait-mode .upgrade-copy b {font-size:14px;margin:0 0 2px}
+  .portrait-mode .upgrade-copy p {font-size:11px;line-height:1.2}
+  .portrait-mode #battle-stack #support-status,.portrait-mode #battle-stack #adrenaline-status {padding:4px 8px}
+  .portrait-mode #battle-stack #net-team:has(>div:nth-child(4)) {grid-template-columns:repeat(4,minmax(0,1fr))}
+  .portrait-mode #battle-stack #net-team:has(>div:nth-child(4))>div {display:block;padding:3px 4px;line-height:13px;font-size:11px}
+  .portrait-mode #battle-stack #net-team:has(>div:nth-child(4)) b {display:block}
+  .portrait-mode #battle-stack #net-team:has(>div:nth-child(4)) .self b {color:#96ffeb}
+  .portrait-mode #battle-stack #net-team:has(>div:nth-child(4)) .self b:after {content:none}
+  .portrait-mode:not(.race-mode) .touch-abilities button {width:52px;height:52px;border-radius:14px}
+  .portrait-mode:not(.race-mode) .touch-abilities button:before {border-radius:13px}
+  .portrait-mode:not(.race-mode) .touch-abilities b {font-size:20px;line-height:22px}
+  .portrait-mode:not(.race-mode) .touch-abilities svg {width:21px;height:21px}
+  .portrait-mode:not(.race-mode) .stick {width:clamp(90px,28vw,108px);height:clamp(90px,28vw,108px);bottom:var(--safe-bottom)}
+  .portrait-mode:not(.race-mode) .stick:before {inset:5px}
+  .portrait-mode:not(.race-mode) .stick-thumb {top:calc(50% - 19px);left:calc(50% - 19px)}
+  .portrait-mode:not(.race-mode) .stick small {top:calc(100% - 7px);font-size:8px;letter-spacing:.5px}
+  .portrait-mode:not(.race-mode) .touch-abilities {bottom:calc(var(--safe-bottom) + 71px);gap:8px}
+}
+@media(min-width:350px) and (max-height:740px){
+  .portrait-mode:not(.race-mode) .touch-abilities {bottom:calc(var(--safe-bottom) + 32px)}
+}
