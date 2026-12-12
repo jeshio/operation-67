@@ -10,7 +10,10 @@ export function readRecord(value: unknown): RecordData | undefined {
     ...(typeof r.battleId === 'string' ? { battleId: r.battleId.slice(0, 120) } : {}),
     ...(Array.isArray(r.team) ? { team: r.team.filter(n => typeof n === 'string').slice(0, 4).map(n => n.slice(0, 32)) } : {}) };
 }
+export interface YardRecord { deliveries:number; steals:number; passes:number }
+const yardKeys=['deliveries','steals','passes'] as const;
 export class GameStorage {
+  readonly yardBest:YardRecord={deliveries:0,steals:0,passes:0};
   readonly eclipseBest=[0,0,0,0];
   record: RecordData = { score: 0, wave: 0, time: 0 }; muted = false; musicMuted = false; narratorMuted = false; seenIntro = false;
   constructor(private backend: Pick<Storage, 'getItem' | 'setItem'> | null, private key = KEY) {
@@ -21,12 +24,28 @@ export class GameStorage {
           const n=saved.eclipseBest[i];
           if(Number.isSafeInteger(n)&&n>0)this.eclipseBest[i]=n;
         });
+        for(const key of yardKeys){
+          const n=saved.yardBest?.[key];
+          if(Number.isSafeInteger(n)&&n>0)this.yardBest[key]=n;
+        }
         this.record = readRecord(saved.record) ?? this.record;
         this.muted = saved.muted === true; this.musicMuted = typeof saved.musicMuted === 'boolean' ? saved.musicMuted : this.muted; this.narratorMuted = typeof saved.narratorMuted === 'boolean' ? saved.narratorMuted : this.muted; this.seenIntro = saved.seenIntro === true;
       }
     } catch { /* Browser storage is optional. */ }
   }
-  save() { try { this.backend?.setItem(this.key, JSON.stringify({ record: this.record, eclipseBest:this.eclipseBest, muted: this.muted, musicMuted: this.musicMuted, narratorMuted: this.narratorMuted, seenIntro: this.seenIntro })); } catch { /* Keep the in-memory result. */ } }
+  save() { try { this.backend?.setItem(this.key, JSON.stringify({ record: this.record, yardBest:this.yardBest, eclipseBest:this.eclipseBest, muted: this.muted, musicMuted: this.musicMuted, narratorMuted: this.narratorMuted, seenIntro: this.seenIntro })); } catch { /* Keep the in-memory result. */ } }
+  saveYard(result:YardRecord){
+    let improved=false;
+    for(const key of yardKeys){
+      const n=result[key];
+      if(Number.isSafeInteger(n)&&n>this.yardBest[key]){
+        this.yardBest[key]=n;
+        improved=true;
+      }
+    }
+    if(improved)this.save();
+    return improved;
+  }
   saveEclipse(size:number,ticks:number){
     if(!Number.isInteger(size)||size<1||size>4||!Number.isSafeInteger(ticks)||ticks<=this.eclipseBest[size-1])return false;
     this.eclipseBest[size-1]=ticks;

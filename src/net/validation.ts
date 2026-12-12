@@ -4,7 +4,7 @@ import { isArena, onLand, type ArenaId } from '../arenas';
 import { ELITES } from '../expedition';
 import { isRole,isTalent,TALENTS } from '../roles';
 import { talentWave, RESCUE, TACTICS } from '../tactics';
-import { INTERCEPT } from '../intercept';
+import { CARGO, INTERCEPT, isYard, YARDS, cargoYardCover, yardGate, type Yard } from '../intercept';
 import { SECTOR } from '../sector';
 import { RACE, RACE_TEAMS } from '../race';
 import { HOLIDAY, HOLIDAY_EFFECTS, isHolidayEffect } from '../holiday';
@@ -42,16 +42,37 @@ function bossCombat(enemy:Data) {
    &&v.charge.endsAt>=v.charge.startsAt&&time(v.charge.length)&&v.charge.length<=TITAN_CHARGE.maxDistance
    &&time(v.charge.travelled)&&v.charge.travelled<=v.charge.length+1e-8&&list(v.charge.hit,playerId,NET.players));
 }
-const deliveryCount=(n:number)=>integer(n)&&n>=0&&n<=INTERCEPT.deliveriesToWin;
+const deliveryCount=(n:number)=>integer(n)&&n>=0&&n<=INTERCEPT.pointsToWin;
 const teamSide=(v:unknown)=>v==='blue'||v==='orange';
 function interceptTeams(teams:unknown) {
  return teams===null||obj(teams)&&record(teams.sides,teamSide)&&obj(teams.scores)&&deliveryCount(teams.scores.blue)&&deliveryCount(teams.scores.orange)
   &&(teams.winner===null||teamSide(teams.winner));
 }
-function intercept(v:unknown,context:BattleContext) {
+const yardLayouts=YARDS.map((_,id)=>cargoYardCover(id as Yard));
+function intercept(v:unknown,context:BattleContext,world:Data,players:Data[]) {
  if(v===undefined)return context.battleMode!=='intercept';
  if(context.battleMode&&context.battleMode!=='intercept'||!obj(v)||!point(v.cargo))return false;
- const cargo=v.cargo;
+ const cargo=v.cargo,g=v.gate;
+ const tally=(n:number)=>integer(n)&&n>=0;
+ if(!isYard(v.map)||!record(v.roles,isRole)||typeof v.kind!=='string'||!Object.hasOwn(CARGO,v.kind)
+   ||(v.kind==='gold')!==v.overtime||!tally(v.hits)||v.hits>3||!time(v.hitUntil)||!time(v.fuseUntil)
+   ||!time(v.passAt)||!time(v.unlockAt)||!(v.locked===null||playerId(v.locked))
+   ||!record(v.passes,tally)||!record(v.steals,tally)||!record(v.bonus,n=>n===1)
+   ||!obj(g)||(g.side!==1&&g.side!==-1)||!time(g.closesAt)||typeof g.closed!=='boolean'
+   ||!optional(v.transfer,t=>point(t)&&Math.abs(t.x)<=INTERCEPT.arena.halfWidth&&Math.abs(t.z)<=INTERCEPT.arena.halfDepth
+      &&time(t.at)&&playerId(t.to)&&cargo.carrier===t.to))return false;
+ // Rendering uses the local geometry. Never accept a different collision map from the host.
+ const layout=yardLayouts[v.map];
+ if(world.obstacles.length!==layout.length+Number(g.closed))return false;
+ for(const [i,o] of world.obstacles.entries()){
+   const ref=layout[i]??yardGate(g.side);
+   if(o.id!==ref.id||o.x!==ref.x||o.z!==ref.z||o.w!==ref.w||o.d!==ref.d||o.kind!=='cover'||o.hp!==Infinity||o.yaw!==undefined)return false;
+ }
+ if(world.phase==='playing')for(const p of players){
+   if(!p.present)continue;
+   const seat=context.players?.find(q=>q.id===p.id);
+   if(!isRole(v.roles[p.id])||seat?.role&&seat.role!==v.roles[p.id])return false;
+ }
  return Math.abs(cargo.x)<=INTERCEPT.arena.halfWidth&&Math.abs(cargo.z)<=INTERCEPT.arena.halfDepth
   &&time(cargo.landsAt)&&(cargo.carrier===null||playerId(cargo.carrier))&&time(v.nextSalvoAt)
   &&integer(v.dropIndex)&&v.dropIndex>=0&&v.dropIndex<INTERCEPT.drops.length
@@ -210,12 +231,12 @@ const events=(v:unknown)=>list(v,e=>point(e)&&typeof e.type==='string'&&optional
 export function validCheckpoint(cp:unknown,context:BattleContext):cp is BattleCheckpoint {
  if(!obj(cp)||cp.version!==1||!matches(cp as BattleCheckpoint,context)||!integer(cp.tick)||cp.tick<0||!integer(cp.eventCursor)||!record(cp.ack,integer)||!record(cp.actions,a=>list(a,integer,128)))return false;
  const c=cp.simulation?.core,p=cp.simulation?.coop;
- if(cp.simulation?.version!==1||!obj(c)||!obj(p)||!world(c,p.members,context)||!holiday(c.holiday,c.elapsed,!!cp.simulation.race)||!integer(c.holidaySeed)||!intercept(cp.simulation.intercept,context)||!sector(cp.simulation.sector,context)||!race(cp.simulation.race,context,c.enemies)||!tank(c.player)||!tank(c.lev)||!events(c.events))return false;
+ if(cp.simulation?.version!==1||!obj(c)||!obj(p)||!world(c,p.members,context)||!holiday(c.holiday,c.elapsed,!!cp.simulation.race)||!integer(c.holidaySeed)||!intercept(cp.simulation.intercept,context,c,p.members)||!sector(cp.simulation.sector,context)||!race(cp.simulation.race,context,c.enemies)||!tank(c.player)||!tank(c.lev)||!events(c.events))return false;
  if(!nums(c,'charge powerTime healTimer spawnTimer remainingToSpawn spawnIndex introTime dashTime dashCooldown rapidTime deathTime streak powerKills regularKills dropIndex moved fired kills nextId seed levPathTimer emergencyReadyAt')||!point(c.dashDirection)||!list(c.levPath,point,1024)||typeof c.bossWarned!=='boolean'||!['intro','playing','dying'].includes(c.previousPhase))return false;
  const w=c.wavePlan;
  return obj(w)&&nums(w,'wave cycle count')&&(w.captureIndex===null||integer(w.captureIndex))&&list(w.bosses,kind,64)&&list(w.roster,kind,64)
   &&crewSize(p.peak)&&(!c.expedition?.eclipse||c.expedition.eclipse.size===p.peak)&&nums(p,'lastStandWave tick eventSequence')&&ids(p.roster)&&ids(p.deaths);
 }
 export function validSnapshot(s:unknown,context:BattleContext):s is WorldSnapshot {
- return obj(s)&&s.kind==='snapshot'&&matches(s as WorldSnapshot,context)&&integer(s.tick)&&s.tick>=0&&integer(s.eventCursor)&&record(s.ack,integer)&&world(s.state,s.state?.players,context)&&crewSize(s.state.peak)&&holiday(s.state.holiday,s.state.elapsed,!!s.state.race)&&intercept(s.state.intercept,context)&&sector(s.state.sector,context)&&race(s.state.race,context,s.state.enemies)&&(!s.state.race||s.state.obstacles.length===0)&&events(s.events);
+ return obj(s)&&s.kind==='snapshot'&&matches(s as WorldSnapshot,context)&&integer(s.tick)&&s.tick>=0&&integer(s.eventCursor)&&record(s.ack,integer)&&world(s.state,s.state?.players,context)&&crewSize(s.state.peak)&&holiday(s.state.holiday,s.state.elapsed,!!s.state.race)&&intercept(s.state.intercept,context,s.state,s.state.players)&&sector(s.state.sector,context)&&race(s.state.race,context,s.state.enemies)&&(!s.state.race||s.state.obstacles.length===0)&&events(s.events);
 }

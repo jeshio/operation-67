@@ -143,8 +143,15 @@ export class GameAudio {
       } else if (e.type === 'hit') { this.tone(e.target === 0 ? 300 : 650, 0.07, 'square', e.target === 0 ? hitFeedback(e,sim.player.hp,sim.player.maxHp).volume : 0.1 * volume, 80, 0, pan); }
       else if (e.type === 'shield') this.tone(800, 0.18, 'sine', 0.25 * volume, 180, 0, pan);
       else if (e.type === 'dash') { this.burst(0.2 * volume, 0.25, pan); this.tone(70, 0.22, 'triangle', 0.3 * volume, 400, 0, pan); }
+      else if(e.type==='landing'&&sim.intercept&&e.target!==undefined){
+        this.tone(470,.11,'triangle',.24*volume,710,0,pan);
+        this.tone(940,.17,'sine',.17*volume,1050,.085,pan);
+      }
       else if(e.type==='landing'){this.burst(volume*.07,.09,pan);this.tone(140,.08,'triangle',volume*.12,80,0,pan);}
       else if(e.type==='upgrade'){this.burst(volume*.14,.1,pan);[280,420,840].forEach((f,i)=>this.tone(f,.12,'triangle',volume*.3,f,i*.1,pan));}
+      else if(e.type==='supply'&&sim.intercept?.overtime){
+        [220,330,440,660].forEach((f,i)=>this.tone(f,.4,'triangle',.17,f,i*.105));
+      }
       else if(e.type==='supply'){this.tone(180,.25,'sine',.12*volume,480,0,pan);this.tone(480,.2,'sine',.1*volume,620,.2,pan);}
       else if(e.type==='supplyLand'){this.tone(90,.25,'triangle',.3*volume,35,0,pan);this.tone(370,.12,'square',.05*volume,120,.05,pan);}
       else if(e.type==='evade')this.tone(620,.14,'sine',.16*volume,1240,0,pan);

@@ -46,6 +46,7 @@ export class BattleRoom extends Room<{state:RoomState}> {
     this.onMessage('hello',client=>{if(!this.limit(client,32))return;const id=this.id(client);if(id!==undefined){client.send('joined',{id,info:this.coordinator.info});const cp=this.coordinator.checkpoints.at(-1);if(cp)client.send('backup',pack(cp));}});
     this.onMessage('ping',(client,data)=>{if(this.limit(client,32)&&Number.isFinite(data?.at))client.send('pong',{at:data.at});});
     this.onMessage('start',client=>{if(this.limit(client,32)){const id=this.id(client);if(id!==undefined)this.coordinator.start(id);}});
+    this.onMessage('yard-choice',(client,data)=>{if(this.limit(client,96)){const id=this.id(client);if(id!==undefined)this.coordinator.chooseYard(id,data);}});
     this.onMessage('squad-role',(client,data)=>{if(this.limit(client,96)){const id=this.id(client);if(id!==undefined)this.coordinator.selectRole(id,data);}});
     this.onMessage('battle-mode',(client,data)=>{if(this.limit(client,96)){const id=this.id(client);if(id!==undefined)this.coordinator.selectMode(id,data);}});
     this.onMessage('leave',client=>{const id=this.id(client);if(id!==undefined){this.coordinator.disconnect(id,true);this.peers.delete(id);}void client.leave();});

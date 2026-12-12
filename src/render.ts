@@ -12,6 +12,7 @@ import { RaceBossView } from './race-boss-view';
 import { isRaceBossKind } from './race-boss';
 import { ArtilleryView } from './artillery-view';
 import { RACE_DISTRICT_BOUNDS } from './race-map';
+import { YardView } from './yard-view';
 import { INTERCEPT } from './intercept';
 import { fitHud } from './view';
 import { buildTankModel, ventWarm, ventHot } from './tank-model';
@@ -137,7 +138,7 @@ export class GameRenderer {
   private artilleryView=new ArtilleryView();
   private sectorPreview?: THREE.Mesh;
   private stationDish?: THREE.Group;
-  private yardCargo = new THREE.Group();
+  private yard?:YardView;
   private obstacleViews = new Map<number, THREE.Group>(); private obstacleSignature = '';
   private particles: Particle[] = []; private particleMat = mat(0xffb349, { emissive: 0xff9529, emissiveIntensity: 0.4 });
   private shotMaterial = new THREE.MeshBasicMaterial({ color: 0xffe5a4 }); private enemyShotMaterial = new THREE.MeshBasicMaterial({ color: 0xff594e }); private powerShotMaterial = new THREE.MeshBasicMaterial({ color: 0x91fff5 });
@@ -212,10 +213,9 @@ export class GameRenderer {
     this.trackMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry().rotateX(-Math.PI/2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45 }), C.limits.tracks);
     this.trackMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.trackMesh.frustumCulled = false; this.clearTracks(); this.scene.add(this.trackMesh);
     batchRigid(this.coopWorld,new Set<THREE.Object3D>([this.doorLeft,this.doorRight]),true);
-    batchRigid(this.yardWorld,new Set([this.yardCargo]),true);
+    batchRigid(this.yardWorld,new Set(),true);
     batchRigid(this.sectorWorld,new Set([this.stationDish,this.sectorPreview]),true);
     this.coopWorld.add(this.festive);buildHolidayScenery(this.festive,'coop');
-    buildHolidayScenery(this.yardWorld,'intercept');
     buildHolidayScenery(this.sectorWorld,'sector');
     this.holidayView=new HolidayView();
     this.scene.add(this.holidayView.root);
@@ -253,16 +253,12 @@ export class GameRenderer {
     const {halfWidth,halfDepth}=INTERCEPT.arena;
     this.yardWorld.add(
       box(halfWidth*2+1.4,1,halfDepth*2+1.4,materials.edge,0,-.7),
-      box(halfWidth*2+1, .35,halfDepth*2+1,materials.snow,0,-.2),
       box(halfWidth*2+36,.1,halfDepth*2+32,materials.edge,0,-1.23),
     );
-    const road=mat(0x9caab1), markings=mat(0x536d78);
-    this.yardWorld.add(box(136,.02,8.5,road,0,-.014));
-    for (let x=-66;x<=66;x+=6) this.yardWorld.add(box(2.4,.02,.12,materials.snow,x,.005));
+    const markings=mat(0x536d78);
     for (let x=-72;x<=72;x+=4) for(const z of [-halfDepth,halfDepth]){
       this.yardWorld.add(box(.18,1,.18,materials.metal,x,.5,z),box(3.9,.12,.1,materials.metal,x,.75,z));
     }
-    const name=decal('ГРУЗОВОЙ ДВОР',12,1.5,'#355260');name.position.set(0,.035,3);this.yardWorld.add(name);
     for(const exit of INTERCEPT.exits){
       const base = new THREE.Group();base.position.set(exit.x,.07,exit.z);
       const ring = new THREE.Mesh(ringGeometry,this.zoneRingMat);ring.rotation.x=-Math.PI/2;ring.scale.setScalar(INTERCEPT.gateRadius);
@@ -270,8 +266,6 @@ export class GameRenderer {
       const sign = label(exit.name.toUpperCase(),'#adffdd','#163c44',3.3,.7);sign.position.y=2.2;base.add(sign);
       this.yardWorld.add(base);
     }
-    this.yardCargo.add(box(.95,.78,.95,materials.wood,0,.39),box(.18,.83,.98,materials.stripe,0,.42),box(.97,.06,.22,materials.stripe,0,.81));
-    this.yardWorld.add(this.yardCargo);
     this.yardWorld.visible=false;
   }
   private buildStation() {
@@ -736,11 +730,13 @@ export class GameRenderer {
       this.eclipseWorld.root.visible=false;this.sky.color.setHex(0xccefff);this.sky.intensity=2.4;
     }
     const carrier=cargo?.carrier!=null?sim.allies?.find(tank=>tank.id===cargo.carrier):undefined;
-    this.yardCargo.visible=!!cargo&&sim.elapsed>=cargo.landsAt&&sim.phase==='playing';
-    if(cargo)this.yardCargo.position.set(carrier?.x??cargo.x,carrier?1.64:.025,carrier?.z??cargo.z);
+    if(sim.intercept){
+      this.yard??=new YardView(this.yardWorld,decal);
+      this.yard.update(sim.intercept,sim.elapsed,sim.phase==='playing',carrier,this.reducedMotion);
+    }
     // Static district cover is part of the combined world mesh. Only crates
     // and the independent non-expedition modes need per-obstacle views.
-    const props=district===undefined?sim.obstacles:sim.obstacles.filter(o=>o.kind==='crate');
+    const props=sim.intercept?[]:district===undefined?sim.obstacles:sim.obstacles.filter(o=>o.kind==='crate');
     const signature = props.map(o => o.id).join(',');
     if (signature !== this.obstacleSignature) {
       for (const [id, group] of this.obstacleViews) if (!props.some(o => o.id === id)) { this.disposeGroup(group); this.obstacleViews.delete(id); }

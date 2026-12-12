@@ -20,7 +20,7 @@ import { GameProfile, NAME_ERROR } from './profile';
 import { FINALE, CONFIG as C, BALANCE as B, ENEMY_META } from './config';
 import { CALLOUTS } from './announcer';
 import { activeHoliday, holidayStrength, HOLIDAY_EFFECTS } from './holiday';
-import { INTERCEPT, interceptScore } from './intercept';
+import { INTERCEPT, interceptScore, passTarget, YARDS } from './intercept';
 import { groupThreats, inside, edgePoint } from './view';
 import type { GameRenderer } from './render';
 import { bossCaption, planWave } from './waves';
@@ -92,7 +92,7 @@ export class GameUI {
       <div id="touch-controls" class="touch-controls" aria-label="Сенсорное управление">
         <div id="move-stick" class="stick move-stick" data-touch-action="move" role="group" aria-label="Левый стик — движение"><span class="stick-thumb"></span><small>ДВИЖЕНИЕ</small></div>
         <div id="aim-stick" class="stick aim-stick" data-touch-action="aim" role="group" aria-label="Правый стик — башня и огонь"><span class="stick-thumb"></span><small>БАШНЯ · ОГОНЬ</small></div>
-        <div class="touch-abilities"><button id="touch-dash" data-touch-action="dash" aria-label="Рывок"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M7 5h12v12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></b><small id="touch-dash-value">РЫВОК</small></button><button id="touch-power" data-touch-action="power" aria-label="SIX SEVEN"><b>67</b><small id="touch-power-value">0 / 67</small><span id="touch-power-name" class="ability-caption">УСИЛЕНИЕ</span></button></div>
+        <div class="touch-abilities"><button id="touch-dash" data-touch-action="dash" aria-label="Рывок"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M7 5h12v12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></b><small id="touch-dash-value">РЫВОК</small></button><button id="touch-power" data-touch-action="power" aria-label="SIX SEVEN"><b id="touch-power-icon">67</b><small id="touch-power-value">0 / 67</small><span id="touch-power-name" class="ability-caption">УСИЛЕНИЕ</span></button></div>
       </div>
       <div id="last-stand" role="status" hidden></div><div id="support-status" class="support-status" hidden></div><div id="adrenaline-status" hidden>АДРЕНАЛИН <span>УРОН +30% · СКОРОСТЬ +25%</span></div><div id="supply-marker" class="edge-marker supply-marker" hidden><i>↑</i><b>+</b></div>
       <div id="edge-markers" aria-hidden="true"></div><div id="point-marker" class="edge-marker point-marker" hidden><i>↑</i><b>⚑</b></div>
@@ -324,7 +324,7 @@ export class GameUI {
     this.text('dash-status', sim.dashTime > 0 ? 'РЫВОК!' : dashBlocked ? `${sim.dashCooldown.toFixed(1)} С` : 'ГОТОВ '+scoutDash);
     const pad=sim.districtBonus(sim.player);
     const location=pad!==undefined?ARENAS[pad]+' · '+DISTRICTS[pad].effect:C.city+' · '+ARENAS[sim.expedition?.arena??arenaId(sim.obstacles)];
-    this.text('arena-name',(sim.pvp?C.city:location).toUpperCase());
+    this.text('arena-name',(sim.intercept?YARDS[sim.intercept.map].name:sim.pvp?C.city:location).toUpperCase());
     const bosses = sim.enemies.filter(e => ENEMY_META[e.kind].tier !== 'regular'&&(!race||Math.hypot(e.x-sim.player.x,e.z-sim.player.z)<30));
     const groups=new Map<string|number,{enemy:typeof bosses[number];count:number;hp:number;maxHp:number}>();
     for(const enemy of bosses){
@@ -395,26 +395,31 @@ export class GameUI {
     if(race)this.raceObjective(sim,renderer,touch);
     const intercept=sim.intercept;
     const cart=race?.carts[race.lanes[sim.localId]??-1];
-    this.text('score-label',night?'ВРЕМЯ':race?'МАРШРУТ':sector?'КОНТРОЛЬ':intercept?'ДОСТАВКИ':'ОЧКИ');
+    this.text('score-label',night?'ВРЕМЯ':race?'МАРШРУТ':sector?'КОНТРОЛЬ':'ОЧКИ');
     this.text('wave',night?'∞':String(sim.wave || 1).padStart(2, '0'));
-    this.text('score',night?clockText(seconds(night)):race?`${cart?raceProgress(cart.x):0}%`:sector?`${Math.floor((sector.control[sim.localId]??0)+1e-8)}/${SECTOR.controlToWin} с`:intercept?`${interceptScore(intercept,sim.localId)}/${INTERCEPT.deliveriesToWin}`:number(sim.score));
+    this.text('score',night?clockText(seconds(night)):race?`${cart?raceProgress(cart.x):0}%`:sector?`${Math.floor((sector.control[sim.localId]??0)+1e-8)}/${SECTOR.controlToWin} с`:intercept?`${interceptScore(intercept,sim.localId)}/${INTERCEPT.pointsToWin}`:number(sim.score));
     const remainingTime=sector?SECTOR.duration-sim.elapsed:INTERCEPT.duration-sim.elapsed;
     this.text('time',night?'×'+night.kills:intercept?.overtime||sector?.overtime?'ОВЕРТАЙМ':formatTime(!race&&sim.pvp?Math.max(0,Math.ceil(remainingTime)):sim.elapsed));
     this.text('hp', String(Math.ceil(sim.player.hp))); this.text('max-hp',String(sim.player.maxHp)); moduleList(this.el['solo-modules'],sim.player.modules??[],!!night); this.el['health-fill'].style.width = `${100*sim.player.hp/sim.player.maxHp}%`; this.el['health-fill'].classList.toggle('low', sim.player.hp/sim.player.maxHp < .35);
     this.text('solo-supply',`Экстренный ремонт с воздуха: ${sim.elapsed>=sim.emergencyReadyAt?'готов':`через ${Math.ceil(sim.emergencyReadyAt-sim.elapsed)} с`}`);
     this.show('adrenaline-status',playing&&!!sim.player.adrenaline&&alive);
-    const delivery=sim.deliveries.find(d=>!d.landed)??sim.deliveries[0],zone=sim.repairZone;
+    const delivery=intercept?undefined:(sim.deliveries.find(d=>!d.landed)??sim.deliveries[0]),zone=sim.repairZone;
     const supplyText=delivery?(sim.elapsed<delivery.startAt?`Ремонт с воздуха через ${Math.ceil(delivery.startAt-sim.elapsed)} с`:!delivery.landed?'Снабжение · ящик в центре арены':'Ремонт доставлен · к зелёной метке'):'';
     this.text('support-status',[supplyText,zone?`Ремонтная зона · ${Math.ceil(zone.until-sim.elapsed)} с`:null].filter(Boolean).join(' / '));this.show('support-status',playing&&!!(delivery||zone));
     this.text('heal-status', sim.healTimer > 0 ? `${Math.ceil(sim.healTimer)} С` : 'ГОТОВ');
     const power = sim.powerTime > 0, ready = sim.charge >= C.power.max;
     this.text('touch-dash-value', dashBlocked ? `${sim.dashCooldown.toFixed(1)} С` : 'РЫВОК'+scoutDash);
     this.el['touch-dash'].setAttribute('aria-disabled', String(!playing || !alive || dashBlocked || sim.dashTime>0));
-    this.text('touch-power-name',role?role.power.toUpperCase():'УСИЛЕНИЕ');
-    this.text('touch-power-value', power ? `${sim.powerTime.toFixed(1)} С` : ready ? 'ГОТОВО' : `${sim.charge} / 67`);
-    this.el['touch-power'].setAttribute('aria-disabled', String(!playing || !alive || !ready || power));
-    this.el['touch-power'].classList.toggle('ready', ready || power);
-    this.el['touch-power'].style.setProperty('--charge', `${power ? sim.powerTime / (C.power.duration+powerBonus(sim.player)) * 100 : sim.charge / 67 * 100}%`);
+    const passing=!!intercept?.teams&&intercept.cargo.carrier===sim.localId;
+    const available=passing&&!!passTarget(intercept,sim.elapsed,sim.player,sim.allies??[],sim);
+    this.el['touch-power'].classList.toggle('yard-pass',passing);
+    this.el['touch-power'].setAttribute('aria-label',passing?'Пас напарнику':'SIX SEVEN');
+    this.text('touch-power-icon',passing?'ПАС':'67');
+    this.text('touch-power-name',passing?'':role?role.power.toUpperCase():'УСИЛЕНИЕ');
+    this.text('touch-power-value',passing?(available?'ГОТОВ':sim.elapsed<intercept.passAt?'ПАУЗА':'БЛИЖЕ'):power ? `${sim.powerTime.toFixed(1)} С` : ready ? 'ГОТОВО' : `${sim.charge} / 67`);
+    this.el['touch-power'].setAttribute('aria-disabled', String(!playing || !alive || (passing?!available:!ready||power)));
+    this.el['touch-power'].classList.toggle('ready', passing?available:ready||power);
+    this.el['touch-power'].style.setProperty('--charge', `${passing?(available?100:0):power ? sim.powerTime / (C.power.duration+powerBonus(sim.player)) * 100 : sim.charge / 67 * 100}%`);
     const chargeMarkup = power ? `${sim.powerTime.toFixed(1)}<span>СЕК</span>` : `${sim.charge}<span>/67</span>`;
     if (this.el.charge.innerHTML!==chargeMarkup) this.el.charge.innerHTML=chargeMarkup;
     this.el['power-fill'].style.width = `${power ? sim.powerTime / (C.power.duration+powerBonus(sim.player)) * 100 : sim.charge / 67 * 100}%`;

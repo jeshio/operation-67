@@ -1,3 +1,4 @@
+import { isYard, yardSetup, type YardSetup } from '../src/intercept';
 import { isRole, type Role } from '../src/roles';
 import { isBattleMode, minPlayers, type BattleMode } from '../src/battle-mode';
 import { randomBytes } from 'node:crypto';
@@ -17,14 +18,15 @@ export class BattleCoordinator {
   leaseUntil=0;private inactiveAt:number|null=null;private recoveringAt:number|null=null;
   private prepareAt=0;private prepareNonce='';private handoffTarget=0;private nextRound:number|null=null;
   private countdownAt:number|null=null;private bestSince=0;private bestId=0;private lastHostChange=-Infinity;
+  private currentYard?:YardSetup;
   private benchmarkAt=-Infinity;
   checkpointAt=0;lastReason='created';
   constructor(matchId:string,code:string,isPublic:boolean,private hooks:CoordinatorHooks,private now=()=>performance.now(),battleMode:BattleMode='coop'){
     const autoCountdown=isPublic&&battleMode==='coop';
-    this.info={revision:0,reason:'created',matchId,code,public:isPublic,owner:0,round:0,battleMode,nextMode:null,countdown:autoCountdown?3:null,host:0,backup:0,hostEpoch:0,stage:'waiting',players:[]};
+    this.info={revision:0,reason:'created',matchId,code,public:isPublic,owner:0,round:0,battleMode,yardFormat:'pairs',yardPartner:0,nextMode:null,countdown:autoCountdown?3:null,host:0,backup:0,hostEpoch:0,stage:'waiting',players:[]};
     if(autoCountdown)this.countdownAt=this.now()+3000;
   }
-  private publish(){this.info.reason=this.lastReason;this.info.revision++;this.info.players=[...this.seats.values()].filter(p=>p.present).map(({id,name,skin,role,connected,foreground,present,sessionId})=>({id,name,skin,role,connected,foreground,present,sessionId}));this.hooks.changed(structuredClone(this.info));}
+  private publish(){this.info.reason=this.lastReason;this.info.revision++;this.info.players=[...this.seats.values()].filter(p=>p.present).map(({id,name,skin,role,connected,foreground,present,sessionId,yardVote})=>({id,name,skin,role,connected,foreground,present,sessionId,yardVote:yardVote??-1}));this.hooks.changed(structuredClone(this.info));}
   private announce(p:Seat,kind:PresenceEvent['kind']){this.hooks.broadcast('presence',{id:++this.presence,playerId:p.id,name:p.name,kind});}
   join(identity:string,name:string,skin:number,foreground=true,sessionId?:string,role:Role='assault'):number {
     let p=[...this.seats.values()].find(p=>p.identity===identity);
@@ -60,11 +62,32 @@ export class BattleCoordinator {
     if(!['menu','over'].includes(phase)||!this.canPlay(this.info.nextMode??this.info.battleMode))return;
     this.beginCountdown();
   }
-  private beginCountdown(){this.countdownAt=this.now()+3000;this.info.countdown=3;this.publish();}
+  private beginCountdown(seconds=3){this.countdownAt=this.now()+seconds*1000;this.info.countdown=seconds;this.publish();}
+  chooseYard(id:number,request:unknown){
+    const p=this.seats.get(id);
+    if(!p?.connected||!p.present||!p.foreground||this.nextRound!==null||this.info.stage!=='running'
+      ||this.info.nextMode||this.info.battleMode!=='intercept'||(this.info.round!==0&&this.roundCore()?.phase!=='over'))return;
+    const c=request as (Pick<RoomInfo,'matchId'|'round'|'hostEpoch'>&{vote?:unknown;format?:unknown;partner?:unknown})|null;
+    if(!c||!matches(c,this.context))return;
+    if(isYard(c.vote)){
+      if(p.yardVote===c.vote)return;
+      p.yardVote=c.vote;
+      if(this.countdownAt!==null&&this.countdownAt-this.now()>3000&&this.active().every(q=>isYard(q.yardVote))){
+        this.beginCountdown();return;
+      }
+    }else if(id===this.info.owner&&this.active().length===4){
+      if(c.format==='solo'||c.format==='pairs')this.info.yardFormat=c.format;
+      else if(this.info.yardFormat==='pairs'&&typeof c.partner==='number'&&c.partner!==id&&this.active().some(q=>q.id===c.partner))
+        this.info.yardPartner=c.partner;
+      else return;
+    }else return;
+    this.publish();
+  }
   selectRole(id:number,request:unknown){
     const player=this.seats.get(id);
     if(!player?.connected||!player.present||this.nextRound!==null||this.info.stage!=='running')return;
-    if((this.info.nextMode??this.info.battleMode)!=='coop'||(this.info.round!==0&&this.roundCore()?.phase!=='over'))return;
+    const mode=this.info.nextMode??this.info.battleMode;
+    if((mode!=='coop'&&mode!=='intercept')||(this.info.round!==0&&this.roundCore()?.phase!=='over'))return;
     const choice=request as (Pick<RoomInfo,'matchId'|'round'|'hostEpoch'> & {role?:unknown})|null;
     if(!choice||!matches(choice,this.context)||!isRole(choice.role)||choice.role===player.role)return;
     player.role=choice.role;
@@ -107,12 +130,16 @@ export class BattleCoordinator {
     this.info.host=candidate.id;this.info.hostEpoch++;
     if(this.nextRound!==null){
       const mode=this.info.nextMode??this.info.battleMode;
-      if(this.canPlay(mode)){this.info.round=this.nextRound;this.info.battleMode=mode;}
+      if(this.canPlay(mode)){
+        this.currentYard=mode==='intercept'?yardSetup(this.info,this.currentYard?.map):undefined;
+        for(const p of this.seats.values())delete p.yardVote;
+        this.info.round=this.nextRound;this.info.battleMode=mode;
+      }
       this.nextRound=null;this.info.nextMode=null;
     }
     this.info.stage='preparing';this.prepareAt=this.now();this.prepareNonce=randomBytes(12).toString('hex');
     this.info.backup=this.best(candidate.id)?.id??0;this.publish();
-    const assignment:HostAssignment={...this.context,host:candidate.id,battleMode:this.info.battleMode,checkpoint:this.checkpoints.at(-1)??null,players:this.info.players,nonce:this.prepareNonce};
+    const assignment:HostAssignment={...this.context,host:candidate.id,yard:this.currentYard,battleMode:this.info.battleMode,checkpoint:this.checkpoints.at(-1)??null,players:this.info.players,nonce:this.prepareNonce};
     this.hooks.send(candidate.id,'prepare',assignment);
   }
   ready(id:number,nonce:string){if(id!==this.info.host||nonce!==this.prepareNonce||this.info.stage!=='preparing')return;
@@ -130,10 +157,18 @@ export class BattleCoordinator {
   authorized(id:number){return id===this.info.host&&this.now()<this.leaseUntil&&['running','handoff'].includes(this.info.stage);}
   checkpoint(id:number,cp:BattleCheckpoint,stopped=false){
     if(id!==this.info.host||!validCheckpoint(cp,this.info)||(!stopped&&!this.authorized(id)))return false;
+    if(this.currentYard&&cp.simulation.intercept?.map!==this.currentYard.map)return false;
     const latest=this.checkpoints.at(-1);
     if(latest&&matches(latest,cp)&&cp.tick<latest.tick)return false;
     if(!latest||!matches(latest,cp)||cp.tick>latest.tick){this.checkpoints.push(structuredClone(cp));if(this.checkpoints.length>2)this.checkpoints.shift();this.checkpointAt=this.now();
       const c=cp.simulation.core;const commit:Commit={...this.context,tick:cp.tick,state:{score:c.score,wave:c.wave,elapsed:c.elapsed,phase:c.phase},names:cp.simulation.coop.members.filter(p=>p.present).map(p=>p.name)};
+      const yard=cp.simulation.intercept;
+      if(yard&&c.phase==='over'){
+        commit.yard={};
+        for(const {id,present} of cp.simulation.coop.members)if(present)commit.yard[id]={
+          deliveries:yard.deliveries[id]??0,steals:yard.steals[id]??0,passes:yard.passes[id]??0,
+        };
+      }
       const night=c.expedition?.eclipse;
       if(night)commit.eclipse={ticks:night.ticks,size:night.size};
       this.hooks.broadcast('commit',commit);
@@ -161,7 +196,8 @@ export class BattleCoordinator {
       this.info.nextMode=null;this.countdownAt=null;this.info.countdown=null;this.publish();
     }
     if(this.info.public&&this.info.round===0&&this.info.battleMode!=='coop'&&this.canPlay(this.info.battleMode)&&
-       this.info.stage==='running'&&this.countdownAt===null&&this.nextRound===null)this.beginCountdown();
+       this.info.stage==='running'&&this.countdownAt===null&&this.nextRound===null)
+      this.beginCountdown(this.info.battleMode==='intercept'&&!active.every(p=>isYard(p.yardVote))?25:3);
     const core=this.roundCore();
     if(this.info.nextMode&&this.countdownAt===null&&this.nextRound===null&&this.info.stage==='running'&&core&&
        (core.phase==='over'||core.phase==='menu'||this.info.battleMode==='coop'&&core.breakTime>0)){

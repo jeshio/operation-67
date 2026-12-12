@@ -237,8 +237,8 @@ test('checkpoint restores cargo, delivery counts, respawns and the active salvo 
   assert(resumed.sim.intercept!.respawnAt[-2]>resumed.sim.elapsed);
 });
 
-test('a match has either individual standings or two pairs drawn from four players',()=>{
-  for(const [count,seed] of [[2,7],[3,7],[4,1]]){
+test('four players default to pairs and can explicitly choose individual standings',()=>{
+  for(const [count,seed] of [[2,7],[3,7]]){
     const {sim,players}=match(count,seed);
     assert.equal(sim.intercept.teams,null);
     assert(players.every(player=>player.tank.hp===100&&player.tank.maxHp===100));
@@ -247,6 +247,8 @@ test('a match has either individual standings or two pairs drawn from four playe
   const teams=sim.intercept.teams!;
   assert.equal(players.filter(p=>teams.sides[p.id]==='blue').length,2);
   assert.equal(players.filter(p=>teams.sides[p.id]==='orange').length,2);
+  sim.start(false,players.map(p=>p.id),{map:2});
+  assert.equal(sim.intercept.teams,null);
 });
 
 test('partners share deliveries and their shells pass through allies',()=>{

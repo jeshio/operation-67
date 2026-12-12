@@ -7,7 +7,7 @@ import { DRILL_OPENING, vulnerability, type Choice, type Tactic } from './tactic
 import { activeHoliday, chooseHoliday, holidayShield, holidayStrength, HOLIDAY, HOLIDAY_EFFECTS, type HolidayEffect, type HolidayState } from './holiday';
 import { SECTOR, type SectorState } from './sector';
 import { RACE, type RaceState } from './race';
-import { INTERCEPT, type InterceptState } from './intercept';
+import { cargoSpeed, INTERCEPT, type InterceptState } from './intercept';
 import { PROJECTILE, coverHitTime, enemyHitTime, enemyModelScale, obstacleClearance, obstacleHitTime, obstacleRouteClearance, raceBossHull, segmentCircle } from './tank-shape';
 import { artilleryImpacts, mortarMuzzle, type ArtilleryFlight, type ArtilleryKind, type ArtilleryOrigin, type ArtilleryStrike } from './artillery';
 import { isRaceBossKind, makeRaceBossCombat, type RaceBossCombat } from './race-boss';
@@ -759,6 +759,14 @@ export class Simulation {
     for (const key of ['powerTime', 'healTimer', 'dashTime', 'dashCooldown', 'rapidTime'] as const) this[key] = Math.max(0, this[key] - dt);
     if (input.power) this.activatePower(); if (input.dash) this.activateDash(input);
     const stats=tankStats(this.player);
+    // Shared by host and prediction. PvP jobs never grant expedition equipment.
+    if(this.intercept){
+      const role=this.intercept.roles[this.player.id];
+      stats.speed*=cargoSpeed(this.intercept,this.player.id);
+      if(role==='assault'&&this.intercept.cargo.carrier!==this.player.id)stats.cooldown*=.9;
+      if(role==='engineer'&&this.player.hp>0&&this.elapsed-(this.player.lastDamageAt??0)>=5)
+        this.player.hp=Math.min(this.player.maxHp,this.player.hp+3*dt);
+    }
     switch(this.districtBonus(this.player)){
       case 0:stats.speed*=1.3;break;
       case 1:stats.cooldown/=1.2;break;

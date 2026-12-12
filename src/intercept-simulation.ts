@@ -1,8 +1,8 @@
 import type { Member } from './coop';
 import { PvpSimulation } from './pvp-simulation';
 import { CONFIG as C } from './config';
-import { INTERCEPT, cargoYardCover, type InterceptSide, type InterceptState, type InterceptTeams } from './intercept';
-import type { Enemy, Input, Point } from './simulation';
+import { INTERCEPT, cargoYardCover, requiredHits, passTarget, personalPoints, yardGate, type YardSetup, type InterceptSide, type InterceptState, type InterceptTeams } from './intercept';
+import { circleBox, type Enemy, type Input, type Point, type Tank } from './simulation';
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -17,31 +17,33 @@ export class InterceptSimulation extends PvpSimulation {
 
   private newMatch(): InterceptState {
     return {
+      map:0, roles:{}, kind:'normal', hits:0, hitUntil:0, fuseUntil:0, locked:null, unlockAt:0,
+      passAt:0, passes:{}, steals:{}, bonus:{}, gate:{side:1,closesAt:15,closed:false},
       cargo: { ...INTERCEPT.drops[0], landsAt: INTERCEPT.dropTime, carrier: null },
       dropIndex: 0, nextSalvoAt: INTERCEPT.firstSalvo.min, deliveries: {}, teams: null,
       respawnAt: {}, waiting: [], overtime: false, winner: null,
     };
   }
 
-  override start(_intro = false, lineup = [...this.members.values()].filter(member => member.present && member.connected).map(member => member.id)) {
-    this.intercept = this.newMatch();
-    if (lineup.length === 4 && this.random() < .5) {
-      const available = [...lineup];
-      const sides: InterceptTeams['sides'] = {};
-      for (let i = 0; i < 2; i++) {
-        const [id] = available.splice(Math.floor(this.random() * available.length), 1);
-        sides[id] = 'blue';
-      }
-      for (const id of available) sides[id] = 'orange';
-      this.intercept.teams = {sides, scores: {blue: 0, orange: 0}, winner: null};
+  override start(_intro = false, lineup = [...this.members.values()].filter(member => member.present && member.connected).map(member => member.id), setup?: YardSetup) {
+    const roles=this.intercept.roles;
+    const match=this.intercept=this.newMatch();
+    match.roles=roles;
+    match.map=setup?.map??0;
+    const blue=setup?setup.blue:[lineup[0],lineup[1]];
+    if (lineup.length===4 && blue && blue[0]!==blue[1] && blue.every(id=>lineup.includes(id))) {
+      const sides:InterceptTeams['sides']={};
+      for(const id of lineup)sides[id]=blue.includes(id)?'blue':'orange';
+      match.teams={sides,scores:{blue:0,orange:0},winner:null};
     }
     super.start(false);
+    match.gate.side=this.random()<.5?-1:1;
     this.intercept.nextSalvoAt = this.randomDelay(INTERCEPT.firstSalvo);
     this.scheduleDrop(0);
   }
 
   override beginWave() {
-    this.obstacles = cargoYardCover();
+    this.obstacles = cargoYardCover(this.intercept.map);
   }
 
   protected get respawns() { return this.intercept.respawnAt; }
@@ -119,6 +121,15 @@ export class InterceptSimulation extends PvpSimulation {
   }
 
   private scheduleDrop(index: number) {
+    const m=this.intercept;
+    const number=Object.values(m.deliveries).reduce((a,b)=>a+b,0);
+    if(!number)m.kind='normal';
+    else if(number===2)m.kind='premium';
+    else if(m.kind==='heavy')m.kind='unstable';
+    else if(m.kind==='unstable')m.kind='heavy';
+    else m.kind=this.random()<.5?'heavy':'unstable';
+    m.hits=m.hitUntil=m.fuseUntil=m.passAt=0;
+    m.locked=null;delete m.transfer;
     this.intercept.dropIndex = index;
     const site = INTERCEPT.drops[index];
     this.intercept.cargo = { ...site, carrier: null, landsAt: this.elapsed + INTERCEPT.dropTime };
@@ -163,12 +174,79 @@ export class InterceptSimulation extends PvpSimulation {
     if (teams) {
       if (teams.scores.blue !== teams.scores.orange) return teams.scores.blue > teams.scores.orange ? 'blue' : 'orange';
     } else {
-      const standing = (id: number) => match.deliveries[id] ?? 0;
+      const standing = (id: number) => personalPoints(match,id);
       const ranked = present.filter(member => !match.waiting.includes(member.id)).sort((a,b) => standing(b.id) - standing(a.id));
       if (ranked[0] && (!ranked[1] || standing(ranked[0].id) > standing(ranked[1].id))) return ranked[0].id;
     }
+    // Keep an earned lead on the road, but remove every previous cargo modifier.
     match.overtime = true;
+    match.kind='gold';
+    this.emit('supply',match.cargo,'Золотой ящик');
+    match.hits=match.fuseUntil=match.hitUntil=0;
+    match.locked=null;
     return undefined;
+  }
+
+  private hold(id:number|null) {
+    const m=this.intercept;
+    m.cargo.carrier=id;
+    m.hits=m.hitUntil=0;
+    m.fuseUntil=id!==null&&m.kind==='unstable'?this.elapsed+INTERCEPT.fuse:0;
+    if(id!==null) {
+      const {x,z}=this.members.get(id)!.tank;
+      Object.assign(m.cargo,{x,z});
+    }
+  }
+
+  private loose(t:Tank,reason:string) {
+    const m=this.intercept;
+    Object.assign(m.cargo,{x:t.x,z:t.z});
+    this.hold(null);
+    m.locked=t.id;m.unlockAt=this.elapsed+1.35;
+    delete m.transfer;
+    this.emit('landing',m.cargo,reason);
+  }
+
+  override damageTank(t:Tank,amount:number,source?:number,weapon?:string){
+    const before=t.hp;
+    super.damageTank(t,amount,source,weapon);
+    const m=this.intercept;
+    if(t.hp>=before||m.cargo.carrier!==t.id||source===undefined||source===t.id||!this.members.has(source))return;
+    if(m.teams&&m.teams.sides[source]===m.teams.sides[t.id])return;
+    m.hits=(this.elapsed<m.hitUntil?m.hits:0)+1;
+    m.hitUntil=this.elapsed+INTERCEPT.pressureWindow;
+    if(t.hp<=0||m.hits>=requiredHits(m,t.id)){
+      m.steals[source]=(m.steals[source]??0)+1;
+      this.loose(t,'Груз выбит!');
+    }
+  }
+
+  private pass(from:Member,players:Member[]){
+    const m=this.intercept;
+    const tanks=players.filter(p=>p.connected&&!p.away).map(p=>p.tank);
+    const ally=passTarget(m,this.elapsed,from.tank,tanks,this);
+    if(!ally||from.away)return;
+    m.transfer={x:from.tank.x,z:from.tank.z,at:this.elapsed,to:ally.id};
+    m.passes[from.id]=(m.passes[from.id]??0)+1;
+    m.passAt=this.elapsed+INTERCEPT.passDelay;
+    this.hold(ally.id);
+    this.emit('landing',m.cargo,'Пас принят!',undefined,{source:from.id,target:ally.id});
+  }
+
+  private updateGate(){
+    const m=this.intercept,g=m.gate;
+    if(this.elapsed<g.closesAt)return;
+    const barrier=yardGate(g.side);
+    if(this.elapsed>=g.closesAt+INTERCEPT.gateClosed){
+      this.obstacles=this.obstacles.filter(o=>o.id!==barrier.id);
+      g.closed=false;g.side=g.side===1?-1:1;
+      g.closesAt+=INTERCEPT.gatePeriod;
+    }else if(!g.closed){
+      // Never seal a player, the guard or an unclaimed objective inside a shutter.
+      if([m.cargo,...this.targetPlayers(),...this.enemies].some(p=>circleBox(p.x,p.z,1.3,barrier)))return;
+      this.obstacles.push(barrier);g.closed=true;
+    }else return;
+    for(const enemy of this.enemies){enemy.path=[];enemy.pathTimer=0;}
   }
 
   override updateAll(dt: number, inputs: Map<number, Input>) {
@@ -187,6 +265,10 @@ export class InterceptSimulation extends PvpSimulation {
     const ready = present.filter(member => member.connected && !match.waiting.includes(member.id)).length;
     if (ready < 2) this.admitWaiting();
 
+    if(this.elapsed>=match.hitUntil)match.hits=0;
+    if(this.elapsed>=match.unlockAt)match.locked=null;
+    if(match.transfer&&this.elapsed-match.transfer.at>.45)delete match.transfer;
+    this.updateGate();
     this.stepDrivers(present, inputs, dt, match.waiting);
 
     const drill = this.enemies[0];
@@ -206,27 +288,35 @@ export class InterceptSimulation extends PvpSimulation {
       const carrier = this.members.get(cargo.carrier);
       if (carrier) Object.assign(cargo, { x: carrier.tank.x, z: carrier.tank.z });
       if (!carrier?.present || !carrier.connected || carrier.tank.hp === 0) {
-        cargo.carrier = null;
+        this.hold(null);delete match.transfer;
+        return;
+      }
+      if(match.fuseUntil&&this.elapsed>=match.fuseUntil){
+        this.loose(carrier.tank,'Перегрев! Ящик выпал');
         return;
       }
       if (INTERCEPT.exits.some(exit => distance(cargo, exit) <= INTERCEPT.gateRadius)) {
-        const personal = match.deliveries[carrier.id] = (match.deliveries[carrier.id] ?? 0) + 1;
+        match.deliveries[carrier.id]=(match.deliveries[carrier.id]??0)+1;
+        const value=match.kind==='premium'?2:1;
+        if(value===2)match.bonus[carrier.id]=1;
         const teams = match.teams, side = teams?.sides[carrier.id];
-        const deliveries = teams && side ? ++teams.scores[side] : personal;
-        if (match.overtime || deliveries >= INTERCEPT.deliveriesToWin) this.end(side ?? carrier.id);
+        const points=teams&&side
+          ? (teams.scores[side]=Math.min(INTERCEPT.pointsToWin,teams.scores[side]+value))
+          : personalPoints(match,carrier.id);
+        if (match.overtime || points >= INTERCEPT.pointsToWin) this.end(side ?? carrier.id);
         else {
           this.admitWaiting();
           const site = match.dropIndex;
           this.scheduleDrop((site + 1 + Math.floor(this.random() * (INTERCEPT.drops.length - 1))) % INTERCEPT.drops.length);
         }
-      }
+      }else if(inputs.get(carrier.id)?.power)this.pass(carrier,present);
       return;
     }
 
     const nearest = present
-      .filter(member => member.connected && member.tank.hp > 0 && distance(member.tank, cargo) < 1.45 && this.lineOfSight(member.tank, cargo))
+      .filter(member => member.id!==match.locked && member.connected && member.tank.hp > 0 && distance(member.tank, cargo) < 1.45 && this.lineOfSight(member.tank, cargo))
       .sort((a,b) => distance(a.tank, cargo) - distance(b.tank, cargo))[0];
-    if (nearest) cargo.carrier = nearest.id;
+    if (nearest)this.hold(nearest.id);
   }
 
   private admitWaiting() {

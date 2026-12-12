@@ -1,3 +1,4 @@
+import { YARD_ROLES } from './intercept';
 import { isRole, powerEffect, ROLES, type Role } from './roles';
 
 const marks:Record<Role,string>={
@@ -24,16 +25,24 @@ export function bindRoles(picker:HTMLElement,select:(role:Role)=>void){
     button.onclick=()=>{const role=button.dataset.role;if(isRole(role))select(role);};
   }
 }
-export function paintRole(picker:HTMLElement,role:Role){
-  if(picker.dataset.value===role)return;
-  picker.dataset.value=role;
+export function paintRole(picker:HTMLElement,role:Role,yard=false){
+  const key=yard?'yard-'+role:role;
+  if(picker.dataset.value===key)return;
+  picker.dataset.value=key;
+  picker.setAttribute('aria-label',yard?'Роль в Перехвате':'Роль в отряде');
+  picker.querySelector('[role=group]')!.setAttribute('aria-label',yard?'Выбери роль в Перехвате':'Выбери роль в отряде');
+  for(const button of picker.querySelectorAll<HTMLButtonElement>('[data-role]')){
+    const id=button.dataset.role as Role;
+    button.title=ROLES[id].name+' · '+(yard?YARD_ROLES[id]:ROLES[id].passive);
+  }
   const r=ROLES[role];
   for(const button of picker.querySelectorAll('[data-role]'))
     button.setAttribute('aria-pressed',String(button.getAttribute('data-role')===role));
   const info=picker.querySelector<HTMLElement>('.role-info')!;
   info.style.setProperty('--role',r.color);
   info.querySelector('strong')!.textContent=r.name;
-  info.querySelector('span')!.textContent=r.hp+' брони · '+r.speed+'% скорости · '+r.passive;
+  info.querySelector('b')!.parentElement!.hidden=yard;
+  info.querySelector('span')!.textContent=yard?YARD_ROLES[role]:r.hp+' брони · '+r.speed+'% скорости · '+r.passive;
   info.querySelector('b')!.textContent='67 / '+r.power;
   info.querySelector('b + span')!.textContent=powerEffect({role});
 }
