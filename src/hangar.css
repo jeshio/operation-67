@@ -1,3 +1,4 @@
+@import './career.css';
 /* The canvas is transparent around the turntable. */
 body[data-phase=menu] #arena {
   background:linear-gradient(90deg,transparent 28%,#081c319c 57%,#061628e6 82%),url('./hangar-sky.svg') center / cover;

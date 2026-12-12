@@ -114,8 +114,9 @@ export class GameAudio {
       else if(e.type==='upgrade'){this.burst(volume*.14,.1,pan);[280,420,840].forEach((f,i)=>this.tone(f,.12,'triangle',volume*.3,f,i*.1,pan));}
       else if(e.type==='supply'){this.tone(180,.25,'sine',.12*volume,480,0,pan);this.tone(480,.2,'sine',.1*volume,620,.2,pan);}
       else if(e.type==='supplyLand'){this.tone(90,.25,'triangle',.3*volume,35,0,pan);this.tone(370,.12,'square',.05*volume,120,.05,pan);}
+      else if(e.type==='evade')this.tone(620,.14,'sine',.16*volume,1240,0,pan);
       else if(e.type==='zoneRepair')this.tone(640,.08,'sine',.035*volume,760,0,pan);
-      else if (e.type === 'heal' || e.type === 'pickup') [420, 560, 740].forEach((f, i) => this.tone(f, 0.15, 'sine', 0.25 * volume, f, i * 0.09, pan));
+      else if (e.type === 'heal' || e.type === 'pickup' || e.type === 'rescue') [420, 560, 740].forEach((f, i) => this.tone(f, 0.15, 'sine', 0.25 * volume, f, i * 0.09, pan));
       else if (e.type === 'ready') [520, 780].forEach((f, i) => this.tone(f, 0.22, 'triangle', 0.3, f, i * 0.13));
       else if (e.type === 'warning') this.tone(500, 0.1, 'sine', 0.2 * volume, 900, 0, pan);
       else if (e.type === 'capture') this.tone(e.text === 'contested' ? 220 : 660, 0.2, 'triangle', 0.25, e.text === 'contested' ? 160 : 880);

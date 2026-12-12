@@ -1,4 +1,7 @@
+import { openCareer } from './career-view';
+import { ARENAS,arenaId } from './arenas';
 import { icon } from './ui-icons';
+import { TACTICS, vulnerability } from './tactics';
 import { breakHint } from './break-hint';
 import { SECTOR } from './sector';
 import { RACE, gateOpen, raceLaneName, raceProgress, raceStop, raceSwitch, railPoint } from './race';
@@ -33,13 +36,15 @@ export class GameUI {
     root.insertAdjacentHTML('beforeend', `
       <div id="vignette" aria-hidden="true"></div><div id="holiday-glow" aria-hidden="true" hidden></div><div id="damage-flash" aria-hidden="true"></div><div id="shield-flash" aria-hidden="true"></div>
       <header class="topbar">
-        <div class="brand"><span class="brand-mark">67</span><div><b>${C.player.firstName.toUpperCase()}<span class="brand-slash"> / </span>ОПЕРАЦИЯ 67</b><span class="location">${C.city.toUpperCase()} <span>—</span> ${C.sector.toUpperCase()}</span></div></div>
+        <div class="brand"><span class="brand-mark">67</span><div><b>${C.player.firstName.toUpperCase()}<span class="brand-slash"> / </span>ОПЕРАЦИЯ 67</b><span class="location" id="arena-name">${C.city.toUpperCase()} <span>—</span> ${C.sector.toUpperCase()}</span></div></div>
         <div class="top-right"><div id="run-stats" class="run-stats" hidden><div><span class="eyebrow">ВОЛНА</span><b id="wave">01</b></div><div><span class="eyebrow" id="score-label">ОЧКИ</span><b id="score">0</b></div><div class="streak-stat"><span class="eyebrow">СЕРИЯ</span><b id="streak">0</b></div><span id="time" class="timer">00:00</span></div><button id="pause" class="icon-button" title="Пауза · Esc" aria-label="Пауза" hidden>Ⅱ</button></div>
       </header>
       <section id="menu" class="hangar-menu">
         <header class="hangar-header">
           <div class="hangar-logo"><svg width="43" height="44" viewBox="0 0 44 44" aria-hidden="true"><path fill="#ffb749" d="M2 3h40v24L22 42 2 27z"/><path fill="#102738" d="m7 20 9-12 5 7 6-9 10 14-10-6-6 7-5-5zM7 23l15 6 15-6v3L22 37 7 26z"/></svg><div>АНГАР БРАТЬЕВ<small>ХАНТЫ-МАНСИЙСК</small></div></div>
-          <button id="menu-settings" aria-label="Настройки"><span id="profile-name"></span>${icon('settings')}</button>
+          <div class="hangar-tools">
+          <button id="career-open" aria-label="Карьера и оформление танка" aria-haspopup="dialog">${icon('trophy')}<span class="career-label">Карьера</span><span id="career-level"></span></button>
+          <button id="menu-settings" aria-label="Настройки"><span id="profile-name"></span>${icon('settings')}</button></div>
         </header>
         <div class="hangar-body">
           <div class="hangar-display">
@@ -90,6 +95,7 @@ export class GameUI {
     for(const id of ['boss-bars','objective','break-note','support-status','adrenaline-status'])this.el['context-slot'].append(this.el[id]);
     for(const id of ['last-stand','achievement','wave-banner','dialogue'])this.el['notice-slot'].append(this.el[id]);
     for (const [id, fn] of Object.entries({ pause: actions.pause, resume: actions.resume, restart: actions.restart, skip: actions.skip, sound: actions.mute, music: actions.music, narrator: actions.narrator, "menu-settings":actions.settings,"pause-settings":actions.settings,"solo-menu":actions.menu })) this.el[id].addEventListener('click', () => { fn(); if (id !== 'pause' && document.activeElement===this.el[id]) this.el[id].blur(); });
+    this.el['career-open'].onclick=()=>openCareer(profile.career);
     this.el['settings-close'].onclick=()=>this.settings(false);
     this.el['settings-profile'].onsubmit=e=>{e.preventDefault();const input=this.el['settings-name'] as HTMLInputElement;
       const ok=profile.rename(input.value);input.setAttribute('aria-invalid',String(!ok));
@@ -108,10 +114,10 @@ export class GameUI {
   }
   get settingsOpen(){return !this.el.settings.hidden;}
   settings(open=true){if(open)this.settingsFocus=document.activeElement as HTMLElement;this.el.settings.hidden=!open;for(const child of this.root.children)if(child instanceof HTMLElement&&child.id!=='settings'&&child.id!=='audio-retry')child.inert=open;document.body.classList.toggle('settings-open',open);if(open){this.sound();this.refreshRecords();(this.el['settings-name'] as HTMLInputElement).value=this.profile.nameConfirmed?this.profile.name:'';this.el['settings-name-error'].textContent='';this.el['settings-name'].removeAttribute('aria-invalid');this.el['settings-note'].textContent='';this.el['settings-close'].focus();}else{this.settingsFocus?.focus({preventScroll:true});this.settingsFocus=undefined;}}
-  paintProfile(){this.text('profile-name',this.profile.nameConfirmed?this.profile.name:'');this.el['skin-name'].textContent=SKINS[this.profile.skin].name;this.el['skin-picker'].querySelectorAll<HTMLElement>('[data-skin]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.skin)===this.profile.skin)));}
+  paintProfile(){this.text('career-level',String(this.profile.career.level));this.text('profile-name',this.profile.nameConfirmed?this.profile.name:'');this.el['skin-name'].textContent=SKINS[this.profile.skin].name;this.el['skin-picker'].querySelectorAll<HTMLElement>('[data-skin]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.skin)===this.profile.skin)));}
   audioRecovery(needed:boolean,retry:()=>void){this.el['audio-retry'].hidden=!needed;this.el['audio-retry'].onclick=retry;}
   private refreshRecords(){this.text('menu-online-record',recordSummary(this.onlineRecords.storage.record));}
-  private show(id: string, visible: boolean) { this.el[id].hidden = !visible; }
+  private show(id: string, visible: boolean) { const el=this.el[id];if(el.hidden===visible)el.hidden=!visible; }
   private text(id: string, value: string) { if (this.el[id].textContent!==value) this.el[id].textContent=value; }
   sound() {
     for (const [id, muted, name] of [['sound', this.storage.muted, 'эффекты'], ['music', this.storage.musicMuted, 'музыку'], ['narrator', this.storage.narratorMuted, 'диктора']] as const) {
@@ -128,10 +134,15 @@ export class GameUI {
       if (sim?.race && e.actorId!==sim.localId && (e.type==='ready'||e.type==='power')) continue;
       if(e.type==='shot' && e.owner==='enemy' && e.source!==undefined) this.shots.set(e.source,.45);
       if(e.type==='hit'&&e.target===0){const impact=hitFeedback(e,sim?.player.hp,sim?.player.maxHp);this.damageFlash=Math.max(this.damageFlash,impact.opacity);this.damageTime=this.damageDuration=impact.duration;}
+      if (e.type === 'rescue') this.lastStandUntil=0;
       if (e.type === 'shield' && e.target === 0) this.shieldFlash = 0.45;
       if (e.text && ['line', 'heal', 'ready'].includes(e.type)) { this.el['dialogue-text'].textContent = document.body.classList.contains('portrait-mode') ? this.shortLine(e) : e.text; this.dialogueTime = document.body.classList.contains('portrait-mode') ? 2 : 4; this.show('dialogue', true); }
       if (e.type === 'power') this.toastTime = 1.8;
-      if (e.type === 'wave') { this.el['wave-title'].textContent = `ВОЛНА ${e.text!.padStart(2, '0')}`; this.el['wave-kicker'].textContent = planWave(Number(e.text)).bosses.length ? bossCaption(planWave(Number(e.text)).bosses) : planWave(Number(e.text)).captureIndex !== null ? 'ЗАХВАТ И УДЕРЖАНИЕ' : 'ДЕРЖИ ОБОРОНУ'; this.waveTime = 2; this.show('wave-banner', true); }
+      if (e.type === 'wave') { this.el['wave-title'].textContent = `ВОЛНА ${e.text!.padStart(2, '0')}`; this.el['wave-kicker'].textContent = planWave(Number(e.text)).bosses.length ? bossCaption(planWave(Number(e.text)).bosses) : planWave(Number(e.text)).captureIndex !== null ? 'ЗАХВАТ И УДЕРЖАНИЕ' : 'ДЕРЖИ ОБОРОНУ'; if(sim?.player.tactic&&!sim.pvp&&sim.wave%3===2){
+          const tactic=TACTICS[sim.player.tactic];
+          this.el['wave-kicker'].textContent=tactic.name+' · '+tactic.effect;
+        }
+        this.waveTime = 2; this.show('wave-banner', true); }
     }
   }
   private shortLine(event: GameEvent) {
@@ -229,7 +240,12 @@ export class GameUI {
     document.body.style.setProperty('--notice-y',`${noticeY}px`);
     const playing = sim.phase === 'playing', intro = sim.phase === 'intro';
     const alive=sim.player.hp>0;document.body.classList.toggle('tank-dead', !alive);
-    this.text('pause',sim.network?'Меню':'Ⅱ');this.el.pause.setAttribute('aria-label',sim.network?'Меню':'Пауза');this.el.pause.title=sim.network?'Меню · Esc':'Пауза · Esc';
+    if(this.lastPhase!==sim.phase){
+      const name=sim.network?'Меню':'Пауза';
+      this.text('pause',sim.network?name:'Ⅱ');
+      this.el.pause.setAttribute('aria-label',name);
+      this.el.pause.title=name+' · Esc';
+    }
     if(playing)this.lastStandUntil=Math.max(0,this.lastStandUntil-dt);
     const survivor=sim.allies?.find(t=>t.id===this.lastStandActor&&t.hp>0);
     this.show('last-stand',playing&&this.lastStandUntil>0&&!!survivor);
@@ -275,12 +291,23 @@ export class GameUI {
     }
     this.el['damage-flash'].style.opacity = String(this.damageFlash*Math.min(1,this.damageTime/this.damageDuration)); this.el['shield-flash'].style.opacity = String(this.shieldFlash);
     this.text('streak', String(sim.streak)); this.text('dash-status', sim.dashTime > 0 ? 'РЫВОК!' : sim.dashCooldown > 0 ? `${sim.dashCooldown.toFixed(1)} С` : 'ГОТОВ');
+    this.text('arena-name',sim.pvp?C.city.toUpperCase():C.city.toUpperCase()+' · '+ARENAS[arenaId(sim.obstacles)].toUpperCase());
     const bosses = sim.enemies.filter(e => ENEMY_META[e.kind].tier !== 'regular'&&(!race||Math.hypot(e.x-sim.player.x,e.z-sim.player.z)<30));
     this.el['boss-bars'].classList.toggle('crowded', bosses.length > 2);
-    this.show('boss-bars', bosses.length > 0 && playing);
-    const bossMarkup = bosses.map(e => {
+    const arrival=!sim.pvp&&!bosses.length?sim.portals.find(p=>ENEMY_META[p.kind].tier!=='regular'):undefined;
+    this.show('boss-bars', (!!arrival||bosses.length > 0) && playing);
+    const warning=arrival?.kind==='drill'?'Уходи от тарана вбок':arrival?.kind==='hail'?'Выходи из красных зон':
+      arrival?.kind==='factory'?'Оставь путь для отхода':'Держи дистанцию';
+    const bossMarkup = arrival?
+      `<div class="boss-bar arrival"><div><b>⚠ ${ENEMY_META[arrival.kind].name}</b><span>${warning}</span></div><i><em style="width:${Math.round(100*(1-arrival.remaining/C.waves.warning))}%"></em></i></div>`
+      :bosses.map(e => {
       const stop=race?.stops.findIndex(item=>item.bossId===e.id)??-1;
-      return `<div class="boss-bar ${ENEMY_META[e.kind].tier}"><div><b>${RACE.stops[stop]?.boss??ENEMY_META[e.kind].name}</b><span>${e.enraged ? 'ФАЗА 2 · ' : ''}${e.state === 'windup' ? 'АТАКА!' : `${Math.ceil(e.hp)} / ${Math.ceil(e.maxHp)}`}</span></div><i><em style="width:${Math.max(0, e.hp / e.maxHp * 100)}%"></em></i></div>`;
+      const multiplier=vulnerability(e);
+      const status=multiplier>1
+        ? `УРОН ×${String(multiplier).replace('.',',')} · ${(Math.ceil(e.stateTime*10)/10).toFixed(1).replace('.',',')} с`
+        : e.state==='windup' && e.kind==='drill' ? 'ТАРАН · УЙДИ ВБОК'
+        : (e.enraged?'ФАЗА 2 · ':'')+(e.state==='windup'?'АТАКА!':`${Math.ceil(e.hp)} / ${Math.ceil(e.maxHp)}`);
+      return `<div class="boss-bar ${ENEMY_META[e.kind].tier}${e.enraged?' enraged':''}${multiplier>1?' vulnerable':''}"><div><b>${RACE.stops[stop]?.boss??ENEMY_META[e.kind].name}</b><span>${status}</span></div><i><em style="width:${Math.max(0, e.hp / e.maxHp * 100)}%"></em></i></div>`;
     }).join('');
     if (bossMarkup!==this.bossMarkup) { this.el['boss-bars'].innerHTML=bossMarkup;this.bossMarkup=bossMarkup; }
     const sector=sim.sector;
@@ -298,7 +325,7 @@ export class GameUI {
           : `Смена точки через ${Math.ceil(shift)} с`);
       }else{
         this.text('point-status', `${point.status === 'contested' ? 'ОСПАРИВАЕТСЯ' : point.status === 'away' ? 'ДВИГАЙСЯ К ТОЧКЕ' : holding ? 'УДЕРЖАНИЕ' : 'ЗАХВАТ'} · ${remaining.toFixed(1)} С`);
-        this.text('point-help', point.status === 'contested' ? 'Убери врагов из круга' : point.status === 'away' ? 'Встань в светящийся круг' : 'Оставайся в круге. Лев прикроет.');
+        this.text('point-help', point.status === 'contested' ? 'Убери врагов из круга' : point.status === 'away' ? 'Встань в светящийся круг' : 'Оставайся в круге до конца захвата');
       }
       this.el['point-fill'].style.width = `${((point.progress + point.hold) / point.duration) * 100}%`;
       const target=renderer.screen(point), origin=renderer.screen(sim.player);
@@ -330,7 +357,7 @@ export class GameUI {
     if (this.el.charge.innerHTML!==chargeMarkup) this.el.charge.innerHTML=chargeMarkup;
     this.el['power-fill'].style.width = `${power ? sim.powerTime / 7 * 100 : sim.charge / 67 * 100}%`;
     this.text('power-label', power ? 'SIX SEVEN АКТИВЕН' : ready ? 'ГОТОВО К ХАОСУ' : 'ЗАРЯД ХАОСА');
-    let powerHint = race ? 'Попадай по танкам ИИ' : 'Попадания заряжают режим';
+    let powerHint = race ? 'Попадай по танкам ИИ' : sim.network && !sim.pvp ? 'Рывок в момент удара даёт +7' : 'Попадания заряжают режим';
     if (sim.rapidTime>0) powerHint=`Скорострельность ×2 · ${sim.rapidTime.toFixed(1)} с`;
     if (ready) powerHint='Нажми пробел для усиления';
     if (power) powerHint='Двойные пушки. Полная защита.';

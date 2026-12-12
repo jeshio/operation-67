@@ -9,6 +9,7 @@ export function breakHint(sim:Simulation) {
   const next=planWave(sim.wave+1);
   if(next.captureIndex!==null)return 'Дальше — захват точки';
   if(next.bosses.length>1)return 'Готовься к боссам';
+  if(next.bosses[0]==='drill')return 'Уйди от тарана босса — урон ×2';
   if(next.bosses.length)return sim.wave%5===4?'Большой босс':'Мини-босс';
   return `Дальше — волна ${next.wave}`;
 }

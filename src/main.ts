@@ -111,12 +111,14 @@ try {
     if(network){const blocked=ui.settingsOpen||!!onlineUI?.blocked;if(blocked!==networkAudioBlocked){networkAudioBlocked=blocked;if(blocked)audio.pause();else audio.resume();}}
     const events = network?network.events.splice(0):simulation.drainEvents(); renderer.handle(events,simulation); if(!ui.settingsOpen&&(!network||!onlineUI?.blocked)){audio.handle(events, simulation);audio.update(simulation);} ui.handle(events,simulation);guide.handle(events,simulation);
     // Prepare the arena under the lobby before the host starts sending battle frames.
+    renderer.kit=profile.career.equipped;
     renderer.hangar(profile.skin,!network&&simulation.phase==='menu'?document.querySelector<HTMLElement>('#hangar-preview')!.getBoundingClientRect():undefined);
     const controllable=simulation.phase==='playing'&&alive&&!ui.settingsOpen&&(!network||!onlineUI?.blocked);
     renderer.aimAllowed=controllable;renderer.aiming=controllable&&(controls.aiming||!!input.firePressed);
     if(!graphicsLost)renderer.render(simulation, dt, network?1:accumulator*60); ui.update(simulation, dt, renderer);onlineUI?.update(events,renderer);
     ui.audioRecovery(audio.needsAction,()=>{void audio.retry();});
-    document.body.dataset.controls=controllable?'active':'inactive';
+    const state=controllable?'active':'inactive';
+    if(document.body.dataset.controls!==state)document.body.dataset.controls=state;
     guide.update(simulation,dt,renderer,controllable&&!ui.noticeBusy);
     ui.arrange(simulation,renderer);
     frameCount++; if (now - sampleTime > 1000) { fps = frameCount * 1000 / (now - sampleTime); frameCount = 0; sampleTime = now; }
@@ -136,7 +138,11 @@ try {
     if(network)return;saveProgress();clearInput();audio.reset();audio.unlock();document.body.classList.add('network-mode');
     network=new NetworkGame(backend,guestKey);simulation=network.view;ui.reset();renderer.reset();renderer.resize();
     onlineUI=new OnlineUI(network,app,profile,onlineRecords,{gesture,settings:()=>{clearInput();onlineUI?.toggle(true);audio.pause();ui.settings();}},entry);
-    network.onCommit=commit=>{if(network?.room?.battleMode&&network.room.battleMode!=='coop')return;onlineRecords.observe({score:commit.state.score,wave:commit.state.wave,time:commit.state.elapsed,battleId:`${commit.matchId}:${commit.round}`,team:commit.names},commit.state.phase);};
+    network.onCommit=commit=>{
+      const mode=network?.room?.battleMode??'coop';
+      profile.career.observe(commit,mode);
+      if(mode!=='coop')return;
+      onlineRecords.observe({score:commit.state.score,wave:commit.state.wave,time:commit.state.elapsed,battleId:`${commit.matchId}:${commit.round}`,team:commit.names},commit.state.phase);};
     network.onRound=resetPresentation;network.onRestore=resetPresentation;
     network.onControlReset=clearInput;
     network.onJoined=clearInvite;

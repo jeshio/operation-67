@@ -15,6 +15,7 @@ export class Controls {
   constructor(canvas: HTMLCanvasElement, private renderer: GameRenderer, private active: () => boolean, pause: () => void, private modeChanged: () => void) {
     this.surfaces = [...document.querySelectorAll<HTMLElement>('[data-touch-action]')];
     window.addEventListener('keydown', e => {
+      if(e.target instanceof Element&&e.target.closest('dialog[open]'))return;
       if (e.code === 'Escape') { e.preventDefault(); if (!e.repeat) pause(); return; }
       if (!this.active() || !gameKeys.includes(e.code)) return;
       this.setTouchMode(false); e.preventDefault(); this.keys.add(e.code);

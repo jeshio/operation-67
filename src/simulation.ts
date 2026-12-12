@@ -1,3 +1,4 @@
+import { DRILL_OPENING, vulnerability, type Choice, type Tactic } from './tactics';
 import { activeHoliday, chooseHoliday, holidayShield, holidayStrength, HOLIDAY, HOLIDAY_EFFECTS, type HolidayEffect, type HolidayState } from './holiday';
 import { SECTOR, type SectorState } from './sector';
 import { RACE, type RaceState } from './race';
@@ -14,8 +15,8 @@ import { planWave, bossScale, bossCaption, captureDuration, wavePacing, type Wav
 import { CALLOUTS, type Callout } from './announcer';
 export type Phase = 'menu' | 'intro' | 'playing' | 'paused' | 'dying' | 'over';
 export interface Point { x: number; z: number; }
-export interface Input { x: number; z: number; aim: Point; fire: boolean; firePressed?: boolean; power: boolean; dash?: boolean; shotId?: string; }
-export interface Tank extends Point { id: number; angle: number; bodyAngle: number; hp: number; maxHp: number; cooldown: number; recoil: number; displayName?: string; skin?: number; netPower?: number; netShield?: number; modules?: ModuleId[]; lastDamageAt?: number; ramHits?: number[]; adrenaline?: boolean; controlEpoch?: number; knockback?:Knockback; }
+export interface Input { tactic?:Choice; x: number; z: number; aim: Point; fire: boolean; firePressed?: boolean; power: boolean; dash?: boolean; shotId?: string; }
+export interface Tank extends Point { tactic?:Tactic; id: number; angle: number; bodyAngle: number; hp: number; maxHp: number; cooldown: number; recoil: number; displayName?: string; skin?: number; netPower?: number; netShield?: number; modules?: ModuleId[]; lastDamageAt?: number; ramHits?: number[]; adrenaline?: boolean; controlEpoch?: number; knockback?:Knockback; }
 export interface Enemy extends Tank { kind: EnemyKind; shotDelay: number; path: Point[]; pathTimer: number; state: 'move' | 'windup' | 'execute' | 'recover'; stateTime: number; target: Point; attack: number; attackHit: boolean; enraged: boolean; burst: number; hitPlayers?: number[]; targetId?: number; lane?: number; raceBoss?: RaceBossCombat; }
 interface EnemyDirective { target?: Tank; waypoint: Point; speed: number; attackRange: number; approach?: number; }
 
@@ -25,7 +26,7 @@ export interface Hazard extends Point { id: number; source: number; kind: 'circl
 export interface Pickup extends Point { id: number; kind: 'heal' | 'charge' | 'rapid' | 'module'; life: number; module?: ModuleId; flight?: { from: Point; remaining: number; delay: number }; landedAt?: number; batchId?: number; deliveryId?:number; reward?:'mini'|'boss'|'emergency'; }
 export interface LootBatch { id:number; eligible:number[]; claimed:number[]; }
 export interface Capture extends Point { name: string; progress: number; hold: number; duration: number; status: 'capture' | 'hold' | 'contested' | 'away' | 'complete'; }
-export interface GameEvent extends Point { shotId?: string; type: 'shot' | 'launch' | 'hit' | 'explode' | 'heal' | 'power' | 'ready' | 'holiday' | 'wave' | 'over' | 'line' | 'crate' | 'shield' | 'dash' | 'pickup' | 'capture' | 'warning' | 'phase' | 'achievement' | 'lastStand' | 'landing' | 'upgrade' | 'supply' | 'supplyLand' | 'zoneRepair' | 'knockback'; owner?: string; text?: string; source?: number; target?: number; weapon?: string; damage?: number; hpAfter?: number; maxHp?: number; tier?: 'regular' | 'mini' | 'boss'; module?: ModuleId; pickupKind?: Pickup['kind']; amount?: number; callout?: Callout; actorId?: number; eventId?: number; tick?: number; powered?: boolean; y?:number; artillery?:ArtilleryKind; holiday?:HolidayEffect; blastRadius?:number; impacts?:Point[]; muzzles?: (Muzzle & { bulletId: number; vx: number; vz: number })[]; }
+export interface GameEvent extends Point { shotId?: string; type: 'shot' | 'launch' | 'hit' | 'explode' | 'heal' | 'power' | 'ready' | 'holiday' | 'wave' | 'over' | 'line' | 'crate' | 'shield' | 'dash' | 'pickup' | 'capture' | 'warning' | 'phase' | 'achievement' | 'lastStand' | 'landing' | 'upgrade' | 'supply' | 'supplyLand' | 'zoneRepair' | 'knockback' | 'rescue' | 'evade'; owner?: string; text?: string; source?: number; target?: number; weapon?: string; damage?: number; hpAfter?: number; maxHp?: number; tier?: 'regular' | 'mini' | 'boss'; module?: ModuleId; pickupKind?: Pickup['kind']; amount?: number; callout?: Callout; actorId?: number; eventId?: number; tick?: number; powered?: boolean; y?:number; artillery?:ArtilleryKind; holiday?:HolidayEffect; blastRadius?:number; impacts?:Point[]; muzzles?: (Muzzle & { bulletId: number; vx: number; vz: number })[]; }
 export const emptyInput = (): Input => ({ x: 0, z: 0, aim: { x: 0, z: -4 }, fire: false, power: false, dash: false });
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const tank = (id: number, x: number, z: number, hp: number): Tank => ({ id, x, z, hp, maxHp: hp, angle: Math.PI, bodyAngle: Math.PI, cooldown: 0, recoil: 0 });
@@ -35,6 +36,7 @@ export function circleBox(x: number, z: number, r: number, o: Obstacle) {
   return Math.hypot(x-Math.max(o.x-o.w/2,Math.min(x,o.x+o.w/2)),z-Math.max(o.z-o.d/2,Math.min(z,o.z+o.d/2)))<r;
 }
 export class Simulation {
+  rescueSites:Point[]=[];
   network = false; allies: Tank[] | null = null; focus?: Point; localId = 0;
   lootParticipants(): Tank[] { return [this.player]; }
   lootBatch: LootBatch | null = null;
@@ -425,13 +427,18 @@ export class Simulation {
         for(const p of contacts){
           const radius=p===this.lev&&!this.network? .52:'kind' in p?C.enemy[(p as Enemy).kind].radius:C.player.radius;
           if(p.hp<=0||distance(e,p)>=cfg.radius+radius+.15||!this.lineOfSight(e,p,.05))continue;
-          if(available.some(t=>t.id===p.id)&&!e.hitPlayers?.includes(p.id)){this.damageTank(p,damage,e.id,e.kind);e.attackHit=true;(e.hitPlayers??=[]).push(p.id);}
+          if(available.some(t=>t.id===p.id)&&!e.hitPlayers?.includes(p.id)){
+            const hp=p.hp;
+            this.damageTank(p,damage,e.id,e.kind);
+            e.attackHit ||= p.hp<hp;
+            (e.hitPlayers??=[]).push(p.id);
+          }
           this.pushTank(e,p,{x:Math.sin(e.angle),z:Math.cos(e.angle)},e.kind);
         }
       }
       if (e.stateTime <= 0 || distance(before, e) < 0.005) {
         if (e.kind === 'drill') this.addHazard(e, e, 3.2, 0.85, damage * 0.6);
-        e.state = 'recover'; e.stateTime = 1.2;
+        e.state = 'recover'; e.stateTime = e.kind==='drill'&&!e.attackHit ? DRILL_OPENING : 1.2;
         if (e.kind === 'drill' && e.enraged && e.attack % 2 === 1) e.cooldown = 0;
       } return;
     }
@@ -736,7 +743,7 @@ export class Simulation {
     const dx=e.x-from.x,dz=e.z-from.z,len=Math.hypot(dx,dz);
     const front=b?(b.vx*Math.sin(e.angle)+b.vz*Math.cos(e.angle))/Math.hypot(b.vx,b.vz):(dx*Math.sin(e.angle)+dz*Math.cos(e.angle))/Math.max(.001,len);
     if(e.kind==='barrier'&&e.state!=='recover'&&front<-.45){this.emit('shield',e,undefined,'enemy');return false;}
-    const damage=Math.min(e.hp,amount*(e.kind==='saw'&&e.state==='recover'?1.5:1));e.hp-=damage;
+    const damage=Math.min(e.hp,amount*vulnerability(e));e.hp-=damage;
     if(direct&&b)this.creditHit(b,damage);else this.creditDamage(source,damage);
     this.emit('hit',e,undefined,owner,{source,target:e.id,damage,weapon});
     if(e.hp<=0)this.killEnemy(e,owner,source);return true;

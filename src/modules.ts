@@ -1,3 +1,4 @@
+import type { Tactic } from './tactics';
 import { CONFIG as C, BALANCE as B } from './config';
 export const MODULES = {
   armor: { labelBg:'#285347', boss:'drill', name:'Бронекомплект', effect:'+30 максимальной брони', mark:'БР', color:0x729a86 },
@@ -15,12 +16,12 @@ export const MODULES = {
 } as const;
 export type ModuleId = keyof typeof MODULES;
 export type BigBoss = typeof MODULES[ModuleId]['boss'];
-export interface Equipped { modules?: ModuleId[]; adrenaline?: boolean; }
+export interface Equipped { tactic?:Tactic; modules?: ModuleId[]; adrenaline?: boolean; }
 export const hasModule = (t: Equipped, id: ModuleId) => !!t.modules?.includes(id);
 export function tankStats(t: Equipped) {
   return { maxHp:C.player.hp+(hasModule(t,'armor')?30:0), damageMultiplier:t.adrenaline?1.3:1, damage:C.player.damage*(hasModule(t,'cannon')?1.2:1)*(t.adrenaline?1.3:1),
-    speed:C.player.speed*(hasModule(t,'tracks')?1.15:1)*(t.adrenaline?1.25:1), cooldown:C.player.cooldown/(hasModule(t,'loader')?1.15:1),
-    dashCooldown:hasModule(t,'turbo')?3:B.dash.cooldown, bulletSpeed:24*(hasModule(t,'ballistics')?1.25:1), pickupRadius:hasModule(t,'magnet')?2.2:B.pickups.radius };
+    speed:C.player.speed*(hasModule(t,'tracks')?1.15:1)*(t.adrenaline?1.25:1)*(t.tactic==='mobility'?1.2:1), cooldown:C.player.cooldown/(hasModule(t,'loader')?1.15:1)/(t.tactic==='tempo'?1.2:1),
+    dashCooldown:(hasModule(t,'turbo')?3:B.dash.cooldown)*(t.tactic==='sprint'?.75:1), bulletSpeed:24*(hasModule(t,'ballistics')?1.25:1), pickupRadius:hasModule(t,'magnet')?2.2:B.pickups.radius };
 }
 // Enumerate distinct sets, then find a matching. Randomness is uniform over maximal sets,
 // not over assignments (which would bias sets with more possible recipients).

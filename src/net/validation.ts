@@ -1,3 +1,4 @@
+import { RESCUE, TACTICS } from '../tactics';
 import { INTERCEPT } from '../intercept';
 import { SECTOR } from '../sector';
 import { RACE, RACE_TEAMS } from '../race';
@@ -88,18 +89,22 @@ function race(v:unknown,context:BattleContext,enemies:Data[]) {
 }
 function tank(v:unknown):boolean {
  return point(v)&&nums(v,'id angle bodyAngle hp maxHp cooldown recoil')&&integer(v.id)
+  &&optional(v.tactic,k=>typeof k==='string'&&Object.hasOwn(TACTICS,k))
   &&optional(v.controlEpoch,n=>integer(n)&&n>=0)&&optional(v.modules,m=>list(m,k=>typeof k==='string'&&Object.hasOwn(MODULES,k),12))
   &&optional(v.knockback,k=>point(k)&&nums(k,'remaining source'))&&optional(v.ramHits,ids);
 }
 function member(v:unknown):boolean {
  return obj(v)&&integer(v.id)&&v.id<0&&typeof v.name==='string'&&v.name.length<=24&&integer(v.skin)&&v.skin>=0&&v.skin<6&&tank(v.tank)&&v.tank.id===v.id
+  &&optional(v.away,b=>typeof b==='boolean')&&optional(v.dashRewarded,b=>typeof b==='boolean')
+  &&optional(v.nextTactic,k=>k===0||k===1)&&optional(v.rescueProgress,n=>time(n)&&n<=RESCUE.seconds)
+  &&optional(v.rescuedWave,n=>integer(n)&&n>0)&&optional(v.rescues,n=>integer(n)&&n>=0)
   &&typeof v.present==='boolean'&&typeof v.connected==='boolean'&&nums(v,'charge powerTime dashTime dashCooldown rapidTime streak powerKills moved fired shield kills damage bestStreak deadWave')&&point(v.dashDirection);
 }
 function world(v:unknown,players:unknown):boolean {
  if(!obj(v)||!phase(v.phase)||!nums(v,'score wave elapsed breakTime')||v.wave<0||v.elapsed<0||v.score<0||!list(players,member,NET.maxIdentities))return false;
  if(new Set((players as Data[]).map(p=>p.id)).size!==(players as Data[]).length)return false;
  const lane=(slot:unknown)=>integer(slot)&&Number(slot)>=0&&Number(slot)<RACE.lanes.length;
- return list(v.enemies,e=>tank(e)&&kind(e.kind)&&bossCombat(e)&&optional(e.lane,lane)&&point(e.target)&&list(e.path,point,1024)&&nums(e,'shotDelay pathTimer stateTime attack burst')&&['move','windup','execute','recover'].includes(e.state))
+ return list(v.enemies,e=>tank(e)&&kind(e.kind)&&bossCombat(e)&&optional(e.lane,lane)&&typeof e.attackHit==='boolean'&&point(e.target)&&list(e.path,point,1024)&&nums(e,'shotDelay pathTimer stateTime attack burst')&&['move','windup','execute','recover'].includes(e.state))
   &&list(v.bullets,b=>point(b)&&nums(b,'id vx vz damage life')&&['roma','lev','enemy'].includes(b.owner)&&typeof b.power==='boolean')
   &&list(v.portals,p=>point(p)&&nums(p,'id remaining')&&kind(p.kind)&&optional(p.lane,lane))
   &&list(v.obstacles,o=>point(o)&&nums(o,'id w d')&&optional(o.yaw,finite)&&(finite(o.hp)||o.hp===Infinity)&&['cover','crate'].includes(o.kind))

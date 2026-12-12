@@ -1,3 +1,4 @@
+import { offerAfter } from './tactics';
 import type { BattleMode } from './battle-mode';
 import { Client, type Room as ClientRoom } from '@colyseus/sdk';
 import { presentEnemies, presentFriendlyBullet, presentHeavyShell } from './combat-view';
@@ -5,7 +6,7 @@ import { OwnShots } from './own-shots';
 import { isHeavyShell, muzzles } from './weapons';
 import { Simulation, emptyInput, type Input, type GameEvent } from './simulation';
 import type { BattleState, Member } from './coop';
-import { matches, validBatch, type GamePacket, type RoomInfo, type JoinRequest, type PresenceEvent, type InputFrame, type InputBatch, type HostAssignment, type BattleCheckpoint, type WorldSnapshot, type Commit, type GameError } from './protocol';
+import { matches, validBatch, type Envelope, type GamePacket, type RoomInfo, type JoinRequest, type PresenceEvent, type InputFrame, type InputBatch, type HostAssignment, type BattleCheckpoint, type WorldSnapshot, type Commit, type GameError } from './protocol';
 import { NET } from './net/config';
 import { pack, unpack } from './net/codec';
 import { RouteMesh } from './net/mesh';
@@ -237,15 +238,28 @@ export class NetworkGame {
   private flush(force=false){
     if(!this.room||!this.outgoing.length||(!force&&this.now()-this.sentAt+.1<1000/NET.inputRate))return;
     const frames=this.outgoing.splice(0),batch:InputBatch={...this.envelope,kind:'input',frames};
-    const actions=frames.filter(f=>f.input.power||f.input.dash||f.input.firePressed);
+    const actions=frames.filter(f=>f.input.power||f.input.dash||f.input.firePressed||f.input.tactic);
     if(this.room.host===this.id)this.host?.postMessage({type:'input',batch,sender:this.id});
     else if(this.mesh){this.mesh.send(this.room.host,batch);if(actions.length)this.mesh.send(this.room.host,{...batch,frames:actions},true);}
     else this.send('relay',{targets:[this.room.host],bytes:pack(batch)});
     this.sentAt=this.now();this.pendingAt ||= this.now();
   }
   private get envelope(){const r=this.room!;return{matchId:r.matchId,round:r.round,hostEpoch:r.hostEpoch};}
+  private choice?:{context:Envelope;order:NonNullable<Input['tactic']>;epoch:number};
+  chooseTactic(slot:0|1){
+    const s=this.state,own=s?.players.find(m=>m.id===this.id);
+    if(!this.room||!s||!own||s.phase!=='playing'||s.breakTime<=0||!offerAfter(s.wave)||this.view.pvp)return;
+    this.choice={context:this.envelope,order:{wave:s.wave,slot},epoch:own.tank.controlEpoch??0};
+  }
   step(input:Input){
     this.checkConnection();if(!this.room||!this.connected||this.background||this.recovering||this.room.stage!=='running')return;
+    if(this.choice){
+      const {context,order,epoch}=this.choice;
+      this.choice=undefined;
+      const s=this.state;
+      if(matches(context,this.envelope)&&s?.wave===order.wave&&s.breakTime>0
+        &&epoch===(s.players.find(m=>m.id===this.id)?.tank.controlEpoch??0))input={...input,tactic:order};
+    }
     if(this.needsResume)input={...emptyInput(),aim:input.aim};
     const finite=(n:number,limit=100)=>Number.isFinite(n)&&Math.abs(n)<=limit;
     let aim=input.aim;
@@ -267,7 +281,7 @@ export class NetworkGame {
   start(){this.send('start');}
   selectMode(battleMode:BattleMode){if(this.room)this.send('battle-mode',{...this.envelope,battleMode});}
   nextWatch(){const alive=this.state?.players.filter(p=>p.tank.hp>0)??[];this.watched=alive[(alive.findIndex(p=>p.id===this.watched)+1)%Math.max(1,alive.length)]?.id;}
-  private resetPrediction(){this.commandTimes.clear();this.prediction.reset();this.predicted=undefined;this.previousPosition=undefined;this.offset={x:0,z:0};this.frames=[];this.outgoing=[];this.ownShots.reset();this.events=[];}
+  private resetPrediction(){this.choice=undefined;this.commandTimes.clear();this.prediction.reset();this.predicted=undefined;this.previousPosition=undefined;this.offset={x:0,z:0};this.frames=[];this.outgoing=[];this.ownShots.reset();this.events=[];}
   private report(){this.reportAt=this.now();this.send('health',{foreground:!this.background,stepP95:this.stepP95,serverRtt:this.serverRtt,links:this.mesh?.stats()??[]});}
   private maintenance(){if(this.stopped)return;this.mesh?.tick();if(this.now()-this.heartbeatAt>=NET.heartbeatMs)this.renew();if(this.now()-this.reportAt>=NET.probeMs){this.report();this.send('ping',{at:this.now()});}this.checkConnection();}
   private checkConnection(){
@@ -297,6 +311,7 @@ export class NetworkGame {
     v.portals=state.portals;v.hazards=state.hazards;v.pickups=state.pickups;v.lootBatch=state.lootBatch??null;v.capture=state.capture;v.deliveries=state.deliveries??[];v.repairZone=state.repairZone??null;v.emergencyReadyAt=state.emergencyReadyAt??0;
     const tanks=blend(b.state.players.map(p=>p.tank),a.state.players.map(p=>p.tank));
     v.allies=state.players.map(m=>({...m.tank,...tanks.find(t=>t.id===m.id),netPower:m.powerTime,netShield:m.shield+m.dashTime}));
+    v.rescueSites=state.players.filter(m=>m.rescueProgress!==undefined&&m.tank.hp<=0&&m.connected&&!m.away).map(m=>m.tank);
     const own=state.players.find(p=>p.id===this.id);if(own){
       const predicted=this.predicted??own;this.offset.x*=Math.exp(-dt/.1);this.offset.z*=Math.exp(-dt/.1);
       const previous=this.previousPosition??predicted.tank;const blendOwn=own.tank.hp>0&&Math.hypot(previous.x-predicted.tank.x,previous.z-predicted.tank.z)<2?Math.max(0,Math.min(1,fraction)):1;

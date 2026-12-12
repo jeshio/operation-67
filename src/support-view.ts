@@ -1,3 +1,4 @@
+import { RESCUE } from './tactics';
 import * as THREE from 'three';
 import type { Simulation } from './simulation';
 const cube=new THREE.BoxGeometry(1,1,1), sphere=new THREE.SphereGeometry(1,12,6,0,Math.PI*2,0,Math.PI/2),ring=new THREE.RingGeometry(.94,1,40),disc=new THREE.CircleGeometry(1,40);
@@ -16,9 +17,10 @@ function makeDelivery(){
 }
 /** Persistent geometry and absolute game time make reconnects show only the current stage. */
 export class SupportView {
+ private beacons:THREE.Group[]=[];
  readonly root=new THREE.Group();private flights=new Map<number,ReturnType<typeof makeDelivery>>();private time=0;private zone=ground(new THREE.Group(),2.6);
  constructor(){mark(this.zone);this.zone.position.y=.13;this.root.add(this.zone);this.zone.visible=false;}
- reset(){this.time=0;for(const v of this.flights.values())this.root.remove(v.root);this.flights.clear();this.zone.visible=false;}
+ reset(){for(const beacon of this.beacons)beacon.visible=false;this.time=0;for(const v of this.flights.values())this.root.remove(v.root);this.flights.clear();this.zone.visible=false;}
  update(sim:Simulation,reduced:boolean,dt=0){
   this.time=Math.max(sim.elapsed,Math.min(sim.elapsed+.05,this.time+dt));
   const active=sim.phase==='playing'||sim.phase==='paused';this.root.visible=active;
@@ -26,6 +28,18 @@ export class SupportView {
   for(const d of sim.deliveries){let v=this.flights.get(d.id);if(!v){v=makeDelivery();this.flights.set(d.id,v);this.root.add(v.root);}v.root.position.set(d.x,0,d.z);
    const age=this.time-d.startAt;v.plane.visible=!reduced&&age>=0&&age<2;v.crate.visible=!reduced&&age>=1&&age<3;
    v.plane.position.set(-27+age*27,8,0);v.crate.position.set(0,.6+Math.max(0,3-age)*3,0);v.target.visible=true;
+  }
+  for(let i=0;i<Math.max(this.beacons.length,sim.rescueSites.length);i++){
+   const point=sim.rescueSites[i];
+   let beacon=this.beacons[i];
+   if(!beacon){
+    beacon=ground(new THREE.Group(),RESCUE.radius);
+    box(beacon,1.35,.2,1.35,0,.15,0,metal);
+    const badge=new THREE.Group();badge.position.y=.26;mark(badge);beacon.add(badge);
+    this.beacons.push(beacon);this.root.add(beacon);
+   }
+   beacon.visible=!!point;
+   if(point)beacon.position.set(point.x,.11,point.z);
   }
   this.zone.visible=!!sim.repairZone;if(sim.repairZone)this.zone.position.set(sim.repairZone.x,.13,sim.repairZone.z);
  }

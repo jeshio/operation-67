@@ -1,9 +1,12 @@
+import { Career } from './career';
 export const NAME_ERROR='Имя: 1–16 букв, цифр, пробелов, точек или дефисов.';
 export const normalizeName=(name:string)=>name.trim().normalize('NFC');
 export const validName=(name:string)=>/^[\p{L}\p{N} _.-]{1,16}$/u.test(normalizeName(name));
 export class GameProfile {
+  readonly career:Career;
   name='Рома';skin=0;nameConfirmed=false;
   constructor(private storage:Pick<Storage,'getItem'|'setItem'>|null,private key='roma-online-profile'){
+    this.career=new Career(storage,key+'-career-v1');
     try{const saved=JSON.parse(storage?.getItem(key)??'null');if(saved){
       if(typeof saved.name==='string'&&validName(saved.name)){this.name=normalizeName(saved.name);this.nameConfirmed=saved.nameConfirmed!==false;}
       if(Number.isInteger(saved.skin)&&saved.skin>=0&&saved.skin<6)this.skin=saved.skin;
