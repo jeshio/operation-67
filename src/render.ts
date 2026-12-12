@@ -27,7 +27,7 @@ import { EclipseWorld } from './eclipse-world';
 import { COUNTDOWN, darkness, INTRO, MIRRORS, seconds, SHADES } from './eclipse';
 import { shadeModel } from './shade-model';
 import { ELITES } from './expedition';
-import { arenaId } from './arenas';
+
 import { BlastMarks } from './blast-marks';
 import { NorthWorld } from './north-world';
 import { MobileQuality } from './mobile-quality';
@@ -159,6 +159,7 @@ export class GameRenderer {
   private mobile = window.matchMedia('(pointer: coarse)').matches;
   private marks=new BlastMarks();
   private north?:NorthWorld;
+  private activeDistrict?:NorthWorld['id'];
   private hangarBuilding=depot();
   private floodlights:THREE.Mesh[]=[];
   private eclipseWorld?:EclipseWorld;
@@ -569,7 +570,7 @@ export class GameRenderer {
       (this.zone.children[0] as THREE.Mesh).material = c.status === 'contested' ? this.warningMat : this.zoneMat;
     }
     const night=sim.expedition?.eclipse;
-    if(night)this.eclipseHazards.update(sim.hazards,this.reducedMotion,dim);
+    if(night)this.eclipseHazards.update(sim.hazards,this.reducedMotion,dim,sim.arenaBounds);
     const hazardIds = new Set<number>();
     for (const h of sim.hazards) {
       if(night&&h.kind==='circle')continue;
@@ -664,14 +665,23 @@ export class GameRenderer {
     const dim=night&&sim.phase==='playing'?darkness(night):undefined;
     const intro=night?seconds(night)+INTRO:0;
     const echoTime=night?seconds(night)-MIRRORS:0;
-    const wide=night&&this.layout.portrait&&!this.reducedMotion
+    const wide=night&&!this.reducedMotion
       ?Math.max(0,Math.min(1,echoTime+1,(COUNTDOWN-1-echoTime)/2)):0;
     const opening=night&&!this.reducedMotion&&intro<INTRO?Math.min(1,Math.max(0,(intro-5)/4)):0;
-    this.camera.zoom=1-(this.layout.portrait?.65:.27)*opening-.44*wide;
+    this.camera.zoom=1-(this.layout.portrait?.65:.27)*opening-(this.layout.portrait?.44:.21)*wide;
     const center=wide?{x:focus.x*(1-wide),z:focus.z*(1-wide)}:focus;
-    this.cameraRig.update(center,sim.phase,delta,this.reducedMotion,sim.previousPhase,sim.pvp?sim.arenaBounds:undefined);
+    const district=sim.expedition?.arena;
+    if(district!==this.activeDistrict){
+      this.activeDistrict=district;
+      this.cameraRig.reset();this.clearTracks();
+      // The hangar and the first district reuse numeric crate IDs at different locations.
+      for(const group of this.obstacleViews.values())this.disposeGroup(group);
+      this.obstacleViews.clear();this.obstacleSignature='';
+    }
+    this.cameraRig.update(center,sim.phase,delta,this.reducedMotion,sim.previousPhase,
+      sim.pvp||district!==undefined?sim.arenaBounds:undefined,district!==undefined);
     const raceOnField=!!sim.race&&sim.phase!=='menu';
-    this.yardWorld.visible=!!sim.intercept;this.sectorWorld.visible=!!sim.sector;this.coopWorld.visible=!sim.pvp||!!sim.race&&!raceOnField;
+    this.yardWorld.visible=!!sim.intercept;this.sectorWorld.visible=!!sim.sector;this.coopWorld.visible=(!sim.pvp&&district===undefined)||!!sim.race&&!raceOnField;
     const holiday=sim.phase==='playing'?activeHoliday(sim.holiday,sim.elapsed):undefined;
     const drivers=holiday?(sim.allies??[sim.player]).map(tank=>({...tank,...this.motion.sample(tank,alpha,!moving)})):[];
     this.holidayView.root.visible=!night||intro<4;
@@ -692,25 +702,27 @@ export class GameRenderer {
         if(this.stationDish)this.stationDish.rotation.y=this.reducedMotion ? .6 : this.clock*.36;
       }
     }
-    const arena=arenaId(sim.obstacles);
+    const arena=district;
     // Light pools are baked into both ground textures. Rebuild only on the
     // change of district or power state, including a direct start in darkness.
-    if(!sim.pvp&&(this.north?.id!==arena||this.north.blackout!==blackout)){
+    if(arena!==undefined&&(this.north?.id!==arena||this.north.blackout!==blackout)){
       this.north?.dispose();
-      this.north=new NorthWorld(arena,blackout);
-      this.hangarBuilding.geometry=depot(blackout).geometry;
-      for(const lamp of this.floodlights)lamp.material=blackout?materials.black:materials.glass;
-      this.coopWorld.add(this.north.root);
+      this.north=new NorthWorld(arena,blackout,sim.obstacles);
+      this.scene.add(this.north.root);
     }
-    const lightX=sim.pvp?focus.x:0,lightZ=sim.pvp?focus.z:0;
+    if(this.north){
+      this.north.root.visible=arena!==undefined;
+      if(this.north.root.visible)this.north.update(this.clock,this.reducedMotion);
+    }
+    const lightX=sim.pvp||district!==undefined?focus.x:0,lightZ=sim.pvp||district!==undefined?focus.z:0;
     this.sunlight.target.position.set(lightX,0,lightZ);
     this.sunlight.position.set(lightX-15,28,lightZ+9);
     this.sunlight.intensity=raceOnField?1.86:!sim.pvp&&arena===1?1.8:3.1;
-    this.scene.background=raceOnField?raceSky:sim.pvp?null:this.north!.background;
+    this.scene.background=raceOnField?raceSky:arena===undefined?null:this.north!.background;
     if(raceOnField){
       const district=RACE_DISTRICT_BOUNDS.findIndex(x=>x>focus.x)-1;
       this.sunlight.color.lerp(raceSunTints[district]??sunTint,1-Math.exp(-delta/.34));
-    }else this.sunlight.color.copy(sim.pvp?sunTint:this.north!.sun);
+    }else this.sunlight.color.copy(arena===undefined?sunTint:this.north!.sun);
     const cargo=sim.intercept?.cargo;
     if(night){
       this.eclipseWorld??=new EclipseWorld(this.scene);
@@ -722,10 +734,13 @@ export class GameRenderer {
     const carrier=cargo?.carrier!=null?sim.allies?.find(tank=>tank.id===cargo.carrier):undefined;
     this.yardCargo.visible=!!cargo&&sim.elapsed>=cargo.landsAt&&sim.phase==='playing';
     if(cargo)this.yardCargo.position.set(carrier?.x??cargo.x,carrier?1.64:.025,carrier?.z??cargo.z);
-    const signature = sim.obstacles.map(o => o.id).join(',');
+    // Static district cover is part of the combined world mesh. Only crates
+    // and the independent non-expedition modes need per-obstacle views.
+    const props=district===undefined?sim.obstacles:sim.obstacles.filter(o=>o.kind==='crate');
+    const signature = props.map(o => o.id).join(',');
     if (signature !== this.obstacleSignature) {
-      for (const [id, group] of this.obstacleViews) if (!sim.obstacles.some(o => o.id === id)) { this.disposeGroup(group); this.obstacleViews.delete(id); }
-      for (const o of sim.obstacles) if (!sim.sector&&!sim.race&&!this.obstacleViews.has(o.id)) {
+      for (const [id, group] of this.obstacleViews) if (!props.some(o => o.id === id)) { this.disposeGroup(group); this.obstacleViews.delete(id); }
+      for (const o of props) if (!sim.sector&&!sim.race&&!this.obstacleViews.has(o.id)) {
         const group = new THREE.Group(); group.position.set(o.x, 0, o.z);
         group.add(obstacleModel(o,!!sim.intercept));
         this.scene.add(group); this.obstacleViews.set(o.id, group);

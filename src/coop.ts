@@ -1,7 +1,7 @@
 import { expireSupport, markedUntil, protector, resetSupport, supporting, SUPPORT, type SquadSupport } from './squad-support';
 import { FIRST_DARK, nextBlackout, seconds, echoWaiting, isHidden, advanceEclipse, eclipse, infect, shadeDeath, stage, updateShade } from './eclipse';
 import { assess, expedition, forkAfter, result, voteEnd, voting, type Expedition } from './expedition';
-import { arenaObstacles,type ArenaId } from './arenas';
+import { arenaObstacles, FIELDS,type ArenaId } from './arenas';
 import { tankStats } from './modules';
 import { talentOffer, hasTalent, burstArmor, repairRadius, type Role, type Offer } from './roles';
 import { talentWave, talentWindow, EVADE, RESCUE, offerAfter, validChoice, lastTacticWave } from './tactics';
@@ -90,7 +90,8 @@ export class CoopSimulation extends Simulation {
   spawn(m:Member,hp:number,near?:Point){
     const living=this.targetPlayers().filter(t=>t.id!==m.id), center=near??living[0]??{x:0,z:7};
     const safe:Point[]=[];
-    for(let z=-13;z<=13;z+=1.5)for(let x=-17;x<=17;x+=1.5){
+    const {halfWidth:w,halfDepth:h}=this.arenaBounds;
+    for(let z=2-h;z<=h-2;z+=1.5)for(let x=2-w;x<=w-2;x+=1.5){
       const p={x,z};if(!this.walkable(x,z,C.player.radius)||living.some(t=>Math.hypot(t.x-x,t.z-z)<1.7)||this.enemies.some(e=>Math.hypot(e.x-x,e.z-z)<C.enemy[e.kind].radius+3))continue;
       if(this.hazards.some(h=>{const dx=x-h.x,dz=z-h.z;return h.ring?Math.abs(Math.hypot(dx,dz)-h.radius)<2:h.kind==='circle'?Math.hypot(dx,dz)<h.radius+1:Math.abs(dx*Math.cos(h.angle)-dz*Math.sin(h.angle))<h.radius+1&&dx*Math.sin(h.angle)+dz*Math.cos(h.angle)>-1&&dx*Math.sin(h.angle)+dz*Math.cos(h.angle)<h.length+1;}))continue;
       safe.push(p);
@@ -110,7 +111,7 @@ export class CoopSimulation extends Simulation {
       delete m.rescuedWave;delete m.rescues;delete m.dashRewarded;
     }
     this.phase='menu';this.lastStandWave=-1;this.deaths.clear();this.roster.clear();this.peak=1;for(const m of this.members.values()){m.tank.modules=[];m.tank.maxHp=tankStats(m.tank).maxHp;m.tank.lastDamageAt=0;m.tank.ramHits=[];m.tank.adrenaline=false;delete m.tank.knockback;}super.start(false);
-    if(this.arena&&!this.pvp)this.obstacles=arenaObstacles(this.arena);
+    if(!this.pvp)this.obstacles=arenaObstacles(this.arena);
     for(const m of this.members.values())if(m.present){for(const k of personalKeys)m[k]=0;m.kills=m.damage=m.bestStreak=0;m.deadWave=-1;this.spawn(m,m.tank.maxHp);m.tank.controlEpoch=0;}
     this.events=this.events.filter(e=>e.type!=='line');
   }
@@ -206,9 +207,14 @@ export class CoopSimulation extends Simulation {
   override pacing(){
     const pace=wavePacing(this.wave||1,this.peak);
     if(!this.expedition||this.wave<6)return pace;
-    const factor=(this.peak===1?1.18:this.peak>=3?.91:1)*(1-.05*this.expedition.pressure);
+    const factor=(this.peak===1?1.18:this.peak>=3?.91:1)*(1-.05*this.expedition.pressure)*this.routeInterval();
     pace.spawnInterval*=factor;pace.captureInterval*=factor;
     return pace;
+  }
+  // Compensate for travel time, keeping the simultaneous enemy budget fixed.
+  routeInterval(){
+    if(!this.expedition)return 1;
+    return 1/(1+(FIELDS[this.expedition.arena].ratio-1)*(.22+.055*this.peak));
   }
   countFor(n:number){
     const base=planWave(this.wave||1).count;

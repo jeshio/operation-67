@@ -1,6 +1,6 @@
 import { FIRST_DARK, INTRO, nightWindow, SHADES, shadeKind, type Shade } from '../eclipse';
 import { SUPPORT } from '../squad-support';
-import { isArena } from '../arenas';
+import { isArena, onLand, type ArenaId } from '../arenas';
 import { ELITES } from '../expedition';
 import { isRole,isTalent,TALENTS } from '../roles';
 import { talentWave, RESCUE, TACTICS } from '../tactics';
@@ -10,7 +10,7 @@ import { RACE, RACE_TEAMS } from '../race';
 import { HOLIDAY, HOLIDAY_EFFECTS, isHolidayEffect } from '../holiday';
 import { isRaceBossKind, RACE_BOSSES, TITAN_CHARGE } from '../race-boss';
 import type { BattleMode } from '../battle-mode';
-import { FINALE, ENEMY_META, type EnemyKind } from '../config';
+import { CONFIG, FINALE, ENEMY_META, type EnemyKind } from '../config';
 import { MODULES } from '../modules';
 import { matches, type BattleCheckpoint, type Envelope, type Participant, type WorldSnapshot } from '../protocol';
 import { NET } from './config';
@@ -124,7 +124,7 @@ function shadeType(k:unknown,base:EnemyKind):k is Shade{
  return typeof k==='string'&&Object.hasOwn(SHADES,k)
    &&(shadeKind(k as Shade)===base||shadeKind(k as Shade,true)===base);
 }
-function mutation(e:Data,night:boolean){
+function mutation(e:Data,night:boolean,arena:ArenaId){
  const m=e.shade;
  if(!m)return m===undefined&&(!night||ENEMY_META[e.kind as EnemyKind].tier==='regular');
  if(!night||!obj(m)||!shadeType(m.type,e.kind)||!finite(m.special))return false;
@@ -132,7 +132,7 @@ function mutation(e:Data,night:boolean){
      ||typeof e.displayName!=='string'||e.displayName.length>24))return false;
  return optional(m.power,time)&&optional(m.growth,n=>m.type==='maw'&&integer(n)&&n>=0&&n<=5)
   &&optional(m.vanish,n=>m.type==='phantom'&&time(n)&&n<=1.35)
-  &&optional(m.destination,p=>point(p)&&Math.abs(p.x)<19&&Math.abs(p.z)<15)
+  &&optional(m.destination,p=>point(p)&&onLand(arena,p.x,p.z,CONFIG.enemy.light.radius))
   &&!!m.vanish===!!m.destination;
 }
 function validRun(v:Data,context:BattleContext){
@@ -186,7 +186,7 @@ function world(v:unknown,players:unknown,context:BattleContext):boolean {
  const lane=(slot:unknown)=>integer(slot)&&Number(slot)>=0&&Number(slot)<RACE.lanes.length;
  const night=!!v.expedition?.eclipse;
  const allowedKind=(k:unknown)=>kind(k)&&(k!=='citadel'||night||v.wave===FINALE&&!!v.expedition);
- return list(v.enemies,e=>tank(e)&&allowedKind(e.kind)&&mutation(e,night)
+ return list(v.enemies,e=>tank(e)&&allowedKind(e.kind)&&mutation(e,night,v.expedition?.arena)
   &&optional(e.elite,k=>!!v.expedition&&v.wave>=6&&ENEMY_META[e.kind as EnemyKind].tier==='regular'&&typeof k==='string'&&Object.hasOwn(ELITES,k))
   &&bossCombat(e)&&optional(e.lane,lane)&&typeof e.attackHit==='boolean'&&point(e.target)&&list(e.path,point,1024)&&nums(e,'shotDelay pathTimer stateTime attack burst')&&['move','windup','execute','recover'].includes(e.state))
   &&list(v.bullets,b=>point(b)&&nums(b,'id vx vz damage life')&&['roma','lev','enemy'].includes(b.owner)&&typeof b.power==='boolean')

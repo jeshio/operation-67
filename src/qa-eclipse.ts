@@ -2,6 +2,7 @@ import './style.css';
 import './hangar.css';
 import './battle-ui.css';
 import './qa-eclipse.css';
+import { ARENAS, isArena } from './arenas';
 import { GameAudio } from './audio';
 import { clockText, seconds } from './eclipse';
 import { EclipseUI } from './eclipse-ui';
@@ -10,7 +11,7 @@ import { CONFIG } from './config';
 import { tankStats } from './modules';
 import { NET } from './net/config';
 import { GameProfile } from './profile';
-import { practiceBattle, practiceLoadout, practiceStarts } from './qa-eclipse-scenario';
+import { practiceBattle, practiceDistrict, practiceLoadout, practiceStarts } from './qa-eclipse-scenario';
 import { BattleRecords } from './records';
 import { GameRenderer } from './render';
 import { bindRoles, paintRole, rolePicker } from './role-picker';
@@ -19,8 +20,8 @@ import { GameStorage } from './storage';
 import { GameUI } from './ui';
 import { guardGameGestures, measureViewport } from './viewport';
 
-type Start=keyof typeof practiceStarts;
-type Battle=ReturnType<typeof practiceBattle>;
+type Start=keyof typeof practiceStarts|'day';
+type Battle=ReturnType<typeof practiceBattle|typeof practiceDistrict>;
 const app=document.querySelector<HTMLElement>('#app')!;
 const renderer=new GameRenderer(document.querySelector('#arena')!);
 // No room, network identity, persistent profile, career or leaderboard.
@@ -37,7 +38,11 @@ dialog.innerHTML=`
   <p id="practice-info">Один игрок · Полная броня и заряд · 11 модулей</p>
   <button id="practice-resume" hidden>Продолжить</button>
   ${rolePicker('lobby-role')}
-  <button data-start="intro">Начать со вступлением</button>
+  <div class="practice-field"><label for="practice-field">Карта</label>
+    <select id="practice-field">${ARENAS.map((name,i)=>'<option value="'+i+'">'+name+'</option>').join('')}</select>
+    <button data-start="day" title="Обычный бой на выбранной карте с шестой волны">Волна 6</button>
+  </div>
+  <button data-start="intro">Затмение со вступлением</button>
   <div class="practice-jumps">
     <button data-start="fight">Сразу в бой<small>00:00</small></button>
     <button data-start="dark">Слепота<small>${clockText(practiceStarts.dark)}</small></button>
@@ -75,10 +80,10 @@ function showMenu(){
   document.body.dataset.controls='inactive';
   eclipse.update(undefined,-1,false);
   resume.hidden=done;
-  const duration=clockText(seconds(run)-Math.max(0,offset));
+  const duration=clockText(run?seconds(run)-Math.max(0,offset):sim.elapsed);
   dialog.querySelector('h1')!.textContent=done?'Итоги тренировки':'Пауза';
-  dialog.querySelector('p')!.textContent=duration+' в бою · Уничтожено '+run.kills+' · Боссов '+run.bosses;
-  dialog.querySelector('[data-start="intro"]')!.textContent='Заново со вступлением';
+  const score=run?'Уничтожено '+run.kills+' · Боссов '+run.bosses:'Волна '+sim.wave+' · Уничтожено '+battle.driver.kills;
+  dialog.querySelector('p')!.textContent=duration+' в бою · '+score;
   dialog.showModal();
 }
 function play(){
@@ -89,7 +94,9 @@ function play(){
 resume.onclick=()=>{battle?.sim.resume();play();};
 dialog.oncancel=e=>{e.preventDefault();if(!resume.hidden)resume.click();};
 function start(mode:Start){
-  battle=practiceBattle(role,mode);
+  const arena=Number(dialog.querySelector<HTMLSelectElement>('#practice-field')!.value);
+  const id=isArena(arena)?arena:0;
+  battle=mode==='day'?practiceDistrict(role,id):practiceBattle(role,mode,id);
   renderer.reset();ui.reset();audio.reset();
   play();
 }

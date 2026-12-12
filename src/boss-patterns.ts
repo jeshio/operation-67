@@ -22,6 +22,14 @@ export function windup(sim:Simulation,e:Enemy,damage:number){
     const from={x:p.x-30*Math.sin(angle),z:p.z-30*Math.cos(angle)};
     sim.addHazard(e,from,.55,delay,damage*.72,'line',angle,60);
   };
+  // A single, telegraphed interception ahead of the driver, with room to turn.
+  if(sim.expedition&&rank>=2&&e.attack%2===1&&ENEMY_META[e.kind].tier==='boss'){
+    const driver=sim.targetPlayers().find(t=>t.id===e.targetId);
+    if(driver){
+      const p={x:driver.x+Math.sin(driver.bodyAngle)*5.4,z:driver.z+Math.cos(driver.bodyAngle)*5.4};
+      if(sim.walkable(p.x,p.z,1.3)&&sim.canDrive(driver,p,.64))mark(p,2,1.65);
+    }
+  }
   if(e.kind==='citadel'){
     const axis=e.attack%2?0:Math.PI/4;
     e.stateTime=1.35;

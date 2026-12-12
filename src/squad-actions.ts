@@ -1,4 +1,4 @@
-import { ARENAS, DISTRICTS, arenaObstacles, type ArenaId } from './arenas';
+import { ARENAS, DISTRICTS, FIELDS, PAD_RADIUS, arenaObstacles, type ArenaId } from './arenas';
 import { result, voting, voteEnd, type Fork } from './expedition';
 import { powerEffect, talentEffect, ROLES, TALENTS } from './roles';
 import { ROUTE_START, talentWindow, RESCUE, TACTICS, offerAfter, lastTacticWave } from './tactics';
@@ -9,10 +9,13 @@ import { clamp, edgePoint, inside } from './view';
 
 function preview(id:ArenaId){
   const {color,x,z}=DISTRICTS[id];
+  const {outline,water,halfWidth:w,halfDepth:h}=FIELDS[id];
   const walls=arenaObstacles(id).filter(o=>o.kind==='cover').map(o=>
     '<rect x="'+(o.x-o.w/2)+'" y="'+(o.z-o.d/2)+'" width="'+o.w+'" height="'+o.d+'" rx=".4" fill="#ffffffcf"/>');
-  return '<svg aria-hidden="true" viewBox="-20 -16 40 32" style="background:'+color+'">'+walls.join('')+
-    [1,-1].map(n=>'<circle cx="'+x*n+'" cy="'+z*n+'" r="2.45" fill="#ffce6d"/>').join('')+'</svg>';
+  return '<svg aria-hidden="true" viewBox="'+[-w-1,-h-1,2*w+2,2*h+2].join(' ')+'" style="background:#0e1b28">'+
+    '<polygon points="'+outline.map(p=>p.join(',')).join(' ')+'" fill="'+color+'" stroke="#bce9fa" stroke-width=".5"/>'+
+    water.map(b=>'<rect x="'+(b.x-b.w/2)+'" y="'+(b.z-b.d/2)+'" width="'+b.w+'" height="'+b.d+'" fill="#0e1b28"/>').join('')+walls.join('')+
+    [1,-1].map(n=>'<circle cx="'+x*n+'" cy="'+z*n+'" r="'+PAD_RADIUS+'" fill="#ffce6d"/>').join('')+'</svg>';
 }
 
 export class SquadActions {
@@ -127,12 +130,12 @@ export class SquadActions {
     this.panel.setAttribute('aria-label','Голосование отряда');
     this.buttons[2].remove();
     const maps=fork.maps;
-    this.panel.querySelector('header b')!.textContent=maps?'Куда едем? Бонусы в кругах':'Победа! Цитадель пала';
+    this.panel.querySelector('header b')!.textContent=maps?'Куда едем? Площадь и бонус':'Победа! Цитадель пала';
     this.panel.querySelector('header span')!.textContent=' · '+seconds+' с';
     for(const i of [0,1] as const){
       const b=this.buttons[i],id=maps?.[i];
       const title=id!==undefined?ARENAS[id]:i?'Затмение':'На базу';
-      const hint=id!==undefined?DISTRICTS[id].effect:i?'Выжить как можно дольше':'Завершить с победой';
+      const hint=id!==undefined?FIELDS[id].percent+'% · '+DISTRICTS[id].effect:i?'Выжить как можно дольше':'Завершить с победой';
       if(b.dataset.title!==title){
         b.dataset.title=title;
         b.querySelector('svg')?.remove();

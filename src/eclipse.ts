@@ -162,7 +162,8 @@ function mirrors(s:CoopSimulation){
   const living=s.targetPlayers(),anchors:Point[]=[];
   const side=living.reduce((sum,t)=>sum+t.x*.65+t.z*.76,0)>=0?-1:1;
   const choices:Point[]=[];
-  for(let x=-16;x<=16;x++)for(let z=-12;z<=12;z++){
+  const {halfWidth:w,halfDepth:h}=s.arenaBounds;
+  for(let x=3-w;x<=w-3;x++)for(let z=3-h;z<=h-3;z++){
     if(s.walkable(x,z,.85))choices.push({x,z});
   }
   for(const [i,{tank:t,id,name,skin}] of crew.entries()){
@@ -230,7 +231,7 @@ export function advanceEclipse(s:CoopSimulation,run:Eclipse,dt:number){
     const infectedNow=time>=PULSE&&s.random()<Math.min(1,(time-PULSE)/125+.25);
     const type=infected[Math.floor(s.random()*infected.length)];
     const added=infectedNow?queue(s,type):s.queueEnemy(ordinary[Math.floor(s.random()*ordinary.length)]);
-    s.spawnTimer=added?Math.max(.35,(1.5-.14*s.peak)*Math.pow(.86,level)):.3;
+    s.spawnTimer=added?Math.max(.35,(1.5-.14*s.peak)*Math.pow(.86,level)*s.routeInterval()):.3;
   }
   // Beyond ten minutes the arena itself closes in. More pressure without more objects.
   if(level>=9&&run.ticks%Math.max(60,300-(level-9)*24)===0){
@@ -309,7 +310,8 @@ export function updateShade(s:CoopSimulation,e:Enemy,dt:number,targets:Tank[]){
   const close=m.type==='hound'||m.type==='maw'||m.type==='spawn';
   const stats=tankStats(e);
   const speed=m.type==='echo'?stats.speed*.68:cfg.speed;
-  if(d>(close?1.6:7)||!sight)s.steer(e,t,dt,speed*Math.min(2,pace)*(m.power&&e.role==='scout'?2:1));
+  const goal=m.type==='hound'&&d>8?s.flank(e,t):t;
+  if(d>(close?1.6:7)||!sight)s.steer(e,goal,dt,speed*Math.min(2,pace)*(m.power&&e.role==='scout'?2:1));
   if(m.special<=0){
     m.special=Math.max(3,8/pace);
     switch(m.type){

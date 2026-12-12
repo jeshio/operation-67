@@ -4,6 +4,7 @@ import { evolution, patternName } from './boss-patterns';
 import { rolePicker,bindRoles,paintRole } from './role-picker';
 import { powerBonus,powerEffect,ROLES } from './roles';
 import { openCareer } from './career-view';
+import { DistrictMap } from './district-map';
 import { ARENAS, DISTRICTS, arenaId } from './arenas';
 import { icon } from './ui-icons';
 import { TACTICS, vulnerability } from './tactics';
@@ -29,6 +30,7 @@ import { BattleRecords, recordSummary } from './records';
 export const formatTime = (seconds: number) => `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`;
 const number = (n: number) => Math.floor(n).toLocaleString('ru-RU');
 export class GameUI {
+  private districtMap=new DistrictMap();
   private el: Record<string, HTMLElement> = {}; private toastTime = 0; private dialogueTime = 0; private waveTime = 0; private lastPhase = ''; private isRecord = false; private achievementTime = 0; private damageFlash = 0; private damageTime=0;private damageDuration=.3; private shieldFlash = 0;
   private settingsFocus?:HTMLElement;
   private upgrades=new UpgradeNotice(); private upgradeMarkup='';
@@ -97,6 +99,7 @@ export class GameUI {
 
     `);
     root.insertAdjacentHTML('beforeend', `<div id="battle-stack" hidden><div id="squad-slot"></div><div id="context-slot"></div><div id="notice-slot"><aside id="upgrade-notice" role="status" hidden><div id="upgrade-icon"></div><div class="upgrade-copy"><small>УСТАНОВЛЕНО · ДО КОНЦА БОЯ</small><b id="upgrade-title"></b><p id="upgrade-detail"></p></div><i id="upgrade-progress"></i></aside></div><div id="guide-slot"></div><div id="feed-slot"></div></div>`);
+    root.append(this.districtMap.canvas);
     for (const e of root.querySelectorAll<HTMLElement>('[id]')) this.el[e.id] = e;
     for(const id of ['boss-bars','objective','break-note','support-status','adrenaline-status'])this.el['context-slot'].append(this.el[id]);
     for(const id of ['last-stand','achievement','wave-banner','dialogue'])this.el['notice-slot'].append(this.el[id]);
@@ -207,7 +210,7 @@ export class GameUI {
     }
     const lane=sim.race?.lanes[sim.localId];
     const marker=lane!==undefined&&sim.race?railPoint(lane,sim.race.carts[lane].x)
-      :(layout.portrait||sim.sector)&&sim.capture?.status!=='complete'?sim.capture:null;
+      :(layout.portrait||sim.sector||sim.expedition)&&sim.capture?.status!=='complete'?sim.capture:null;
     if(marker) {
       const target=renderer.screen(marker);
       if(!inside(target,layout.free)) {
@@ -252,6 +255,7 @@ export class GameUI {
     this.el['point-arrow'].style.transform=`rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
   }
   update(sim: Simulation, dt: number, renderer: GameRenderer) {
+    this.districtMap.update(sim);
     if(sim.phase==='menu'&&this.lastPhase!=='menu'){this.refreshRecords();this.paintProfile();}
     if(sim.phase==='playing')for(const [id,time] of this.shots){if(time<=dt)this.shots.delete(id);else this.shots.set(id,time-dt);}
 
@@ -319,7 +323,7 @@ export class GameUI {
     this.text('streak',night?(best?clockText(best/NET.tickRate):'—'):String(sim.streak));
     this.text('dash-status', sim.dashTime > 0 ? 'РЫВОК!' : dashBlocked ? `${sim.dashCooldown.toFixed(1)} С` : 'ГОТОВ '+scoutDash);
     const pad=sim.districtBonus(sim.player);
-    const location=pad!==undefined?ARENAS[pad]+' · '+DISTRICTS[pad].effect:C.city+' · '+ARENAS[arenaId(sim.obstacles)];
+    const location=pad!==undefined?ARENAS[pad]+' · '+DISTRICTS[pad].effect:C.city+' · '+ARENAS[sim.expedition?.arena??arenaId(sim.obstacles)];
     this.text('arena-name',(sim.pvp?C.city:location).toUpperCase());
     const bosses = sim.enemies.filter(e => ENEMY_META[e.kind].tier !== 'regular'&&(!race||Math.hypot(e.x-sim.player.x,e.z-sim.player.z)<30));
     const groups=new Map<string|number,{enemy:typeof bosses[number];count:number;hp:number;maxHp:number}>();

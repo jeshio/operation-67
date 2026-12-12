@@ -189,6 +189,7 @@ function batch(scene:THREE.Scene,name:string,source:THREE.BufferGeometry,vertexS
   }
   let count=0;
   return {
+    bounds:uniforms.bounds.value,
     add(h:Hazard,kind=0){
       if(count>=BALANCE.hazards)return;
       zone.setXYZW(count,h.x,h.z,h.radius,h.delay);
@@ -215,7 +216,8 @@ export class EclipseHazards {
     this.fronts=batch(scene,'eclipse-fronts',new THREE.RingGeometry(.5,1,160).rotateX(-Math.PI/2),frontVertex,frontFragment);
     this.spikes=batch(scene,'eclipse-fangs',fangs(),fangVertex,fangFragment);
   }
-  update(hazards:readonly Hazard[],reduced:boolean,dim=false){
+  update(hazards:readonly Hazard[],reduced:boolean,dim=false,bounds:{halfWidth:number;halfDepth:number}=CONFIG.arena){
+    this.fronts.bounds.set(bounds.halfWidth,bounds.halfDepth);
     this.count=0;
     for(const h of hazards){
       if(h.kind!=='circle')continue;

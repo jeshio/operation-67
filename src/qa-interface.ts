@@ -21,6 +21,11 @@ const district=Number(params.get('arena'));
 if(isArena(district)){
   s.obstacles=arenaObstacles(district);
   s.expedition!.arena=district;s.expedition!.recent=[district];
+  if(mode==='entry'&&params.has('arena')){
+    for(const m of s.members.values())if(!s.walkable(m.tank.x,m.tank.z,.7))s.spawn(m,m.tank.hp,{x:0,z:2});
+    const p=s.portals[0];
+    if(!s.walkable(p.x,p.z,1.3))Object.assign(p,{x:14,z:0});
+  }
 }
 if(mode==='route'||mode==='victory'){
   s.wave=mode==='route'?5:67;s.breakTime=0;s.finishWave();s.breakTime=10;

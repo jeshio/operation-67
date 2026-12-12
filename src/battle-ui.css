@@ -391,7 +391,7 @@
 
 #tactic-offer.route header span {display:inline}
 #tactic-offer.route kbd {position:static;margin-right:4px}
-#tactic-offer.route svg {display:block;width:60px;margin:0 auto 5px;border:1px solid #aad7ec99;border-radius:6px}
+#tactic-offer.route svg {display:block;width:68px;height:46px;margin:0 auto 5px;border:1px solid #aad7ec99;border-radius:6px}
 #tactic-offer.route em {display:block;color:#ffda8b;font:700 12px/1.1 Balsamiq,Arial;margin-top:4px}
 @media(min-height:660px) and (min-width:380px){
   #tactic-offer.route svg {width:75px}
@@ -535,3 +535,19 @@
 #signal-guide div{display:flex;gap:10px;margin:0 12px 12px;color:#deeff6}
 #signal-guide b,#signal-guide svg{color:var(--role)}
 #signal-guide svg{flex:none;width:19px;height:19px}
+
+/* Orient the map like the playfield, outside the central aiming area. */
+#district-map{
+  position:absolute;z-index:6;left:max(32px,var(--safe-left,0px));bottom:154px;
+  width:clamp(142px,13vw,194px);height:auto;pointer-events:none;
+  background:#0b1c2be3;border:1px solid #98d7e76b;border-radius:13px;
+  box-shadow:0 3px 14px #06141b38;
+}
+.touch-mode #district-map{
+  width:clamp(86px,14vw,124px);bottom:var(--safe-bottom,14px);
+  left:50%;transform:translateX(-50%);border-radius:10px;
+}
+.portrait-mode #district-map{width:clamp(78px,24vw,110px);bottom:calc(var(--safe-bottom,14px) + 18px)}
+@media(max-height:650px){.portrait-mode #district-map{bottom:var(--safe-bottom,14px)}}
+.settings-open #district-map,.battle-menu-open #district-map,.tank-dead #district-map{display:none}
+@media(max-height:540px){body:not(.touch-mode) #district-map{width:114px;bottom:122px}}

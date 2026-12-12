@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { darkness, INTRO, PULSE, seconds, type Eclipse } from './eclipse';
 import type { Simulation } from './simulation';
+import { FIELDS, type ArenaId } from './arenas';
+import { districtPath } from './district-ground';
 
 const plane=new THREE.PlaneGeometry(1,1);
 const black=new THREE.Color(0x120911), red=new THREE.Color(0xff643b);
@@ -36,8 +38,11 @@ function drawEye(staring:boolean){
     c.beginPath();c.ellipse(0,0,6,23,0,0,Math.PI*2);c.fillStyle='#14030a';c.fill();
   });
 }
-function cracks(){
+function cracks(id:ArenaId){
   return draw(1024,c=>{
+    const {halfWidth:w,halfDepth:h}=FIELDS[id];
+    c.setTransform(512/w,0,0,512/h,512,512);
+    c.clip(districtPath(id),'evenodd');c.resetTransform();
     let seed=67;
     const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
     c.lineJoin='round';
@@ -65,7 +70,8 @@ export class EclipseWorld {
   root=new THREE.Group();
   private stareEye=drawEye(true);
   private eyes=new THREE.InstancedMesh(plane,new THREE.MeshBasicMaterial({map:eyeTexture(),transparent:true,depthWrite:false,toneMapped:false}),192);
-  private fissures=new THREE.Mesh(plane,new THREE.MeshBasicMaterial({map:cracks(),transparent:true,depthWrite:false,toneMapped:false}));
+  private arena:ArenaId=0;
+  private fissures=new THREE.Mesh(plane,new THREE.MeshBasicMaterial({map:cracks(0),transparent:true,depthWrite:false,toneMapped:false}));
   private umbra=new THREE.InstancedMesh(new THREE.CircleGeometry(1,24).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0x10000c,transparent:true,opacity:.72,depthWrite:false}),10);
   private ashes=new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial({color:0x160b18,size:.14,transparent:true,opacity:.84,depthWrite:false}));
   private obj=new THREE.Object3D();
@@ -90,7 +96,17 @@ export class EclipseWorld {
     const time=seconds(run),t=INTRO+time,blood=clamp((t-3.5)/3),dark=clamp((t-1.6)/2.6);
     const motion=still?0:t,obj=this.obj;
     const beat=still||time<0?0:Math.exp(-(time%PULSE)*1.5);
+    const {halfWidth:width,halfDepth:height}=sim.arenaBounds;
     this.root.visible=true;this.root.children[0].visible=t>3.7;
+    this.root.children[0].scale.set(width/19,1,height/15);
+    const id=sim.expedition?.arena??0;
+    if(this.arena!==id){
+      this.arena=id;
+      this.fissures.material.map?.dispose();
+      this.fissures.material.map=cracks(id);
+    }
+    this.fissures.scale.set(2*width,2*height,1);
+    this.ashes.scale.set(width/19,1,height/15);
     sky.color.copy(frost).lerp(black,dark).lerp(ember,blood*.83);
     sky.intensity=2.4-dark*.8;
     sun.color.lerp(red,blood);
@@ -102,7 +118,7 @@ export class EclipseWorld {
     this.eyes.material.opacity=clamp((t-6.1)*.8)*(time<0?1:.78+.22*stare);
     for(let i=0;i<192;i++){
       const a=i*2.39996,r=24+i%11;
-      obj.position.set(Math.sin(a)*r*1.16,1.1+i%6,Math.cos(a)*r);
+      obj.position.set(Math.sin(a)*r*1.16*width/19,1.1+i%6,Math.cos(a)*r*height/15);
       obj.quaternion.copy(camera.quaternion);
       let turn=Math.cos(i*1.517)*.38;
       if(stare){
@@ -122,7 +138,7 @@ export class EclipseWorld {
     for(let i=0;i<10;i++){
       const tank=living[i],angle=i*1.69+motion*.17;
       const length=tank?Math.max(.5,blood*(time<0?8:3)):13;
-      obj.position.set(tank?tank.x+Math.sin(angle)*length:20*Math.sin(angle),.024,tank?tank.z+Math.cos(angle)*length:17*Math.cos(angle));
+      obj.position.set(tank?tank.x+Math.sin(angle)*length:width*Math.sin(angle),.024,tank?tank.z+Math.cos(angle)*length:height*Math.cos(angle));
       obj.rotation.set(0,angle+(tank?0:.73),0);obj.scale.set(tank?.75:2,1,length);
       obj.updateMatrix();this.umbra.setMatrixAt(i,obj.matrix);
     }

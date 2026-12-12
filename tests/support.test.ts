@@ -23,7 +23,9 @@ test('boss warning is in final five seconds; break allows controls and no portal
  const m=s.members.get(-1)!,x=m.tank.x;s.updateAll(1/60,new Map([[m.id,{...emptyInput(),x:1,fire:true}]]));assert(m.tank.x>x);assert(s.bullets.length>0);assert.equal(s.enemies.length+s.portals.length,0);
 });
 test('unsafe respawn defers until clear ground, never grants twice at next wave',()=>{
- const s=team(),m=s.members.get(-1)!;s.damageTank(m.tank,200);s.obstacles=[{id:999,x:0,z:0,w:40,d:40,kind:'cover',hp:Infinity}];s.finishWave();assert.equal(m.tank.hp,0);assert.equal(m.pendingSpawnHP,50);s.obstacles=[];step(s,1/60);assert.equal(m.tank.hp,50);m.tank.hp=77;s.beginWave();assert.equal(m.tank.hp,77);
+ const s=team(),m=s.members.get(-1)!;s.damageTank(m.tank,200);const {halfWidth,halfDepth}=s.arenaBounds;
+ s.obstacles=[{id:999,x:0,z:0,w:2*halfWidth,d:2*halfDepth,kind:'cover',hp:Infinity}];
+ s.finishWave();assert.equal(m.tank.hp,0);assert.equal(m.pendingSpawnHP,50);s.obstacles=[];step(s,1/60);assert.equal(m.tank.hp,50);m.tank.hp=77;s.beginWave();assert.equal(m.tank.hp,77);
 });
 test('boss modules are immediate, aircraft starts at +5 and crate at +8 for 1–4 reserved humans; mini repairs independent',()=>{
  for(let n=1;n<=4;n++){const s=team(n),last=s.members.get(-n)!;last.tank.hp=0;last.connected=false;s.elapsed=20;s.dropBossLoot({x:10,z:8},'drill');assert.equal(s.pickups.length,n);assert(s.pickups.every(p=>p.kind==='module'));

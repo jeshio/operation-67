@@ -13,13 +13,13 @@ export function autopilot(sim: Simulation): Input {
   if (!sim.capture && target?.kind === 'barrier' && target.state === 'move') goal = { x: target.x + Math.cos(target.angle)*4, z: target.z - Math.sin(target.angle)*4 };
   // A ram may leave the driver closer than its muzzle: back out before firing again.
   if(target&&dist(target)<2.2){
-    const candidates=Array.from({length:16},(_,i)=>({x:sim.player.x+Math.sin(i*Math.PI/8)*3,z:sim.player.z+Math.cos(i*Math.PI/8)*3})).filter(p=>sim.walkable(p.x,p.z,.7)&&sim.lineOfSight(sim.player,p,.7));
+    const candidates=Array.from({length:16},(_,i)=>({x:sim.player.x+Math.sin(i*Math.PI/8)*3,z:sim.player.z+Math.cos(i*Math.PI/8)*3})).filter(p=>sim.walkable(p.x,p.z,.7)&&sim.canDrive(sim.player,p,.7));
     candidates.sort((a,b)=>Math.hypot(b.x-target.x,b.z-target.z)-Math.hypot(a.x-target.x,a.z-target.z));
     if(candidates[0])goal=candidates[0];
   }
   let x=0,z=0;
   if (goal) {
-    if (sim.lineOfSight(sim.player,goal,0.72)) {x=goal.x-sim.player.x;z=goal.z-sim.player.z;}
+    if (sim.canDrive(sim.player,goal,0.72)) {x=goal.x-sim.player.x;z=goal.z-sim.player.z;}
     else {const path=sim.findPath(sim.player,goal);if(path[0]){x=path[0].x-sim.player.x;z=path[0].z-sim.player.z;}}
   }
   return {x,z,aim:target??any??{x:0,z:0},fire:!!target,power:sim.charge===67};

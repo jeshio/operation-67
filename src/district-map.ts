@@ -1,0 +1,75 @@
+import { DISTRICTS, FIELDS, PAD_RADIUS } from './arenas';
+import { ENEMY_META } from './config';
+import { darkness,isHidden } from './eclipse';
+import type { Simulation,Point } from './simulation';
+
+const turn=2*Math.PI;
+const horizontal=(x:number,z:number)=>.761*x-.649*z;
+const vertical=(x:number,z:number)=>.451*x+.529*z;
+
+/** Match the direction and foreshortening of the isometric game camera.
+ * The floor is cached, while markers refresh at ten frames per second. */
+export class DistrictMap {
+  readonly canvas=document.createElement('canvas');
+  private base=document.createElement('canvas');
+  private last=-1;
+  private arena=-1;
+  private scale=1;
+  constructor(){
+    this.canvas.id='district-map';this.canvas.hidden=true;
+    this.canvas.setAttribute('role','img');
+    this.canvas.setAttribute('aria-label','Мини-карта отряда и угроз');
+    this.base.width=this.canvas.width=336;
+    this.base.height=this.canvas.height=236;
+  }
+  update(sim:Simulation){
+    const run=sim.expedition;
+    if(!run||FIELDS[run.arena].percent<130||sim.phase!=='playing'||sim.breakTime>0||sim.opening){
+      this.canvas.hidden=true;return;
+    }
+    const field=FIELDS[run.arena];
+    if(!this.canvas.hidden&&this.arena===run.arena&&sim.elapsed>=this.last&&sim.elapsed-this.last<.1)return;
+    this.last=sim.elapsed;this.canvas.hidden=false;
+    if(this.arena!==run.arena){
+      this.arena=run.arena;
+      const c=this.base.getContext('2d')!;
+      c.resetTransform();c.clearRect(0,0,this.base.width,this.base.height);
+      const k=this.scale=Math.min(151/Math.max(...field.outline.map(([x,z])=>horizontal(x,z))),
+        102/Math.max(...field.outline.map(([x,z])=>vertical(x,z))));
+      c.setTransform(.761*k,.451*k,-.649*k,.529*k,168,118);
+      c.beginPath();for(const [x,z] of field.outline)c.lineTo(x,z);c.closePath();
+      for(const b of field.water)c.rect(b.x-b.w/2,b.z-b.d/2,b.w,b.d);
+      c.fillStyle='#244359';c.fill('evenodd');c.lineWidth=.36;c.strokeStyle='#87b1c9';c.stroke();
+      const pad=DISTRICTS[run.arena];
+      c.strokeStyle='#ffdc87';c.lineWidth=.48;
+      for(const sign of [-1,1]){
+        c.beginPath();c.arc(sign*pad.x,sign*pad.z,PAD_RADIUS,0,turn);c.stroke();
+      }
+      c.fillStyle='#68869a';
+      for(const o of sim.obstacles)if(o.kind==='cover')c.fillRect(o.x-o.w/2,o.z-o.d/2,o.w,o.d);
+    }
+    const c=this.canvas.getContext('2d')!;
+    c.clearRect(0,0,this.canvas.width,this.canvas.height);c.drawImage(this.base,0,0);
+    const dot=(p:Point,r:number,color:string,shape:'ally'|'boss'|'open'|'enemy'='enemy')=>{
+      const x=168+this.scale*horizontal(p.x,p.z),y=118+this.scale*vertical(p.x,p.z);
+      c.beginPath();
+      if(shape==='boss'){
+        c.moveTo(x,y-r);c.lineTo(x+r,y);c.lineTo(x,y+r);c.lineTo(x-r,y);c.closePath();
+      }else c.arc(x,y,r,0,turn);
+      if(shape!=='open'){c.fillStyle=color;c.fill();}
+      c.lineWidth=shape==='open'?3:2;c.strokeStyle=shape==='open'?color:'#0d1b25';c.stroke();
+    };
+    if(sim.capture&&sim.capture.status!=='complete')dot(sim.capture,14,'#acfa86','open');
+    if(!run.eclipse||!darkness(run.eclipse)){
+      for(const p of sim.portals)dot(p,7,'#ffb672','open');
+      for(const e of sim.enemies){
+        if(e.hp<=0||isHidden(e))continue;
+        if(ENEMY_META[e.kind].tier!=='regular')dot(e,11,'#ffb342','boss');
+        else dot(e,6,'#ff6e6b');
+      }
+    }
+    const focus=sim.focus??sim.player;
+    for(const a of sim.allies??[])if(a.hp>0&&!a.netInactive&&a!==focus)dot(a,8,'#5ce8e7','ally');
+    dot(focus,10,'#fff','ally');dot(focus,14,'#61fff4','open');
+  }
+}

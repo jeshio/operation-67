@@ -1,3 +1,4 @@
+import { type ArenaId } from './arenas';
 import { CoopSimulation } from './coop';
 import { CONFIG, FINALE } from './config';
 import { COUNTDOWN, INTRO, MIRRORS, PULSE, shadeKind } from './eclipse';
@@ -18,10 +19,9 @@ export function practiceLoadout(role:Role):Equipped{
     modules:['armor','cannon','loader','tracks','magnet','repair','ballistics','turbo','pierce','splash','capacitor']};
 }
 
-// Only the local preview imports this fixture. Use the campaign's real transition
-// and simulate normally from the chosen time with a fresh arena and a full tank.
-export function practiceBattle(role:Role,start:keyof typeof practiceStarts){
-  const sim=new CoopSimulation();
+// Imported only by the local preview. Both entries use a fresh, fully equipped driver.
+function practiceCrew(role:Role,arena:ArenaId){
+  const sim=new CoopSimulation(6702,6702,arena);
   const driver=sim.addMember(-1,'Рома',0);
   sim.assignRole(driver,role);
   sim.start(false);
@@ -29,13 +29,26 @@ export function practiceBattle(role:Role,start:keyof typeof practiceStarts){
   Object.assign(tank,practiceLoadout(role));
   tank.hp=tank.maxHp=tankStats(tank).maxHp;
   driver.charge=CONFIG.power.max;
+  sim.localId=driver.id;
+  sim.allies=[tank];
+  return {sim,driver};
+}
+
+export function practiceDistrict(role:Role,arena:ArenaId){
+  const {sim,driver}=practiceCrew(role,arena);
+  sim.wave=5;
+  sim.beginWave();
+  sim.drainEvents();
+  return {sim,driver,run:undefined,offset:0};
+}
+
+export function practiceBattle(role:Role,start:keyof typeof practiceStarts,arena:ArenaId=0){
+  const {sim,driver}=practiceCrew(role,arena);
   sim.wave=FINALE;
   sim.finishWave();
   driver.vote=1;
   sim.advanceBreak(sim.breakTime);
   sim.drainEvents();
-  sim.localId=driver.id;
-  sim.allies=[tank];
   const run=sim.expedition!.eclipse!;
   const offset=practiceStarts[start];
   run.ticks=offset*NET.tickRate;

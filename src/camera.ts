@@ -25,7 +25,7 @@ export class ArenaCamera {
   constructor(readonly camera: THREE.OrthographicCamera) {}
   configure(layout: ArenaLayout) { this.layout=layout;this.dirty=true; }
   reset() {this.focus=undefined;this.dirty=true;}
-  update(player: Point, phase: Phase, dt: number, reducedMotion=false, previousPhase?: Phase, followBounds?: {halfWidth:number; halfDepth:number}) {
+  update(player: Point, phase: Phase, dt: number, reducedMotion=false, previousPhase?: Phase, followBounds?: {halfWidth:number; halfDepth:number},district=false) {
     const l=this.layout;
     if (!l) return;
     if (!this.dirty && (phase==='paused'||phase==='over')) return;
@@ -35,12 +35,14 @@ export class ArenaCamera {
       this.camera.position.set(29,43,34);this.camera.lookAt(0,0,0);this.finish();this.focus=undefined;return;
     }
     const effective=phase==='paused'?previousPhase:phase;
-    const maxX=followBounds?followBounds.halfWidth-5:13, maxZ=followBounds?followBounds.halfDepth-5:9;
+    const wide=district&&!l.portrait;
+    const maxX=followBounds?followBounds.halfWidth-(wide?13:5):13;
+    const maxZ=followBounds?followBounds.halfDepth-(wide?10:5):9;
     const target=effective==='menu'||effective==='intro'?{x:0,z:12}:{x:clamp(player.x,-maxX,maxX),z:clamp(player.z,-maxZ,maxZ)};
     if (!this.focus || reducedMotion) this.focus={...target};
     else {const a=1-Math.exp(-dt/.15);this.focus.x+=(target.x-this.focus.x)*a;this.focus.z+=(target.z-this.focus.z)*a;}
     this.camera.position.set(29+this.focus.x,43.75,34+this.focus.z);this.camera.lookAt(this.focus.x,.75,this.focus.z);
-    const halfW=l.portrait?12:19*l.width/l.height, halfH=halfW*l.height/l.width, shift=l.portrait?(l.anchor.y/l.height-.5)*2*halfH:0;
+    const halfW=l.portrait?12:wide?Math.max(29,20.5*l.width/l.height):19*l.width/l.height, halfH=halfW*l.height/l.width, shift=l.portrait?(l.anchor.y/l.height-.5)*2*halfH:0;
     this.camera.left=-halfW;this.camera.right=halfW;this.camera.top=halfH+shift;this.camera.bottom=-halfH+shift;this.finish();
     // Pan the projection only as far as necessary to keep the hull clear of HUD and fingers.
     if (effective!=='menu' && effective!=='intro' && phase!=='over') {

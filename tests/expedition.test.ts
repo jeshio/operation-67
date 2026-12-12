@@ -6,6 +6,8 @@ import { CONFIG, FINALE, POINTS } from '../src/config';
 import { CoopSimulation } from '../src/coop';
 import { result, voting, type Elite } from '../src/expedition';
 import { HostSimulation } from '../src/net/host';
+import { ClientPrediction } from '../src/net/prediction';
+import { infect } from '../src/eclipse';
 import { validCheckpoint, validSnapshot } from '../src/net/validation';
 import { validInput, type HostAssignment } from '../src/protocol';
 import { emptyInput } from '../src/simulation';
@@ -75,6 +77,45 @@ test('host migration mid-vote preserves choices and brings the crew and unclaime
     for(const m of sim.members.values())assert(sim.walkable(m.tank.x,m.tank.z,.64));
   }
   assert.deepEqual(s.state(),next.sim.state());assert(validSnapshot(next.snapshot(),next.context));
+});
+
+test('port transition, remote driving, and Eclipse checkpoints share the same quays and open water',()=>{
+  const {s,host,assignment,players}=crew(),[driver]=players;
+  s.wave=5;s.finishWave();
+  s.expedition!.fork!.maps=[5,8];
+  for(const p of players)p.vote=0;
+  s.advanceBreak(s.breakTime);
+  assert.equal(s.expedition!.arena,5);
+  const local=new ClientPrediction();
+  for(const [x,z] of [[22,0],[15,12]]){
+    Object.assign(driver.tank,{x,z});
+    local.reconcile(s.state(),driver.id,0,0);
+    const input={...emptyInput(),x:1};
+    for(let i=1;i<=24;i++){
+      local.step({...host.context,playerId:driver.id,controlEpoch:driver.tank.controlEpoch!,seq:i,input},i*1000/60);
+      s.inPlayer(driver,()=>s.updateControlled(dt,input));
+    }
+    assert.equal(local.member!.tank.x,driver.tank.x);
+    if(z===0)assert(driver.tank.x>22);
+    else assert(driver.tank.x<=16-CONFIG.player.radius);
+    local.reset();
+  }
+  s.wave=FINALE;s.finishWave();
+  for(const p of players)p.vote=1;
+  s.advanceBreak(s.breakTime);
+  assert.equal(s.expedition!.arena,5);
+  const phantom=s.createEnemy('light',{x:3,z:-2});
+  infect(s,phantom,'phantom');s.enemies.push(phantom);
+  Object.assign(phantom.shade!,{vanish:1,destination:{x:24,z:0}});
+  const cp=host.checkpoint();
+  assert(validCheckpoint(cp,assignment));assert(validSnapshot(host.snapshot(),host.context));
+  const next=new HostSimulation();next.load({...assignment,host:-2,hostEpoch:2,checkpoint:cp});
+  assert(next.sim.walkable(24,0,.7));assert(!next.sim.walkable(18,12,.7));
+  for(const x of [18,33]){
+    phantom.shade!.destination={x,z:12};
+    assert(!validCheckpoint(host.checkpoint(),assignment));
+    assert(!validSnapshot(host.snapshot(),host.context));
+  }
 });
 
 test('skill, vote and tactic windows are disjoint, votes lock before the tactic and skip recent maps',()=>{

@@ -1,6 +1,6 @@
 import { SOUND_WAVE, isHidden, echoWaiting, type Mutation, type Shade } from './eclipse';
 import { citadelVolley, evolution, windup } from './boss-patterns';
-import { onPad } from './arenas';
+import { FIELDS,onLand,onPad } from './arenas';
 import type { Elite, Expedition } from './expedition';
 import { fury, powerBonus, type Loadout } from './roles';
 import { DRILL_OPENING, vulnerability, type Choice, type Tactic } from './tactics';
@@ -267,10 +267,12 @@ export class Simulation {
     if (this.player.hp === 0) { this.phase = 'dying'; this.stopSupport(); this.deathTime = 0.8; this.emit('explode', this.player, undefined, 'roma', { tier: 'mini' }); }
   }
   get pvp() { return !!(this.intercept || this.sector || this.race); }
-  get arenaBounds() { return this.race ? RACE.arena : this.sector ? SECTOR.arena : this.intercept ? INTERCEPT.arena : C.arena; }
+  get arenaBounds() { return this.race ? RACE.arena : this.sector ? SECTOR.arena : this.intercept ? INTERCEPT.arena : this.expedition ? FIELDS[this.expedition.arena] : C.arena; }
   walkable(x: number, z: number, radius: number) {
     const {halfWidth, halfDepth} = this.arenaBounds;
-    return Math.abs(x) <= halfWidth - radius && Math.abs(z) <= halfDepth - radius && !this.obstacles.some(o => circleBox(x, z, radius, o));
+    return Math.abs(x) <= halfWidth - radius && Math.abs(z) <= halfDepth - radius
+      && (!this.expedition||onLand(this.expedition.arena,x,z,radius))
+      && !this.obstacles.some(o => circleBox(x, z, radius, o));
   }
   move(t: Tank, dx: number, dz: number, radius: number) {
     const before = { x: t.x, z: t.z };
@@ -300,6 +302,11 @@ export class Simulation {
     }
     return true;
   }
+  // Open water blocks movement, but does not stop projectiles or conceal a target.
+  canDrive(a:Point,b:Point,r:number){
+    return (!this.expedition||!FIELDS[this.expedition.arena].water.some(o=>obstacleHitTime(a,b,o,r)!==undefined))
+      &&this.lineOfSight(a,b,r);
+  }
   // Small bounded grid search keeps every route inside the arena and outside cover.
   findPath(from: Point, to: Point, radius = 0.7, visitLimit = Infinity): Point[] {
     const size = 1.5, {halfWidth, halfDepth} = this.arenaBounds;
@@ -312,13 +319,16 @@ export class Simulation {
     const index = (p: Point) => Math.max(0, Math.min(rows - 1, Math.round(p.z / size) + halfRows)) * cols + Math.max(0, Math.min(cols - 1, Math.round(p.x / size) + halfCols));
     // A shove may leave the hull inside the route planner's extra safety margin.
     // Use its actual starting clearance for the first exit segment only.
-    const clearance=Math.min(radius,halfWidth-Math.abs(from.x),halfDepth-Math.abs(from.z),...this.obstacles.map(o=>obstacleRouteClearance(from.x,from.z,o)));
+    let clearance=Math.min(radius,halfWidth-Math.abs(from.x),halfDepth-Math.abs(from.z));
+    for(const o of this.obstacles)clearance=Math.min(clearance,obstacleRouteClearance(from.x,from.z,o));
+    if(this.expedition)for(const o of FIELDS[this.expedition.arena].water)
+      clearance=Math.min(clearance,obstacleRouteClearance(from.x,from.z,o));
     const exitRadius=Math.max(0,clearance-1e-5);
     const nearest = (point: Point, requireConnection: boolean) => {
       const center = index(point), candidates: number[] = [];
       for (let dz=-2;dz<=2;dz++) for (let dx=-2;dx<=2;dx++) { const col=center%cols+dx,row=Math.floor(center/cols)+dz; if(col>=0&&col<cols&&row>=0&&row<rows)candidates.push(row*cols+col); }
       candidates.sort((a,b)=>distance(world(a),point)-distance(world(b),point));
-      return candidates.find(id=>{const p=world(id);return this.walkable(p.x,p.z,radius)&&(!requireConnection||this.lineOfSight(point,p,exitRadius));}) ?? center;
+      return candidates.find(id=>{const p=world(id);return this.walkable(p.x,p.z,radius)&&(!requireConnection||this.canDrive(point,p,exitRadius));}) ?? center;
     };
     const start = nearest(from,true), goal = nearest(to,false), open = [start], came = new Map<number, number>(), cost = new Map([[start, 0]]), closed = new Set<number>();
     let best = start, bestDist = distance(world(start), to);
@@ -333,7 +343,7 @@ export class Simulation {
         const col = current % cols + dx, row = Math.floor(current / cols) + dz;
         if (col < 0 || col >= cols || row < 0 || row >= rows) continue;
         const next = row * cols + col, q = world(next);
-        if (closed.has(next) || !walkable(next) || !this.lineOfSight(p, q, radius)) continue;
+        if (closed.has(next) || !walkable(next) || !this.canDrive(p, q, radius)) continue;
         const nc = cost.get(current)! + Math.hypot(dx, dz) * size;
         if (nc < (cost.get(next) ?? Infinity)) {
           cost.set(next, nc);
@@ -345,7 +355,7 @@ export class Simulation {
     }
     const path: Point[] = []; let at = best;
     while (at !== start && came.has(at)) { path.unshift(world(at)); at = came.get(at)!; }
-    if (path.length && !this.lineOfSight(from,path[0],radius) && distance(from,world(start)) > 0.3) path.unshift(world(start));
+    if (path.length && !this.canDrive(from,path[0],radius) && distance(from,world(start)) > 0.3) path.unshift(world(start));
     return path;
   }
   follow(t: Tank, path: Point[], speed: number, radius: number, dt: number) {
@@ -380,12 +390,42 @@ export class Simulation {
     return { ...base, kind, shotDelay: 0, cooldown: 1.5, path: [], pathTimer: 0, state: 'move', stateTime: 0, target: { ...p }, attack: 0, attackHit: false, enraged: false, burst: 0,
       ...(isRaceBossKind(kind)&&{raceBoss:makeRaceBossCombat(kind,base.bodyAngle,this.elapsed)}) };
   }
+  private entryPoint(radius:number){
+    const field=FIELDS[this.expedition!.arena],targets=this.targetPlayers();
+    const occupied=[...this.portals,...this.enemies];
+    let best:Point|undefined,score=-Infinity;
+    // Sample all directions around a driver. Prefer an unoccupied side at a
+    // moderate distance, so a crew in a far corner cannot outrun every wave.
+    const start=this.random()*Math.PI*2;
+    const anchor=targets[Math.floor(this.random()*targets.length)]??{x:0,z:0};
+    for(let i=0;i<64;i++){
+      const angle=start+i*2.399963,dx=Math.sin(angle),dz=Math.cos(angle);
+      let range=Infinity;
+      for(const s of field.sides){
+        const outward=-s.nx*dx-s.nz*dz;
+        if(outward>0)range=Math.min(range,(anchor.x*s.nx+anchor.z*s.nz-s.offset-radius-.45)/outward);
+      }
+      if(range<6)continue;
+      const d=Math.min(range,12+this.random()*10);
+      const q={x:anchor.x+dx*d,z:anchor.z+dz*d};
+      if(!this.walkable(q.x,q.z,radius)||targets.some(t=>distance(q,t)<=6)
+        ||this.capture&&distance(q,this.capture)<=B.capture.radius+radius)continue;
+      let gap=14;
+      for(const other of occupied)gap=Math.min(gap,distance(q,other));
+      if(gap<2.8)continue;
+      const value=gap+this.random()*3-Math.abs(15-d)*.27;
+      if(value>score){best=q;score=value;}
+      if(i>=11&&best)break;
+    }
+    return best;
+  }
   queueEnemy(forced?: EnemyKind) {
     const reserved = forced ? Math.max(0, this.wavePlan.bosses.length - this.spawnIndex) : 0;
     if (this.enemies.length + this.portals.length + reserved >= this.pacing().maxActive) return false;
     const kind = forced ?? this.wavePlan.bosses[this.spawnIndex] ?? this.wavePlan.roster[(this.spawnIndex - this.wavePlan.bosses.length + this.wavePlan.roster.length) % this.wavePlan.roster.length];
     const radius = C.enemy[kind].radius; let p: Point | undefined;
-    for (let i = 0; i < 100; i++) {
+    if(this.expedition)p=this.entryPoint(radius);
+    else for (let i = 0; i < 100; i++) {
       const side = Math.floor(this.random() * 4), f = this.random() * 2 - 1;
       const q = side === 0 ? { x: -17.5, z: f * 12.5 } : side === 1 ? { x: 17.5, z: f * 12.5 } : side === 2 ? { x: f * 16, z: -13.5 } : { x: f * 16, z: 13.5 };
       if (this.targetPlayers().every(p=>distance(q,p) > (this.network ? 6 : 11)) && (!this.capture || distance(q, this.capture) > B.capture.radius + radius) && [...this.portals, ...this.enemies].every(e => distance(e, q) > 2.7) && this.walkable(q.x, q.z, radius)) { p = q; break; }
@@ -410,12 +450,20 @@ export class Simulation {
       radius,delay:duration,damage,life:linger,hit:false,blockedByCover,artillery:{from:{x:from.x,z:from.z,y:from.y},duration,style}});
     this.emit('launch',from,undefined,'enemy',{y:from.y,artillery:style,source});
   }
+  // Split pursuers between the two shoulders of the moving convoy. The final
+  // approach switches back to the driver, including in narrow corridors.
+  flank(e:Enemy,t:Tank){
+    const side=e.id%2?1:-1;
+    const a=t.bodyAngle+side*.96;
+    const p={x:t.x+Math.sin(a)*5.5,z:t.z+Math.cos(a)*5.5};
+    return this.walkable(p.x,p.z,C.enemy[e.kind].radius+.06)?p:t;
+  }
   steer(e: Enemy, goal: Point, dt: number, speed: number = C.enemy[e.kind].speed) {
     if(e.knockback)return;
     if(e.elite==='swift')speed*=1.5;
     const r = C.enemy[e.kind].radius, len = distance(e, goal);
     if (len < 0.25) return;
-    if (this.lineOfSight(e, goal, r + 0.05)) this.move(e, (goal.x - e.x) / len * Math.min(len, speed * dt), (goal.z - e.z) / len * Math.min(len, speed * dt), r);
+    if (this.canDrive(e, goal, r + 0.05)) this.move(e, (goal.x - e.x) / len * Math.min(len, speed * dt), (goal.z - e.z) / len * Math.min(len, speed * dt), r);
     else { if (e.pathTimer <= 0) { e.path = this.findPath(e, goal, r + 0.05); e.pathTimer = 0.7 + (e.id % 3) * 0.08; } this.follow(e, e.path, speed, r, dt); }
   }
   protected concealed(_t:Tank){return false;}
@@ -487,7 +535,9 @@ export class Simulation {
       const ally = this.enemies.filter(q => q.id !== e.id && ENEMY_META[q.kind].tier === 'regular' && q.hp < q.maxHp).sort((a, b) => distance(e, a) - distance(e, b))[0];
       if (ally) { this.steer(e, ally, dt); if (distance(e, ally) < 5 && this.lineOfSight(e, ally) && e.cooldown <= 0) { ally.hp = Math.min(ally.maxHp, ally.hp + 15); e.cooldown = interval; this.emit('heal', ally, undefined, 'enemy', { source: e.id, target: ally.id }); } return; }
     }
-    if ((e.kind === 'flanker' || e.kind === 'squall') && sight && d < 15) {
+    if(this.expedition&&this.wave>=6&&goal===target&&d>9&&(e.kind==='flanker'||e.kind==='light'&&e.id%3!==0)){
+      this.steer(e,this.flank(e,target),dt);
+    }else if ((e.kind === 'flanker' || e.kind === 'squall') && sight && d < 15) {
       const a = Math.atan2(e.x - goal.x, e.z - goal.z) + (e.id % 2 ? 0.55 : -0.55);
       this.steer(e, { x: goal.x + Math.sin(a) * 7, z: goal.z + Math.cos(a) * 7 }, dt);
     } else if (goal !== target || !sight || d > approach) this.steer(e, goal, dt, directive?.speed);
@@ -509,7 +559,11 @@ export class Simulation {
           const scale=enemyModelScale(e.kind),s=Math.sin(e.angle),c=Math.cos(e.angle),side=(i<=0?-.65:.65)*scale;
           const from={x:e.x+s*.76*scale+c*side,z:e.z+c*.76*scale-s*side,y:GUN.rootY+(GUN.turretY+.55)*scale};
           if(e.attack%2)this.launchArtillery(e.id,from,{x:e.target.x+i*3.4,z:e.target.z+salvo*2},{style:'rocket',radius:1.8,duration:1.1+salvo*.45,damage});
-          else this.launchArtillery(e.id,from,{x:Math.max(-16,Math.min(16,e.target.x+i*4)),z:-14},{style:'rocket',radius:.75,duration:1.2+salvo*.5,damage,line:{angle:0,length:28}});
+          else {
+            const {halfWidth:w,halfDepth:h}=this.arenaBounds;
+            this.launchArtillery(e.id,from,{x:Math.max(3-w,Math.min(w-3,e.target.x+i*4)),z:1-h},
+              {style:'rocket',radius:.75,duration:1.2+salvo*.5,damage,line:{angle:0,length:2*h-2}});
+          }
         }
       }
     } else this.emit('warning', e, undefined, 'enemy', { weapon: e.kind });
@@ -592,7 +646,8 @@ export class Simulation {
   scheduleDelivery(source:Delivery['source'],count:number,delay=0,batchId?:number) {
     let spot:Point={x:0,z:0};
     if(!this.walkable(0,0,.8)){
-      const free:Point[]=[];for(let z=-13;z<=13;z+=.5)for(let x=-17;x<=17;x+=.5)if(this.walkable(x,z,.8))free.push({x,z});
+      const {halfWidth:w,halfDepth:h}=this.arenaBounds;
+      const free:Point[]=[];for(let z=2-h;z<=h-2;z+=.5)for(let x=2-w;x<=w-2;x+=.5)if(this.walkable(x,z,.8))free.push({x,z});
       free.sort((a,b)=>Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z));if(!free.length)return;spot=free[0];
     }
     const startAt=Math.max(this.elapsed+delay,...this.deliveries.filter(d=>!d.landed).map(d=>d.startAt+3.01));
