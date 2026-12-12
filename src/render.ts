@@ -1,3 +1,4 @@
+import { depot,obstacleModel } from './arena-models';
 import { KITS } from './career';
 import { HangarView } from './hangar-view';
 import { SECTOR, STATION_STRUCTURES } from './sector';
@@ -11,7 +12,8 @@ import { ArtilleryView } from './artillery-view';
 import { RACE_DISTRICT_BOUNDS } from './race-map';
 import { INTERCEPT } from './intercept';
 import { fitHud } from './view';
-import { HULL, PROJECTILE, enemyModelScale } from './tank-shape';
+import { buildTankModel, ventWarm, ventHot } from './tank-model';
+import { PROJECTILE, enemyModelScale } from './tank-shape';
 import { ShotTrails, type TrailShot } from './shot-trails';
 import { SupportView } from './support-view';
 import { batchRigid, ParticleBatches } from './render-batches';
@@ -25,7 +27,7 @@ import { placeLootLabels, type LootLabel } from './loot-labels';
 import { addModuleParts } from './module-view';
 import { hitFeedback } from './feedback';
 import { makePickup, updatePickup } from './pickup-view';
-import { GUN, HEAVY_SHELL, isHeavyShell, MORTAR_GUN } from './weapons';
+import { GUN, HEAVY_SHELL, isHeavyShell } from './weapons';
 import { AimSector } from './aim-sector';
 import * as THREE from 'three';
 import { ArenaCamera, projectPoint, groundPoint, stickDirection } from './camera';
@@ -36,8 +38,6 @@ import { CONFIG as C, BALANCE as B, ENEMY_META, type EnemyKind } from './config'
 import type { Simulation, Tank, Enemy, GameEvent, Point } from './simulation';
 
 const mat = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.84, ...extra });
-const ventWarm=new THREE.MeshBasicMaterial({color:0xffc15c,toneMapped:false});
-const ventHot=new THREE.MeshBasicMaterial({color:0xff492b,toneMapped:false});
 const zoneEdge=new THREE.MeshBasicMaterial({color:0x074855,toneMapped:false});
 const zoneOutline=new THREE.RingGeometry(.87,1.035,48);
 const kitPaint=KITS.map(({color})=>mat(color));
@@ -68,7 +68,7 @@ const materials = {
   wood: mat(0x96734d), stripe: mat(0xf4b65e), white: mat(0xe9f5ed), blue: mat(C.player.color), yellow: mat(C.lev.color), red: mat(0xc85650),
   glass: mat(0x83f3ed, { emissive: 0x65ded9, emissiveIntensity: 0.5 }),
 };
-const enemyPaint = Object.fromEntries(Object.entries(ENEMY_META).map(([k, v]) => [k, mat(v.color)])) as Record<string, THREE.Material>;
+const enemyPaint = Object.fromEntries(Object.entries(ENEMY_META).map(([k, v]) => [k, mat(v.color)])) as Record<EnemyKind, THREE.MeshStandardMaterial>;
 const stationPaint = {
   road: mat(0x6e8797), asphalt: mat(0x526b79), garage: mat(0x557683),
   relay: mat(0x416474), ceramic: mat(0xdfad60), roof: mat(0xadc4ca),
@@ -100,7 +100,7 @@ function decal(text: string, w: number, d: number, color = '#728e96') {
   const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false })); mesh.rotation.x = -Math.PI / 2; mesh.position.y = 0.018; return mesh;
 }
-interface TankView { kit:number; vents?:THREE.InstancedMesh; condition:TankCondition; root: THREE.Group; body: THREE.Group; turret: THREE.Group; gun: THREE.Group; powerGuns: THREE.Group; shield: THREE.Mesh; health: THREE.Mesh; warning: THREE.Mesh; label?: THREE.Sprite; appearance?:string; }
+interface TankView { kind:EnemyKind; kit:number; vents?:THREE.Mesh; condition:TankCondition; root: THREE.Group; body: THREE.Group; turret: THREE.Group; gun: THREE.Group; powerGuns: THREE.Group; shield: THREE.Mesh; health: THREE.Mesh; warning: THREE.Mesh; label?: THREE.Sprite; appearance?:string; }
 interface PickupNotice { sprite: THREE.Sprite; life: number; baseY: number; }
 interface Particle { mesh: THREE.Mesh; vx: number; vy: number; vz: number; life: number; max: number; size: number; mode: 'spark' | 'smoke' | 'fire' | 'ring' | 'debris'; }
 
@@ -181,8 +181,7 @@ export class GameRenderer {
     this.buildStation();
     this.scene.add(this.aimSector.root,this.shotTrails.root,this.artilleryView.root);
     const hangar = new THREE.Group(); hangar.position.set(0, 0, 13.6);
-    hangar.add(box(6.8, 2.8, 1, materials.concrete, 0, 1.4, 0.7), box(0.45, 3.2, 3, materials.concrete, -3.3, 1.6), box(0.45, 3.2, 3, materials.concrete, 3.3, 1.6));
-    hangar.add(box(7.3, 0.4, 3.5, materials.snow, 0, 3.3));
+    hangar.add(depot());
     this.doorLeft = box(2.9, 2.8, 0.2, materials.metal, -1.48, 1.4, -1.5); this.doorRight = box(2.9, 2.8, 0.2, materials.metal, 1.48, 1.4, -1.5); hangar.add(this.doorLeft, this.doorRight);
     const sign = label('АНГАР 67', '#ffca77', '#1a3441', 4.2, 0.8); sign.position.set(0, 4.05, 0); hangar.add(sign); this.coopWorld.add(hangar);
     this.trackMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry().rotateX(-Math.PI/2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45 }), C.limits.tracks);
@@ -329,76 +328,19 @@ export class GameRenderer {
     this.coopWorld.add(g);
   }
   private makeTank(id: number, kind: EnemyKind = 'light', info?:Tank,register=true,kit=0): TankView {
-    const root = new THREE.Group(), body = new THREE.Group(), turret = new THREE.Group(), gun = new THREE.Group(), powerGuns = new THREE.Group();
-    const friendly = id < 2, paint = info?.skin!==undefined ? skinPaint[info.skin] : id === 0 ? materials.blue : id === 1 ? materials.yellow : enemyPaint[kind];
-    root.add(body, turret); body.add(box(HULL.width, 0.45, HULL.length, paint, 0, 0.58), box(1.1, 0.12, 1.6, paint, 0, 0.86));
-    for (const x of [-HULL.trackX, HULL.trackX]) {
-      body.add(box(HULL.trackWidth, 0.6, HULL.trackLength, materials.black, x, 0.4));
-      for (let z = -0.8; z < 1; z += 0.38) body.add(box(0.45, 0.08, 0.13, materials.metal, x, 0.72, z));
-      for (const z of [-0.7, 0, 0.7]) { const wheel = cylinder(0.23, 0.08, materials.concrete, x + Math.sign(x) * 0.23, 0.34, z); wheel.rotation.z = Math.PI / 2; body.add(wheel); }
-    }
-    body.add(box(0.3, 0.16, 0.15, materials.glass, -0.48, 0.73, 0.96), box(0.3, 0.16, 0.15, materials.glass, 0.48, 0.73, 0.96));
-    turret.position.y = GUN.turretY; turret.add(box(1.13, 0.5, 1.05, paint, 0, 0.1), cylinder(0.27, 0.1, materials.metal, 0, 0.4, -0.15));
-    turret.add(box(0.18, 0.025, 0.8, friendly ? materials.stripe : materials.white, -0.37, 0.37));
-    const barrel = cylinder(0.12, 1.35, materials.metal, 0, GUN.y, 0.98); barrel.rotation.x = Math.PI / 2;
-    gun.add(barrel, box(0.32, 0.25, 0.25, friendly ? materials.stripe : materials.metal, 0, GUN.y, GUN.normalTip - GUN.muzzleDepth / 2)); turret.add(gun);
-    for (const x of [-GUN.spread, GUN.spread]) { powerGuns.add(box(0.46, 0.42, 1.7, materials.blue, x, GUN.y, 0.78), box(0.51, 0.46, 0.25, materials.glass, x, GUN.y, GUN.powerTip - GUN.muzzleDepth / 2)); }
-    powerGuns.visible = false; turret.add(powerGuns);
-    const antenna = cylinder(0.025, 0.9, materials.black, 0.48, 0.8, -0.35); turret.add(antenna); turret.add(box(0.16, 0.1, 0.08, friendly ? materials.stripe : materials.red, 0.48, 1.25, -0.35));
+    const root=new THREE.Group(),friendly=id<2;
+    const paint=info?.skin!==undefined?skinPaint[info.skin]:id===0?materials.blue:id===1?materials.yellow:enemyPaint[kind];
+    const {body,turret,gun,powerGuns,vents}=buildTankModel(kind,friendly,paint,kit,!register);
+    root.add(body,turret);
     const shield = new THREE.Mesh(shieldGeometry, shieldMaterial); shield.position.y = 0.7; shield.visible = false; root.add(shield);
     const health = box(1.3, 0.08, 0.08, materials.red, 0, 2.1, 0); health.visible = false; root.add(health);
     const warning = new THREE.Mesh(ringGeometry, this.ringMat); warning.rotation.x = -Math.PI/2; warning.position.y = 0.1; warning.scale.setScalar(1.5); warning.visible = false; root.add(warning);
     let tag: THREE.Sprite | undefined;
     if (friendly && !info?.displayName) { tag = label(id === 0 ? C.player.name : C.lev.name, id === 0 ? '#b9f5ff' : '#ffdb83', '#173242', id === 0 ? 2.5 : 2.75, 0.58); tag.position.y = 2.25; root.add(tag); }
-    if(info?.skin!==undefined){for(let i=0;i<=info.skin%3;i++)body.add(box(.17,.18,.6,materials.glass,-.4+i*.4,.95,-.5));if(info.skin>=3)turret.add(box(1.4,.12,.2,materials.metal,0,.6,-.3));}
-    if (id === 1) root.scale.setScalar(GUN.levScale);
-    else if (!friendly) {
-      root.scale.setScalar(enemyModelScale(kind));
-      if (kind === 'flanker') { body.scale.z = HULL.flankerStretch; body.add(box(1.5, 0.18, 0.4, materials.stripe, 0, 0.8, -1)); }
-      if (kind === 'sniper') { gun.scale.z = 1.8; turret.add(box(0.25, 0.25, 0.6, materials.glass, 0, 0.6)); }
-      if (kind === 'shooter' || kind === 'squall') { gun.position.x = -0.25; const twin = gun.clone(); twin.position.x = 0.25; turret.add(twin); }
-      if (kind === 'mortar') { gun.rotation.x=MORTAR_GUN.pitch; gun.scale.set(MORTAR_GUN.thickness,MORTAR_GUN.thickness,MORTAR_GUN.length); }
-      if (kind === 'medic') { turret.add(box(0.85, 0.08, 0.25, materials.white, 0, 0.5), box(0.25, 0.08, 0.85, materials.white, 0, 0.51)); }
-      if (kind === 'saw' || kind === 'drill') for (const x of [-0.6, 0, 0.6]) { const tooth = new THREE.Mesh(sphereGeometry, materials.stripe); tooth.scale.set(0.28, 0.35, HULL.ramLength/2); tooth.position.set(x, 0.6, HULL.ramZ); body.add(tooth); }
-      if (kind === 'barrier') turret.add(box(HULL.shieldWidth, 0.9, HULL.shieldLength, materials.glass, 0, 0.3, HULL.shieldZ));
-      if (kind === 'hail') for (const x of [-0.65, 0.65]) { turret.add(box(0.65, 0.65, 1.4, paint, x, 0.5)); for (const a of [-0.15, 0.15]) turret.add(box(0.16, 0.16, 0.05, materials.black, x + a, 0.55, 0.73)); }
-      if (kind === 'factory') { body.add(box(HULL.factoryWidth, 1.1, HULL.factoryLength, paint, 0, 1, HULL.factoryZ)); for (const x of [-0.55, 0.55]) body.add(cylinder(0.17, 1.8, materials.metal, x, 1.5, -0.9)); }
-    }
-    if(friendly){for(const x of [-.78,.78]){const stripe=box(.43,.08,.65,paint,x,.79,.5);stripe.userData.identity=true;body.add(stripe);}}
-    if(friendly&&kit){
-      const accent=kitPaint[kit];
-      const pennant=box(.6,.32,.045,accent,.82,1.14,-.35);
-      const flash=box(.14,.34,.06,materials.white,.67,1.14,-.35);
-      turret.add(pennant,flash);
-      for(const side of [-1,1]){
-        body.add(box(.25,.095,1.27,accent,side*.8,.85,-.13));
-        if(kit>=2)body.add(box(.24,.24,.46,accent,side*.72,1,-.77));
-        if(kit===3)turret.add(box(.14,.54,.73,accent,side*.58,.15,-.13));
-      }
-    }
+    if(id===1)root.scale.setScalar(GUN.levScale);
+    else if(!friendly)root.scale.setScalar(enemyModelScale(kind));
     if(friendly&&info?.modules?.length)addModuleParts(info.modules,body,turret,gun,powerGuns);
-    let vents:THREE.InstancedMesh|undefined;
-    if(!friendly&&ENEMY_META[kind].tier==='boss'){
-      const y=kind==='factory'?1.57:1.04;
-      vents=new THREE.InstancedMesh(boxGeometry,ventWarm,6);
-      vents.position.y=y;
-      let index=0;
-      for(const side of [-1,1]){
-        body.add(box(.43,.29,1.52,materials.metal,side*.73,y-.09,-.06));
-        const panel=box(.34,.21,1.28,materials.stripe,side*.84,y-.13,-.05);
-        panel.rotation.z=side*-.36;
-        body.add(panel);
-        for(const z of [-.47,-.05,.37]){
-          this.scratch.position.set(side*.74,.15,z);
-          this.scratch.scale.set(.24,.25,.21);this.scratch.rotation.set(0,0,-side*.27);
-          this.scratch.updateMatrix();vents.setMatrixAt(index++,this.scratch.matrix);
-        }
-      }
-      body.add(vents);
-    }
-    batchRigid(body,new Set([body.children[0]]));
-    batchRigid(turret);
-    this.scene.add(root); const view = { kit,vents,condition:new TankCondition(root,body,turret), root, body, turret, gun, powerGuns, shield, health, warning, label: tag,appearance:`${info?.skin}:${info?.displayName}:${info?.modules?.join(',')??''}` }; if(register)this.tanks.set(id, view); return view;
+    this.scene.add(root); const view = { kind,kit,vents,condition:new TankCondition(root,body,turret), root, body, turret, gun, powerGuns, shield, health, warning, label: tag,appearance:`${info?.skin}:${info?.displayName}:${info?.modules?.join(',')??''}` }; if(register)this.tanks.set(id, view); return view;
   }
   hangar(skin:number,rect?:DOMRect){
     this.previewRect=rect;
@@ -456,7 +398,7 @@ export class GameRenderer {
     this.cameraRig.reset();
     this.motion.reset();
     for (const v of this.tanks.values()) this.disposeGroup(v.root); this.tanks.clear();
-    for (const v of this.raceBossViews.values()) this.scene.remove(v.root); this.raceBossViews.clear();
+    for (const v of this.raceBossViews.values()) this.disposeGroup(v.root); this.raceBossViews.clear();
     this.artilleryView.reset();
     for (const v of this.bulletViews.values()) this.scene.remove(v); this.bulletViews.clear();
     for (const v of this.portalViews.values()) { this.disposeGroup(v); v.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); if (o.material instanceof THREE.Material) o.material.dispose(); } }); } this.portalViews.clear();
@@ -701,14 +643,8 @@ export class GameRenderer {
       for (const [id, group] of this.obstacleViews) if (!sim.obstacles.some(o => o.id === id)) { this.disposeGroup(group); this.obstacleViews.delete(id); }
       for (const o of sim.obstacles) if (!sim.sector&&!sim.race&&!this.obstacleViews.has(o.id)) {
         const group = new THREE.Group(); group.position.set(o.x, 0, o.z);
-        if (o.kind === 'cover' && sim.intercept) {
-          const height=o.w>=10?2.45:1.55;
-          group.add(box(o.w,height,o.d,materials.concrete,0,height/2),box(o.w+.22,.18,o.d+.22,materials.snow,0,height+.06));
-          for(let x=-o.w/2+.5;x<o.w/2;x+=2.5)group.add(box(.5,height*.75,.06,materials.metal,x,height*.4,o.d/2+.02));
-        }
-        else if (o.kind === 'cover') { group.add(box(o.w, 1.1, o.d, materials.concrete, 0, 0.55), box(o.w + 0.12, 0.18, o.d + 0.12, materials.snow, 0, 1.18)); for (let x = -o.w / 2 + 0.3; x < o.w / 2; x += 0.65) { const stripe = box(0.28, 0.25, 0.02, materials.stripe, x, 0.7, o.d / 2 + 0.01); stripe.rotation.z = -0.45; group.add(stripe); } }
-        else { group.add(box(o.w, 1.05, o.d, materials.wood, 0, 0.53), box(o.w + 0.08, 0.13, o.d + 0.08, materials.snow, 0, 1.1)); for (const x of [-0.42, 0.42]) group.add(box(0.1, 1.08, o.d + 0.03, materials.metal, x, 0.55)); }
-        batchRigid(group);this.scene.add(group); this.obstacleViews.set(o.id, group);
+        group.add(obstacleModel(o,!!sim.intercept));
+        this.scene.add(group); this.obstacleViews.set(o.id, group);
       }
       this.obstacleSignature = signature;
     }
@@ -719,7 +655,7 @@ export class GameRenderer {
       const pose=this.motion.sample(t,alpha,!moving);
       const kit=t.id===sim.localId?this.kit:0;
       const cached=this.tanks.get(t.id);
-      if(cached&&(cached.kit!==kit||cached.appearance!==`${t.skin}:${t.displayName}:${t.modules?.join(',')??''}`)){
+      if(cached&&(cached.kind!==kind||cached.kit!==kit||cached.appearance!==`${t.skin}:${t.displayName}:${t.modules?.join(',')??''}`)){
         this.disposeGroup(cached.root);this.tanks.delete(t.id);
       }
       const v = this.tanks.get(t.id) ?? this.makeTank(t.id,kind,t,true,kit); v.root.position.set(pose.x, GUN.rootY, pose.z);
@@ -751,7 +687,7 @@ export class GameRenderer {
       view.update(enemy,{x:pose.x,z:pose.z,bodyAngle:pose.bodyAngle??enemy.bodyAngle},delta,this.clock,this.reducedMotion);
     }
     for(const [id,view] of this.raceBossViews)if(!bossIds.has(id)){
-      this.scene.remove(view.root);
+      this.disposeGroup(view.root);
       this.raceBossViews.delete(id);
     }
     this.artilleryView.update(sim.hazards,delta,this.reducedMotion);

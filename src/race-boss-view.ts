@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import { RACE_BOSSES, turnDistance, type RaceBossKind } from './race-boss';
 import { raceBox, raceCylinder, racePaint } from './race-scenery';
 import type { Enemy } from './simulation';
+import { corners, miniature } from './miniature';
+import { batchRigid } from './render-batches';
 import { GUN } from './weapons';
 
-const rubber=racePaint(0x171f24,.17), iron=racePaint(0x3f5159,.55);
+const iron=racePaint(0x3f5159,.55);
 const edge=racePaint(0x879a9d,.49), black=racePaint(0x111b20), yellow=racePaint(0xe8a849);
 const cream=racePaint(0xdacfb3), brake=racePaint(0x642e2d,.36);
 const viewport=new THREE.MeshBasicMaterial({color:0xb8f7ed,toneMapped:false});
@@ -54,33 +56,43 @@ export class RaceBossView {
   constructor(private kind:RaceBossKind) {
     const {width,length,height,guns}=RACE_BOSSES[kind], paint=paints[kind];
     this.root.add(this.hull);
-    this.hull.add(plate(iron,0,.8,0,width*.78,1.14,length*.87),plate(paint,0,1.34,.08,width*.81,.61,length*.86));
-    this.treads(width,length,kind==='railTitan'?7:5,paint);
+    this.carriage(width,length,paint.color.getHex());
     this.guns=guns.map((mount,index)=>this.makeGun(mount,paint,kind==='railTitan'&&index===0));
     if(kind==='railShield')this.makeShields();
     if(kind==='railWrecker')this.makeWinch();
     if(kind==='railSwitcher')this.makeRadar();
     if(kind==='railTitan')this.makeTitan();
+    // Keep hinges, radar, and recoil pivots independent.
+    batchRigid(this.hull);
+    for(const shield of this.shields)batchRigid(shield);
+    for(const {barrel,pivot} of this.guns){batchRigid(barrel);batchRigid(pivot);}
+    if(this.rack)batchRigid(this.rack,new Set(),true);
+    if(this.radar)batchRigid(this.radar);
     this.health=block(danger,0,height+.5,0,width*.65,.084,.085);
-    this.health.castShadow=false;
+    this.health.castShadow=this.health.visible=false;
     this.root.add(this.health);
   }
 
-  private treads(width:number,length:number,count:number,paint:THREE.Material){
-    const tall=count>5, treadWidth=tall?.95:.63, x=(width-treadWidth)/2;
-    for(const side of [-1,1]){
-      this.hull.add(plate(rubber,side*x,.53,0,treadWidth,1.03,length),
-        plate(iron,side*x,1.08,-.2,treadWidth+.07,.22,length*.93));
-      for(let i=0;i<count;i++){
-        const z=length*.76*(i/(count-1)-.5), radius=tall?.41:.31;
-        this.hull.add(cylinder(iron,side*(width/2-.055),.49,z,radius,.14,'x'),
-          cylinder(i===0||i===count-1?edge:paint,side*width/2,.49,z,radius*.48,.12,'x'));
+  private carriage(width:number,length:number,paint:number){
+    const tall=this.kind==='railTitan',w=tall?.95:.63,n=tall?7:5;
+    this.hull.add(miniature('rail/'+this.kind,m=>{
+      m.block(0x26374a,0,.794,0,width*.78,1.1,length*.88,.35,.12);
+      m.block(paint,0,1.336,.08,width*.82,.64,length*.86,.395,.15);
+      for(const side of [-1,1]){
+        const x=side*(width-w)/2;
+        const tread=corners(length,1.055,.33);
+        m.loft('x',x,.55,0,0x1d2c3d,[[-w/2,tread],[w/2,tread]]);
+        m.block(paint,x,1.132,0,w+.035,.327,length*.883,.173,.086);
+        m.block(0xffedb5,x,1.302,length*.24,w*.78,.035,.28);
+        for(let i=0;i<n;i++){
+          const z=length*.76*(i/(n-1)-.5),radius=tall?.439:.334;
+          m.drum(0x4d6374,side*width/2,.529,z,radius,.119,'x');
+          m.drum(i===0||i===n-1?0xb7c9d4:paint,side*(width/2+.065),.529,z,radius*.57,.064,'x');
+        }
+        m.block(0x26374a,x,.51,length/2,.48,.175,.064);
+        m.block(0xffc462,side*.54,.915,length*.443,.46,.188,.071);
       }
-      for(let i=1;i<=count+2;i++){
-        const z=length*(i/(count+3)-.5);
-        this.hull.add(block(rubber,side*x,1.206,z,treadWidth,.06,.12));
-      }
-    }
+    }));
   }
 
   private makeGun(mount:typeof RACE_BOSSES[RaceBossKind]['guns'][number],paint:THREE.Material,heavy:boolean):GunView {
@@ -107,7 +119,7 @@ export class RaceBossView {
         plate(paints.railShield,0,.07,.217,1.47,1.53,.145),
         block(cream,0,-.21,.298,1.17,.23,.069),block(black,0,.33,.298,.88,.13,.075),
         block(viewport,0,.34,.34,.61,.045,.045),block(iron,0,-.76,.24,1.5,.14,.12));
-      for(const x of [-.51,.51])for(const y of [-.53,.54])arm.add(cylinder(edge,x,y,.3,.057,.085,'z'));
+      arm.add(block(yellow,0,-.17,.347,.35,.72,.087));
       this.hull.add(arm);
       this.shields.push(arm);
     }
@@ -125,7 +137,7 @@ export class RaceBossView {
     this.hull.add(cylinder(iron,0,2.63,-1.55,.29,1.94,'x'),
       cylinder(edge,0,2.63,-1.55,.24,1.31,'x'),block(yellow,0,2.47,-1.9,1.82,.19,.16),
       block(iron,0,1.38,-1.96,.97,.45,.28),block(bulb,-.75,2.81,-1.55,.21,.19,.21));
-    for(let i=-3;i<=3;i++)this.hull.add(cylinder(iron,i*.18,2.63,-1.55,.257,.038,'x'));
+    for(const x of [-.5,.5])this.hull.add(cylinder(yellow,x,2.63,-1.55,.267,.18,'x'));
     this.rack=new THREE.Group();
     const mount=RACE_BOSSES.railWrecker.mortar;
     this.rack.position.set(mount.x,mount.y,mount.z);
@@ -140,8 +152,8 @@ export class RaceBossView {
   private makeRadar(){
     this.radar=new THREE.Group();
     this.radar.position.set(0,2.18,-1.0);
-    this.radar.add(cylinder(iron,0,.28,0,.16,.66),plate(iron,0,.71,0,1.9,.18,.39),
-      block(viewport,0,.76,.19,1.47,.128,.09),block(iron,-.68,1.04,-.11,.087,.58,.087),
+    this.radar.add(cylinder(iron,0,.28,0,.16,.66),plate(iron,0,.71,0,2.096,.38,.45),
+      block(viewport,0,.73,.226,1.63,.19,.09),block(iron,-.68,1.04,-.11,.087,.58,.087),
       block(bulb,-.68,1.34,-.11,.125,.11,.125));
     for(const side of [-1,1]){
       this.hull.add(block(cream,side*1.16,1.58,-1.35,.32,.1,.79),
@@ -157,7 +169,7 @@ export class RaceBossView {
       this.hull.add(armor,block(iron,side*2.05,1.72,-1.89,.71,.18,1.76),
         block(edge,side*2.18,1.66,1.35,.46,.085,1.9),
         block(cream,side*2.1,1.33,2.53,.31,.14,.81));
-      for(let i=0;i<5;i++)this.hull.add(block(black,side*2.06,1.83,-2.61+i*.27,.54,.04,.095));
+      for(const z of [-2.4,-1.93,-1.46])this.hull.add(block(yellow,side*2.06,1.83,z,.48,.14,.225));
     }
     const plow=plate(iron,0,.69,3.12,4.46,1.08,.83);
     plow.rotation.x=-.24;
