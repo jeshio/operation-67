@@ -698,7 +698,7 @@ export class GameRenderer {
       if(!this.sectors){this.sectors=new SectorView(decal);this.scene.add(this.sectors.root);}
       this.sectors.root.visible=true;
       this.sectors.update(sim.sector,sim.elapsed,sim.localId,sim.capture?.status==='contested',sim.phase==='playing',this.reducedMotion);
-      if(this.stationDish)this.stationDish.rotation.y=this.reducedMotion?.6:this.clock*.36;
+      if(this.stationDish)this.stationDish.rotation.y=this.reducedMotion ? 0.6 : this.clock*.36;
     }else if(this.sectors)this.sectors.root.visible=false;
     const arena=district;
     // Light pools are baked into both ground textures. Rebuild only on the

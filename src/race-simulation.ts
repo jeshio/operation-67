@@ -505,7 +505,7 @@ export class RaceSimulation extends PvpSimulation {
     const limit=stop&&!gateOpen(stop,slot,this.elapsed)?RACE.stops[index].x:RACE.finish;
     const holiday=activeHoliday(this.holiday,this.elapsed);
     const seasonal=holiday?.effect==='express'?(HOLIDAY.cartBoost-1)*holidayStrength(holiday,this.elapsed):0;
-    const speed=RACE.speed*(1+seasonal+legBonus(this.race,cart)+(cart.boostUntil>this.elapsed?.5:0));
+    const speed=RACE.speed*(1+seasonal+legBonus(this.race,cart)+(cart.boostUntil > this.elapsed ? 0.5 : 0));
     const before=cart.x, next=Math.min(limit,before+dt*speed);
     if(next<=before)return;
     const footprint=raceCartObstacle(slot,next,this.race.map);
