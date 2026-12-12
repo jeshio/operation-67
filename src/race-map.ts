@@ -1,5 +1,6 @@
+import type { Yard } from './intercept';
 import type { Obstacle } from './config';
-import { RACE, railPoint, raceGatePoint, raceMovingCover, type RaceState, type RaceTheme } from './race';
+import { RACE, RACE_ROUTES, railPoint, raceGatePoint, raceMovingCover, type RaceState, type RaceTheme } from './race';
 
 type Structure = { x: number; z: number; w: number; d: number; model: 'woods'|'logs'|'mill'|'hall'|'freight'|'retaining'|'tower'|'pier'|'engine'; theme: RaceTheme; };
 
@@ -32,26 +33,32 @@ const districts: Structure[] = [
   { x:214.8,z:19,w:6.7,d:4.5,model:'tower',theme:'terminal' },
 ];
 
-const blocks: Structure[] = [];
-for (const [index, stop] of RACE.stops.entries()) {
-  const from = index === 0 ? RACE.start : RACE.stops[index-1].x;
-  for (const [start,end] of [[from+15,from+36],[from+46,from+64],[from+76,stop.x-22]]) {
-    if (end-start < 4) continue;
-    const x = (start+end)/2;
-    const samples=[start-1,...RACE.track.map(p=>p[0]).filter(cut=>cut>start-1&&cut<end+1),end+1];
-    for (let gap=0;gap<3;gap++) {
-      const lower=Math.max(...samples.map(at=>railPoint(gap,at).z))+3.9;
-      const upper=Math.min(...samples.map(at=>railPoint(gap+1,at).z))-3.9;
-      const d=Math.min(upper-lower,stop.theme==='viaduct'?10:7);
-      if(d<2.8)continue;
-      const z=(lower+upper)/2;
-      const model = stop.theme==='timber'?'woods':stop.theme==='workshop'?'hall':stop.theme==='viaduct'?'retaining':'freight';
-      blocks.push({x,z,w:end-start,d,model,theme:stop.theme});
+function layout(map:Yard){
+  const blocks:Structure[]=[];
+  const cut=[36,31,34,27,40][map];
+  for (const [index, stop] of RACE.stops.entries()) {
+    const from = index === 0 ? RACE.start : RACE.stops[index-1].x;
+    for (const [start,end] of [[from+21,from+cut],[from+48,from+(map===3?60:67)],[from+76,stop.x-22]]) {
+      if (end-start < 4) continue;
+      const x = (start+end)/2;
+      const samples=[start-1,...RACE.track.map(p=>p[0]).filter(cut=>cut>start-1&&cut<end+1),end+1];
+      for (let gap=0;gap<3;gap++) {
+        const lower=Math.max(...samples.map(at=>railPoint(gap,at,map).z))+3.9;
+        const upper=Math.min(...samples.map(at=>railPoint(gap+1,at,map).z))-3.9;
+        const d=Math.min(upper-lower,stop.theme==='viaduct'?10:7);
+        if(d<2.8)continue;
+        const z=(lower+upper)/2;
+        const model = stop.theme==='timber'?'woods':stop.theme==='workshop'?'hall':stop.theme==='viaduct'?'retaining':'freight';
+        const style=([model,'pier','retaining','freight','hall'] as const)[map];
+        blocks.push({x,z,w:end-start,d,model:style,theme:stop.theme});
+      }
     }
   }
-}
 
-export const RACE_COVER = [...blocks,...districts];
+  return [...blocks,...districts];
+}
+export const routeStructures=RACE_ROUTES.map((_,map)=>layout(map as Yard));
+export const RACE_COVER=routeStructures[0];
 export const RACE_DISTRICT_BOUNDS = [-236,-103,1,104,236];
 
 export const RACE_HOLIDAY_TREES = [RACE.start+7,...RACE.stops.map(stop=>stop.x-9),RACE.finish-4].flatMap((x,index)=>{
@@ -75,8 +82,8 @@ const gantryPosts = [0,1,3].flatMap(index=>{
 for(const z of [-18.2,18.2])gantryPosts.push({x:RACE.stops[1].x-11.3,z,w:.6,d:.6});
 
 const treeTrunks=RACE_HOLIDAY_TREES.map(({x,z,size})=>({x,z,w:.92*size,d:.92*size}));
-export const raceCover = (): Obstacle[] => [...RACE_COVER,...columns,...gantryPosts,...treeTrunks].map(({x,z,w,d}, index) =>
+export const raceCover = (map:Yard=0): Obstacle[] => [...routeStructures[map],...columns,...gantryPosts,...treeTrunks].map(({x,z,w,d}, index) =>
   ({ id: 300+index, x,z,w,d, hp:Infinity, kind:'cover' }));
 
-const fixedCover=raceCover();
-export const raceSnapshotCover = (race:RaceState, elapsed:number) => [...fixedCover,...raceMovingCover(race,elapsed)];
+const fixedCover=RACE_ROUTES.map((_,i)=>raceCover(i as Yard));
+export const raceSnapshotCover = (race:RaceState, elapsed:number) => [...fixedCover[race.map],...raceMovingCover(race,elapsed)];

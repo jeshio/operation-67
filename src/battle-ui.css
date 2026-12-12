@@ -163,8 +163,7 @@
 
 .sector-mode.network-mode .brand b:after{content:"ОПЕРАЦИЯ 67 · ЦАРЬ СЕКТОРА"}
 .race-mode.network-mode .brand b:after{content:"ОПЕРАЦИЯ 67 · ГОНКА ТЕЛЕЖЕК"}
-.race-mode.network-mode .brand .location{font-size:0}
-.race-mode.network-mode .brand .location:after{content:"СЕВЕРНЫЙ РАЗЪЕЗД";font-size:10px}
+.race-mode.network-mode .brand .location{font-size:10px}
 
 .touch-mode.race-mode{
   --race-stick-size:clamp(88px,25vmin,110px);
@@ -218,7 +217,13 @@
 .touch-mode.race-mode #battle-stack #point-status{font-size:10px}
 .touch-mode.race-mode #battle-stack .objective-track{height:3px}
 .touch-mode.race-mode #battle-stack #point-help{display:block;font-size:10px}
-.touch-mode.race-mode #battle-stack #objective[data-status=away] #point-help{display:none}
+.race-mode #battle-stack #point-help{color:#ffdc91}
+.race-mode #battle-stack #point-status{font-variant-numeric:tabular-nums}
+.race-mode #battle-stack #point-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.race-mode #net-race-positions .self{box-shadow:inset 0 -2px var(--paint)}
+.race-mode #net-race-positions span{font-weight:bold;font-family:Arial,sans-serif}
+.race-mode #battle-stack #net-mode-banner.race-positions{padding:0;background:none;border:0}
+.race-mode #battle-stack #net-race-positions span{background:linear-gradient(90deg,color-mix(in srgb,var(--paint) 34%,#142e40) var(--progress),#142e40 var(--progress))}
 .touch-mode.race-mode #battle-stack .boss-bar{padding:4px 8px}
 .touch-mode.race-mode #battle-stack .boss-bar i{height:3px;margin-top:3px}
 .touch-mode.race-mode .stick{

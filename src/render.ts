@@ -690,7 +690,7 @@ export class GameRenderer {
     this.holidayView.update(holiday,sim.elapsed,night&&intro>2?0:delta,focus,this.camera,drivers,sim.race,this.mobile,this.reducedMotion);
     if(sim.race&&raceOnField){
       if(!this.raceView){this.raceView=new RaceView(decal);this.scene.add(this.raceView.root);}
-      this.raceView.render(sim.race,sim.elapsed,sim.hazards,sim.enemies,dt,this.reducedMotion);
+      this.raceView.render(sim.race,sim.elapsed,sim.hazards,sim.enemies,dt,this.reducedMotion,sim.localId);
     }else{
       if(this.raceView)this.raceView.root.visible=false;
     }

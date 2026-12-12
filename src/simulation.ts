@@ -6,7 +6,7 @@ import { fury, powerBonus, type Loadout } from './roles';
 import { DRILL_OPENING, vulnerability, type Choice, type Tactic } from './tactics';
 import { activeHoliday, chooseHoliday, holidayShield, holidayStrength, HOLIDAY, HOLIDAY_EFFECTS, type HolidayEffect, type HolidayState } from './holiday';
 import { inSector, SECTOR, type SectorState } from './sector';
-import { RACE, type RaceState } from './race';
+import { RACE, nearCart, type RaceState } from './race';
 import { cargoSpeed, INTERCEPT, type InterceptState } from './intercept';
 import { PROJECTILE, coverHitTime, enemyHitTime, enemyModelScale, obstacleClearance, obstacleHitTime, obstacleRouteClearance, raceBossHull, segmentCircle } from './tank-shape';
 import { artilleryImpacts, mortarMuzzle, type ArtilleryFlight, type ArtilleryKind, type ArtilleryOrigin, type ArtilleryStrike } from './artillery';
@@ -760,18 +760,21 @@ export class Simulation {
     if (input.power) this.activatePower(); if (input.dash) this.activateDash(input);
     const stats=tankStats(this.player);
     // Shared by host and prediction. PvP jobs never grant expedition equipment.
-    const pvpMatch=this.intercept??this.sector;
+    const pvpMatch=this.intercept??this.sector??this.race;
     if(pvpMatch){
       const id=this.player.id,role=pvpMatch.roles[id];
       if(this.intercept){
         stats.speed*=cargoSpeed(this.intercept,id);
         if(role==='assault'&&this.intercept.cargo.carrier!==id)stats.cooldown*=.9;
+      }else if(this.race){
+        if(role==='scout')stats.speed*=1.12;
+        if(role==='assault'&&this.enemies.some(e=>e.raceBoss&&e.hp>0&&distance(e,this.player)<30))stats.cooldown*=.9;
       }else if(this.sector){
         if(role==='scout')stats.speed*=1.12;
         if(role==='assault'&&!inSector(this.sector,this.elapsed,this.player))stats.cooldown*=.9;
         if(this.sector.boostUntil[id]>this.elapsed){stats.speed*=1.18;stats.cooldown*=.85;}
       }
-      if(role==='engineer'&&this.player.hp>0&&this.elapsed-(this.player.lastDamageAt??0)>=5)
+      if(role==='engineer'&&(!this.race||nearCart(this.race,this.player))&&this.player.hp>0&&this.elapsed-(this.player.lastDamageAt??0)>=5)
         this.player.hp=Math.min(this.player.maxHp,this.player.hp+3*dt);
     }
     switch(this.districtBonus(this.player)){

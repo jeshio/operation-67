@@ -10,7 +10,8 @@ import { icon } from './ui-icons';
 import { TACTICS, vulnerability } from './tactics';
 import { breakHint } from './break-hint';
 import { crownWarning, SECTOR, SECTORS, secondSite, sectorPhase, sectorScore, sectorWeather } from './sector';
-import { RACE, gateOpen, raceLaneName, raceProgress, raceStop, raceSwitch, railPoint } from './race';
+import { courseHint } from './race-guide';
+import { RACE, RACE_ROUTES, gateOpen, raceLaneName, raceProgress, raceStop, raceSwitch, railPoint } from './race';
 import { MODULES } from './modules';
 import { UpgradeNotice, MODULE_DETAILS, moduleIcon } from './upgrade-notice';
 import { moduleList } from './module-ui';
@@ -210,7 +211,7 @@ export class GameUI {
       }
     }
     const lane=sim.race?.lanes[sim.localId];
-    const marker=lane!==undefined&&sim.race?railPoint(lane,sim.race.carts[lane].x)
+    const marker=lane!==undefined&&sim.race?railPoint(lane,sim.race.carts[lane].x,sim.race.map)
       :(layout.portrait||sim.sector||sim.expedition)&&sim.capture?.status!=='complete'?sim.capture:null;
     const second=sim.sector&&secondSite(sim.sector);
     const relay=sim.sector&&sim.sector.finalAt===null&&sim.elapsed>=sim.sector.relayReady&&!second;
@@ -251,34 +252,41 @@ export class GameUI {
   private raceObjective(sim: Simulation, renderer: GameRenderer, touch: boolean) {
     const race=sim.race!, lane=race.lanes[sim.localId];
     if(lane===undefined||sim.phase!=='playing'){this.show('objective',false);return;}
-    const cart=race.carts[lane], point=railPoint(lane,cart.x), index=raceStop(cart.x), stop=race.stops[index];
+    const cart=race.carts[lane], point=railPoint(lane,cart.x,race.map), index=raceStop(cart.x), stop=race.stops[index];
     const near=Math.hypot(sim.player.x-point.x,sim.player.z-point.z)<=RACE.pushRadius;
-    const boss=stop?.bossId!==null&&stop?.bossId!==undefined;
+    const boss=stop?.bossId!==null&&stop?.bossId!==undefined&&cart.x>=RACE.stops[index].x-RACE.switchApproach;
     const blocked=stop&&cart.x>=RACE.stops[index].x&&!gateOpen(stop,lane,sim.elapsed);
     this.show('objective',true);
-    this.text('point-name',index<0?'Финиш':RACE.stops[index].name);
+    this.text('point-name',index<0?'Финиш':touch&&!renderer.layout.portrait?['Склад','Депо','Эстакада','Терминал'][index]:RACE.stops[index].name);
     this.el.objective.dataset.status=boss?(stop.contested?'contested':stop.priority===lane?'hold':'capture'):'away';
     if(boss){
       const clamped=stop.clamp?.slot===lane;
       const enemy=sim.enemies.find(tank=>tank.id===stop.bossId);
       const ram=index===3&&enemy?.state==='windup';
-      const status=stop.contested?'СТРЕЛКА ОСПАРИВАЕТСЯ':stop.priority===lane?'ВЫЕЗД ЗА ТОБОЙ':stop.priority!==null?`ПРИОРИТЕТ · ${raceLaneName(race,stop.priority)}`:'ЗАХВАТИ СТРЕЛКУ';
+      const solo=race.field===1;
+      const status=stop.contested?'СПОР ЗА СТРЕЛКУ'
+        :stop.priority===lane?(solo?'СТРЕЛКА ВЗЯТА':'ВЫЕЗД ЗА ТОБОЙ')
+        :stop.priority!==null?`ПРИОРИТЕТ · ${raceLaneName(race,stop.priority)}`:'ЗАХВАТИ СТРЕЛКУ';
       this.text('point-status',touch&&ram?'ТАРАН':touch&&clamped?'ТЕЛЕЖКА ЗАЖАТА':status);
       const hint=index===0&&!enemy?.raceBoss?.move?'Заслон прикрывает лоб. Бей с фланга или пока он едет.'
-        :ram?'Бронепоезд готовится к тарану. Уйди с его пути.':`Удержание стрелки ${RACE.holdTime} с даёт фору.`;
+        :ram?'Бронепоезд готовится к тарану. Уйди с его пути.':stop.priority===lane?'Добей босса и возвращайся к тележке':`Удержание стрелки ${RACE.holdTime} с даёт фору.`;
       const shortHint=ram?'Уйди с пути Бронепоезда':clamped?'Попади по Сцепщику'
-        :index===0&&!enemy?.raceBoss?.move?'Обойди Заслона с фланга':`Удерживай стрелку ${RACE.holdTime} с`;
-      this.text('point-help',touch?shortHint:clamped?'Попади по Сцепщику, чтобы освободить тележку.':hint);
+        :index===0&&!enemy?.raceBoss?.move?'Обойди Заслона с фланга':stop.priority===lane?'Добей босса':`Удерживай стрелку ${RACE.holdTime} с`;
+      const soloHint=solo&&stop.priority===null&&!clamped&&!ram;
+      this.text('point-help',soloHint?`Удержи стрелку ${RACE.holdTime} с для щита на ${RACE.soloShield} с`
+        :touch?shortHint:clamped?'Попади по Сцепщику, чтобы освободить тележку.':hint);
     }else if(blocked&&stop.openAt!==null){
       this.text('point-status',`ВОРОТА ЧЕРЕЗ ${Math.ceil(stop.openAt+RACE.priorityTime-sim.elapsed)} С`);
       this.text('point-help','Встань рядом с тележкой перед открытием.');
     }else{
-      this.text('point-status',cart.blocked?'ПУТЬ ЗАНЯТ':cart.moving?'ТЕЛЕЖКА ЕДЕТ':touch&&!near?'ПОДЪЕДЬ К ТЕЛЕЖКЕ':'ТЕЛЕЖКА СТОИТ');
-      const wave=cart.wave&&index>=0?`Волна ${cart.wave} · `:'';
-      this.text('point-help',cart.blocked?'Освободи рельсы перед тележкой.':`${wave}${near?'Веди тележку, держась сбоку.':'Подъедь к тележке, чтобы она поехала.'}`);
+      const [status,hint]=courseHint(race,lane,sim.elapsed,near,this.onlineRecords.storage.raceBest);
+      this.text('point-status',status);
+      this.text('point-help',hint);
     }
-    this.el['point-fill'].style.width=`${boss?stop.hold/RACE.holdTime*100:raceProgress(cart.x)}%`;
-    const target=renderer.screen(boss&&near?raceSwitch(index):point), origin=renderer.screen(sim.player);
+    const legStart=index>0?RACE.stops[index-1].x:index===0?RACE.start:RACE.stops.at(-1)!.x;
+    const legEnd=RACE.stops[index]?.x??RACE.finish;
+    this.el['point-fill'].style.width=`${boss?stop.hold/RACE.holdTime*100:(cart.x-legStart)/(legEnd-legStart)*100}%`;
+    const target=renderer.screen(boss&&stop.priority!==lane?raceSwitch(index):point), origin=renderer.screen(sim.player);
     this.el['point-arrow'].style.transform=`rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
   }
   update(sim: Simulation, dt: number, renderer: GameRenderer) {
@@ -352,7 +360,7 @@ export class GameUI {
     this.text('dash-status', sim.dashTime > 0 ? 'РЫВОК!' : dashBlocked ? `${sim.dashCooldown.toFixed(1)} С` : 'ГОТОВ '+scoutDash);
     const pad=sim.districtBonus(sim.player);
     const location=pad!==undefined?ARENAS[pad]+' · '+DISTRICTS[pad].effect:C.city+' · '+ARENAS[sim.expedition?.arena??arenaId(sim.obstacles)];
-    this.text('arena-name',(sim.intercept?YARDS[sim.intercept.map].name:sim.sector?SECTORS[sim.sector.map].name:sim.pvp?C.city:location).toUpperCase());
+    this.text('arena-name',(sim.intercept?YARDS[sim.intercept.map].name:sim.sector?SECTORS[sim.sector.map].name:sim.race?RACE_ROUTES[sim.race.map].name:sim.pvp?C.city:location).toUpperCase());
     const bosses = sim.enemies.filter(e => ENEMY_META[e.kind].tier !== 'regular'&&(!race||Math.hypot(e.x-sim.player.x,e.z-sim.player.z)<30));
     const groups=new Map<string|number,{enemy:typeof bosses[number];count:number;hp:number;maxHp:number}>();
     for(const enemy of bosses){

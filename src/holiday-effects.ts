@@ -83,16 +83,16 @@ export class HolidayEffects {
       const cart=race?.carts[slot];
       line.root.visible=effect==='express'&&!!cart?.active;
       if(!line.root.visible||!cart)continue;
-      const point=railPoint(slot,cart.x);
+      const point=railPoint(slot,cart.x,race?.map);
       line.head.position.set(point.x,.21,point.z);
       line.head.scale.setScalar(2.07+.35*pulse);
       const travel=reducedMotion?0:age*(cart.moving?8.6:4.6);
       for(const [i,bolt] of line.bolts.entries()){
         bolt.visible=!mobile||i<12;
         const distance=(i>>1)*1.74+travel%1.74;
-        const x=cart.x+distance-8.3, point=railPoint(slot,x);
+        const x=cart.x+distance-8.3, point=railPoint(slot,x,race?.map);
         bolt.position.set(point.x,.172,point.z+(i%2?1:-1)*.84);
-        bolt.rotation.y=railYaw(slot,x);
+        bolt.rotation.y=railYaw(slot,x,race?.map);
         bolt.scale.set((.38+.96*level)*(1-distance/27),.045,.16);
       }
     }

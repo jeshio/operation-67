@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { RACE, raceSwitch, railPoint } from './race';
-import { RACE_COVER, RACE_DISTRICT_BOUNDS } from './race-map';
+import type { Yard } from './intercept';
+import { RACE, RACE_ROUTES, raceStart, railYaw, raceSwitch, railPoint } from './race';
+import { RACE_COVER, routeStructures, RACE_DISTRICT_BOUNDS } from './race-map';
 
 export const raceBox = new THREE.BoxGeometry(1,1,1);
 export const raceCylinder = new THREE.CylinderGeometry(1,1,1,12);
@@ -278,7 +279,8 @@ function engine(batch:SceneryBatch,x:number,z:number,w:number){
   batch.put(x+w*.501,1.83,z,.07,.63,.77,warm,{shadow:false});
 }
 
-export function buildRaceScenery(root:THREE.Group,decal:RaceDecal){
+export function buildRaceScenery(root:THREE.Group,decal:RaceDecal,map:Yard){
+  const route=RACE_ROUTES[map];
   const batch=new SceneryBatch(), random=grain(6702);
   const themes=[
     {ice:[187,204,205],yard:[140,143,131],color:'#edf3e6'},
@@ -289,7 +291,8 @@ export function buildRaceScenery(root:THREE.Group,decal:RaceDecal){
   const {halfDepth}=RACE.arena;
   themes.forEach(({ice,yard,color},index)=>{
     const left=RACE_DISTRICT_BOUNDS[index],right=RACE_DISTRICT_BOUNDS[index+1],stop=RACE.stops[index];
-    plane(root,(left+right)/2,0,right-left,halfDepth*2,-.026,surface([...ice],20,(right-left)/15,halfDepth/7,670+index));
+    const base=ice.map((c,i)=>Math.round(.56*c+.44*((route.tint>>(16-8*i))&255))) as [number,number,number];
+    plane(root,(left+right)/2,0,right-left,halfDepth*2,-.026,surface(base,20,(right-left)/15,halfDepth/7,670+index+map*47));
     plane(root,stop.x-.8,0,32,104,-.004,surface([...yard],26,4.25,8,710+index));
     plane(root,(left+right)/2,-halfDepth-9,right-left,18,-1.25,surface(index===2?[74,126,153]:[119,153,172],30,7,2,810+index));
     plane(root,(left+right)/2,halfDepth+9,right-left,18,-1.25,surface(index===2?[74,126,153]:[119,153,172],30,7,2,810+index));
@@ -321,9 +324,21 @@ export function buildRaceScenery(root:THREE.Group,decal:RaceDecal){
     const number=decal(`0${index+1}`,2.6,1.7,color);number.position.set(point.x-2.85,.067,0);root.add(number);
     const pad=decal('СТРЕЛКА',3.3,.86,color);pad.position.set(point.x,.067,3.1);root.add(pad);
     gateLandmark(batch,index);
+    const kind=route.legs[index];
+    const paint=kind==='chain'?mint:kind==='express'?warm:kind==='fall'?oxide:amber;
+    for(let slot=0;slot<4;slot++){
+      for(let d=32;d<70;d+=kind==='raid'?4:6){
+        const x=raceStart(index)+d,p=railPoint(slot,x,map),yaw=railYaw(slot,x,map);
+        for(const side of [-1,1]){
+          const z=p.z+side*1.72;
+          batch.put(x,.146,z,.92,.035,.28,paint,{yaw:yaw+side*.66,shadow:false});
+          batch.put(x-.58,.146,z,.92,.035,.28,paint,{yaw:yaw+side*.66,shadow:false});
+        }
+      }
+    }
   });
 
-  for(const item of RACE_COVER){
+  for(const item of routeStructures[map]){
     const {x,z,w,d,model,theme}=item;
     if(model==='woods'){
       for(let j=0;j<w/1.6;j++){
@@ -348,13 +363,13 @@ export function buildRaceScenery(root:THREE.Group,decal:RaceDecal){
 
   for(let x=RACE.start+7;x<RACE.finish;x+=13){
     for(let slot=0;slot<RACE.lanes.length;slot++){
-      const {z}=railPoint(slot,x), side=slot<2?-1:1;
+      const {z}=railPoint(slot,x,map), side=slot<2?-1:1;
       batch.put(x,.33,z+side*2.46,.11,.66,.11,steel);
       batch.put(x,.71,z+side*2.46,.16,.13,.14,(Math.round(x/13)+slot)%3===0?warm:mint,{shadow:false});
     }
   }
   for(let z=-49;z<50;z+=.85)batch.put(RACE.finish,.024,z,.86,.04,.86,Math.round((z+49)/.85)%2?whiteLine:tooth,{shadow:false});
-  const start=decal('СЕВЕРНЫЙ РАЗЪЕЗД',18,2.4,'#314e5a');start.position.set(RACE.start+4,.04,0);root.add(start);
+  const start=decal(route.name.toUpperCase(),18,2.4,'#314e5a');start.position.set(RACE.start+4,.04,0);root.add(start);
   const finish=decal('ФИНИШ',7,1.6,'#ffe5af');finish.rotation.z=Math.PI/2;finish.position.set(224,.05,0);root.add(finish);
   batch.mount(root);
 }

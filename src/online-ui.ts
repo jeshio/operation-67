@@ -7,7 +7,7 @@ import { ROLES } from './roles';
 import { RESCUE } from './tactics';
 import { icon } from './ui-icons';
 import { BATTLE_MODES, isBattleMode, minPlayers } from './battle-mode';
-import { RACE, RACE_COLORS, raceLaneName, raceProgress, type RaceState } from './race';
+import { RACE_ROUTES, RACE_COLORS, raceClock, raceCategory, raceLaneName, raceProgress } from './race';
 import { SECTORS } from './sector';
 import { edgePoint, inside, placeNames } from './view';
 import { YardLobby } from './yard-lobby';
@@ -224,18 +224,18 @@ export class OnlineUI {
       const label=marker.querySelector('b')!;
       if(label.textContent!==cargo.name)label.textContent=cargo.name;
     }
-    const compactRace=!!race&&!!playing&&!overlayOpen&&document.body.classList.contains('touch-mode');
+    const showRace=!!race&&!!playing&&!overlayOpen;
+    const compactRace=document.body.classList.contains('touch-mode');
     const raceSlots=race?.carts.flatMap((cart,slot)=>cart.active?[slot]:[])??[];
-    const scoreboard=playing&&(intercept||sector)?(teams?this.teamScoreboard(teams):'')
-      :playing&&race&&!compactRace&&raceSlots.length>1?this.raceScoreboard(race,raceSlots):'';
+    const scoreboard=playing&&(intercept||sector)&&teams?this.teamScoreboard(teams):'';
     const format=this.get('net-format'), objective=this.get('net-objective');
     const positions=this.get('net-race-positions');
-    positions.hidden=!compactRace||raceSlots.length<2;
+    positions.hidden=!showRace||raceSlots.length<2;
     modeBanner.classList.toggle('race-positions',!positions.hidden);
     if(race&&!positions.hidden){
       const localLane=race.lanes[g.id];
       const progress=raceSlots.map(slot=>raceProgress(race.carts[slot].x));
-      const key=`${race.teams}:${localLane}:${raceSlots.join(',')}:${progress.join(',')}`;
+      const key=`${compactRace}:${race.teams}:${localLane}:${raceSlots.join(',')}:${progress.join(',')}`;
       if(positions.dataset.key!==key){
         positions.dataset.key=key;
         positions.replaceChildren(...raceSlots.map((slot,i)=>{
@@ -243,7 +243,9 @@ export class OnlineUI {
           item.classList.toggle('self',slot===localLane);
           item.style.setProperty('--paint',RACE_COLORS[slot]);
           item.title=`${name} · ${progress[i]}%`;
-          item.textContent=`${race.teams?name:`К${slot+1}`} ${progress[i]}%`;
+          item.style.setProperty('--progress',progress[i]+'%');
+          const label=slot===localLane?'Вы':race.teams||!compactRace?name:'К'+(slot+1);
+          item.textContent=label+' '+progress[i]+'%';
           return item;
         }));
       }
@@ -313,7 +315,7 @@ export class OnlineUI {
     let heading=s.phase==='over'?(s.expedition?.won?'Победа · Операция 67':'Отряд вернулся на базу'):playing?'Бой продолжается':'Собираем отряд';
     if(intercept)heading=s.phase==='over'?'Итоги перехвата':playing?YARDS[s.intercept!.map].name:'Перехват';
     if(sector)heading=s.phase==='over'?'Итоги «Царя сектора»':playing?SECTORS[sector.map].name:'Лобби «Царя сектора»';
-    if(race)heading=s.phase==='over'?'Итоги гонки':playing?RACE.name:'Лобби «Гонки тележек»';
+    if(race)heading=s.phase==='over'?'Итоги гонки':playing?RACE_ROUTES[race.map].name:'Гонка тележек';
     this.text('net-heading',g.recovering?'Восстанавливаем бой…':heading);
     this.text('room-mode',BATTLE_MODES[mode].name);
     this.text('room-size',`${room.public?'Общая':'Личная'} · ${s.players.length} из 4`);
@@ -323,7 +325,6 @@ export class OnlineUI {
     let hint=owner?'':'Ждём, когда создатель начнёт бой.';
     if(playing)hint='Твой танк остаётся на арене.';
     else if(minPlayers(mode)===2&&ready<2)hint=s.phase==='over'?'Для реванша нужны два игрока.':sector?'Для старта нужны два игрока.':'Для старта «Перехвата» нужны два игрока.';
-    else if(race&&s.phase==='menu')hint=ready===4?'Перед стартом выпадет 2 на 2 или каждый за себя.':'Держись рядом с тележкой. Побеждает первый состав на финише.';
     if(room.countdown!==null)hint=`Начинаем через ${Math.ceil(room.countdown)}…`;
     const xp=s.phase==='over'?this.profile.career.earned(room.matchId,room.round):0;
     this.get('net-xp').hidden=xp===0;
@@ -342,12 +343,12 @@ export class OnlineUI {
     }
     const start=this.get<HTMLButtonElement>('net-start');
     start.hidden=!!playing||!owner||room.countdown!==null||!!pending||ready<minPlayers(mode);
-    this.text('net-start',s.phase==='over'?(pvp?'Реванш':'Ещё бой'):pvp?`Начать «${BATTLE_MODES[mode].name}»`:'Начать бой');
+    this.text('net-start',s.phase==='over'?(pvp?'Реванш':'Ещё бой'):race?'Старт':pvp?`Начать «${BATTLE_MODES[mode].name}»`:'Начать бой');
     this.get('net-back').hidden=!playing;
     start.disabled=(this.get('net-back') as HTMLButtonElement).disabled=g.recovering;
     const picker=this.get('lobby-role');
     const squad=(room.nextMode??room.battleMode)==='coop';
-    const yard=(mode==='intercept'||mode==='sector')&&!pending&&!playing&&room.stage==='running'&&!g.recovering;
+    const yard=(mode==='intercept'||mode==='sector'||mode==='race')&&!pending&&!playing&&room.stage==='running'&&!g.recovering;
     this.card.classList.toggle('yard-lobby',yard);
     this.yard.update(room,yard);
     picker.hidden=(!squad&&!yard)||playing||room.stage!=='running'||g.recovering;
@@ -412,7 +413,7 @@ export class OnlineUI {
     if(overlayOpen)moduleList(this.get('net-modules'),ownModules,!!night);
     const results=this.get('net-results');
     const resultKey=s.phase==='over'?JSON.stringify([
-      room.code,room.round,night,this.records.storage.eclipseBest,this.records.eclipseWinner,s.intercept,this.records.storage.yardBest,sector,this.records.storage.sectorBest,teams,race?.winner,race?.carts,s.score,s.wave,
+      room.code,room.round,night,this.records.storage.eclipseBest,this.records.eclipseWinner,s.intercept,this.records.storage.yardBest,sector,this.records.storage.sectorBest,teams,race,this.records.storage.raceBest,s.score,s.wave,
       s.players.map(p=>[p.id,p.name,p.kills,Math.round(p.damage),p.bestStreak,p.rescues]),this.records.storage.record,
     ]):'';
     if(s.phase==='over'&&results.dataset.key!==resultKey){
@@ -423,9 +424,18 @@ export class OnlineUI {
         title.textContent=race.winner===null?'Ничья на финише':race.teams?`Победа · ${raceLaneName(race,race.winner)}`
           :winners[0]?`Первым финишировал ${winners[0].name}`:'Тележка на финише';
         results.append(title);
+        const summary=document.createElement('p');
+        summary.className='yard-personal';
+        const best=this.records.storage.raceBest[raceCategory(race)];
+        summary.textContent=RACE_ROUTES[race.map].name+' · '+raceClock(s.elapsed*1000)+(best?' · Рекорд '+raceClock(best.ms):'');
+        results.append(summary);
         const progress=(id:number)=>raceProgress(race.carts[race.lanes[id]??0].x);
         for(const player of [...s.players].sort((a,b)=>progress(b.id)-progress(a.id))){
-          const row=document.createElement('p');row.textContent=`${player.name} · ${progress(player.id)}% маршрута`;row.style.color=color(player);results.append(row);
+          const slot=race.lanes[player.id]!;
+          const switches=race.stops.filter(stop=>stop.openAt!==null&&stop.priority===slot).length;
+          const row=document.createElement('p');
+          row.textContent=player.name+' · '+progress(player.id)+'% · стрелок '+switches+' · урон '+Math.round(player.damage);
+          row.style.color=color(player);results.append(row);
         }
       } else if(sector){
         const winner=s.players.find(player=>player.id===sector.winner);
@@ -483,11 +493,6 @@ export class OnlineUI {
       }
     }
     results.hidden=s.phase!=='over';
-  }
-  private raceScoreboard(race:RaceState,slots:number[]) {
-    const format=race.teams?'2 на 2':slots.length===1?'Одиночная гонка':'Каждый за себя';
-    const progress=slots.map(slot=>`${raceLaneName(race,slot)} ${raceProgress(race.carts[slot].x)}%`).join(' · ');
-    return `${format}${progress?`\n${progress}`:''}`;
   }
   private teamTally(teams:InterceptTeams) {
     return `${INTERCEPT_SIDES.blue.name} ${teams.scores.blue}:${teams.scores.orange} ${INTERCEPT_SIDES.orange.name}`;

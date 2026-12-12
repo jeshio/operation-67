@@ -80,6 +80,16 @@
   #yard-ballot .yard-cards {display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding:2px 2px 6px}
   #yard-ballot .yard-cards button {flex:0 0 80%;height:112px;scroll-snap-align:start}
 }
+@media(max-width:780px),(max-height:510px) {
+  .yard-lobby:has(#yard-ballot[data-mode="race"]) {position:relative}
+  .yard-lobby:has(#yard-ballot[data-mode="race"]):has(#net-start:not([hidden])) .net-card-header h2 {
+    margin-right:108px;font-size:clamp(18px,5.5vw,22px)
+  }
+  .yard-lobby:has(#yard-ballot[data-mode="race"]) .net-card-header {margin-bottom:8px}
+  #net-overlay .yard-lobby:has(#yard-ballot[data-mode="race"]) #net-start {
+    position:absolute;right:72px;top:13px;width:98px;margin:0;min-height:44px;padding:8px 10px
+  }
+}
 .intercept-mode #net-team .has-cargo b {color:#ffd27c}
 .yard-lobby #net-results .yard-personal {color:#7ee3d6;font-weight:700}
 

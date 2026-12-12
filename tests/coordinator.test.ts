@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { RACE, railPoint } from '../src/race';
 import { BattleCoordinator } from '../server/coordinator';
 import { HostSimulation } from '../src/net/host';
 import type { BattleMode } from '../src/battle-mode';
@@ -192,5 +193,54 @@ test('Sector public ballot, fixed pairs, confirmed personal records and a solo r
  assert.equal(rematch.sim.sector?.map,4);
  assert.equal(rematch.sim.sector?.teams,null);
  assert.deepEqual(rematch.sim.sector?.control,{});
+ assert(c.checkpoint(owner,rematch.checkpoint()));
+});
+
+test('race ballot fixes the route and crew and confirms a winning time only at the finish',()=>{
+ const f=fixture(4,true,'race'),c=f.c,owner=c.info.owner,menu=f.activate();
+ const start=(previous:HostSimulation)=>{
+   for(let i=0;i<3;i++){c.renew(owner,{...c.context,nonce:i});f.advance(1000);}
+   assert(c.checkpoint(owner,previous.checkpoint(),true));
+   return f.activate();
+ };
+ f.advance(50);
+ assert.equal(c.info.countdown,25);
+ c.chooseYard(owner,{...c.context,partner:-4});
+ c.selectRole(-3,{...c.context,role:'engineer'});
+ for(const id of [-1,-2,-3])c.chooseYard(id,{...c.context,vote:3});
+ assert.equal(c.info.countdown,25);
+ c.chooseYard(-4,{...c.context,vote:2});
+ assert.equal(c.info.countdown,3);
+ const game=start(menu),race=game.sim.race!;
+ assert.equal(race.map,3);
+ assert.equal(race.roles[-3],'engineer');
+ assert.deepEqual(race.lanes,{'-1':1,'-2':2,'-3':2,'-4':1});
+ assert(c.info.players.every(p=>p.yardVote===-1));
+ game.step(f.now());
+ const swapped=game.checkpoint();
+ Object.assign(swapped.simulation.race!.lanes,{'-4':2,'-2':1});
+ assert(!c.checkpoint(owner,swapped));
+ assert(c.checkpoint(owner,game.checkpoint()));
+ const latest=()=>f.messages.filter(m=>m.type==='commit').at(-1)!.data;
+ assert.equal(latest().race,undefined);
+ game.sim.elapsed=255;
+ const cart=race.carts[1];
+ cart.splits=[45,99,150,240];cart.x=RACE.finish-.01;
+ for(const [index,stop] of race.stops.entries())stop.openAt=cart.splits[index]-2;
+ Object.assign(game.sim.members.get(owner)!.tank,railPoint(1,cart.x-3,race.map));
+ game.step(f.now()+20);
+ const forged=game.checkpoint();
+ forged.simulation.race!.carts[1].splits=[];
+ assert(!c.checkpoint(owner,forged));
+ assert(c.checkpoint(owner,game.checkpoint()));
+ assert.deepEqual(latest().race,{category:19,winners:[-1,-4],time:{ms:255017,splits:[45000,99000,150000,240000]}});
+ c.chooseYard(owner,{...c.context,format:'solo'});
+ c.chooseYard(owner,{...c.context,vote:4});
+ c.start(owner);
+ const rematch=start(game);
+ assert.equal(rematch.sim.race?.map,4);
+ assert.equal(rematch.sim.race?.teams,false);
+ assert.equal(new Set(Object.values(rematch.sim.race!.lanes)).size,4);
+ assert(rematch.sim.race?.carts.every(cart=>cart.splits.length===0));
  assert(c.checkpoint(owner,rematch.checkpoint()));
 });

@@ -1,3 +1,4 @@
+import { RACE_TEAMS, raceCategory } from '../src/race';
 import { isYard, yardSetup, type YardSetup } from '../src/intercept';
 import { isRole, type Role } from '../src/roles';
 import { isBattleMode, minPlayers, type BattleMode } from '../src/battle-mode';
@@ -66,7 +67,7 @@ export class BattleCoordinator {
   chooseYard(id:number,request:unknown){
     const p=this.seats.get(id);
     if(!p?.connected||!p.present||!p.foreground||this.nextRound!==null||this.info.stage!=='running'
-      ||this.info.nextMode||!['intercept','sector'].includes(this.info.battleMode??'')||(this.info.round!==0&&this.roundCore()?.phase!=='over'))return;
+      ||this.info.nextMode||!['intercept','sector','race'].includes(this.info.battleMode??'')||(this.info.round!==0&&this.roundCore()?.phase!=='over'))return;
     const c=request as (Pick<RoomInfo,'matchId'|'round'|'hostEpoch'>&{vote?:unknown;format?:unknown;partner?:unknown})|null;
     if(!c||!matches(c,this.context))return;
     if(isYard(c.vote)){
@@ -87,7 +88,7 @@ export class BattleCoordinator {
     const player=this.seats.get(id);
     if(!player?.connected||!player.present||this.nextRound!==null||this.info.stage!=='running')return;
     const mode=this.info.nextMode??this.info.battleMode;
-    if((mode!=='coop'&&mode!=='intercept'&&mode!=='sector')||(this.info.round!==0&&this.roundCore()?.phase!=='over'))return;
+    if(!mode||(this.info.round!==0&&this.roundCore()?.phase!=='over'))return;
     const choice=request as (Pick<RoomInfo,'matchId'|'round'|'hostEpoch'> & {role?:unknown})|null;
     if(!choice||!matches(choice,this.context)||!isRole(choice.role)||choice.role===player.role)return;
     player.role=choice.role;
@@ -133,7 +134,7 @@ export class BattleCoordinator {
       if(this.canPlay(mode)){
         const same=mode===this.info.battleMode;
         const ballot=same?this.info:{...this.info,players:this.info.players.map(p=>({...p,yardVote:-1}))};
-        this.currentYard=mode==='intercept'||mode==='sector'?yardSetup(ballot,same?this.currentYard?.map:undefined):undefined;
+        this.currentYard=mode==='intercept'||mode==='sector'||mode==='race'?yardSetup(ballot,same?this.currentYard?.map:undefined):undefined;
         for(const p of this.seats.values())delete p.yardVote;
         this.info.round=this.nextRound;this.info.battleMode=mode;
       }
@@ -161,8 +162,20 @@ export class BattleCoordinator {
     if(id!==this.info.host||!validCheckpoint(cp,this.info)||(!stopped&&!this.authorized(id)))return false;
     const latest=this.checkpoints.at(-1);
     if(this.currentYard){
-      const match=cp.simulation.intercept??cp.simulation.sector;
+      const match=cp.simulation.intercept??cp.simulation.sector??cp.simulation.race;
       if(match?.map!==this.currentYard.map)return false;
+      const race=cp.simulation.race;
+      if(race){
+        if(race.teams!==!!this.currentYard.blue)return false;
+        const prior=latest?.round===cp.round?latest.simulation:undefined;
+        if(prior?.race&&race.field<prior.race.field)return false;
+        for(const p of cp.simulation.coop.members)if(p.present){
+          const expected=prior
+            ?prior.coop.members.some(q=>q.present&&q.id===p.id)?prior.race?.lanes[p.id]:undefined
+            :race.teams?RACE_TEAMS[this.currentYard.blue?.includes(p.id)?0:1]:undefined;
+          if(expected!==undefined&&race.lanes[p.id]!==expected)return false;
+        }
+      }
       const sector=cp.simulation.sector;
       if(sector){
         if(!!sector.teams!==!!this.currentYard.blue)return false;
@@ -195,6 +208,12 @@ export class BattleCoordinator {
           tenths:Math.round((sector.control[id]??0)*10),boosts:sector.boosts[id]??0,
         };
       }
+      const race=cp.simulation.race;
+      if(race&&race.winner!==null&&c.phase==='over'){
+        const winners=cp.simulation.coop.members.filter(p=>p.present&&race.lanes[p.id]===race.winner).map(p=>p.id);
+        const splits=race.carts[race.winner].splits.map(seconds=>Math.round(seconds*1000));
+        commit.race={category:raceCategory(race),winners,time:{ms:Math.round(c.elapsed*1000),splits}};
+      }
       const night=c.expedition?.eclipse;
       if(night)commit.eclipse={ticks:night.ticks,size:night.size};
       this.hooks.broadcast('commit',commit);
@@ -223,7 +242,7 @@ export class BattleCoordinator {
     }
     if(this.info.public&&this.info.round===0&&this.info.battleMode!=='coop'&&this.canPlay(this.info.battleMode)&&
        this.info.stage==='running'&&this.countdownAt===null&&this.nextRound===null)
-      this.beginCountdown(['intercept','sector'].includes(this.info.battleMode??'')&&!active.every(p=>isYard(p.yardVote))?25:3);
+      this.beginCountdown(['intercept','sector','race'].includes(this.info.battleMode??'')&&!active.every(p=>isYard(p.yardVote))?25:3);
     const core=this.roundCore();
     if(this.info.nextMode&&this.countdownAt===null&&this.nextRound===null&&this.info.stage==='running'&&core&&
        (core.phase==='over'||core.phase==='menu'||this.info.battleMode==='coop'&&core.breakTime>0)){

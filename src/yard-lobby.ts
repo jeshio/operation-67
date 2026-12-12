@@ -1,3 +1,4 @@
+import { RACE_ROUTES } from './race';
 import { SECTORS } from './sector';
 import { art } from './location-art';
 import { isYard, YARDS, yardSetup } from './intercept';
@@ -16,7 +17,8 @@ export class YardLobby {
     if(this.key===key)return;
     this.key=key;
     const sector=room.battleMode==='sector';
-    const maps=sector?SECTORS:YARDS;
+    const race=room.battleMode==='race';
+    const maps=race?RACE_ROUTES:sector?SECTORS:YARDS;
     if(this.panel.dataset.mode!==room.battleMode){
       this.panel.dataset.mode=room.battleMode;
       this.build(maps);
@@ -58,15 +60,18 @@ export class YardLobby {
     if(paired)for(const [i,el] of [...pairs.children].entries()){
       el.textContent=active.filter(p=>paired.includes(p.id)===(i===0)).map(p=>p.name).join(' + ');
     }
-    this.panel.querySelector('.yard-rules')!.textContent=sector
+    this.panel.querySelector('.yard-rules')!.textContent=race
+      ? 'Веди тележку сбоку. На каждом перегоне заезжай на молнию для форсажа или на плюс для ремонта.'+
+        (paired?' Пока один везёт, второй может захватить стрелку.':active.length===1?' В одиночку захвати стрелку, чтобы получить щит на 6 с.':' Захват стрелки даёт 8 с форы.')
+      :sector
       ? 'Цель — 40 с контроля. Держите центр 2 с для разгона на 10 с. При 34 с у лидера финал в центре.'+
         (paired?' На двух точках выгодно разделиться.':'')
       : 'До 3 очков за 4 минуты. Вези ящик к любому выходу. Два попадания за 2 с выбивают обычный груз.'+
       (paired?' Пас напарнику в пределах 15 м · пробел или кнопка «Пас».':' При ничьей решает золотой ящик.');
   }
-  private build(maps:typeof SECTORS|typeof YARDS){
-    this.panel.innerHTML=`<header>Выберите арену <output></output></header>
-      <div class="yard-cards" role="group" aria-label="Голосование за арену">${maps.map((y,i)=>
+  private build(maps:typeof SECTORS|typeof YARDS|typeof RACE_ROUTES){
+    this.panel.innerHTML=`<header>Выберите ${maps===RACE_ROUTES?'трассу':'арену'} <output></output></header>
+      <div class="yard-cards" role="group" aria-label="${maps===RACE_ROUTES?'Голосование за трассу':'Голосование за арену'}">${maps.map((y,i)=>
         `<button data-yard="${i}" type="button"><img alt="" src="${art[y.art]}"><em hidden></em><strong>${y.name}</strong><small></small></button>`).join('')}</div>
       <div class="yard-voters" aria-live="polite"></div>
       <div class="yard-format" hidden>

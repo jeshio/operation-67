@@ -16,7 +16,7 @@ test('battle, intermission and every boss and mini have distinct local music', (
   assert.equal(battleTrack(sim), 'breather');
   sim.skipIntro();
   assert.equal(battleTrack(sim), 'battle');
-  const tracks = ['battle', 'breather', 'intercept', 'sector'];
+  const tracks = ['battle', 'breather', 'intercept', 'sector', 'race'];
   for (const kind of Object.keys(ENEMY_META) as EnemyKind[]) {
     sim.enemies = [sim.createEnemy(kind, { x: 45, z: 0 })];
     if (ENEMY_META[kind].tier === 'regular') assert.equal(battleTrack(sim), 'battle');
@@ -58,7 +58,7 @@ test('local boss cues follow the player or spectated tank and tolerate movement 
     const kind = sim.race ? 'railShield' : 'drill';
     const boss = sim.createEnemy(kind, { x: sim.player.x + 32, z: sim.player.z });
     sim.enemies = [boss];
-    const main=sim.race?'battle':'intercept';
+    const main=sim.race?'race':'intercept';
     assert.equal(battleTrack(sim), main);
     assert.equal(battleTrack(sim, kind), kind);
     boss.x += 6;

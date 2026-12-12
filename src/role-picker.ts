@@ -1,3 +1,4 @@
+import { RACE_ROLES } from './race';
 import { SECTOR_ROLES } from './sector';
 import { YARD_ROLES } from './intercept';
 import { isRole, powerEffect, ROLES, type Role } from './roles';
@@ -27,13 +28,14 @@ export function bindRoles(picker:HTMLElement,select:(role:Role)=>void){
   }
 }
 export function paintRole(picker:HTMLElement,role:Role,mode?:string){
-  const yard=mode==='intercept'||mode==='sector';
-  const hints=mode==='sector'?SECTOR_ROLES:YARD_ROLES;
+  const yard=mode==='intercept'||mode==='sector'||mode==='race';
+  const hints=mode==='race'?RACE_ROLES:mode==='sector'?SECTOR_ROLES:YARD_ROLES;
   const key=yard?mode+'-'+role:role;
   if(picker.dataset.value===key)return;
   picker.dataset.value=key;
-  picker.setAttribute('aria-label',mode==='sector'?'Роль в Царе сектора':yard?'Роль в Перехвате':'Роль в отряде');
-  picker.querySelector('[role=group]')!.setAttribute('aria-label',mode==='sector'?'Выбери роль в Царе сектора':yard?'Выбери роль в Перехвате':'Выбери роль в отряде');
+  const where=mode==='race'?'в гонке':mode==='sector'?'в «Царе сектора»':mode==='intercept'?'в «Перехвате»':'в отряде';
+  picker.setAttribute('aria-label','Роль '+where);
+  picker.querySelector('[role=group]')!.setAttribute('aria-label','Выбери роль '+where);
   for(const button of picker.querySelectorAll<HTMLButtonElement>('[data-role]')){
     const id=button.dataset.role as Role;
     button.title=ROLES[id].name+' · '+(yard?hints[id]:ROLES[id].passive);

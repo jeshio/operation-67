@@ -1,3 +1,12 @@
+import type { RaceRecord } from './race';
+
+function readRace(value:unknown):RaceRecord|undefined{
+  const result=value as RaceRecord;
+  if(!result||!Number.isSafeInteger(result.ms)||result.ms<=0||!Array.isArray(result.splits)||result.splits.length!==4)return;
+  if(result.splits.some((t,i)=>!Number.isSafeInteger(t)||t<=(result.splits[i-1]??0)||t>=result.ms))return;
+  return {ms:result.ms,splits:[...result.splits]};
+}
+
 export interface RecordData { score: number; wave: number; time: number; battleId?: string; team?: string[]; }
 const KEY = 'roma-operation-67-v1';
 export const compareRecords = (a: RecordData, b: RecordData) => a.score - b.score || a.wave - b.wave;
@@ -15,6 +24,7 @@ const sectorKeys=['tenths','boosts'] as const;
 export interface YardRecord { deliveries:number; steals:number; passes:number }
 const yardKeys=['deliveries','steals','passes'] as const;
 export class GameStorage {
+  readonly raceBest:Record<number,RaceRecord>={};
   readonly sectorBest:SectorRecord={tenths:0,boosts:0};
   readonly yardBest:YardRecord={deliveries:0,steals:0,passes:0};
   readonly eclipseBest=[0,0,0,0];
@@ -27,6 +37,10 @@ export class GameStorage {
           const n=saved.eclipseBest[i];
           if(Number.isSafeInteger(n)&&n>0)this.eclipseBest[i]=n;
         });
+        for(let i=0;i<25;i++){
+          const time=readRace(saved.raceBest?.[i]);
+          if(time)this.raceBest[i]=time;
+        }
         for(const key of sectorKeys){
           const n=saved.sectorBest?.[key];
           if(Number.isSafeInteger(n)&&n>0)this.sectorBest[key]=n;
@@ -40,7 +54,13 @@ export class GameStorage {
       }
     } catch { /* Browser storage is optional. */ }
   }
-  save() { try { this.backend?.setItem(this.key, JSON.stringify({ record: this.record, yardBest:this.yardBest, sectorBest:this.sectorBest, eclipseBest:this.eclipseBest, muted: this.muted, musicMuted: this.musicMuted, narratorMuted: this.narratorMuted, seenIntro: this.seenIntro })); } catch { /* Keep the in-memory result. */ } }
+  save() { try { this.backend?.setItem(this.key, JSON.stringify({ record: this.record, yardBest:this.yardBest, sectorBest:this.sectorBest, raceBest:this.raceBest, eclipseBest:this.eclipseBest, muted: this.muted, musicMuted: this.musicMuted, narratorMuted: this.narratorMuted, seenIntro: this.seenIntro })); } catch { /* Keep the in-memory result. */ } }
+  saveRace(category:number,value:RaceRecord){
+    if(!Number.isInteger(category)||category<0||category>=25)return false;
+    const time=readRace(value);
+    if(!time||time.ms>=(this.raceBest[category]?.ms??Infinity))return false;
+    this.raceBest[category]=time;this.save();return true;
+  }
   saveSector(result:SectorRecord){
     let improved=false;
     for(const key of sectorKeys){
