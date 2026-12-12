@@ -1,11 +1,12 @@
+import { type Role } from './roles';
 import { validChoice } from './tactics';
 import type { BattleMode } from './battle-mode';
 import type { Input, GameEvent } from './simulation';
 import type { BattleState, CoopCheckpoint } from './coop';
 import { NET } from './net/config';
 export const PROTOCOL = NET.version;
-export type JoinRequest = {type:'join'; mode:'quick'|'private'|'public'|'code'|'resume'|'rejoin'; code?:string; matchId?:string; battleMode?:BattleMode; name:string; skin:number};
-export interface Participant {sessionId?:string; id:number; name:string; skin:number; connected:boolean; foreground:boolean; present:boolean;}
+export type JoinRequest = {type:'join'; mode:'quick'|'private'|'public'|'code'|'resume'|'rejoin'; code?:string; matchId?:string; battleMode?:BattleMode; role?:Role; name:string; skin:number};
+export interface Participant {role?:Role; sessionId?:string; id:number; name:string; skin:number; connected:boolean; foreground:boolean; present:boolean;}
 export type RecoveryStage = 'waiting'|'preparing'|'running'|'handoff'|'recovering'|'closed';
 export interface RoomInfo {
   revision:number; reason:string; code:string; matchId:string; public:boolean; owner:number; round:number; countdown:number|null;

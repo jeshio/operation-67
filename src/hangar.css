@@ -243,3 +243,69 @@ body[data-phase=menu] #vignette {background:linear-gradient(#04142577,transparen
   #net-create-options #net-confirm-create {min-height:44px;margin:0 0 4px}
 }
 @media(prefers-reduced-motion:reduce){.settings-channels i:after,.hangar-menu button {transition:none}}
+
+/* The role selector is shared by the hangar and the squad roster. */
+.role-picker {min-width:0;border-radius:17px;border:1px solid #93d2ee42;background:#0b2238ed;padding:9px;container-type:inline-size}
+.role-picker>div[role] {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+:is(#hangar-role,#lobby-role) button {
+  display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;min-height:64px;
+  min-width:0;padding:4px 0;color:#d4e5ef;background:#18384f;border:1px solid #89c8ee25;border-radius:10px;
+  font:700 clamp(10px,3.2cqw,14px)/1.1 Arial,sans-serif;letter-spacing:0;text-transform:none;
+}
+.role-picker button svg {width:23px;height:23px;color:var(--role)}
+:is(#hangar-role,#lobby-role) button[aria-pressed=true] {
+  border-color:var(--role);box-shadow:inset 0 0 0 1px var(--role);color:white;
+  background:color-mix(in srgb,var(--role) 23%,#102839)
+}
+.role-info {color:#dae9f1;font:13px/1.4 Arial,sans-serif;padding:9px 3px 1px;text-align:center;text-wrap:balance}
+.role-info b {color:var(--role);margin-right:4px;white-space:nowrap}
+.role-info strong {display:none;color:var(--role);margin-right:6px}
+#lobby-role {margin:10px 0;text-align:center}
+#lobby-role button {min-height:50px;gap:3px}
+#lobby-role svg {width:18px;height:18px}
+#net-roster #net-team small {flex-shrink:0;margin-left:auto;font-size:12px;font-weight:bold}
+#net-roster #net-team small+span {margin-left:7px;white-space:nowrap}
+@container(max-width:410px) {
+  .role-info {font-size:clamp(10px,3.35cqw,12px);padding:6px 0 0}
+  .role-picker button svg {width:19px;height:19px}
+}
+@container(max-width:270px) {
+  .role-picker button span {display:none}
+  .role-info strong {display:inline}
+}
+@media (orientation:portrait),(max-height:660px) {
+  #hangar-role {padding:6px;border-radius:14px}
+  #hangar-role button {min-height:48px;gap:3px}
+  #hangar-role .role-info {padding-top:5px}
+}
+@media (max-height:550px) and (orientation:landscape) {
+  .hangar-actions {gap:6px}
+  #hangar-role button {min-height:42px}
+  #hangar-role .role-info {font-size:10px;line-height:1.2}
+  .hangar-actions:has(#resume-entry:not([hidden])) :is(h1,.squad-record) {display:none}
+}
+@media (max-height:410px) and (orientation:landscape) {
+  .hangar-actions h1,.hangar-actions .squad-record {display:none}
+  #hangar-role {padding:4px}
+  #quick-entry {min-height:48px;padding-block:4px}
+  .hangar-rooms button {min-height:44px}
+}
+@media (orientation:portrait) and (max-height:630px) {
+  .hangar-header {margin-bottom:43px}
+  .hangar-skins {padding:4px 8px}
+  .skin-heading,#quick-entry small {display:none}
+  .hangar-body,.hangar-actions {gap:7px}
+  .hangar-rooms button {min-height:48px}
+  #quick-entry {min-height:50px;padding:6px 16px}
+  .hangar-actions:has(#resume-entry:not([hidden])) .squad-record {display:none}
+}
+@media (orientation:portrait) and (max-height:540px) {
+  .hangar-actions h1,.squad-record {display:none}
+  .hangar-header {margin-bottom:0}
+}
+@media (orientation:landscape) and (max-height:340px) {
+  .hangar-actions {gap:4px}
+  #quick-entry small {display:none}
+  #quick-entry {min-height:44px}
+  #hangar-role .role-info {text-wrap:pretty}
+}

@@ -1,3 +1,4 @@
+import { isRole, type Role } from '../src/roles';
 import { Room, matchMaker, definePlugins, type Client } from '@colyseus/core';
 import { WebRTCPlugin } from 'colyseus/plugins/webrtc';
 import { RoomState } from './state';
@@ -11,7 +12,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { normalizeRoomCode, ROOM_CODE_LENGTH, validMatchId } from '../src/room-code';
 import { object, validSignal } from './security';
 type ReturnMode='resume'|'rejoin';
-interface JoinOptions {identity:string;name:string;skin:number;foreground:boolean;public:boolean;battleMode?:BattleMode;returnMode?:ReturnMode;version:number;registry:RoomRegistry;}
+interface JoinOptions {role?:Role;identity:string;name:string;skin:number;foreground:boolean;public:boolean;battleMode?:BattleMode;returnMode?:ReturnMode;version:number;registry:RoomRegistry;}
 class CheckedWebRTCPlugin extends WebRTCPlugin {
   constructor(gate:(client:Client,size:number,target?:string)=>boolean){super();
     for(const [type,fn] of Object.entries(this.messages)){
@@ -45,6 +46,7 @@ export class BattleRoom extends Room<{state:RoomState}> {
     this.onMessage('hello',client=>{if(!this.limit(client,32))return;const id=this.id(client);if(id!==undefined){client.send('joined',{id,info:this.coordinator.info});const cp=this.coordinator.checkpoints.at(-1);if(cp)client.send('backup',pack(cp));}});
     this.onMessage('ping',(client,data)=>{if(this.limit(client,32)&&Number.isFinite(data?.at))client.send('pong',{at:data.at});});
     this.onMessage('start',client=>{if(this.limit(client,32)){const id=this.id(client);if(id!==undefined)this.coordinator.start(id);}});
+    this.onMessage('squad-role',(client,data)=>{if(this.limit(client,96)){const id=this.id(client);if(id!==undefined)this.coordinator.selectRole(id,data);}});
     this.onMessage('battle-mode',(client,data)=>{if(this.limit(client,96)){const id=this.id(client);if(id!==undefined)this.coordinator.selectMode(id,data);}});
     this.onMessage('leave',client=>{const id=this.id(client);if(id!==undefined){this.coordinator.disconnect(id,true);this.peers.delete(id);}void client.leave();});
     this.onMessage('ready',(client,data)=>{if(!this.limit(client,64))return;const id=this.id(client);if(id!==undefined&&typeof data?.nonce==='string')this.coordinator.ready(id,data.nonce);});
@@ -74,14 +76,14 @@ export class BattleRoom extends Room<{state:RoomState}> {
   onAuth(_client:Client,options:JoinOptions){
     if(this.registry.draining)throw Error('BUSY');
     if(options.version!==NET.version||!this.registry.validIdentity(options.identity))throw Error('VERSION');
-    if(typeof options.name!=='string'||!/^([\p{L}\p{N} _.-]){1,16}$/u.test(options.name)||!Number.isInteger(options.skin)||options.skin<0||options.skin>5||typeof options.foreground!=='boolean')throw Error('INVALID');
+    if(typeof options.name!=='string'||!/^([\p{L}\p{N} _.-]){1,16}$/u.test(options.name)||!Number.isInteger(options.skin)||options.skin<0||options.skin>5||(options.role!==undefined&&!isRole(options.role))||typeof options.foreground!=='boolean')throw Error('INVALID');
     this.checkSeat(options.identity,options.returnMode);return true;
   }
   onJoin(client:Client,options:JoinOptions){
     this.checkSeat(options.identity,options.returnMode);
     const old=[...this.coordinator.seats.values()].find(p=>p.identity===options.identity);
     if(old){const previous=this.peers.get(old.id);if(previous){this.identities.delete(previous.sessionId);previous.send('game-error',{code:'SESSION_REPLACED',message:'Игра открыта в другой вкладке.'});void previous.leave();}}
-    const id=this.coordinator.join(options.identity,options.name,options.skin,options.foreground,client.sessionId);
+    const id=this.coordinator.join(options.identity,options.name,options.skin,options.foreground,client.sessionId,options.role);
     this.peers.set(id,client);this.identities.set(client.sessionId,id);
   }
   checkSeat(identity:string,mode?:ReturnMode){
@@ -145,7 +147,7 @@ export class RoomRegistry {
     const returnMode=r.mode==='resume'||r.mode==='rejoin'?r.mode:undefined;
     if((returnMode||r.matchId!==undefined)&&(!validMatchId(r.matchId)||!returnMode&&r.mode!=='code'))throw Error('INVALID');
     const name=typeof r.name==='string'?r.name.trim().normalize('NFC'):'';
-    if(!/^[\p{L}\p{N} _.-]{1,16}$/u.test(name)||!Number.isInteger(r.skin)||r.skin<0||r.skin>5)throw Error('INVALID');
+    if(!/^[\p{L}\p{N} _.-]{1,16}$/u.test(name)||!Number.isInteger(r.skin)||r.skin<0||r.skin>5||(r.role!==undefined&&!isRole(r.role)))throw Error('INVALID');
     const now=Date.now();for(const [token,at] of this.guests)if(now-at>86400000)this.guests.delete(token);
     const existing=body.token&&this.guests.has(body.token)?body.token:undefined;
     let candidates:BattleRoom[]=[];
@@ -166,7 +168,7 @@ export class RoomRegistry {
     }
     const token=existing??randomBytes(24).toString('hex');
     if(this.guests.size>=2000&&!existing)throw Error('BUSY');this.guests.set(token,now);
-    const options={identity:token,name,skin:r.skin,foreground:body.foreground!==false,public:r.mode!=='private',returnMode,version:NET.version};
+    const options={identity:token,name,skin:r.skin,role:r.role,foreground:body.foreground!==false,public:r.mode!=='private',returnMode,version:NET.version};
     for(const room of candidates){
       try{
         await room.replaceSession(token);

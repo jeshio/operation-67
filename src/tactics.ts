@@ -10,7 +10,10 @@ export const TACTICS = {
   sprint: { name: 'Спринт', effect: 'Откат рывка −25%' },
 } as const;
 export type Tactic = keyof typeof TACTICS;
-export type Choice = { wave:number; slot:0|1 };
+export type Choice = {wave:number; slot:0|1; talent?:never}|{wave:number; slot:0|1|2; talent:true};
+export const talentWave=(wave:number)=>wave>0&&wave%5===0;
+// Leave the usual tactic window intact when both offers share an intermission.
+export const talentWindow=(wave:number,seconds:number)=>talentWave(wave)&&seconds>(offerAfter(wave)?6:0);
 const offers = [['tempo','mobility'],['guard','energy'],['salvage','sprint']] as const;
 export function offerAfter(wave:number) {
   return wave>0 && wave%3===1 ? offers[((wave-1)/3)%offers.length] : undefined;
@@ -20,8 +23,10 @@ export function lastTacticWave(wave:number) {
 }
 export function validChoice(value:unknown):value is Choice {
   if(!value||typeof value!=='object'||Array.isArray(value))return false;
-  const {wave,slot}=value as Choice;
-  return Number.isSafeInteger(wave)&&!!offerAfter(wave)&&(slot===0||slot===1);
+  const {wave,slot,talent}=value as Choice;
+  if(!Number.isSafeInteger(wave))return false;
+  return talent===true?talentWave(wave)&&(slot===0||slot===1||slot===2)
+    :talent===undefined&&!!offerAfter(wave)&&(slot===0||slot===1);
 }
 export const RESCUE = { seconds:2.4, radius:2.45, hp:35, shield:1.5 } as const;
 export const EVADE = { charge:7, refund:1.5 } as const;

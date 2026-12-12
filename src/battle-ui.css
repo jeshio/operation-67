@@ -383,3 +383,8 @@
 #battle-stack .boss-bar.arrival{border:1px solid #ffb567;background:#381f2ef7;color:#ffd69e}
 #battle-stack .boss-bar.arrival span{font-size:11px;font-weight:700;color:white}
 #battle-stack .boss-bar.arrival em{background:#ffb567}
+#tactic-offer.talents {grid-template-columns:repeat(3,minmax(0,1fr))}
+#tactic-offer.talents header span {display:inline}
+#tactic-offer.talents button {font-size:clamp(11px,1vw,14px);overflow-wrap:anywhere}
+#tactic-offer.talents kbd {position:static;margin-right:4px}
+#net-tactic {white-space:pre-line}

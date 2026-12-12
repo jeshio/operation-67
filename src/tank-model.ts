@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Role } from './roles';
 import { KITS } from './career';
 import { ENEMY_META, type EnemyKind } from './config';
 import { Miniature, circle, corners, miniature, type XY } from './miniature';
@@ -116,7 +117,7 @@ function chevron(m:Miniature,y:number,z:number,c:number,size:number){
     m.face(c,...s===1?points:points.reverse());
   }
 }
-function playerTop(m:Miniature,paint:number,kit:number,showroom:boolean){
+function playerTop(m:Miniature,paint:number,kit:number,showroom:boolean,role?:Role){
   const trim=kit?KITS[kit].color:gold;
   m.loft('y',0,0,-.07,paint,[
     [-.067,corners(1.16,1.045,.22)],[.035,corners(1.38,1.245,.24)],
@@ -124,7 +125,32 @@ function playerTop(m:Miniature,paint:number,kit:number,showroom:boolean){
   m.block(ink,0,.135,.55,.768,.36,.212,.09,showroom?.055:0);
   m.badge(trim,-.361,.497,-.064,.141,.852);
   m.drum(ink,.043,.514,-.094,.377,.074,'y',showroom?12:8);
-  chevron(m,.555,-.051,white,.68);
+  if(role==='engineer'){
+    m.block(0x20ae8b,.043,.564,-.094,.63,.064,.63,.12);
+    m.block(white,.043,.602,-.094,.475,.024,.15);
+    m.block(white,.043,.602,-.094,.15,.024,.475);
+    for(const s of sides){
+      m.drum(steel,s*.25,.41,-.69,.16,.53,'y',8);
+      m.drum(ice,s*.25,.672,-.69,.135,.08,'y',8);
+    }
+  }else{
+    chevron(m,.555,-.051,white,.68);
+    if(role==='guardian')for(const s of sides){
+      m.block(steel,s*.72,.28,.09,.26,.56,.95,.1,.05);
+      m.block(paint,s*.72,.55,.09,.26,.1,.9,.09);
+      m.block(ice,s*.72,.61,.09,.131,.034,.58,.04);
+    }
+    if(role==='scout'){
+      m.drum(steel,-.38,.67,-.39,.075,.52,'y',8);
+      m.block(ink,-.38,.94,-.39,.77,.23,.22,.07);
+      m.block(0xc194ff,-.38,.94,-.274,.62,.107,.04);
+      m.block(0xc194ff,-.38,1.056,-.39,.61,.02,.1);
+    }
+    if(role==='assault')for(const s of sides){
+      m.block(ink,s*.535,.422,.04,.235,.21,.76,.065);
+      m.block(gold,s*.535,.535,.04,.176,.048,.61,.044);
+    }
+  }
   if(showroom){
     for(const s of sides){
       number67(m,s,paint===0xe0eeee||paint===0xf2c343?ink:white);
@@ -251,7 +277,7 @@ function vents(m:Miniature){
   }
 }
 
-export function buildTankModel(kind:EnemyKind,hero:boolean,paint:THREE.MeshStandardMaterial,kit:number,showroom:boolean){
+export function buildTankModel(kind:EnemyKind,hero:boolean,paint:THREE.MeshStandardMaterial,kit:number,showroom:boolean,role?:Role){
   const body=new THREE.Group(),turret=new THREE.Group(),gun=new THREE.Group(),powerGuns=new THREE.Group();
   const color=paint.color.getHex();
   const key=hero?'crew/'+color+'/'+kit+'/'+Number(showroom):kind;
@@ -259,7 +285,7 @@ export function buildTankModel(kind:EnemyKind,hero:boolean,paint:THREE.MeshStand
   const deck=miniature('deck/'+key,m=>chassis(m,color,kind,hero,kit,showroom));
   deck.userData.identity=hero;
   body.add(deck);
-  const top=miniature('top/'+key,m=>hero?playerTop(m,color,kit,showroom):opponentTop(m,kind,color));
+  const top=miniature('top/'+key+'/'+(role??''),m=>hero?playerTop(m,color,kit,showroom,role):opponentTop(m,kind,color));
   turret.position.y=GUN.turretY;
   turret.add(top,gun,powerGuns);
   const noseKey=hero?'crew/'+Number(showroom):kind==='mortar'?'arc':kind==='shooter'||kind==='squall'?'double':'single';

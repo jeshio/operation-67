@@ -1,4 +1,5 @@
-import { RESCUE, TACTICS, offerAfter, lastTacticWave } from './tactics';
+import { powerEffect, ROLES, TALENTS } from './roles';
+import { talentWindow, RESCUE, TACTICS, offerAfter, lastTacticWave } from './tactics';
 import type { BattleState, Member } from './coop';
 import type { GameRenderer } from './render';
 import type { NetworkGame } from './network';
@@ -11,8 +12,8 @@ export class SquadActions {
   private markers=new Map<number,HTMLElement>();
   private key=(event:KeyboardEvent)=>{
     if(this.panel.hidden||this.panel.closest('[inert]')||event.repeat||event.ctrlKey||event.metaKey||event.altKey)return;
-    const slot=['Digit1','Digit2'].indexOf(event.code);
-    if(slot>=0){event.preventDefault();this.buttons[slot].click();}
+    const slot=['Digit1','Digit2','Digit3'].indexOf(event.code);
+    if(slot>=0&&this.buttons[slot].isConnected){event.preventDefault();this.buttons[slot].click();}
   };
 
   constructor(private game:NetworkGame,private root:HTMLElement){
@@ -21,7 +22,7 @@ export class SquadActions {
     this.panel.hidden=true;
     this.panel.setAttribute('aria-label','Выбор усиления');
     this.panel.innerHTML='<header><b></b><span></span></header>';
-    for(const slot of [0,1] as const){
+    for(const slot of [0,1,2] as const){
       const button=document.createElement('button');
       button.type='button';
       button.innerHTML='<kbd>'+(slot+1)+'</kbd><b></b><small></small>';
@@ -33,7 +34,7 @@ export class SquadActions {
         if(!this.panel.hidden&&!(e instanceof PointerEvent&&e.pointerType==='touch'))this.game.chooseTactic(slot);
         button.blur();
       };
-      this.panel.append(button);
+      if(slot!==2)this.panel.append(button);
       this.buttons.push(button);
     }
     document.getElementById('context-slot')!.append(this.panel);
@@ -47,17 +48,22 @@ export class SquadActions {
 
   update(s:BattleState,renderer:GameRenderer,visible:boolean){
     const me=s.players.find(m=>m.id===this.game.id);
-    const offer=visible&&me&&s.breakTime>0&&offerAfter(s.wave);
+    const talents=talentWindow(s.wave,s.breakTime)?me?.offer:undefined;
+    const offer=visible&&me&&s.breakTime>0&&(talents??offerAfter(s.wave));
     this.panel.hidden=!offer;
     if(offer){
-      const slot=me.nextTactic??0;
-      const key=s.wave+'-'+slot+'-'+Math.ceil(s.breakTime);
+      const slot=(talents?me.nextTalent:me.nextTactic)??0;
+      const seconds=Math.ceil(s.breakTime)-(talents&&offerAfter(s.wave)?6:0);
+      const key=s.wave+'-'+slot+'-'+seconds+'-'+offer.join();
       if(this.panel.dataset.key!==key){
         this.panel.dataset.key=key;
-        this.panel.querySelector('header b')!.textContent='Выбери усиление на волны '+(s.wave+1)+'–'+(s.wave+3);
-        this.panel.querySelector('header span')!.textContent=' · '+Math.ceil(s.breakTime)+' с';
+        this.panel.classList.toggle('talents',!!talents);
+        if(talents)this.panel.append(this.buttons[2]);else this.buttons[2].remove();
+        this.panel.querySelector('header b')!.textContent=talents?'Навык на волны '+(s.wave+1)+'–'+(s.wave+10):'Выбери усиление на волны '+(s.wave+1)+'–'+(s.wave+3);
+        this.panel.querySelector('header span')!.textContent=' · '+seconds+' с';
         this.buttons.forEach((b,i)=>{
-          const effect=TACTICS[offer[i]];
+          if(i>=offer.length)return;
+          const effect=talents?TALENTS[talents[i]]:TACTICS[offerAfter(s.wave)![i]];
           b.querySelector('b')!.textContent=effect.name;
           b.querySelector('small')!.textContent=effect.effect;
           b.setAttribute('aria-pressed',String(slot===i));
@@ -66,10 +72,15 @@ export class SquadActions {
     }
     const note=this.note;
     const active=me?.tank.tactic;
-    note.hidden=!active||s.phase!=='playing'||!!offerAfter(s.wave)&&s.breakTime>0;
-    if(active&&!note.hidden&&!visible){
-      const effect=TACTICS[active];
-      const text=effect.name+' · '+effect.effect+' · волны '+(lastTacticWave(s.wave)-2)+'–'+lastTacticWave(s.wave);
+    const build=me?.tank.talents;
+    const role=me?.tank.role;
+    note.hidden=(!role&&!active&&!build?.length)||s.phase!=='playing'||!!s.intercept||!!s.race||!!s.sector;
+    if(!note.hidden&&!visible){
+      const last=Math.ceil(s.wave/5)*5;
+      const lines=build?.map((id,i)=>TALENTS[id].name+' · '+TALENTS[id].effect+' · до волны '+(last+(i===build.length-1?5:0)))??[];
+      if(active)lines.unshift(TACTICS[active].name+' · '+TACTICS[active].effect+' · волны '+(lastTacticWave(s.wave)-2)+'–'+lastTacticWave(s.wave));
+      if(role&&me)lines.unshift('67 / '+ROLES[role].power+' · '+powerEffect(me.tank));
+      const text=lines.join('\n');
       if(note.textContent!==text)note.textContent=text;
     }
     for(const [id,el] of this.markers){

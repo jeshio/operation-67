@@ -1,7 +1,7 @@
 import { schema,t } from '@colyseus/schema';
 import type { RoomInfo } from '../src/protocol';
 const ParticipantState=schema({
- id:t.int16().default(0),name:t.string().default(''),skin:t.uint8().default(0),
+ id:t.int16().default(0),name:t.string().default(''),skin:t.uint8().default(0),role:t.string().default('assault'),
  connected:t.boolean().default(false),foreground:t.boolean().default(false),present:t.boolean().default(false),sessionId:t.string().default(''),
 },'ParticipantState');
 export class RoomState extends schema({

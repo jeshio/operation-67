@@ -13,6 +13,7 @@ interface Driver {
   actions:Map<number,{input:Input;at:number}>; seen:Set<number>;
 }
 export class HostSimulation {
+  private squad=false;
   sim:CoopSimulation=new CoopSimulation();
   context:Envelope={matchId:'',round:0,hostEpoch:0};
   tick=0; ack:Record<string,number>={}; private drivers=new Map<number,Driver>();
@@ -21,6 +22,7 @@ export class HostSimulation {
     this.context={matchId:assignment.matchId,round:assignment.round,hostEpoch:assignment.hostEpoch};
     const previous=assignment.checkpoint?.simulation;
     const mode=assignment.battleMode??(previous?.race?'race':previous?.sector?'sector':previous?.intercept?'intercept':'coop');
+    this.squad=mode==='coop';
     const seed=Array.from(assignment.matchId).reduce((hash,c)=>Math.imul(hash,31)+c.charCodeAt(0)|0, assignment.round);
     this.sim=mode==='race'?new RaceSimulation(seed):mode==='sector'?new SectorSimulation(seed):mode==='intercept'?new InterceptSimulation(seed):new CoopSimulation(seed,seed,roundArena(assignment.matchId,assignment.round));
     const available=assignment.checkpoint;
@@ -44,6 +46,7 @@ export class HostSimulation {
     for(const p of present.values()){
       let m=this.sim.members.get(p.id);
       if(!m?.present)m=this.sim.addMember(p.id,p.name,p.skin);
+      if(this.squad&&p.role&&(!m.tank.role||this.sim.phase==='menu'))this.sim.assignRole(m,p.role);
       m.name=p.name;m.skin=p.skin;m.tank.displayName=p.name;m.tank.skin=p.skin;m.connected=p.connected;m.away=!p.foreground;
       if(!p.connected||!p.foreground)this.drivers.delete(p.id);
     }

@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boot } from '@colyseus/testing';
 import { createGameServer } from '../server/index';
 import { NetworkGame } from '../src/network';
 import { normalizeRoomCode } from '../src/room-code';
@@ -10,7 +9,10 @@ import type { JoinIntent } from '../src/join-flow';
 const delay=(ms:number)=>new Promise(r=>setTimeout(r,ms));
 const storage=()=>{const data=new Map<string,string>();return{getItem:(key:string)=>data.get(key)??null,setItem:(key:string,value:string)=>data.set(key,value),removeItem:(key:string)=>data.delete(key)} as Storage;};
 test('Colyseus testing: real four-player room, reserved seats, session replacement, recovery and quick matching',async()=>{
- const app=createGameServer({maxRooms:4}),testServer=await boot(app.game),endpoint='http://127.0.0.1:2568';const clients:NetworkGame[]=[];
+ const app=createGameServer({maxRooms:4});
+ await app.listen(0,'127.0.0.1');
+ const address=app.http.address();assert(address&&typeof address==='object');
+ const endpoint='http://127.0.0.1:'+address.port;const clients:NetworkGame[]=[];
  let accumulator=0,previous=performance.now();const timer=setInterval(()=>{const now=performance.now();accumulator+=Math.min(.1,(now-previous)/1000);previous=now;while(accumulator>=1/60){clients.forEach(g=>g.step({...emptyInput(),x:.3,fire:true}));accumulator-=1/60;}clients.forEach(g=>g.render(.016));},8);
  async function wait(check:()=>boolean,description:string,ms=12000){const end=performance.now()+ms;while(!check()){if(performance.now()>end)throw Error(description+' '+clients.map(g=>g.error||g.connectionNotice).join(';'));await delay(20);}}
  async function join(code?:string,backend=storage(),mode:JoinIntent['mode']=code?'code':'private',matchId?:string){
@@ -26,13 +28,19 @@ test('Colyseus testing: real four-player room, reserved seats, session replaceme
   assert.equal((await tryJoin({mode:'code',code,matchId:'different-room'})).status,404);
   assert.equal((await tryJoin({mode:'resume',matchId})).status,404);
   const lateStorage=storage();await join(` ${code} `);await join(code,storage(),'code',matchId);const late=await join(code,lateStorage);
-  const room=testServer.getRoomById(first.room!.matchId);assert.equal(room.clients.length,4);assert.equal(app.rooms.rooms.size,1);
+  const room=app.rooms.rooms.get(first.room!.matchId)!;assert.equal(room.clients.length,4);assert.equal(app.rooms.rooms.size,1);
   const full=await fetch(endpoint+'/api/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:NET.version,request:{type:'join',mode:'code',code,name:'Пятый',skin:0}})});assert.equal((await full.json() as any).code,'FULL');
+  first.selectRole('guardian');late.selectRole('engineer');
+  await wait(()=>clients.every(g=>g.room?.players.find(p=>p.id===first.id)?.role==='guardian'&&g.room.players.find(p=>p.id===late.id)?.role==='engineer'),'squad roles visible to all peers');
   first.start();await wait(()=>clients.every(g=>g.state?.phase==='playing'),'start');await delay(500);assert(clients.every(g=>g.diagnostics().ack>5));
+  assert(clients.every(g=>g.state!.players.find(p=>p.id===first.id)?.tank.maxHp===160));
+  assert(clients.every(g=>g.state!.players.find(p=>p.id===late.id)?.tank.maxHp===90));
+  first.selectRole('scout');
   const id=first.id,replacement=await join(undefined,oldStorage,'resume',matchId);await wait(()=>first.error.includes('другой вкладке'),'replaced');assert.equal(replacement.id,id);assert.equal(replacement.state!.players.length,4);
   replacement.stop();assert.deepEqual(replacement.lastRoom,{code,matchId});
   const reloaded=await join(undefined,oldStorage,'resume',replacement.lastRoom!.matchId);
   assert.equal(reloaded.id,id);assert.equal(reloaded.room!.matchId,matchId);assert.equal(reloaded.state!.phase,'playing');
+  assert.equal(reloaded.state!.players.find(p=>p.id===id)?.tank.role,'guardian');
   const coordinator=app.rooms.rooms.get(matchId)!.coordinator,lateRound=reloaded.room!.round;
   const lateToken=lateStorage.getItem('token')!;
   late.stop();await wait(()=>!coordinator.seats.get(late.id)!.connected,'late player disconnected');
@@ -65,5 +73,5 @@ test('Colyseus testing: real four-player room, reserved seats, session replaceme
   assert.equal((await tryJoin({mode:'rejoin',matchId:quickMatch},quickStorage.getItem('token')!)).status,404);
   const invalid=await fetch(endpoint+'/api/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:NET.version-1})});assert.equal((await invalid.json() as any).code,'VERSION');
   const debug=JSON.stringify(app.rooms.debug());assert(!debug.includes(oldStorage.getItem('token')!),'diagnostics omit session secrets');
- }finally{clearInterval(timer);clients.forEach(g=>g.stop());await delay(100);await testServer.shutdown();}
+ }finally{clearInterval(timer);clients.forEach(g=>g.stop());await delay(100);await app.close();}
 });

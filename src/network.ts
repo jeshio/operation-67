@@ -1,4 +1,5 @@
-import { offerAfter } from './tactics';
+import { type Role } from './roles';
+import { offerAfter,talentWindow } from './tactics';
 import type { BattleMode } from './battle-mode';
 import { Client, type Room as ClientRoom } from '@colyseus/sdk';
 import { presentEnemies, presentFriendlyBullet, presentHeavyShell } from './combat-view';
@@ -246,10 +247,12 @@ export class NetworkGame {
   }
   private get envelope(){const r=this.room!;return{matchId:r.matchId,round:r.round,hostEpoch:r.hostEpoch};}
   private choice?:{context:Envelope;order:NonNullable<Input['tactic']>;epoch:number};
-  chooseTactic(slot:0|1){
+  chooseTactic(slot:0|1|2){
     const s=this.state,own=s?.players.find(m=>m.id===this.id);
-    if(!this.room||!s||!own||s.phase!=='playing'||s.breakTime<=0||!offerAfter(s.wave)||this.view.pvp)return;
-    this.choice={context:this.envelope,order:{wave:s.wave,slot},epoch:own.tank.controlEpoch??0};
+    if(!this.room||!s||!own||s.phase!=='playing'||s.breakTime<=0||this.view.pvp)return;
+    const talent=own.offer&&talentWindow(s.wave,s.breakTime);
+    const order=talent?{wave:s.wave,slot,talent:true as const}:slot!==2&&offerAfter(s.wave)?{wave:s.wave,slot}:null;
+    if(order)this.choice={context:this.envelope,order,epoch:own.tank.controlEpoch??0};
   }
   step(input:Input){
     this.checkConnection();if(!this.room||!this.connected||this.background||this.recovering||this.room.stage!=='running')return;
@@ -279,6 +282,7 @@ export class NetworkGame {
   wake(){if(!this.background)return;this.background=false;this.bootstrap=true;this.recovering=!!this.room;this.pongAt=this.now();this.report();if(this.connected)this.send('hello');else this.scheduleReconnect();}
   continue(){this.needsResume=false;this.awayMessage='';this.releaseInput();}
   start(){this.send('start');}
+  selectRole(role:Role){if(this.room)this.send('squad-role',{...this.envelope,role});}
   selectMode(battleMode:BattleMode){if(this.room)this.send('battle-mode',{...this.envelope,battleMode});}
   nextWatch(){const alive=this.state?.players.filter(p=>p.tank.hp>0)??[];this.watched=alive[(alive.findIndex(p=>p.id===this.watched)+1)%Math.max(1,alive.length)]?.id;}
   private resetPrediction(){this.choice=undefined;this.commandTimes.clear();this.prediction.reset();this.predicted=undefined;this.previousPosition=undefined;this.offset={x:0,z:0};this.frames=[];this.outgoing=[];this.ownShots.reset();this.events=[];}

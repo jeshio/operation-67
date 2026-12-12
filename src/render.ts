@@ -1,5 +1,7 @@
 import { depot,obstacleModel } from './arena-models';
 import { KITS } from './career';
+import { fury, type Role } from './roles';
+import { RoleEffects } from './role-effects';
 import { HangarView } from './hangar-view';
 import { SECTOR, STATION_STRUCTURES } from './sector';
 import { RaceView } from './race-view';
@@ -111,6 +113,8 @@ export class GameRenderer {
   private aimSector = new AimSector(); private shotTrails=new ShotTrails(); aiming=false; aimAllowed=false;
   kit=0;
   private previewKit=-1;
+  private roleEffects=new RoleEffects(this.scene);
+  private previewRole?:Role;
   private preview?:TankView;private previewSkin=-1;private previewRect?:DOMRect;
   private readonly showroom = new HangarView();
   private readonly playerRing = new THREE.Group();
@@ -330,7 +334,7 @@ export class GameRenderer {
   private makeTank(id: number, kind: EnemyKind = 'light', info?:Tank,register=true,kit=0): TankView {
     const root=new THREE.Group(),friendly=id<2;
     const paint=info?.skin!==undefined?skinPaint[info.skin]:id===0?materials.blue:id===1?materials.yellow:enemyPaint[kind];
-    const {body,turret,gun,powerGuns,vents}=buildTankModel(kind,friendly,paint,kit,!register);
+    const {body,turret,gun,powerGuns,vents}=buildTankModel(kind,friendly,paint,kit,!register,info?.role);
     root.add(body,turret);
     const shield = new THREE.Mesh(shieldGeometry, shieldMaterial); shield.position.y = 0.7; shield.visible = false; root.add(shield);
     const health = box(1.3, 0.08, 0.08, materials.red, 0, 2.1, 0); health.visible = false; root.add(health);
@@ -340,14 +344,15 @@ export class GameRenderer {
     if(id===1)root.scale.setScalar(GUN.levScale);
     else if(!friendly)root.scale.setScalar(enemyModelScale(kind));
     if(friendly&&info?.modules?.length)addModuleParts(info.modules,body,turret,gun,powerGuns);
-    this.scene.add(root); const view = { kind,kit,vents,condition:new TankCondition(root,body,turret), root, body, turret, gun, powerGuns, shield, health, warning, label: tag,appearance:`${info?.skin}:${info?.displayName}:${info?.modules?.join(',')??''}` }; if(register)this.tanks.set(id, view); return view;
+    this.scene.add(root); const view = { kind,kit,vents,condition:new TankCondition(root,body,turret), root, body, turret, gun, powerGuns, shield, health, warning, label: tag,appearance:`${info?.skin}:${info?.displayName}:${info?.role??''}:${info?.modules?.join(',')??''}` }; if(register)this.tanks.set(id, view); return view;
   }
-  hangar(skin:number,rect?:DOMRect){
+  hangar(skin:number,rect?:DOMRect,role?:Role){
     this.previewRect=rect;
-    if(!rect || skin===this.previewSkin&&this.kit===this.previewKit)return;
+    if(!rect || skin===this.previewSkin&&this.kit===this.previewKit&&role===this.previewRole)return;
+    this.previewRole=role;
     this.previewKit=this.kit;
     if(this.preview)this.disposeGroup(this.preview.root);
-    this.preview=this.makeTank(0,'light',{skin,displayName:'preview'} as Tank,false,this.kit);
+    this.preview=this.makeTank(0,'light',{skin,role,displayName:'preview'} as Tank,false,this.kit);
     this.preview.root.position.y=-.09;
     this.preview.turret.rotation.y=.17;
     this.showroom.scene.add(this.preview.root);
@@ -394,6 +399,7 @@ export class GameRenderer {
   captureMotion(sim: Simulation) { this.motion.capture([...(sim.allies??[sim.player,sim.lev]),...sim.enemies,...sim.bullets]); }
   movement(x: number, y: number): Point { const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0); const up = new THREE.Vector3(-right.z, 0, right.x); return { x: right.x * x - up.x * y, z: right.z * x - up.z * y }; }
   reset() {
+    this.roleEffects.reset();
     this.aimSector.reset();this.shotTrails.reset();this.aiming=this.aimAllowed=false;this.supportView.reset();this.installFlash.clear();
     this.cameraRig.reset();
     this.motion.reset();
@@ -655,7 +661,7 @@ export class GameRenderer {
       const pose=this.motion.sample(t,alpha,!moving);
       const kit=t.id===sim.localId?this.kit:0;
       const cached=this.tanks.get(t.id);
-      if(cached&&(cached.kind!==kind||cached.kit!==kit||cached.appearance!==`${t.skin}:${t.displayName}:${t.modules?.join(',')??''}`)){
+      if(cached&&(cached.kind!==kind||cached.kit!==kit||cached.appearance!==`${t.skin}:${t.displayName}:${t.role??''}:${t.modules?.join(',')??''}`)){
         this.disposeGroup(cached.root);this.tanks.delete(t.id);
       }
       const v = this.tanks.get(t.id) ?? this.makeTank(t.id,kind,t,true,kit); v.root.position.set(pose.x, GUN.rootY, pose.z);
@@ -668,10 +674,11 @@ export class GameRenderer {
       v.condition.update(t,this.clock,this.reducedMotion,(this.installFlash.get(t.id)??0)>this.clock);
       v.body.rotation.y = t.id > 1 ? pose.bodyAngle! : this.angleLerp(v.body.rotation.y, pose.bodyAngle!, 1-Math.exp(-delta/.065)); v.turret.rotation.y = pose.angle!;
       v.gun.position.z = -t.recoil * GUN.normalRecoil; v.powerGuns.position.z = -t.recoil * GUN.powerRecoil;
-      const powered = sim.network ? (t.netPower??0)>0 : t.id === 0 && sim.powerTime > 0; v.powerGuns.visible = powered; v.gun.visible = !powered; v.shield.visible = powered || (sim.network?(t.netShield??0)>0:t.id === 0 && sim.dashTime > 0); v.root.visible = t.hp > 0; v.warning.visible = t.id > 1 && (t as Enemy).state === 'windup'; v.warning.scale.setScalar(1.4 + Math.sin(this.clock*16)*0.08);
+      const powered = sim.network ? (t.netPower??0)>0 : t.id === 0 && sim.powerTime > 0; v.powerGuns.visible = powered&&fury(t); v.gun.visible = !v.powerGuns.visible; v.shield.visible = powered || (sim.network?(t.netShield??0)>0:t.id === 0 && sim.dashTime > 0); v.root.visible = t.hp > 0; v.warning.visible = t.id > 1 && (t as Enemy).state === 'windup'; v.warning.scale.setScalar(1.4 + Math.sin(this.clock*16)*0.08);
       v.shield.rotation.y = this.clock * 0.5; v.health.visible = (t.id > 1 || sim.pvp && t.id!==sim.localId) && t.hp > 0 && t.hp < t.maxHp; v.health.scale.x = 1.3 * t.hp / t.maxHp;
     };
     friends.forEach(t=>updateTank(t));
+    this.roleEffects.update(friends,this.clock,this.reducedMotion);
     const bossIds=new Set<number>();
     for(const enemy of sim.enemies){
       if(!isRaceBossKind(enemy.kind)){updateTank(enemy,enemy.kind);continue;}
@@ -691,7 +698,7 @@ export class GameRenderer {
       this.raceBossViews.delete(id);
     }
     this.artilleryView.update(sim.hazards,delta,this.reducedMotion);
-    this.aimSector.update({ ...playerPose, recoil:sim.player.recoil, angle: playerPose.angle ?? sim.player.angle }, sim.obstacles, this.aimAllowed && sim.player.hp > 0 && sim.phase === 'playing', sim.powerTime > 0,delta,this.reducedMotion,this.aiming);
+    this.aimSector.update({ ...playerPose, recoil:sim.player.recoil, angle: playerPose.angle ?? sim.player.angle }, sim.obstacles, this.aimAllowed && sim.player.hp > 0 && sim.phase === 'playing', sim.powerTime > 0&&fury(sim.player),delta,this.reducedMotion,this.aiming);
     const open = sim.phase === 'menu' ? 0.85 : sim.phase === 'intro' || (sim.phase === 'paused' && sim.previousPhase === 'intro') ? Math.min(1, sim.introTime / 1.5) : 1;
     this.doorLeft.position.x = -1.48 - open * 2.4; this.doorRight.position.x = 1.48 + open * 2.4;
     const bulletIds = new Set(sim.bullets.map(b => b.id));

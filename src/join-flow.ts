@@ -20,7 +20,7 @@ export class JoinFlow {
   private begin(){
     if(!this.intent)return;
     this.stage='connecting';this.error='';this.startedAt=this.now();
-    this.send({type:'join',...this.intent,name:this.profile.name,skin:this.profile.skin});
+    this.send({type:'join',...this.intent,name:this.profile.name,skin:this.profile.skin,role:this.profile.role});
   }
   retry(){if(this.stage==='error'&&this.intent)this.request(this.intent);}
   observe(room:unknown,error:string){

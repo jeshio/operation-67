@@ -1,3 +1,4 @@
+import { fury, powerBonus, type Loadout } from './roles';
 import { DRILL_OPENING, vulnerability, type Choice, type Tactic } from './tactics';
 import { activeHoliday, chooseHoliday, holidayShield, holidayStrength, HOLIDAY, HOLIDAY_EFFECTS, type HolidayEffect, type HolidayState } from './holiday';
 import { SECTOR, type SectorState } from './sector';
@@ -16,7 +17,7 @@ import { CALLOUTS, type Callout } from './announcer';
 export type Phase = 'menu' | 'intro' | 'playing' | 'paused' | 'dying' | 'over';
 export interface Point { x: number; z: number; }
 export interface Input { tactic?:Choice; x: number; z: number; aim: Point; fire: boolean; firePressed?: boolean; power: boolean; dash?: boolean; shotId?: string; }
-export interface Tank extends Point { tactic?:Tactic; id: number; angle: number; bodyAngle: number; hp: number; maxHp: number; cooldown: number; recoil: number; displayName?: string; skin?: number; netPower?: number; netShield?: number; modules?: ModuleId[]; lastDamageAt?: number; ramHits?: number[]; adrenaline?: boolean; controlEpoch?: number; knockback?:Knockback; }
+export interface Tank extends Point, Loadout { extraDash?:boolean; tactic?:Tactic; id: number; angle: number; bodyAngle: number; hp: number; maxHp: number; cooldown: number; recoil: number; displayName?: string; skin?: number; netPower?: number; netShield?: number; modules?: ModuleId[]; lastDamageAt?: number; ramHits?: number[]; adrenaline?: boolean; controlEpoch?: number; knockback?:Knockback; }
 export interface Enemy extends Tank { kind: EnemyKind; shotDelay: number; path: Point[]; pathTimer: number; state: 'move' | 'windup' | 'execute' | 'recover'; stateTime: number; target: Point; attack: number; attackHit: boolean; enraged: boolean; burst: number; hitPlayers?: number[]; targetId?: number; lane?: number; raceBoss?: RaceBossCombat; }
 interface EnemyDirective { target?: Tank; waypoint: Point; speed: number; attackRange: number; approach?: number; }
 
@@ -232,13 +233,14 @@ export class Simulation {
   }
   activatePower() {
     if (this.phase !== 'playing' || this.player.hp <= 0 || (this.pvp && !this.race) || this.charge < C.power.max || this.powerTime > 0) return false;
-    this.charge = 0; this.powerTime = C.power.duration; this.powerKills = 0; this.player.cooldown = 0; this.emit('power', this.player, C.lines.power, undefined, { callout: 'power' }); return true;
+    this.charge = 0; this.powerTime = C.power.duration+powerBonus(this.player); this.powerKills = 0; this.player.cooldown = 0; this.emit('power', this.player, C.lines.power, undefined, { callout: 'power' }); return true;
   }
   activateDash(input: Input) {
-    if (this.phase !== 'playing' || this.dashCooldown > 0) return false;
+    if (this.phase !== 'playing' || (this.dashCooldown>0&&(this.dashTime>0||!this.player.extraDash))) return false;
+    if(this.player.role==='scout')this.player.extraDash=this.dashCooldown<=0;
     const len = Math.hypot(input.x, input.z);
     this.dashDirection = len ? { x: input.x / len, z: input.z / len } : { x: Math.sin(this.player.bodyAngle), z: Math.cos(this.player.bodyAngle) };
-    this.dashTime = B.dash.duration; this.dashCooldown = tankStats(this.player).dashCooldown; this.player.ramHits = []; this.emit('dash'); return true;
+    this.dashTime = B.dash.duration; if(this.dashCooldown<=0)this.dashCooldown = tankStats(this.player).dashCooldown; this.player.ramHits = []; this.emit('dash'); return true;
   }
   damagePlayer(amount: number, source?: number, weapon?: string) {
     if (this.phase !== 'playing' || amount <= 0) return;
@@ -347,7 +349,7 @@ export class Simulation {
       if (this.bullets.length >= C.limits.bullets) break;
       if (!this.lineOfSight(t,tip,heavy?HEAVY_SHELL.radius:undefined)) { this.emit('hit', t); continue; }
       const id = this.nextId++, vx = sx * speed, vz = sz * speed;
-      this.bullets.push({ ...tip, id, vx, vz, owner, damage:impactDamage, life: 4, power, weapon, source: t.id, pierce:hasModule(t,'pierce'), splash:hasModule(t,'splash'), splashDamage:12*tankStats(t).damageMultiplier, hitIds:[], ...(predictionId ? {predictionId: `${predictionId}:${tip.barrel}`} : {}) });
+      this.bullets.push({ ...tip, id, vx, vz, owner, damage:impactDamage, life: 4, power, weapon, source: t.id, pierce:hasModule(t,'pierce'), splash:hasModule(t,'splash')||(power&&t.role==='assault'), splashDamage:12*tankStats(t).damageMultiplier, hitIds:[], ...(predictionId ? {predictionId: `${predictionId}:${tip.barrel}`} : {}) });
       shots.push({ ...tip, bulletId: id, vx, vz });
     }
     if (shots.length) { t.recoil = 1; this.emit('shot', t, undefined, owner, { source: t.id, weapon, powered: power, muzzles: shots, ...(predictionId ? {shotId: predictionId} : {}) }); }
@@ -394,11 +396,12 @@ export class Simulation {
     if (this.lineOfSight(e, goal, r + 0.05)) this.move(e, (goal.x - e.x) / len * Math.min(len, speed * dt), (goal.z - e.z) / len * Math.min(len, speed * dt), r);
     else { if (e.pathTimer <= 0) { e.path = this.findPath(e, goal, r + 0.05); e.pathTimer = 0.7 + (e.id % 3) * 0.08; } this.follow(e, e.path, speed, r, dt); }
   }
+  protected concealed(_t:Tank){return false;}
   updateEnemy(e: Enemy, dt: number, directive?: EnemyDirective) {
     const pushed=advanceKnockback(e,dt,C.enemy[e.kind].radius,(x,z,r)=>this.walkable(x,z,r));
     const available=this.targetPlayers().filter(p=>p.hp>0);
     const target = directive ? directive.target
-      : available.find(p=>p.id===e.targetId && (e.state==='windup'||e.state==='execute'||e.burst>0)) ?? available.sort((a,b)=>distance(e,a)-distance(e,b))[0];
+      : available.find(p=>p.id===e.targetId && (e.state==='windup'||e.state==='execute'||e.burst>0)) ?? available.filter(p=>!this.concealed(p)).sort((a,b)=>distance(e,a)-distance(e,b))[0];
     if (!target && !directive) return;
     const cfg = C.enemy[e.kind], tier = ENEMY_META[e.kind].tier, scaling = bossScale(this.wave);
     const damage = cfg.damage * (tier === 'regular' ? 1 : scaling.damage), interval = cfg.cooldown * (tier === 'regular' ? 1 / this.scale() : scaling.interval);
@@ -684,15 +687,16 @@ export class Simulation {
     const holiday=activeHoliday(this.holiday,this.elapsed);
     const holidayLevel=holidayStrength(holiday,this.elapsed);
     const speedBonus=holiday?.effect==='blizzard'?HOLIDAY.snowSpeed-1:holiday?.effect==='tailwind'?HOLIDAY.driveBoost-1:0;
-    const drivingSpeed=stats.speed*(1+speedBonus*holidayLevel);
+    const drivingSpeed=stats.speed*(1+speedBonus*holidayLevel)*(this.player.role==='scout'&&this.powerTime>0?1.45:1);
     const norm = Math.hypot(input.x, input.z), start = { x: this.player.x, z: this.player.z };
     if (!pushed && this.dashTime > 0) this.move(this.player, this.dashDirection.x * B.dash.speed * dt, this.dashDirection.z * B.dash.speed * dt, C.player.radius);
     else if (!pushed && norm) this.move(this.player, input.x / Math.max(1, norm) * drivingSpeed * dt, input.z / Math.max(1, norm) * drivingSpeed * dt, C.player.radius);
     this.moved += distance(start, this.player); this.player.angle = Math.atan2(input.aim.x - this.player.x, input.aim.z - this.player.z);
     this.player.cooldown -= dt; this.player.recoil = Math.max(0, this.player.recoil - dt * 7);
     if ((input.fire || input.firePressed) && this.player.cooldown <= 0) {
-      const shots = this.shoot(this.player, 'roma', stats.damage, this.powerTime > 0, 'roma', this.player.angle, input.shotId);
-      const fireRate=this.powerTime>0||this.rapidTime>0 ? 2 : 1+(holiday?.effect==='rapid'?(HOLIDAY.rapidBoost-1)*holidayLevel:0);
+      const boosted=this.powerTime>0&&fury(this.player);
+      const shots = this.shoot(this.player, 'roma', stats.damage, boosted, 'roma', this.player.angle, input.shotId);
+      const fireRate=boosted||this.rapidTime>0 ? 2 : 1+(holiday?.effect==='rapid'?(HOLIDAY.rapidBoost-1)*holidayLevel:0);
       this.player.cooldown=stats.cooldown/fireRate;
       if(shots)this.fired++;
     }

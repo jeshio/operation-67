@@ -17,7 +17,18 @@ if(mode==='boss'||mode==='upgrade'){s.breakTime=0;s.wave=45;s.enemies=['factory'
 if(mode==='entry'){s.breakTime=0;s.wave=5;s.portals=[{id:7,x:9,z:5,remaining:.85,kind:'drill'}];}
 if(params.has('enraged'))for(const enemy of s.enemies)if(enemy.kind==='factory'){enemy.enraged=true;enemy.hp=enemy.maxHp*.42;}
 if(params.has('arena'))s.obstacles=arenaObstacles(params.get('arena')==='2'?2:params.get('arena')==='1'?1:0);
-if(mode==='tactic'){s.wave=Number(params.get('wave')??1);s.breakTime=5;game.chooseTactic=slot=>{s.members.get(-1)!.nextTactic=slot;};}
+if(mode==='tactic'){s.wave=Number(params.get('wave')??1);s.breakTime=5;game.chooseTactic=slot=>{if(slot!==2)s.members.get(-1)!.nextTactic=slot;};}
+if(mode==='talent'||mode==='roles'){
+  const roles=['guardian','engineer','scout','assault'] as const;
+  for(const [i,m] of [...s.members.values()].entries())s.assignRole(m,roles[i]);
+  s.wave=10;s.breakTime=0;
+  if(mode==='talent'){
+    s.finishWave();
+    game.chooseTactic=slot=>{s.members.get(-1)!.nextTalent=slot;};
+  }else{
+    s.player.netPower=5;s.powerTime=5;s.allies![2].hp=50;
+  }
+}
 if(mode==='rescue'){
  const fallen=s.members.get(-2)!;fallen.shield=0;s.breakTime=0;
  Object.assign(fallen.tank,{x:-4,z:4});s.damageTank(fallen.tank,200);fallen.rescueProgress=1.2;

@@ -1,3 +1,4 @@
+import { isRole, type Role } from '../src/roles';
 import { isBattleMode, minPlayers, type BattleMode } from '../src/battle-mode';
 import { randomBytes } from 'node:crypto';
 import { NET } from '../src/net/config';
@@ -23,16 +24,16 @@ export class BattleCoordinator {
     this.info={revision:0,reason:'created',matchId,code,public:isPublic,owner:0,round:0,battleMode,nextMode:null,countdown:autoCountdown?3:null,host:0,backup:0,hostEpoch:0,stage:'waiting',players:[]};
     if(autoCountdown)this.countdownAt=this.now()+3000;
   }
-  private publish(){this.info.reason=this.lastReason;this.info.revision++;this.info.players=[...this.seats.values()].filter(p=>p.present).map(({id,name,skin,connected,foreground,present,sessionId})=>({id,name,skin,connected,foreground,present,sessionId}));this.hooks.changed(structuredClone(this.info));}
+  private publish(){this.info.reason=this.lastReason;this.info.revision++;this.info.players=[...this.seats.values()].filter(p=>p.present).map(({id,name,skin,role,connected,foreground,present,sessionId})=>({id,name,skin,role,connected,foreground,present,sessionId}));this.hooks.changed(structuredClone(this.info));}
   private announce(p:Seat,kind:PresenceEvent['kind']){this.hooks.broadcast('presence',{id:++this.presence,playerId:p.id,name:p.name,kind});}
-  join(identity:string,name:string,skin:number,foreground=true,sessionId?:string):number {
+  join(identity:string,name:string,skin:number,foreground=true,sessionId?:string,role:Role='assault'):number {
     let p=[...this.seats.values()].find(p=>p.identity===identity);
     if(!p?.present&&this.presentCount>=NET.players)throw Error('FULL');
     if(!p&&this.seats.size>=NET.maxIdentities)throw Error('FULL');
     const used=new Set([...this.seats.values()].filter(s=>s.present&&s!==p).map(s=>s.name));let display=name;
     for(let n=2;used.has(display);n++)display=`${name.slice(0,12)} ·${n}`;
     const returning=!!p?.present;
-    if(!p){p={id:this.nextId--,identity,name:display,skin,connected:true,foreground,present:true,disconnectedAt:null,health:{foreground,stepP95:null,serverRtt:null,links:[]},failedAt:-Infinity};this.seats.set(p.id,p);}
+    if(!p){p={id:this.nextId--,identity,name:display,skin,role,connected:true,foreground,present:true,disconnectedAt:null,health:{foreground,stepP95:null,serverRtt:null,links:[]},failedAt:-Infinity};this.seats.set(p.id,p);}
     Object.assign(p,{name:display,skin,connected:true,foreground,present:true,disconnectedAt:null,sessionId});p.health.foreground=foreground;
     if(!this.seats.get(this.info.owner)?.connected)this.info.owner=p.id;
     this.inactiveAt=null;this.publish();this.announce(p,returning?'returned':'joined');
@@ -60,6 +61,15 @@ export class BattleCoordinator {
     this.beginCountdown();
   }
   private beginCountdown(){this.countdownAt=this.now()+3000;this.info.countdown=3;this.publish();}
+  selectRole(id:number,request:unknown){
+    const player=this.seats.get(id);
+    if(!player?.connected||!player.present||this.nextRound!==null||this.info.stage!=='running')return;
+    if((this.info.nextMode??this.info.battleMode)!=='coop'||(this.info.round!==0&&this.roundCore()?.phase!=='over'))return;
+    const choice=request as (Pick<RoomInfo,'matchId'|'round'|'hostEpoch'> & {role?:unknown})|null;
+    if(!choice||!matches(choice,this.context)||!isRole(choice.role)||choice.role===player.role)return;
+    player.role=choice.role;
+    this.publish();
+  }
   selectMode(id:number,request:unknown){
     if(id!==this.info.owner||!this.seats.get(id)?.connected||this.nextRound!==null||this.info.stage!=='running')return;
     const choice=request as Partial<RoomInfo>|null;
