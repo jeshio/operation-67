@@ -1,7 +1,7 @@
 import type { Eclipse } from './eclipse';
 import { arenaIds,type ArenaId } from './arenas';
 import type { Member } from './coop';
-import { offerAfter, ROUTE_START } from './tactics';
+import { routeStart, voteEnd } from './tactics';
 import { FINALE } from './config';
 
 export const ELITES={
@@ -37,13 +37,25 @@ export function forkAfter(wave:number,run:Expedition,random:()=>number):Fork|und
   const take=()=>pool.splice(Math.floor(random()*pool.length),1)[0];
   return {wave,maps:[take(),take()],tie:random()<.5?0:1};
 }
-export const voteEnd=(wave:number)=>wave!==FINALE&&offerAfter(wave)?6:0;
-export const voting=(wave:number,time:number)=>time>voteEnd(wave)&&(wave===FINALE||time<=ROUTE_START);
+export { voteEnd };
+export const voting=(wave:number,time:number)=>time>voteEnd(wave)&&time<=routeStart(wave);
+export function voterStatus(m:Member){
+  if(!m.present)return;
+  if(!m.connected)return 'offline';
+  if(m.away)return 'away';
+  return m.vote===undefined?'waiting':'voted';
+}
 export function result(fork:Fork,players:Iterable<Member>){
   const counts=[0,0];
-  for(const m of players)if(m.present&&m.connected&&!m.away&&m.vote!==undefined)counts[m.vote]++;
+  let eligible=0;
+  for(const m of players){
+    const status=voterStatus(m);
+    if(status!=='waiting'&&status!=='voted')continue;
+    eligible++;
+    if(m.vote!==undefined)counts[m.vote]++;
+  }
   const winner:0|1=counts[0]===counts[1]?fork.tie:counts[0]>counts[1]?0:1;
-  return {counts,winner:fork.locked??winner};
+  return {counts,eligible,winner:fork.locked??winner,allVoted:eligible>0&&counts[0]+counts[1]===eligible};
 }
 export function assess(run:Expedition,wave:number,elapsed:number,players:Member[]){
   if(wave<3||!players.length)return;

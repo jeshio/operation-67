@@ -73,10 +73,10 @@ try {
     app.style.setProperty('--app-height',`${viewport.height}px`);
     renderer.resize();
   };
-  controls = new Controls(renderer.renderer.domElement, renderer, () => simulation.phase === 'playing' && simulation.player.hp>0 && !backgrounded&&!ui.settingsOpen&&(!network || !onlineUI?.blocked), pause, syncOrientation);
+  controls = new Controls(renderer.renderer.domElement, renderer, () => simulation.phase === 'playing' && simulation.player.hp>0 && !backgrounded&&!ui.settingsOpen&&(!network || !onlineUI?.controlsBlocked), pause, syncOrientation);
   if (qaMode && new URLSearchParams(location.search).has('touch')) controls.setTouchMode(true);
   applyViewport();
-  guardGameGestures(app,()=>!ui.settingsOpen&&(!network||!onlineUI?.blocked)&&['playing','intro','dying'].includes(simulation.phase));
+  guardGameGestures(app,()=>!ui.settingsOpen&&(!network||!onlineUI?.controlsBlocked)&&['playing','intro','dying'].includes(simulation.phase));
   window.addEventListener('blur', suspend);
   document.addEventListener('visibilitychange', () => { if(document.hidden)hide();else wake(); });
   window.addEventListener('pagehide',hide);window.addEventListener('pageshow',wake);
@@ -103,7 +103,7 @@ try {
     const input = qaInput?.() ?? controls.read(simulation.player); queuedPower ||= input.power; queuedDash ||= !!input.dash; queuedFire ||= !!input.firePressed;
     accumulator += dt;
     while (accumulator >= 1 / 60) {
-      if(network){network.step(simulation.opening||ui.settingsOpen||onlineUI?.blocked||simulation.player.hp<=0?{...emptyInput(),aim:input.aim}:{...input,power:queuedPower,dash:queuedDash,firePressed:queuedFire});queuedPower=queuedDash=queuedFire=false;accumulator-=1/60;continue;}
+      if(network){network.step(simulation.opening||ui.settingsOpen||onlineUI?.controlsBlocked||simulation.player.hp<=0?{...emptyInput(),aim:input.aim}:{...input,power:queuedPower,dash:queuedDash,firePressed:queuedFire});queuedPower=queuedDash=queuedFire=false;accumulator-=1/60;continue;}
       if (simulation.phase!=='paused' && simulation.phase!=='over') renderer.captureMotion(simulation);
       simulation.update(1 / 60, { ...input, power: queuedPower, dash: queuedDash, firePressed: queuedFire }); queuedPower = false; queuedDash = false; queuedFire = false; accumulator -= 1 / 60;
     }
@@ -114,7 +114,7 @@ try {
     // Prepare the arena under the lobby before the host starts sending battle frames.
     renderer.kit=profile.career.equipped;
     renderer.hangar(profile.skin,!network&&simulation.phase==='menu'?document.querySelector<HTMLElement>('#hangar-preview')!.getBoundingClientRect():undefined,profile.role);
-    const controllable=simulation.phase==='playing'&&!simulation.opening&&alive&&!ui.settingsOpen&&(!network||!onlineUI?.blocked);
+    const controllable=simulation.phase==='playing'&&!simulation.opening&&alive&&!ui.settingsOpen&&(!network||!onlineUI?.controlsBlocked);
     renderer.aimAllowed=controllable;renderer.aiming=controllable&&(controls.aiming||!!input.firePressed);
     if(!graphicsLost)renderer.render(simulation, dt, network?1:accumulator*60,network?.state?.players); ui.update(simulation, dt, renderer);onlineUI?.update(events,renderer);
     ui.audioRecovery(audio.needsAction,()=>{void audio.retry();});
@@ -138,7 +138,7 @@ try {
     const trigger=document.activeElement;
     if(network)return;saveProgress();clearInput();audio.reset();audio.unlock();document.body.classList.add('network-mode');
     network=new NetworkGame(backend,guestKey);simulation=network.view;ui.reset();renderer.reset();renderer.resize();
-    onlineUI=new OnlineUI(network,app,profile,onlineRecords,{gesture,settings:()=>{clearInput();onlineUI?.toggle(true);audio.pause();ui.settings();}},entry);
+    onlineUI=new OnlineUI(network,app,profile,onlineRecords,{gesture,clearInput,settings:()=>{clearInput();onlineUI?.toggle(true);audio.pause();ui.settings();}},entry);
     network.onCommit=commit=>{
       const mode=network?.room?.battleMode??'coop';
       profile.career.observe(commit,mode);

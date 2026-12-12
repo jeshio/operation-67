@@ -4,7 +4,7 @@ import { assess, expedition, forkAfter, result, voteEnd, voting, type Expedition
 import { arenaObstacles, FIELDS,type ArenaId } from './arenas';
 import { tankStats } from './modules';
 import { talentOffer, hasTalent, burstArmor, repairRadius, type Role, type Offer } from './roles';
-import { talentWave, talentWindow, EVADE, RESCUE, offerAfter, validChoice, lastTacticWave } from './tactics';
+import { CHOICE_SECONDS, talentWave, talentWindow, EVADE, RESCUE, offerAfter, validChoice, lastTacticWave } from './tactics';
 import type { SectorState } from './sector';
 import type { RaceState } from './race';
 import type { InterceptState } from './intercept';
@@ -200,8 +200,14 @@ export class CoopSimulation extends Simulation {
   }
   override advanceBreak(dt:number){
     const fork=this.expedition?.fork;
-    if(fork&&fork.locked===undefined&&this.breakTime-dt<=voteEnd(this.wave))
-      fork.locked=result(fork,this.members.values()).winner;
+    if(fork&&fork.locked===undefined){
+      const end=voteEnd(this.wave);
+      const tally=result(fork,this.members.values());
+      // Shorten only the vote. The next personal choice keeps its entire window.
+      if(tally.allVoted&&voting(this.wave,this.breakTime))
+        this.breakTime=Math.min(this.breakTime,end+CHOICE_SECONDS.allVoted);
+      if(this.breakTime-dt<=end)fork.locked=tally.winner;
+    }
     super.advanceBreak(dt);
   }
   override pacing(){

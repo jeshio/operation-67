@@ -31,7 +31,7 @@ export class OnlineUI {
   private eclipse:EclipseUI;
   private refs:Record<string,HTMLElement>={};
   element:HTMLElement;private card:HTMLElement;private flow:JoinFlow;private entryStage='';private menu=false;private feed:{text:string;until:number}[]=[];private copied='';private copiedUntil=0;private savedRound=-1;private names=new Map<number,HTMLElement>();
-  constructor(private game:NetworkGame,root:HTMLElement,private profile:GameProfile,private records:BattleRecords,private actions:{gesture:()=>void;settings:()=>void},private entryPage:keyof typeof entryTitles='create'){
+  constructor(private game:NetworkGame,root:HTMLElement,private profile:GameProfile,private records:BattleRecords,private actions:{gesture:()=>void;settings:()=>void;clearInput?:()=>void},private entryPage:keyof typeof entryTitles='create'){
     this.element=document.createElement('section');this.element.id='online';this.element.innerHTML=`
       <div id="net-mode-banner" role="status" hidden><b id="net-format" hidden></b><div id="net-race-positions" role="group" aria-label="Прогресс гонки" hidden></div><span id="net-objective"></span></div>
       <div id="net-cargo-guide" hidden><div id="net-cargo-marker" class="net-yard-marker cargo"><i>↑</i><b>Ящик</b></div><div id="net-exit-depot" class="net-yard-marker"><i>↑</i><b>Депо</b></div><div id="net-exit-gate" class="net-yard-marker"><i>↑</i><b>Ворота</b></div></div>
@@ -65,7 +65,7 @@ export class OnlineUI {
     bindRoles(this.get('lobby-role'),role=>{game.selectRole(role);profile.selectRole(role);});
     this.eclipse=new EclipseUI(root);
     this.signals=new SquadSignals(this.get('net-names'));
-    this.squad=new SquadActions(game,this.element);
+    this.squad=new SquadActions(game,this.element,actions.clearInput);
     this.flow=new JoinFlow(profile,request=>{actions.gesture();game.enter(request);},()=>game.stop());
     const name=this.get<HTMLInputElement>('net-name');name.value=profile.nameConfirmed?profile.name:'';
     name.oninput=()=>{this.flow.error='';this.get('net-name-error').textContent='';name.removeAttribute('aria-invalid');};
@@ -178,6 +178,7 @@ export class OnlineUI {
     if(el.textContent!==value)el.textContent=value;
   }
   get<T extends HTMLElement=HTMLElement>(id:string){return this.refs[id] as T;}
+  get controlsBlocked(){return this.blocked||this.squad.choice.open;}
   get blocked(){return this.game.recovering||this.game.needsResume||!this.game.connected||!this.game.room||this.menu||this.game.view.phase!=='playing';}
   toggle(value=!this.menu){this.menu=value;if(!value){this.game.continue();this.actions.gesture();}}
   destroy(){this.eclipse.destroy();this.squad.destroy();for(const id of ['net-team','net-feed','net-connection','net-mode-banner'])this.get(id).remove();this.element.remove();document.body.classList.remove('battle-menu-open','intercept-mode','sector-mode','race-mode','pvp-mode');}
@@ -203,7 +204,8 @@ export class OnlineUI {
     if(modeBanner.parentElement!==bannerParent)bannerParent.prepend(modeBanner);
     const intercept=!!s?.intercept, teams=s?.intercept?.teams, sector=s?.sector, race=s?.race;
     const pvp=intercept||!!sector||!!race;
-    if(s)this.squad.update(s,renderer,!pvp&&!overlayOpen&&s.phase==='playing');
+    if(s)this.squad.update(s,renderer,!pvp&&!overlayOpen&&!this.element.inert&&s.phase==='playing');
+    else this.squad.choice.hide();
     const mode=room?.battleMode??'coop';
     const pending=room?.nextMode?BATTLE_MODES[room.nextMode].name:null;
     document.body.classList.toggle('intercept-mode',intercept);

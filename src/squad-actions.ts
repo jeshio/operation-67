@@ -1,97 +1,27 @@
-import { ARENAS, DISTRICTS, FIELDS, PAD_RADIUS, arenaObstacles, type ArenaId } from './arenas';
-import { result, voting, voteEnd, type Fork } from './expedition';
+import { ARENAS, DISTRICTS } from './arenas';
+import { ChoiceDialog } from './choice-dialog';
 import { powerEffect, talentEffect, ROLES, TALENTS } from './roles';
-import { ROUTE_START, talentWindow, RESCUE, TACTICS, offerAfter, lastTacticWave } from './tactics';
+import { RESCUE, TACTICS, lastTacticWave } from './tactics';
 import type { BattleState, Member } from './coop';
 import type { GameRenderer } from './render';
 import type { NetworkGame } from './network';
 import { clamp, edgePoint, inside } from './view';
 
-function preview(id:ArenaId){
-  const {color,x,z}=DISTRICTS[id];
-  const {outline,water,halfWidth:w,halfDepth:h}=FIELDS[id];
-  const walls=arenaObstacles(id).filter(o=>o.kind==='cover').map(o=>
-    '<rect x="'+(o.x-o.w/2)+'" y="'+(o.z-o.d/2)+'" width="'+o.w+'" height="'+o.d+'" rx=".4" fill="#ffffffcf"/>');
-  return '<svg aria-hidden="true" viewBox="'+[-w-1,-h-1,2*w+2,2*h+2].join(' ')+'" style="background:#0e1b28">'+
-    '<polygon points="'+outline.map(p=>p.join(',')).join(' ')+'" fill="'+color+'" stroke="#bce9fa" stroke-width=".5"/>'+
-    water.map(b=>'<rect x="'+(b.x-b.w/2)+'" y="'+(b.z-b.d/2)+'" width="'+b.w+'" height="'+b.d+'" fill="#0e1b28"/>').join('')+walls.join('')+
-    [1,-1].map(n=>'<circle cx="'+x*n+'" cy="'+z*n+'" r="'+PAD_RADIUS+'" fill="#ffce6d"/>').join('')+'</svg>';
-}
-
 export class SquadActions {
-  private panel=document.createElement('section');
-  private buttons:HTMLButtonElement[]=[];
+  readonly choice:ChoiceDialog;
   private note:HTMLElement;
   private markers=new Map<number,HTMLElement>();
-  private key=(event:KeyboardEvent)=>{
-    if(this.panel.hidden||this.panel.closest('[inert]')||event.repeat||event.ctrlKey||event.metaKey||event.altKey)return;
-    const slot=['Digit1','Digit2','Digit3'].indexOf(event.code);
-    if(slot>=0&&this.buttons[slot].isConnected){event.preventDefault();this.buttons[slot].click();}
-  };
 
-  constructor(private game:NetworkGame,private root:HTMLElement){
+  constructor(private game:NetworkGame,private root:HTMLElement,clearInput?:()=>void){
     this.note=root.querySelector<HTMLElement>('#net-tactic')!;
-    this.panel.id='tactic-offer';
-    this.panel.hidden=true;
-    this.panel.setAttribute('aria-label','Выбор усиления');
-    this.panel.innerHTML='<header><b></b><span></span></header>';
-    for(const slot of [0,1,2] as const){
-      const button=document.createElement('button');
-      button.type='button';
-      button.innerHTML='<kbd>'+(slot+1)+'</kbd><b></b><small></small>';
-      // A held movement stick suppresses the browser's synthetic touch click.
-      button.onpointerdown=e=>{
-        if(e.pointerType==='touch'){e.preventDefault();this.game.chooseTactic(slot);}
-      };
-      button.onclick=e=>{
-        if(!this.panel.hidden&&!(e instanceof PointerEvent&&e.pointerType==='touch'))this.game.chooseTactic(slot);
-        button.blur();
-      };
-      if(slot!==2)this.panel.append(button);
-      this.buttons.push(button);
-    }
-    document.getElementById('context-slot')!.append(this.panel);
-    window.addEventListener('keydown',this.key);
+    this.choice=new ChoiceDialog(game,root,clearInput);
   }
 
-  destroy(){
-    this.panel.remove();
-    window.removeEventListener('keydown',this.key);
-  }
+  destroy(){this.choice.destroy();}
 
   update(s:BattleState,renderer:GameRenderer,visible:boolean){
     const me=s.players.find(m=>m.id===this.game.id);
-    const talents=talentWindow(s.wave,s.breakTime)?me?.offer:undefined;
-    const fork=s.expedition?.fork;
-    const ballot=visible&&me&&fork&&voting(s.wave,s.breakTime)?fork:undefined;
-    const ending=fork?.maps===null&&fork.locked===0;
-    const offer=visible&&me&&!ending&&s.breakTime>0&&(talentWindow(s.wave,s.breakTime)?talents:offerAfter(s.wave));
-    this.panel.hidden=!offer&&!ballot;
-    if(ballot&&me)this.ballot(ballot,s,me);
-    else if(offer){
-      const slot=(talents?me.nextTalent:me.nextTactic)??0;
-      const seconds=Math.ceil(s.breakTime)-(talents?ROUTE_START:0);
-      const key=s.wave+'-'+slot+'-'+seconds+'-'+s.peak+'-'+offer.join();
-      if(this.panel.dataset.key!==key){
-        this.panel.dataset.key=key;
-        this.panel.setAttribute('aria-label','Выбор усиления');
-        this.panel.classList.remove('route');
-        this.panel.classList.toggle('talents',!!talents);
-        if(talents)this.panel.append(this.buttons[2]);else this.buttons[2].remove();
-        this.panel.querySelector('header b')!.textContent=talents?'Навык на волны '+(s.wave+1)+'–'+(s.wave+10):'Выбери усиление на волны '+(s.wave+1)+'–'+(s.wave+3);
-        this.panel.querySelector('header span')!.textContent=' · '+seconds+' с';
-        this.buttons.forEach((b,i)=>{
-          if(i>=offer.length)return;
-          delete b.dataset.title;
-          b.querySelector('svg')?.remove();
-          b.querySelector('em')?.remove();
-          const effect=talents?TALENTS[talents[i]]:TACTICS[offerAfter(s.wave)![i]];
-          b.querySelector('b')!.textContent=effect.name;
-          b.querySelector('small')!.textContent=talents?talentEffect(talents[i],s.peak===1):effect.effect;
-          b.setAttribute('aria-pressed',String(slot===i));
-        });
-      }
-    }
+    this.choice.update(s,me,visible);
     const note=this.note;
     const active=me?.tank.tactic;
     const build=me?.tank.talents;
@@ -117,37 +47,6 @@ export class SquadActions {
     }
     if(!visible||!me||me.tank.hp<=0)return;
     for(const m of s.players)if(this.eligible(m))this.marker(m,me,renderer);
-  }
-
-  private ballot(fork:Fork,s:BattleState,me:Member){
-    const {counts,winner}=result(fork,s.players);
-    const seconds=Math.ceil(s.breakTime)-voteEnd(s.wave);
-    const key=['vote',fork.wave,fork.maps,me.vote,counts,winner,seconds].join('-');
-    if(this.panel.dataset.key===key)return;
-    this.panel.dataset.key=key;
-    this.panel.classList.remove('talents');
-    this.panel.classList.add('route');
-    this.panel.setAttribute('aria-label','Голосование отряда');
-    this.buttons[2].remove();
-    const maps=fork.maps;
-    this.panel.querySelector('header b')!.textContent=maps?'Куда едем? Площадь и бонус':'Победа! Цитадель пала';
-    this.panel.querySelector('header span')!.textContent=' · '+seconds+' с';
-    for(const i of [0,1] as const){
-      const b=this.buttons[i],id=maps?.[i];
-      const title=id!==undefined?ARENAS[id]:i?'Затмение':'На базу';
-      const hint=id!==undefined?FIELDS[id].percent+'% · '+DISTRICTS[id].effect:i?'Выжить как можно дольше':'Завершить с победой';
-      if(b.dataset.title!==title){
-        b.dataset.title=title;
-        b.querySelector('svg')?.remove();
-        b.querySelector('em')?.remove();
-        if(id!==undefined)b.insertAdjacentHTML('afterbegin',preview(id));
-        b.querySelector('b')!.textContent=title;
-        b.querySelector('small')!.textContent=hint;
-        b.append(document.createElement('em'));
-      }
-      b.querySelector('em')!.textContent=(winner===i?'→ ':'')+['0 голосов','1 голос','2 голоса','3 голоса','4 голоса'][counts[i]];
-      b.setAttribute('aria-pressed',String(me.vote===i));
-    }
   }
 
   private eligible(p:Member){

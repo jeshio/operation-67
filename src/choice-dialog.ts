@@ -1,0 +1,237 @@
+import { ARENAS, DISTRICTS, type ArenaId } from './arenas';
+import type { BattleState, Member } from './coop';
+import { result, voting, voteEnd, voterStatus, type Fork } from './expedition';
+import type { NetworkGame } from './network';
+import { TALENTS, ROLES, talentEffect, type Talent } from './roles';
+import { CHOICE_SECONDS, offerAfter, routeStart, TACTICS, talentWindow, type Tactic } from './tactics';
+import { icon } from './ui-icons';
+
+// Only the two candidates need to load, and the preceding skill window gives them a head start.
+const art=[
+  new URL('./locations/crossing.webp',import.meta.url).href,
+  new URL('./locations/district.webp',import.meta.url).href,
+  new URL('./locations/oilfield.webp',import.meta.url).href,
+  new URL('./locations/factory.webp',import.meta.url).href,
+  new URL('./locations/station.webp',import.meta.url).href,
+  new URL('./locations/port.webp',import.meta.url).href,
+  new URL('./locations/sawmill.webp',import.meta.url).href,
+  new URL('./locations/mine.webp',import.meta.url).href,
+  new URL('./locations/cosmodrome.webp',import.meta.url).href,
+] as const;
+
+const marks={
+  speed:'M3 4l8 8-8 8m10-16 8 8-8 8',
+  aim:'M2 12h6m8 0h6M12 2v6m0 8v6M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0Z',
+  armor:'M12 2 3 6v5q1 7 9 11 8-4 9-11V6Z M8 12l3 3 5-6',
+  repair:'M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z',
+  charge:'M14 2 4 14h7l-1 8 10-12h-7Z',
+  clock:'M12 7v5l3 2M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0Z',
+  shield:'M2 16a10 10 0 0 1 20 0ZM6 20h12M12 3v3',
+  reach:'M4 8V4h4m8 0h4v4M4 16v4h4m8 0h4v-4M7 12h10M12 7v10',
+  reload:'M3 11a9 9 0 1 1 2 7M3 4v7h7M12 8v5l3 2',
+  ghost:'M5 21V10a7 7 0 0 1 14 0v11l-4-3-3 3-3-3ZM9 10v2m6-2v2',
+  flag:'M5 22V3m0 1q4-3 8-1t7 0v10q-3 2-7 0t-8 1',
+  moon:'M20 15a9 9 0 0 1-11-11 9 9 0 1 0 11 11ZM17 3v6m-3-3h6',
+  away:'M8 5v14m8-14v14',
+  offline:'M3 3l18 18M2 8q2-2 4-2.5M10 5q7-1 12 3M5 12q2-2 5-2m4 0q3 0 5 2M8 16q4-3 8 0M12 20h.01',
+  people:'M3 20v-2a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v2M6 7a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0Zm11-3a3 3 0 0 1 0 6m1 4q4 1 4 6',
+} as const;
+type Mark=keyof typeof marks;
+const symbols:Record<Talent|Tactic,Mark>={
+  demolition:'clock',precision:'aim',momentum:'charge',canopy:'shield',anchor:'clock',plating:'armor',
+  field:'repair',patch:'repair',reboot:'reload',ghost:'ghost',drift:'reload',reflex:'charge',
+  drive:'speed',haste:'reload',reach:'reach',mobility:'speed',tempo:'reload',guard:'armor',
+  energy:'charge',salvage:'repair',sprint:'speed',
+};
+const mark=(id:Mark)=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+marks[id]+'"/></svg>';
+const voteLabels=['0 голосов','1 голос','2 голоса','3 голоса','4 голоса'];
+
+const voterMarks={
+  voted:[icon('check'),'Голос учтён'],
+  waiting:[mark('clock'),'Ещё выбирает'],
+  away:[mark('away'),'Игра свёрнута'],
+  offline:[mark('offline'),'Нет связи'],
+} as const;
+
+function voterItem([name,status]:[string,keyof typeof voterMarks]){
+  const item=document.createElement('li'),label=document.createElement('bdi');
+  const [symbol,description]=voterMarks[status];
+  item.className=status;
+  item.innerHTML=symbol;
+  label.textContent=name;
+  item.append(label);
+  item.title=name+' · '+description;
+  item.setAttribute('aria-label',item.title);
+  return item;
+}
+
+type Stage='talent'|'tactic'|'route'|'victory';
+
+function card(slot:number,body:string,vote:boolean){
+  return '<button class="decision" type="button" aria-pressed="false"><kbd aria-hidden="true">'+(slot+1)+'</kbd>'+body+
+    '<span class="decision-bottom">'+(vote?'<span class="ballots">'+mark('people')+'<span></span></span>':'')+
+    '<span class="decision-action">'+icon('check')+'<span></span></span></span></button>';
+}
+
+function locationCard(id:ArenaId,slot:number){
+  return card(slot,'<span class="decision-art"><img alt="" src="'+art[id]+'"></span>'+
+    '<span class="decision-text"><strong>'+ARENAS[id]+'</strong><span class="decision-effect">'+mark('charge')+DISTRICTS[id].effect+'</span></span>',true);
+}
+
+function bonusCard(slot:number,symbol:Mark,category:string,name:string,effect:string,final=false){
+  return card(slot,'<span class="decision-symbol">'+mark(symbol)+'</span><span class="decision-text">'+
+    '<span class="decision-category">'+category+'</span><strong>'+name+'</strong><span class="decision-effect">'+effect+'</span></span>',final);
+}
+
+export class ChoiceDialog {
+  private panel=document.createElement('dialog');
+  private reopen=document.createElement('button');
+  private list:HTMLElement;
+  private voters:HTMLElement;
+  private timer:HTMLElement;
+  private hint:HTMLElement;
+  private buttons:HTMLButtonElement[]=[];
+  private key='';
+  private collapsed=false;
+  private preloadKey='';
+  private lastTick=-1;
+  private selection='';
+  get open(){return this.panel.open;}
+
+  constructor(private game:NetworkGame,root:HTMLElement,private clearInput?:()=>void){
+    const d=this.panel;
+    d.id='tactic-offer';
+    d.setAttribute('aria-labelledby','decision-title');
+    d.setAttribute('aria-describedby','decision-hint');
+    d.innerHTML='<header><div><div class="decision-kicker"></div><h2 id="decision-title" tabindex="-1" autofocus></h2></div>'+
+      '<div class="decision-time" role="timer">'+mark('clock')+'<span></span></div></header>'+
+      '<div class="decision-track"><div></div></div><div class="decision-list"></div>'+
+      '<ul class="decision-voters" aria-label="Голоса отряда" aria-live="polite"></ul>'+
+      '<footer><span id="decision-hint" aria-live="polite"></span><button type="button">'+icon('back')+'К полю</button></footer>';
+    this.list=d.querySelector('.decision-list')!;
+    this.voters=d.querySelector('.decision-voters')!;
+    this.timer=d.querySelector('.decision-time span')!;
+    this.hint=d.querySelector('#decision-hint')!;
+    d.querySelector('footer button')!.addEventListener('click',()=>this.minimize());
+    d.oncancel=e=>{e.preventDefault();this.minimize();};
+    d.onkeydown=e=>{
+      if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
+      const slot=['Digit1','Digit2','Digit3'].indexOf(e.code);
+      if(slot>=0&&this.buttons[slot]){e.preventDefault();this.buttons[slot].click();}
+    };
+    this.reopen.id='decision-reopen';
+    this.reopen.type='button';
+    this.reopen.hidden=true;
+    this.reopen.onclick=()=>{this.collapsed=false;this.show();};
+    root.append(d);
+    document.getElementById('context-slot')!.append(this.reopen);
+  }
+
+  private show(){
+    if(!this.key||this.collapsed||this.open)return;
+    this.clearInput?.();
+    this.reopen.hidden=true;
+    this.panel.showModal();
+    this.panel.scrollTop=0;
+  }
+  private minimize(){
+    this.collapsed=true;
+    this.panel.close();
+    this.reopen.hidden=false;
+  }
+  hide(){
+    if(!this.key)return;
+    if(this.open)this.panel.close();
+    this.reopen.hidden=true;
+    this.key='';
+    this.collapsed=false;
+  }
+  destroy(){this.hide();this.panel.remove();this.reopen.remove();}
+
+  private build(stage:Stage,s:BattleState,me:Member,fork?:Fork){
+    const victory=stage==='victory',route=stage==='route',talent=stage==='talent';
+    const titles={route:'Куда едем?',victory:'Цитадель пала!',talent:'Выбери навык',tactic:'Выбери усиление'};
+    const label=route?'Маршрут':'Волны '+(s.wave+1)+'–'+(s.wave+(talent?10:3));
+    const step=talent?1:route?2:3;
+    const d=this.panel;
+    d.className=stage;
+    d.querySelector('.decision-kicker')!.textContent=fork?.maps
+      ?label+' · Шаг '+step+' из '+(offerAfter(s.wave)?3:2)
+      :'Волна '+s.wave+' пройдена'+(victory?' · Голосование отряда':'');
+    const title=d.querySelector<HTMLElement>('h2')!;
+    title.textContent=titles[stage];
+    if(route)this.list.innerHTML=fork!.maps!.map(locationCard).join('');
+    if(victory)this.list.innerHTML=bonusCard(0,'flag','Победа','На базу','Завершить операцию',true)+
+      bonusCard(1,'moon','Бесконечная волна','Затмение','Держаться до последнего',true);
+    if(talent)this.list.innerHTML=me.offer!.map((id,i)=>{
+      const {role,name}=TALENTS[id];
+      return bonusCard(i,symbols[id],role?ROLES[role].name:'Для всех ролей',name,talentEffect(id,s.peak===1));
+    }).join('');
+    if(stage==='tactic')this.list.innerHTML=offerAfter(s.wave)!.map((id,i)=>
+      bonusCard(i,symbols[id],'На 3 волны',TACTICS[id].name,TACTICS[id].effect)).join('');
+    this.buttons=Array.from(this.list.querySelectorAll('button'));
+    for(const slot of [0,1,2] as const){
+      const b=this.buttons[slot];
+      if(b)b.onclick=()=>{if(this.open)this.game.chooseTactic(slot);};
+    }
+    this.lastTick=-1;this.selection='';this.collapsed=false;
+    if(this.open){title.focus({preventScroll:true});d.scrollTop=0;}
+  }
+
+  update(s:BattleState,me:Member|undefined,visible:boolean){
+    if(!visible||!me?.present||s.breakTime<=0){this.hide();return;}
+    const fork=s.expedition?.fork;
+    if(fork?.maps&&this.preloadKey!==fork.maps.join()){
+      this.preloadKey=fork.maps.join();
+      for(const id of fork.maps){const img=new Image();img.src=art[id];}
+    }
+    let stage:Stage,remaining=s.breakTime;
+    if(talentWindow(s.wave,s.breakTime)&&me.offer){
+      stage='talent';remaining-=routeStart(s.wave);
+    }else if(fork&&voting(s.wave,s.breakTime)){
+      stage=fork.maps?'route':'victory';remaining-=voteEnd(s.wave);
+    }else if(offerAfter(s.wave)&&s.breakTime<=CHOICE_SECONDS.tactic)stage='tactic';
+    else{this.hide();return;}
+    const key=[s.wave,stage,me.offer,fork?.maps,s.peak===1].join('/');
+    if(this.key!==key){this.key=key;this.build(stage,s,me,fork);}
+    const tick=Math.ceil(remaining*10);
+    if(this.lastTick!==tick){
+      this.lastTick=tick;
+      const duration=CHOICE_SECONDS[stage==='victory'?'route':stage];
+      const time=Math.ceil(remaining)+' с';
+      this.timer.textContent=time;
+      this.panel.style.setProperty('--remaining',String(Math.min(1,remaining/duration)));
+      this.panel.classList.toggle('urgent',remaining<=5);
+      const short={route:'Маршрут',victory:'Голосование',talent:'Навык',tactic:'Усиление'};
+      this.reopen.textContent=short[stage]+' · '+time;
+    }
+    const ballot=stage==='route'||stage==='victory'?fork:undefined;
+    const tally=ballot&&result(ballot,s.players);
+    const slot=ballot?me.vote:stage==='talent'?me.nextTalent:me.nextTactic;
+    const voters:[string,keyof typeof voterMarks][]=[];
+    if(ballot)for(const m of s.players){
+      const status=voterStatus(m);
+      if(status)voters.push([m.id===me.id?'Ты':m.name,status]);
+    }
+    // A disconnect or a different voter can leave the totals unchanged.
+    const selection=JSON.stringify([slot,tally,voters]);
+    if(this.selection!==selection){
+      this.selection=selection;
+      this.voters.replaceChildren(...(voters.length>1?voters.map(voterItem):[]));
+      this.buttons.forEach((b,i)=>{
+        const chosen=i===(slot??(ballot?-1:0));
+        b.setAttribute('aria-pressed',String(chosen));
+        if(tally)b.querySelector('.ballots span')!.textContent=voteLabels[tally.counts[i]];
+        b.querySelector('.decision-action span')!.textContent=chosen?
+          (ballot?'Твой голос':slot===undefined?'По умолчанию':'Выбрано'):(ballot?'Голосовать':'Выбрать');
+      });
+      if(tally&&ballot){
+        const winner=ballot.maps?ARENAS[ballot.maps[tally.winner]]:tally.winner?'Затмение':'На базу';
+        const ready=tally.allVoted?(tally.eligible===1?'Голос учтён · ':'Все проголосовали · '):
+          voters.length>1?'Голоса '+(tally.counts[0]+tally.counts[1])+'/'+tally.eligible+' · ':'';
+        this.hint.textContent=ready+(tally.counts[0]===tally.counts[1]?'При ничьей — ':'Лидирует ')+winner;
+      }else this.hint.textContent='Выбор можно изменить до конца отсчёта';
+    }
+    this.show();
+  }
+}

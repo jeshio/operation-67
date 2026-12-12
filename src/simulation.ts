@@ -233,7 +233,7 @@ export class Simulation {
   finishWave() {
     if (this.breakTime > 0) return;
     this.score += 250; this.remainingToSpawn = 0; this.portals = []; this.enemies = []; this.hazards = []; this.bullets = this.bullets.filter(b => b.owner !== 'enemy');
-    this.breakTime = breakDuration(this.wave); this.bossWarned=false;
+    this.breakTime = breakDuration(this.wave,!!this.expedition); this.bossWarned=false;
     for(const t of this.lootParticipants())t.adrenaline=false;
     this.emit('line', this.lev, 'Соберите ремонт и выберите модули.');
   }
@@ -708,7 +708,8 @@ export class Simulation {
         const flight=Math.min(rest,p.flight.remaining);p.flight.remaining-=flight;rest-=flight;
         if(p.flight.remaining<=1e-8){p.landedAt=this.elapsed-rest;delete p.flight;this.emit('landing',p);}
       }
-      if(!p.flight&&p.kind!=='module')p.life-=rest;
+      // A three-step vote outlasts the boss repair drop. Travel clears it with the old map.
+      if(!p.flight&&p.kind!=='module'&&!(p.batchId&&this.expedition?.fork?.maps))p.life-=rest;
     }
     this.pickups=this.pickups.filter(p=>p.life>0);
   }

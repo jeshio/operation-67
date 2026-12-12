@@ -20,7 +20,7 @@ function setup(n=4){
   a.tank.modules=['loader','repair'];a.tank.talents=['canopy'];a.charge=47;
   s.wave=67;s.finishWave();
   for(const m of s.members.values())m.vote=1;
-  s.advanceBreak(12);
+  s.advanceBreak(s.breakTime);
   return {assignment,h,s,a,run:s.expedition!.eclipse!};
 }
 test('opening blocks movement, clocks and spawns for 12 seconds and keeps builds',()=>{

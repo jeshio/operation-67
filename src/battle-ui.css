@@ -1,3 +1,4 @@
+@import './choice-dialog.css';
 /* Persistent battle panels set the measured camera boundary. */
 #battle-stack{position:absolute;z-index:19;left:50%;transform:translateX(-50%);width:min(400px,calc(100% - var(--safe-left,16px) - var(--safe-right,16px)));display:flex;flex-direction:column;gap:6px;pointer-events:none}
 #squad-slot:empty,#feed-slot:empty,#guide-slot:empty,#context-slot:empty,#notice-slot:empty{display:none}
@@ -341,24 +342,7 @@
 }
 
 /* The squad keeps moving while each player picks a three-wave boost. */
-#tactic-offer {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:8px;
-  background:#102a3af7;border:1px solid #6b9ab060;border-radius:12px;color:#e3f5ff}
-#tactic-offer header{grid-column:1/-1;text-align:center;font-size:13px;font-weight:700}
-#tactic-offer button{pointer-events:auto;touch-action:manipulation;position:relative;min-height:54px;padding:6px 4px;
-  font:700 14px/1.2 Balsamiq,Arial;color:#dcf2ff;background:#213e51;border:1px solid #4d7186;border-radius:9px}
-#tactic-offer button[aria-pressed=true]{color:#ffdc94;border-color:#ffc260;background:#413932;box-shadow:inset 0 0 0 1px #ffc260}
-#tactic-offer button[aria-pressed=true] b:before{content:'✓ ';color:#ffbf59}
-#tactic-offer button:focus-visible,#tactic-offer button:hover{outline:2px solid #d5faff;outline-offset:1px}
-#tactic-offer kbd{position:absolute;top:6px;left:8px;font-size:11px;color:#c5deea}
-#tactic-offer small{display:block;color:#e9f8ff;font:normal 12px/1.16 Arial;margin-top:3px}
 #net-tactic{color:#ffda8b;text-align:center}
-.touch-mode #tactic-offer kbd{display:none}
-.touch-mode #tactic-offer{padding:5px;gap:4px}
-.touch-mode #tactic-offer button{min-height:46px;font-size:13px}
-.touch-mode #tactic-offer small{font-size:11px}
-.touch-mode:not(.portrait-mode) #tactic-offer header{font-size:11px}
-.touch-mode:not(.portrait-mode) #tactic-offer button{font-size:12px}
-.touch-mode:not(.portrait-mode) #tactic-offer small{font-size:10px}
 .rescue-marker{position:absolute;transform:translate(-50%,-50%);padding:4px 7px 6px;border-radius:7px;
   color:#b5ffe1;background:#0c3b39f5;border:1px solid #90e5b8;line-height:1.15;text-align:center;pointer-events:none}
 .rescue-marker b,.rescue-marker span{display:block;max-width:90px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
@@ -366,14 +350,6 @@
 .rescue-marker i{position:absolute;bottom:2px;left:5px;right:5px;height:3px;border-radius:3px;background:#a5ffd5;transform:scaleX(var(--saved));transform-origin:left}
 .rescue-marker.outside:after{content:'➜';display:block;position:absolute;left:calc(50% - 8px);top:calc(50% - 8px);font-size:16px;
   transform:rotate(var(--point)) translateX(51px);text-shadow:0 1px 3px #102e36;color:#31f4c8}
-#tactic-offer header span{display:none;color:#ffd782}
-@media (max-height:540px) and (orientation:landscape){
-  .touch-mode #context-slot:has(#tactic-offer:not([hidden])) :is(#break-note,#support-status){display:none}
-  .touch-mode #tactic-offer header span{display:inline}
-  .touch-mode:not(.portrait-mode) #tactic-offer{padding:4px;gap:3px}
-  .touch-mode:not(.portrait-mode) #tactic-offer button{padding:3px 1px;min-height:44px}
-  .touch-mode:not(.portrait-mode) #tactic-offer small{font-size:10px}
-}
 #battle-stack .boss-bar.vulnerable{background:#153d39fa;border-color:#76dfbf}
 #battle-stack .boss-bar.vulnerable span{color:#93ffe1;font-weight:900}
 #battle-stack .boss-bar.vulnerable em{background:#76eaca}
@@ -383,23 +359,7 @@
 #battle-stack .boss-bar.arrival{border:1px solid #ffb567;background:#381f2ef7;color:#ffd69e}
 #battle-stack .boss-bar.arrival span{font-size:11px;font-weight:700;color:white}
 #battle-stack .boss-bar.arrival em{background:#ffb567}
-#tactic-offer.talents {grid-template-columns:repeat(3,minmax(0,1fr))}
-#tactic-offer.talents header span {display:inline}
-#tactic-offer.talents button {font-size:clamp(11px,1vw,14px);overflow-wrap:anywhere}
-#tactic-offer.talents kbd {position:static;margin-right:4px}
 #net-tactic {white-space:pre-line}
-
-#tactic-offer.route header span {display:inline}
-#tactic-offer.route kbd {position:static;margin-right:4px}
-#tactic-offer.route svg {display:block;width:68px;height:46px;margin:0 auto 5px;border:1px solid #aad7ec99;border-radius:6px}
-#tactic-offer.route em {display:block;color:#ffda8b;font:700 12px/1.1 Balsamiq,Arial;margin-top:4px}
-@media(min-height:660px) and (min-width:380px){
-  #tactic-offer.route svg {width:75px}
-}
-@media(max-height:600px){
-  #tactic-offer.route svg {display:none}
-  #tactic-offer.route em {font-size:10px;margin-top:2px}
-}
 
 /* Eclipse is driven by the host clock, including after a reconnect. */
 #eclipse-curtain {

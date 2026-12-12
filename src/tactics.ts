@@ -13,9 +13,12 @@ export const TACTICS = {
 export type Tactic = keyof typeof TACTICS;
 export type Choice = {wave:number; slot:0|1; talent?:never; route?:true}|{wave:number; slot:0|1|2; talent:true; route?:never};
 export const talentWave=(wave:number)=>wave>0&&wave%5===0;
-// Eight seconds for a skill, then a route vote and, when scheduled, a tactic.
-export const ROUTE_START=12;
-export const talentWindow=(wave:number,seconds:number)=>talentWave(wave)&&seconds>ROUTE_START;
+// The host counts down a single break. Each choice has a separate time budget,
+// even when a skill, a route vote and a tactic all follow the same wave.
+export const CHOICE_SECONDS={talent:15,route:20,tactic:12,allVoted:3} as const;
+export const voteEnd=(wave:number)=>offerAfter(wave)?CHOICE_SECONDS.tactic:0;
+export const routeStart=(wave:number)=>voteEnd(wave)+CHOICE_SECONDS.route;
+export const talentWindow=(wave:number,seconds:number)=>talentWave(wave)&&seconds>routeStart(wave);
 const offers = [['tempo','mobility'],['guard','energy'],['salvage','sprint']] as const;
 export function offerAfter(wave:number) {
   return wave>0 && wave!==FINALE && wave%3===1 ? offers[((wave-1)/3)%offers.length] : undefined;
