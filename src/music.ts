@@ -2,7 +2,9 @@ import { darkness, stage } from './eclipse';
 import { ENEMY_META, type EnemyKind } from './config';
 import type { Simulation } from './simulation';
 
-type Track = 'eclipse' | 'battle' | 'breather' | EnemyKind;
+type Track = 'race' | 'sector' | 'intercept' | 'eclipse' | 'battle' | 'breather' | EnemyKind;
+
+const resumes = (track: Track) => ['battle', 'intercept', 'sector', 'race'].includes(track);
 
 export function battleTrack(sim: Simulation, current?: Track): Track | undefined {
   if (sim.phase === 'intro') return 'breather';
@@ -12,6 +14,7 @@ export function battleTrack(sim: Simulation, current?: Track): Track | undefined
     return 'eclipse';
   }
   if (sim.breakTime > 0) return 'breather';
+  if (sim.sector) return 'sector';
 
   const listener = sim.focus ?? sim.player;
   let selected: EnemyKind | undefined;
@@ -29,7 +32,7 @@ export function battleTrack(sim: Simulation, current?: Track): Track | undefined
     selected = enemy.kind;
     nearest = distance;
   }
-  return selected ?? 'battle';
+  return selected ?? (sim.race?'race':sim.intercept?'intercept':'battle');
 }
 
 interface Loop {
@@ -88,9 +91,9 @@ export class BattleMusic {
       const buffer = await this.ctx.decodeAudioData(await response.arrayBuffer());
       // Decoding may finish after a pause, a new boss, or an audio context replacement.
       if (pending.signal.aborted) return;
-      if (track !== 'battle' && track !== 'breather') {
+      if (!resumes(track) && track !== 'breather') {
         for (const key of this.buffers.keys()) {
-          if (key !== 'battle' && key !== 'breather') this.buffers.delete(key);
+          if (!resumes(key) && key !== 'breather') this.buffers.delete(key);
         }
       }
       this.buffers.set(track, buffer);
@@ -109,7 +112,7 @@ export class BattleMusic {
     this.fadeOut();
     const now = this.ctx.currentTime;
     const offset = this.offsets.get(track) ?? 0;
-    for (const key of this.offsets.keys()) if (key !== 'battle') this.offsets.delete(key);
+    for (const key of this.offsets.keys()) if (!resumes(key)) this.offsets.delete(key);
     const source = this.ctx.createBufferSource(), gain = this.ctx.createGain();
     source.buffer = buffer;
     source.loop = true;
@@ -135,7 +138,7 @@ export class BattleMusic {
   private fadeOut() {
     const loop = this.current;
     if (!loop) return;
-    if (loop.track === 'battle') this.remember(loop);
+    if (resumes(loop.track)) this.remember(loop);
     else this.offsets.delete(loop.track);
     this.current = undefined;
     this.fading.add(loop);

@@ -1,0 +1,113 @@
+#net-overlay .net-card.yard-lobby {
+  width:min(1010px,100%);background:linear-gradient(130deg,#1d4158,#0c253a 54%,#081d30);
+}
+.yard-lobby #net-room {display:grid;grid-template-columns:minmax(305px,.84fr) minmax(0,1.16fr);gap:10px 22px;align-items:start}
+.yard-lobby #net-room>* {grid-column:1;min-width:0}
+.yard-lobby #net-room .room-composition,.yard-lobby #net-room #lobby-role,.yard-lobby #net-room-hint,.yard-lobby #net-start {margin:0}
+.yard-lobby .net-card-header h2 {margin:0 0 8px}
+.yard-lobby #net-room #yard-ballot {grid-column:2;grid-row:1/10;align-self:start}
+.yard-lobby #net-room #net-results {grid-row:1;max-height:190px;overflow:auto;scrollbar-width:thin}
+.yard-lobby #net-results p {margin:3px 0}
+#yard-ballot {font:15px/1.35 Arial,sans-serif}
+#yard-ballot header {display:flex;align-items:center;justify-content:space-between;font:700 21px Balsamiq,Arial;margin:0 0 10px}
+.yard-lobby #net-feed {display:none}
+#yard-ballot output {font:700 14px Arial;color:#85e7db;background:#224857;padding:5px 12px;border-radius:20px}
+.yard-cards {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#yard-ballot .yard-cards button {
+  position:relative;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;
+  isolation:isolate;overflow:hidden;height:clamp(110px,16vh,152px);border:2px solid #91d4e343;
+  text-align:left;padding:12px;border-radius:15px;box-shadow:0 5px 9px #07111b40;background:#183345;
+}
+#yard-ballot .yard-cards button:first-child {grid-column:1/-1}
+#yard-ballot button[aria-pressed=true] {border-color:#ffcd76;box-shadow:0 0 0 1px #ffcd76;background:#463823;color:#ffdc95}
+#yard-ballot button:focus-visible {outline:3px solid #9af4ed;outline-offset:2px}
+.yard-cards img,.yard-cards button:after {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1}
+.yard-cards button:after {content:"";background:linear-gradient(0deg,#031522 0%,#051927b5 39%,transparent 86%)}
+.yard-cards strong {font:700 clamp(16px,1.9vw,21px)/1.15 Balsamiq,Arial;text-shadow:0 1px 5px #061828}
+#yard-ballot .yard-cards small {font:13px/1.25 Arial;color:#d0e7f2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;margin-top:4px}
+.yard-cards em {position:absolute;right:9px;top:8px;font:bold 14px Arial;border-radius:18px;padding:5px 10px;color:#0c2435;background:#a5f2e7}
+.yard-cards [aria-pressed=true] em {background:#ffcf80}
+.yard-voters {margin:10px 0;font-size:14px;color:#91e6db;overflow-wrap:anywhere}
+.yard-rules {color:#b4cfdd;font-size:14px;line-height:1.45}
+.yard-format {display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
+#yard-ballot .yard-format button,#yard-ballot select {
+  font:bold 14px Arial;flex:auto;border:1px solid #82abbb55;min-height:44px;background:#1f4257;color:#e3f3ff;border-radius:11px;padding:8px;
+}
+#yard-ballot .yard-format button[aria-pressed=true] {border-color:#ffca75;color:#ffda8b;background:#ffbc5f19}
+.yard-format button:disabled {opacity:1}
+#yard-ballot select {max-width:100%;min-width:135px}
+#yard-ballot .yard-format p {display:flex;gap:12px;justify-content:space-between;flex-basis:100%;margin:2px 0;overflow-wrap:anywhere;color:#a9dbff}
+.yard-format p b+b {color:#ffbf83;text-align:right}
+.intercept-mode #net-objective {display:block;white-space:pre-line}
+.intercept-mode #net-mode-banner {border-color:var(--cargo);box-shadow:inset 4px 0 var(--cargo)}
+.intercept-mode #net-format {white-space:normal}
+.intercept-mode #net-cargo-marker b {color:var(--cargo)}
+.touch-mode.intercept-mode.pvp-mode #touch-power.yard-pass {display:block!important}
+@media(max-width:780px){
+  #net-overlay:has(.yard-lobby) {padding: max(5px,env(safe-area-inset-top)) max(5px,env(safe-area-inset-right)) max(5px,env(safe-area-inset-bottom)) max(5px,env(safe-area-inset-left))}
+  #net-overlay .net-card.yard-lobby {padding:13px;border-radius:18px}
+  .yard-lobby #net-room {display:flex;flex-direction:column;align-items:stretch;gap:10px;width:100%}
+  .yard-lobby #net-room #yard-ballot {align-self:stretch;width:100%}
+  .yard-lobby #net-room #lobby-role {order:-1}
+  .yard-lobby #net-room .room-composition {order:-2}
+  .yard-lobby #net-room #net-room-hint {order:-3}
+  .yard-lobby #net-room #net-room-hint:empty {display:none}
+  .yard-lobby #net-room #net-results:not([hidden]) {order:-4}
+  .yard-lobby #net-room-info {margin-bottom:6px}
+  .yard-lobby .net-two {margin-top:7px}
+  .yard-lobby .yard-rules {font-size:13px}
+  .yard-lobby #yard-ballot .yard-format {margin:6px 0}
+  .yard-lobby .yard-voters {margin:5px 0}
+  .yard-lobby #yard-ballot header {margin-bottom:4px}
+  .yard-lobby #net-room #net-results {max-height:155px}
+  .yard-lobby #net-room .room-composition {padding:10px}
+  .yard-lobby .net-card-header h2 {font-size:22px}
+  #yard-ballot header {font-size:19px}
+  #yard-ballot .yard-cards {display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding:2px 1px 7px;scrollbar-width:thin;touch-action:pan-x pan-y}
+  #yard-ballot .yard-cards button {flex:0 0 min(78%,260px);height:122px;scroll-snap-align:start}
+  .yard-cards strong {font-size:20px}
+  .yard-lobby #net-start {box-shadow:0 5px 0 #ba6434}
+  .yard-lobby #net-room-hint:not(:empty) {position:sticky;top:0;z-index:2;background:#14354b;padding:6px;border-radius:9px}
+  .yard-lobby #net-roster #net-team>div {min-height:30px;padding:5px 8px}
+}
+@media(min-width:610px) and (max-height:510px) and (orientation:landscape) {
+  #net-overlay .net-card.yard-lobby {padding:10px 14px}
+  .yard-lobby #net-room {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 12px}
+  .yard-lobby #net-room #yard-ballot {grid-row:1/9;grid-column:2;align-self:start}
+  .yard-lobby #net-room .room-composition {margin:0;padding:9px}
+  .yard-lobby #net-room #net-room-hint:not(:empty) {position:static;order:0}
+  .yard-lobby #net-room #net-start {margin-top:0}
+  #yard-ballot .yard-cards {display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding:2px 2px 6px}
+  #yard-ballot .yard-cards button {flex:0 0 80%;height:112px;scroll-snap-align:start}
+}
+@media(max-width:780px),(max-height:510px) {
+  .yard-lobby:has(#yard-ballot[data-mode="race"]) {position:relative}
+  .yard-lobby:has(#yard-ballot[data-mode="race"]):has(#net-start:not([hidden])) .net-card-header h2 {
+    margin-right:108px;font-size:clamp(18px,5.5vw,22px)
+  }
+  .yard-lobby:has(#yard-ballot[data-mode="race"]) .net-card-header {margin-bottom:8px}
+  #net-overlay .yard-lobby:has(#yard-ballot[data-mode="race"]) #net-start {
+    position:absolute;right:72px;top:13px;width:98px;margin:0;min-height:44px;padding:8px 10px
+  }
+}
+.intercept-mode #net-team .has-cargo b {color:#ffd27c}
+.yard-lobby #net-results .yard-personal {color:#7ee3d6;font-weight:700}
+
+.sector-mode #battle-stack #point-help {display:block;color:#ffdd96;line-height:1.25}
+.sector-mode #battle-stack #point-status {text-transform:none;color:#f1fffe}
+.sector-mode #battle-stack .objective-heading b {text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.sector-mode #battle-stack #objective {grid-template-columns:minmax(0,1fr) auto}
+.sector-mode #battle-stack #net-format {margin:0;white-space:normal}
+.sector-mode #battle-stack #net-mode-banner {background:#0b283ae8;border-color:#86bcdf66;padding:4px 8px}
+.sector-mode #relay-marker {background:#61401cf2;color:#ffdd79;border-color:#ffbf67}
+.sector-mode .point-marker {width:34px;height:32px;font-family:Arial}
+.sector-mode .point-marker b {font-size:13px}
+#sector-weather {pointer-events:none;position:absolute;inset:0;opacity:0;transition:opacity .65s}
+.sector-mode #sector-weather:not([class=""]) {opacity:1}
+#sector-weather.fog {background:radial-gradient(ellipse 52% 56% at var(--focus),transparent 25%,#d1eff64f 62%,#d1edf9dd 122%)}
+#sector-weather.night {background:radial-gradient(ellipse 60% 65% at var(--focus),transparent 16%,#10225466 68%,#041236b5)}
+#sector-weather.blackout {background:radial-gradient(ellipse 53% 55% at var(--focus),transparent 22%,#04122796 66%,#020d1de3)}
+@media(max-height:520px) and (orientation:landscape) {
+  .sector-mode.touch-mode #battle-stack #objective {padding:4px 10px;gap:2px 6px}
+  .sector-mode.touch-mode #battle-stack #net-mode-banner {padding:2px 6px;font-size:11px}
+}

@@ -1,3 +1,6 @@
+import { RACE_ROLES } from './race';
+import { SECTOR_ROLES } from './sector';
+import { YARD_ROLES } from './intercept';
 import { isRole, powerEffect, ROLES, type Role } from './roles';
 
 const marks:Record<Role,string>={
@@ -24,16 +27,27 @@ export function bindRoles(picker:HTMLElement,select:(role:Role)=>void){
     button.onclick=()=>{const role=button.dataset.role;if(isRole(role))select(role);};
   }
 }
-export function paintRole(picker:HTMLElement,role:Role){
-  if(picker.dataset.value===role)return;
-  picker.dataset.value=role;
+export function paintRole(picker:HTMLElement,role:Role,mode?:string){
+  const yard=mode==='intercept'||mode==='sector'||mode==='race';
+  const hints=mode==='race'?RACE_ROLES:mode==='sector'?SECTOR_ROLES:YARD_ROLES;
+  const key=yard?mode+'-'+role:role;
+  if(picker.dataset.value===key)return;
+  picker.dataset.value=key;
+  const where=mode==='race'?'в гонке':mode==='sector'?'в «Царе сектора»':mode==='intercept'?'в «Перехвате»':'в отряде';
+  picker.setAttribute('aria-label','Роль '+where);
+  picker.querySelector('[role=group]')!.setAttribute('aria-label','Выбери роль '+where);
+  for(const button of picker.querySelectorAll<HTMLButtonElement>('[data-role]')){
+    const id=button.dataset.role as Role;
+    button.title=ROLES[id].name+' · '+(yard?hints[id]:ROLES[id].passive);
+  }
   const r=ROLES[role];
   for(const button of picker.querySelectorAll('[data-role]'))
     button.setAttribute('aria-pressed',String(button.getAttribute('data-role')===role));
   const info=picker.querySelector<HTMLElement>('.role-info')!;
   info.style.setProperty('--role',r.color);
   info.querySelector('strong')!.textContent=r.name;
-  info.querySelector('span')!.textContent=r.hp+' брони · '+r.speed+'% скорости · '+r.passive;
+  info.querySelector('b')!.parentElement!.hidden=yard;
+  info.querySelector('span')!.textContent=yard?hints[role]:r.hp+' брони · '+r.speed+'% скорости · '+r.passive;
   info.querySelector('b')!.textContent='67 / '+r.power;
   info.querySelector('b + span')!.textContent=powerEffect({role});
 }

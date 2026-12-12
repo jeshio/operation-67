@@ -1,7 +1,7 @@
 export const BATTLE_MODES = {
   coop: { name: 'Отряд', description: '1–4 игрока · волны и боссы', action: 'Играть в отряд' },
   intercept: { name: 'Перехват', description: '2–4 игрока · бой за ящик', action: 'Играть в «Перехват»' },
-  sector: { name: 'Царь сектора', description: '2–4 игрока · удержание точки', action: 'Играть в «Царь сектора»' },
+  sector: { name: 'Царь сектора', description: '2–4 игрока · контроль зон, 2 на 2', action: 'Играть в «Царь сектора»' },
   race: { name: 'Гонка тележек', description: '1–4 игрока · рельсы, боссы и PvP', action: 'Играть в «Гонку тележек»' },
 } as const;
 

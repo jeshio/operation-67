@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { Yard } from './intercept';
+import { RailEffects } from './rail-effects';
 import { RACE, RACE_COLORS, gateOpen, raceGatePoint, raceSwitch, railPoint, railYaw, type RaceState } from './race';
 import { buildRaceScenery, raceBox, raceCylinder, racePaint, type RaceDecal } from './race-scenery';
 import { buildHolidayScenery } from './holiday-scenery';
@@ -46,15 +48,32 @@ export class RaceView {
   private clamp=box(1,.083,.083,red);
   private platforms=RACE.lanes.map(()=>this.makePlatform());
 
-  constructor(decal:RaceDecal){
-    buildRaceScenery(this.root,decal);
-    this.buildRails();
-    buildHolidayScenery(this.root,'race');
-    this.root.add(this.clamp,...this.platforms);
+  private track=new THREE.Group();
+  private map?:Yard;
+  private effects=new RailEffects();
+  constructor(private decal:RaceDecal){
+    this.root.add(this.track,this.effects.root,this.clamp,...this.platforms);
     this.root.visible=false;
   }
 
-  private buildRails(){
+  private selectRoute(map:Yard){
+    if(this.map===map)return;
+    // Keep rolling stock and gate animations. Drop the old instance buffers and unique surface textures.
+    const materials=new Set<THREE.MeshBasicMaterial|THREE.MeshStandardMaterial>();
+    this.track.traverse(node=>{
+      if(node instanceof THREE.InstancedMesh)node.dispose();
+      else if(node instanceof THREE.Mesh)node.geometry.dispose();
+      if(node instanceof THREE.Mesh&&node.material.map)materials.add(node.material);
+    });
+    for(const material of materials){material.map?.dispose();material.dispose();}
+    this.track.clear();
+    this.map=map;
+    buildRaceScenery(this.track,this.decal,map);
+    this.buildRails(map);
+    buildHolidayScenery(this.track,'race',map);
+  }
+
+  private buildRails(map:Yard){
     const scratch=new THREE.Object3D();
     const collect=(list:THREE.Matrix4[],x:number,y:number,z:number,w:number,h:number,d:number,yaw:number)=>{
       scratch.position.set(x,y,z);scratch.scale.set(w,h,d);scratch.rotation.y=yaw;scratch.updateMatrix();list.push(scratch.matrix.clone());
@@ -62,7 +81,7 @@ export class RaceView {
     const mount=(mat:THREE.Material,matrices:THREE.Matrix4[])=>{
       const group=new THREE.InstancedMesh(raceBox,mat,matrices.length);
       matrices.forEach((matrix,index)=>group.setMatrixAt(index,matrix));
-      group.computeBoundingSphere();group.receiveShadow=true;this.root.add(group);
+      group.computeBoundingSphere();group.receiveShadow=true;this.track.add(group);
     };
     for(let start=RACE.start-11;start<RACE.finish;start+=44){
       const beds:THREE.Matrix4[]=[], ties:THREE.Matrix4[]=[], rail:THREE.Matrix4[]=[], joins:THREE.Matrix4[]=[];
@@ -72,7 +91,7 @@ export class RaceView {
         for(let x=start+2.25;x<end;x+=2.25)cuts.push(x);
         cuts.push(end);
         cuts.slice(1).forEach((x,index)=>{
-          const from=railPoint(slot,cuts[index]),to=railPoint(slot,x),dx=x-from.x,dz=to.z-from.z;
+          const from=railPoint(slot,cuts[index],map),to=railPoint(slot,x,map),dx=x-from.x,dz=to.z-from.z;
           const length=Math.hypot(dx,dz), yaw=-Math.atan2(dz,dx), cx=(from.x+x)/2, cz=(from.z+to.z)/2;
           collect(beds,cx,.017,cz,length+.025,.042,3.55,yaw);
           for(const side of [-1,1]){
@@ -81,7 +100,7 @@ export class RaceView {
           }
         });
         for(let x=Math.ceil(start/.85)*.85;x<end;x+=.85){
-          const p=railPoint(slot,x),yaw=railYaw(slot,x);
+          const p=railPoint(slot,x,map),yaw=railYaw(slot,x,map);
           collect(ties,x,.064,p.z,.25,.082,2.52,yaw);
         }
       }
@@ -171,16 +190,18 @@ export class RaceView {
     return group;
   }
 
-  render(race:RaceState,elapsed:number,hazards:Simulation['hazards'],enemies:Simulation['enemies'],dt:number,reducedMotion:boolean){
+  render(race:RaceState,elapsed:number,hazards:Simulation['hazards'],enemies:Simulation['enemies'],dt:number,reducedMotion:boolean,localId:number){
     this.root.visible=true;
+    this.selectRoute(race.map);
     this.carts.forEach((group,slot)=>{
       group.visible=race.carts[slot].active;
       if(!group.visible)return;
       const target=race.carts[slot].x;
       const x=Math.abs(group.position.x-target)>.45||reducedMotion?target:THREE.MathUtils.damp(group.position.x,target,21,dt);
-      const p=railPoint(slot,x);
-      group.position.set(p.x,0,p.z);group.rotation.y=railYaw(slot,x);
+      const p=railPoint(slot,x,race.map);
+      group.position.set(p.x,0,p.z);group.rotation.y=railYaw(slot,x,race.map);
     });
+    this.effects.update(race,elapsed,hazards,reducedMotion,localId,this.carts);
     this.gates.forEach((gates,index)=>{
       const stop=race.stops[index], selector=this.switches[index];
       const material=stop.contested&&stop.bossId!==null?red:stop.priority!==null?lights[stop.priority]:neutral;
@@ -198,7 +219,7 @@ export class RaceView {
     const clampBoss=enemies.find(enemy=>enemy.id===race.stops[1].bossId);
     this.clamp.visible=!!(clamp&&clampBoss&&clamp.until>elapsed);
     if(clamp&&clampBoss){
-      const point=railPoint(clamp.slot,race.carts[clamp.slot].x), dx=point.x-clampBoss.x,dz=point.z-clampBoss.z;
+      const point=railPoint(clamp.slot,race.carts[clamp.slot].x,race.map), dx=point.x-clampBoss.x,dz=point.z-clampBoss.z;
       this.clamp.position.set((clampBoss.x+point.x)/2,1.03,(clampBoss.z+point.z)/2);
       this.clamp.scale.x=Math.hypot(dx,dz);
       this.clamp.rotation.y=-Math.atan2(dz,dx);

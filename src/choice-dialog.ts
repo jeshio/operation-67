@@ -6,18 +6,7 @@ import { TALENTS, ROLES, talentEffect, type Talent } from './roles';
 import { CHOICE_SECONDS, offerAfter, routeStart, TACTICS, talentWindow, type Tactic } from './tactics';
 import { icon } from './ui-icons';
 
-// Only the two candidates need to load, and the preceding skill window gives them a head start.
-const art=[
-  new URL('./locations/crossing.webp',import.meta.url).href,
-  new URL('./locations/district.webp',import.meta.url).href,
-  new URL('./locations/oilfield.webp',import.meta.url).href,
-  new URL('./locations/factory.webp',import.meta.url).href,
-  new URL('./locations/station.webp',import.meta.url).href,
-  new URL('./locations/port.webp',import.meta.url).href,
-  new URL('./locations/sawmill.webp',import.meta.url).href,
-  new URL('./locations/mine.webp',import.meta.url).href,
-  new URL('./locations/cosmodrome.webp',import.meta.url).href,
-] as const;
+import { art } from './location-art';
 
 const marks={
   speed:'M3 4l8 8-8 8m10-16 8 8-8 8',

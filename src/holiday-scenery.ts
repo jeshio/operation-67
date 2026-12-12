@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { BattleMode } from './battle-mode';
-import { cargoYardCover, INTERCEPT } from './intercept';
+import { cargoYardCover, INTERCEPT, type Yard } from './intercept';
 import { RACE, raceGatePoint, railPoint } from './race';
 import { RACE_HOLIDAY_TREES } from './race-map';
 import { SceneryBatch, raceCylinder, racePaint } from './race-scenery';
@@ -85,21 +85,21 @@ function garland(batch:SceneryBatch,from:Point,to:Point,height:number,sag:number
   }
 }
 
-function railLights(batch:SceneryBatch,glow:THREE.Material){
+function railLights(batch:SceneryBatch,glow:THREE.Material,map:Yard){
   RACE_HOLIDAY_TREES.forEach(({x,z,size},index)=>decoratedTree(batch,x,z,size,index*1.57,glow));
   for(const [index,stop] of RACE.stops.entries()){
     for(let slot=0;slot<RACE.lanes.length;slot++){
       const point=raceGatePoint(index,slot), height=[3.04,4.52,4.12,4.96][index];
       const end=RACE.gate.opening/2+.41,x=point.x-.66;
       garland(batch,{x,z:point.z-end},{x,z:point.z+end},height,.45,index+slot);
-      const near=railPoint(slot,stop.x-14);
+      const near=railPoint(slot,stop.x-14,map);
       batch.put(near.x,.054,near.z,4.7,4.7,1,glow,{tilt:-Math.PI/2,geometry:poolPlane,shadow:false});
     }
   }
 
   for(const [index,x] of [RACE.start+3,-151,-56,46,145,RACE.finish-1].entries()){
     for(let slot=0;slot<RACE.lanes.length;slot++){
-      const {z}=railPoint(slot,x), height=index===0?4.7:4.15;
+      const {z}=railPoint(slot,x,map), height=index===0?4.7:4.15;
       for(const side of [-1,1]){
         batch.put(x,height/2,z+side*3.27,.14,height,.14,post,{geometry:raceCylinder,shadow:false});
         batch.put(x,height,z+side*3.27,.245,.18,.245,gold,{geometry:raceCylinder,shadow:false});
@@ -124,10 +124,10 @@ function frontLights(batch:SceneryBatch,x:number,z:number,width:number,height:nu
   garland(batch,{x:x-width/2,z},{x:x+width/2,z},height,sag,phase);
 }
 
-export function buildHolidayScenery(root:THREE.Group,mode:BattleMode){
+export function buildHolidayScenery(root:THREE.Group,mode:BattleMode,map:Yard=0){
   const batch=new SceneryBatch(), glow=warmPool();
   if(mode==='race'){
-    railLights(batch,glow);
+    railLights(batch,glow,map);
   }else{
     for(const [index,[x,z,size]] of trees[mode].entries()){
       batch.put(x,-.64,z,2.22*size,1.26,2.22*size,snow,{geometry:raceCylinder});

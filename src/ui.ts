@@ -9,8 +9,9 @@ import { ARENAS, DISTRICTS, arenaId } from './arenas';
 import { icon } from './ui-icons';
 import { TACTICS, vulnerability } from './tactics';
 import { breakHint } from './break-hint';
-import { SECTOR } from './sector';
-import { RACE, gateOpen, raceLaneName, raceProgress, raceStop, raceSwitch, railPoint } from './race';
+import { crownWarning, SECTOR, SECTORS, secondSite, sectorPhase, sectorScore, sectorWeather } from './sector';
+import { courseHint } from './race-guide';
+import { RACE, RACE_ROUTES, gateOpen, raceLaneName, raceProgress, raceStop, raceSwitch, railPoint } from './race';
 import { MODULES } from './modules';
 import { UpgradeNotice, MODULE_DETAILS, moduleIcon } from './upgrade-notice';
 import { moduleList } from './module-ui';
@@ -20,7 +21,7 @@ import { GameProfile, NAME_ERROR } from './profile';
 import { FINALE, CONFIG as C, BALANCE as B, ENEMY_META } from './config';
 import { CALLOUTS } from './announcer';
 import { activeHoliday, holidayStrength, HOLIDAY_EFFECTS } from './holiday';
-import { INTERCEPT, interceptScore } from './intercept';
+import { INTERCEPT, interceptScore, passTarget, YARDS } from './intercept';
 import { groupThreats, inside, edgePoint } from './view';
 import type { GameRenderer } from './render';
 import { bossCaption, planWave } from './waves';
@@ -41,7 +42,7 @@ export class GameUI {
   private lastStandUntil = 0; private lastStandActor?: number; private bossMarkup = '';
   constructor(private root: HTMLElement, private storage: GameStorage, actions: { pause: () => void; resume: () => void; restart: () => void; skip: () => void; mute: () => void; music: () => void; narrator: () => void; settings:()=>void; repeat:()=>void; menu:()=>void }, private profile:GameProfile, private soloRecords:BattleRecords, private onlineRecords:BattleRecords) {
     root.insertAdjacentHTML('beforeend', `
-      <div id="vignette" aria-hidden="true"></div><div id="holiday-glow" aria-hidden="true" hidden></div><div id="damage-flash" aria-hidden="true"></div><div id="shield-flash" aria-hidden="true"></div>
+      <div id="sector-weather" aria-hidden="true"></div><div id="vignette" aria-hidden="true"></div><div id="holiday-glow" aria-hidden="true" hidden></div><div id="damage-flash" aria-hidden="true"></div><div id="shield-flash" aria-hidden="true"></div>
       <header class="topbar">
         <div class="brand"><span class="brand-mark">67</span><div><b>${C.player.firstName.toUpperCase()}<span class="brand-slash"> / </span>ОПЕРАЦИЯ 67</b><span class="location" id="arena-name">${C.city.toUpperCase()} <span>—</span> ${C.sector.toUpperCase()}</span></div></div>
         <div class="top-right"><div id="run-stats" class="run-stats" hidden><div><span class="eyebrow">ВОЛНА</span><b id="wave">01</b></div><div><span class="eyebrow" id="score-label">ОЧКИ</span><b id="score">0</b></div><div class="streak-stat"><span class="eyebrow" id="streak-label">СЕРИЯ</span><b id="streak">0</b></div><span id="time" class="timer">00:00</span></div><button id="pause" class="icon-button" title="Пауза · Esc" aria-label="Пауза" hidden>Ⅱ</button></div>
@@ -92,10 +93,10 @@ export class GameUI {
       <div id="touch-controls" class="touch-controls" aria-label="Сенсорное управление">
         <div id="move-stick" class="stick move-stick" data-touch-action="move" role="group" aria-label="Левый стик — движение"><span class="stick-thumb"></span><small>ДВИЖЕНИЕ</small></div>
         <div id="aim-stick" class="stick aim-stick" data-touch-action="aim" role="group" aria-label="Правый стик — башня и огонь"><span class="stick-thumb"></span><small>БАШНЯ · ОГОНЬ</small></div>
-        <div class="touch-abilities"><button id="touch-dash" data-touch-action="dash" aria-label="Рывок"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M7 5h12v12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></b><small id="touch-dash-value">РЫВОК</small></button><button id="touch-power" data-touch-action="power" aria-label="SIX SEVEN"><b>67</b><small id="touch-power-value">0 / 67</small><span id="touch-power-name" class="ability-caption">УСИЛЕНИЕ</span></button></div>
+        <div class="touch-abilities"><button id="touch-dash" data-touch-action="dash" aria-label="Рывок"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M7 5h12v12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></b><small id="touch-dash-value">РЫВОК</small></button><button id="touch-power" data-touch-action="power" aria-label="SIX SEVEN"><b id="touch-power-icon">67</b><small id="touch-power-value">0 / 67</small><span id="touch-power-name" class="ability-caption">УСИЛЕНИЕ</span></button></div>
       </div>
       <div id="last-stand" role="status" hidden></div><div id="support-status" class="support-status" hidden></div><div id="adrenaline-status" hidden>АДРЕНАЛИН <span>УРОН +30% · СКОРОСТЬ +25%</span></div><div id="supply-marker" class="edge-marker supply-marker" hidden><i>↑</i><b>+</b></div>
-      <div id="edge-markers" aria-hidden="true"></div><div id="point-marker" class="edge-marker point-marker" hidden><i>↑</i><b>⚑</b></div>
+      <div id="edge-markers" aria-hidden="true"></div><div id="second-marker" class="edge-marker point-marker" hidden><i>↑</i><b>Б</b></div><div id="relay-marker" class="edge-marker point-marker" hidden><i>↑</i><b>ϟ</b></div><div id="point-marker" class="edge-marker point-marker" hidden><i>↑</i><b>⚑</b></div>
 
     `);
     root.insertAdjacentHTML('beforeend', `<div id="battle-stack" hidden><div id="squad-slot"></div><div id="context-slot"></div><div id="notice-slot"><aside id="upgrade-notice" role="status" hidden><div id="upgrade-icon"></div><div class="upgrade-copy"><small>УСТАНОВЛЕНО · ДО КОНЦА БОЯ</small><b id="upgrade-title"></b><p id="upgrade-detail"></p></div><i id="upgrade-progress"></i></aside></div><div id="guide-slot"></div><div id="feed-slot"></div></div>`);
@@ -185,6 +186,7 @@ export class GameUI {
     const layout=renderer.layout, playing=sim.phase==='playing';
     for(const marker of this.markerEls)marker.hidden=true;
     this.show('point-marker',false);this.show('supply-marker',false);
+    this.show('second-marker',false);this.show('relay-marker',false);
     const destination=sim.intercept?undefined:(sim.deliveries.find(d=>!d.landed)??sim.deliveries[0]);
     if(playing&&destination){
       const target=renderer.screen(destination),r=layout.free,touch=document.body.classList.contains('touch-mode');
@@ -209,14 +211,40 @@ export class GameUI {
       }
     }
     const lane=sim.race?.lanes[sim.localId];
-    const marker=lane!==undefined&&sim.race?railPoint(lane,sim.race.carts[lane].x)
+    const marker=lane!==undefined&&sim.race?railPoint(lane,sim.race.carts[lane].x,sim.race.map)
       :(layout.portrait||sim.sector||sim.expedition)&&sim.capture?.status!=='complete'?sim.capture:null;
-    if(marker) {
-      const target=renderer.screen(marker);
+    const second=sim.sector&&secondSite(sim.sector);
+    const relay=sim.sector&&sim.sector.finalAt===null&&sim.elapsed>=sim.sector.relayReady&&!second;
+    const flag=this.el['point-marker'].querySelector('b')!;
+    const label=second?'А':'⚑';
+    if(flag.textContent!==label)flag.textContent=label;
+    // The sticks leave a corridor between them below the usual safe rectangle.
+    const short=sim.sector&&!layout.portrait&&document.body.classList.contains('touch-mode');
+    let first:{x:number;y:number}|undefined;
+    for(const [id,point] of [['point-marker',marker],['second-marker',second],['relay-marker',relay&&SECTOR.relay]] as const) {
+      if(!point)continue;
+      const target=renderer.screen(point);
       if(!inside(target,layout.free)) {
         // The point uses an inner border so its flag never hides a threat marker.
-        const r=layout.free, gap=Math.min(26,(r.bottom-r.top)/4,(r.right-r.left)/4), inner={left:r.left+gap,right:r.right-gap,top:r.top+gap,bottom:r.bottom-gap};
-        const p=edgePoint(target,origin,inner), el=this.el['point-marker'];el.hidden=false;el.style.left=`${p.x}px`;el.style.top=`${p.y}px`;
+        const r=layout.free, gap=Math.min(26,(r.bottom-r.top)/4,(r.right-r.left)/4);
+        const inner={left:r.left+gap,right:r.right-gap,top:r.top+gap,bottom:r.bottom-gap};
+        if(short&&target.y>origin.y){
+          const pad=Math.min(layout.width*.29,189);
+          inner.left=pad;inner.right=layout.width-pad;
+          inner.bottom=layout.height-layout.insets.bottom-27;
+          // A visible circle in the gap between the sticks needs no off-screen arrow.
+          if(inside(target,inner))continue;
+        }
+        const p=edgePoint(target,origin,inner), el=this.el[id];
+        if(sim.sector&&Math.hypot(origin.x-p.x,origin.y-p.y)<70){
+          p.x=Math.min(inner.right,Math.max(inner.left,origin.x+(target.x>origin.x?78:-78)));
+        }
+        if(first&&Math.hypot(first.x-p.x,first.y-p.y)<38){
+          if(id==='relay-marker')continue;
+          p.x=first.x+(first.x>layout.width/2?-42:42);
+        }
+        first=p;
+        el.hidden=false;el.style.left=`${p.x}px`;el.style.top=`${p.y}px`;
         el.querySelector('i')!.style.transform=`rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
       }
     }
@@ -224,34 +252,41 @@ export class GameUI {
   private raceObjective(sim: Simulation, renderer: GameRenderer, touch: boolean) {
     const race=sim.race!, lane=race.lanes[sim.localId];
     if(lane===undefined||sim.phase!=='playing'){this.show('objective',false);return;}
-    const cart=race.carts[lane], point=railPoint(lane,cart.x), index=raceStop(cart.x), stop=race.stops[index];
+    const cart=race.carts[lane], point=railPoint(lane,cart.x,race.map), index=raceStop(cart.x), stop=race.stops[index];
     const near=Math.hypot(sim.player.x-point.x,sim.player.z-point.z)<=RACE.pushRadius;
-    const boss=stop?.bossId!==null&&stop?.bossId!==undefined;
+    const boss=stop?.bossId!==null&&stop?.bossId!==undefined&&cart.x>=RACE.stops[index].x-RACE.switchApproach;
     const blocked=stop&&cart.x>=RACE.stops[index].x&&!gateOpen(stop,lane,sim.elapsed);
     this.show('objective',true);
-    this.text('point-name',index<0?'Финиш':RACE.stops[index].name);
+    this.text('point-name',index<0?'Финиш':touch&&!renderer.layout.portrait?['Склад','Депо','Эстакада','Терминал'][index]:RACE.stops[index].name);
     this.el.objective.dataset.status=boss?(stop.contested?'contested':stop.priority===lane?'hold':'capture'):'away';
     if(boss){
       const clamped=stop.clamp?.slot===lane;
       const enemy=sim.enemies.find(tank=>tank.id===stop.bossId);
       const ram=index===3&&enemy?.state==='windup';
-      const status=stop.contested?'СТРЕЛКА ОСПАРИВАЕТСЯ':stop.priority===lane?'ВЫЕЗД ЗА ТОБОЙ':stop.priority!==null?`ПРИОРИТЕТ · ${raceLaneName(race,stop.priority)}`:'ЗАХВАТИ СТРЕЛКУ';
+      const solo=race.field===1;
+      const status=stop.contested?'СПОР ЗА СТРЕЛКУ'
+        :stop.priority===lane?(solo?'СТРЕЛКА ВЗЯТА':'ВЫЕЗД ЗА ТОБОЙ')
+        :stop.priority!==null?`ПРИОРИТЕТ · ${raceLaneName(race,stop.priority)}`:'ЗАХВАТИ СТРЕЛКУ';
       this.text('point-status',touch&&ram?'ТАРАН':touch&&clamped?'ТЕЛЕЖКА ЗАЖАТА':status);
       const hint=index===0&&!enemy?.raceBoss?.move?'Заслон прикрывает лоб. Бей с фланга или пока он едет.'
-        :ram?'Бронепоезд готовится к тарану. Уйди с его пути.':`Удержание стрелки ${RACE.holdTime} с даёт фору.`;
+        :ram?'Бронепоезд готовится к тарану. Уйди с его пути.':stop.priority===lane?'Добей босса и возвращайся к тележке':`Удержание стрелки ${RACE.holdTime} с даёт фору.`;
       const shortHint=ram?'Уйди с пути Бронепоезда':clamped?'Попади по Сцепщику'
-        :index===0&&!enemy?.raceBoss?.move?'Обойди Заслона с фланга':`Удерживай стрелку ${RACE.holdTime} с`;
-      this.text('point-help',touch?shortHint:clamped?'Попади по Сцепщику, чтобы освободить тележку.':hint);
+        :index===0&&!enemy?.raceBoss?.move?'Обойди Заслона с фланга':stop.priority===lane?'Добей босса':`Удерживай стрелку ${RACE.holdTime} с`;
+      const soloHint=solo&&stop.priority===null&&!clamped&&!ram;
+      this.text('point-help',soloHint?`Удержи стрелку ${RACE.holdTime} с для щита на ${RACE.soloShield} с`
+        :touch?shortHint:clamped?'Попади по Сцепщику, чтобы освободить тележку.':hint);
     }else if(blocked&&stop.openAt!==null){
       this.text('point-status',`ВОРОТА ЧЕРЕЗ ${Math.ceil(stop.openAt+RACE.priorityTime-sim.elapsed)} С`);
       this.text('point-help','Встань рядом с тележкой перед открытием.');
     }else{
-      this.text('point-status',cart.blocked?'ПУТЬ ЗАНЯТ':cart.moving?'ТЕЛЕЖКА ЕДЕТ':touch&&!near?'ПОДЪЕДЬ К ТЕЛЕЖКЕ':'ТЕЛЕЖКА СТОИТ');
-      const wave=cart.wave&&index>=0?`Волна ${cart.wave} · `:'';
-      this.text('point-help',cart.blocked?'Освободи рельсы перед тележкой.':`${wave}${near?'Веди тележку, держась сбоку.':'Подъедь к тележке, чтобы она поехала.'}`);
+      const [status,hint]=courseHint(race,lane,sim.elapsed,near,this.onlineRecords.storage.raceBest);
+      this.text('point-status',status);
+      this.text('point-help',hint);
     }
-    this.el['point-fill'].style.width=`${boss?stop.hold/RACE.holdTime*100:raceProgress(cart.x)}%`;
-    const target=renderer.screen(boss&&near?raceSwitch(index):point), origin=renderer.screen(sim.player);
+    const legStart=index>0?RACE.stops[index-1].x:index===0?RACE.start:RACE.stops.at(-1)!.x;
+    const legEnd=RACE.stops[index]?.x??RACE.finish;
+    this.el['point-fill'].style.width=`${boss?stop.hold/RACE.holdTime*100:(cart.x-legStart)/(legEnd-legStart)*100}%`;
+    const target=renderer.screen(boss&&stop.priority!==lane?raceSwitch(index):point), origin=renderer.screen(sim.player);
     this.el['point-arrow'].style.transform=`rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
   }
   update(sim: Simulation, dt: number, renderer: GameRenderer) {
@@ -297,7 +332,8 @@ export class GameUI {
     if (sim.phase !== 'paused' && sim.phase !== 'over') { this.toastTime -= dt; this.dialogueTime -= dt; this.waveTime -= dt; this.achievementTime -= dt; this.damageTime=Math.max(0,this.damageTime-dt);if(!this.damageTime)this.damageFlash=0; this.shieldFlash = Math.max(0, this.shieldFlash - dt * 2); }
     this.show('power-banner',this.toastTime>0&&playing&&!(race&&touch));
     const holiday=playing?activeHoliday(sim.holiday,sim.elapsed):undefined;
-    this.show('holiday-banner',!!holiday);
+    const compactHoliday=sim.sector&&renderer.layout.width<760&&holiday;
+    this.show('holiday-banner',!!holiday&&!compactHoliday);
     this.show('holiday-glow',!!holiday);
     if(holiday){
       const effect=HOLIDAY_EFFECTS[holiday.effect];
@@ -324,7 +360,7 @@ export class GameUI {
     this.text('dash-status', sim.dashTime > 0 ? 'РЫВОК!' : dashBlocked ? `${sim.dashCooldown.toFixed(1)} С` : 'ГОТОВ '+scoutDash);
     const pad=sim.districtBonus(sim.player);
     const location=pad!==undefined?ARENAS[pad]+' · '+DISTRICTS[pad].effect:C.city+' · '+ARENAS[sim.expedition?.arena??arenaId(sim.obstacles)];
-    this.text('arena-name',(sim.pvp?C.city:location).toUpperCase());
+    this.text('arena-name',(sim.intercept?YARDS[sim.intercept.map].name:sim.sector?SECTORS[sim.sector.map].name:sim.race?RACE_ROUTES[sim.race.map].name:sim.pvp?C.city:location).toUpperCase());
     const bosses = sim.enemies.filter(e => ENEMY_META[e.kind].tier !== 'regular'&&(!race||Math.hypot(e.x-sim.player.x,e.z-sim.player.z)<30));
     const groups=new Map<string|number,{enemy:typeof bosses[number];count:number;hp:number;maxHp:number}>();
     for(const enemy of bosses){
@@ -372,49 +408,83 @@ export class GameUI {
     }).join('');
     if (bossMarkup!==this.bossMarkup) { this.el['boss-bars'].innerHTML=bossMarkup;this.bossMarkup=bossMarkup; }
     const sector=sim.sector;
+    const weather=sector&&playing?sectorWeather(sector,sim.elapsed):undefined;
+    const veil=this.el['sector-weather'];
+    if(veil.className!==(weather??''))veil.className=weather??'';
+    if(weather){
+      const p=renderer.screen(sim.focus??sim.player);
+      veil.style.setProperty('--focus',Math.round(p.x)+'px '+Math.round(p.y)+'px');
+    }
     const point = sim.capture; this.show('objective', playing && !!point && point.status !== 'complete');
     if (point) {
       const holding = point.progress >= B.capture.capture, remaining = Math.max(0, point.duration - point.progress - point.hold);
       this.text('point-name', point.name); this.el.objective.dataset.status = point.status;
       if(sector){
-        const shift=Math.max(0,sector.switchAt-sim.elapsed);
-        const holder=sim.allies?.find(tank=>tank.id===sector.holder);
-        const status=point.status==='contested'?'ОСПАРИВАЕТСЯ':holder?.id===sim.localId?'ТЫ ДЕРЖИШЬ ТОЧКУ':holder?`ДЕРЖИТ ${holder.displayName??'ИГРОК'}`:'ТОЧКА СВОБОДНА';
-        this.text('point-status',status);
-        this.text('point-help',shift<=SECTOR.previewTime
-          ? `Следующая — ${SECTOR.sites[sector.nextSite].name} через ${Math.ceil(shift)} с`
-          : `Смена точки через ${Math.ceil(shift)} с`);
+        const left=Math.max(0,Math.ceil(sector.switchAt-sim.elapsed));
+        const second=secondSite(sector),side=sector.teams?.sides[sim.localId];
+        const state=(holder:number|null,blocked:boolean)=>blocked?'Спор':holder===null?'Свободно'
+          :holder===sim.localId?'Вы':side&&side===sector.teams?.sides[holder]?'Союзник':'Враг';
+        const first=state(sector.holder,point.status==='contested');
+        const phase=sectorPhase(sector.round),final=sector.finalAt!==null;
+        const short=touch&&!renderer.layout.portrait||renderer.layout.width<360;
+        const header=sector.overtime?'Овертайм':final?'Корона':second
+          ?'А · '+(short?'':point.name+' · ')+first:point.name;
+        this.text('point-name',header);
+        this.text('point-status',second?'Б · '+(short?'':second.name+' · ')+state(sector.secondHolder,sector.secondContested):first);
+        const nextPhase=sectorPhase(sector.round+1);
+        const next=nextPhase==='double'?'Две точки':SECTORS[sector.map].sites[sector.nextSite].name;
+        const warning=crownWarning(sector,sim.elapsed,sim.allies??[sim.player]);
+        const hint=sector.overtime?'Удержи 3 с подряд · '+sector.overtimeHold.toFixed(1)+' / 3'
+          :final?'Финал · удержи центр до 40 с'
+          :warning?warning:left<=SECTOR.previewTime?'Далее · '+next+' · '+left+' с'
+          :(second?'Две точки':phase==='moving'?'Круг движется':'Смена')+' · '+left+' с';
+        const boost=(sector.boostUntil[sim.localId]??0)-sim.elapsed;
+        const effect=boost>0?'ϟ Разгон '+Math.ceil(boost)+' с'
+          :sector.relayProgress>0?'ϟ '+Math.floor(100*sector.relayProgress/SECTOR.relay.hold)+'%'
+          :weather==='blackout'?'Нет света':weather==='night'?'Ночь':weather==='fog'?'Туман'
+          :!second&&sector.relayReady<=sim.elapsed?'ϟ Центр · 2 с':'';
+        const holidayInfo=compactHoliday?({
+          repair:'Щит',rapid:'Залп ×2',blizzard:'Метель −25%',tailwind:'Ветер +30%',express:'Экспресс'
+        }[compactHoliday.effect])+' · '+Math.ceil(compactHoliday.until-sim.elapsed)+' с':'';
+        const extra=boost>0||sector.relayProgress>0?effect:holidayInfo||(!final?effect:'');
+        this.text('point-help',hint+(extra?'   ·   '+extra:''));
       }else{
         this.text('point-status', `${point.status === 'contested' ? 'ОСПАРИВАЕТСЯ' : point.status === 'away' ? 'ДВИГАЙСЯ К ТОЧКЕ' : holding ? 'УДЕРЖАНИЕ' : 'ЗАХВАТ'} · ${remaining.toFixed(1)} С`);
         this.text('point-help', point.status === 'contested' ? 'Убери врагов из круга' : point.status === 'away' ? 'Встань в светящийся круг' : 'Оставайся в круге до конца захвата');
       }
-      this.el['point-fill'].style.width = `${((point.progress + point.hold) / point.duration) * 100}%`;
+      const progress=sector&&!sector.overtime?sectorScore(sector,sim.localId):point.progress+point.hold;
+      this.el['point-fill'].style.width = `${progress/point.duration*100}%`;
       const target=renderer.screen(point), origin=renderer.screen(sim.player);
       this.el['point-arrow'].style.transform = `rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
     }
     if(race)this.raceObjective(sim,renderer,touch);
     const intercept=sim.intercept;
     const cart=race?.carts[race.lanes[sim.localId]??-1];
-    this.text('score-label',night?'ВРЕМЯ':race?'МАРШРУТ':sector?'КОНТРОЛЬ':intercept?'ДОСТАВКИ':'ОЧКИ');
+    this.text('score-label',night?'ВРЕМЯ':race?'МАРШРУТ':sector?'КОНТРОЛЬ':'ОЧКИ');
     this.text('wave',night?'∞':String(sim.wave || 1).padStart(2, '0'));
-    this.text('score',night?clockText(seconds(night)):race?`${cart?raceProgress(cart.x):0}%`:sector?`${Math.floor((sector.control[sim.localId]??0)+1e-8)}/${SECTOR.controlToWin} с`:intercept?`${interceptScore(intercept,sim.localId)}/${INTERCEPT.deliveriesToWin}`:number(sim.score));
+    this.text('score',night?clockText(seconds(night)):race?`${cart?raceProgress(cart.x):0}%`:sector?`${Math.floor(sectorScore(sector,sim.localId)+1e-8)}/${SECTOR.controlToWin} с`:intercept?`${interceptScore(intercept,sim.localId)}/${INTERCEPT.pointsToWin}`:number(sim.score));
     const remainingTime=sector?SECTOR.duration-sim.elapsed:INTERCEPT.duration-sim.elapsed;
     this.text('time',night?'×'+night.kills:intercept?.overtime||sector?.overtime?'ОВЕРТАЙМ':formatTime(!race&&sim.pvp?Math.max(0,Math.ceil(remainingTime)):sim.elapsed));
     this.text('hp', String(Math.ceil(sim.player.hp))); this.text('max-hp',String(sim.player.maxHp)); moduleList(this.el['solo-modules'],sim.player.modules??[],!!night); this.el['health-fill'].style.width = `${100*sim.player.hp/sim.player.maxHp}%`; this.el['health-fill'].classList.toggle('low', sim.player.hp/sim.player.maxHp < .35);
     this.text('solo-supply',`Экстренный ремонт с воздуха: ${sim.elapsed>=sim.emergencyReadyAt?'готов':`через ${Math.ceil(sim.emergencyReadyAt-sim.elapsed)} с`}`);
     this.show('adrenaline-status',playing&&!!sim.player.adrenaline&&alive);
-    const delivery=sim.deliveries.find(d=>!d.landed)??sim.deliveries[0],zone=sim.repairZone;
+    const delivery=intercept?undefined:(sim.deliveries.find(d=>!d.landed)??sim.deliveries[0]),zone=sim.repairZone;
     const supplyText=delivery?(sim.elapsed<delivery.startAt?`Ремонт с воздуха через ${Math.ceil(delivery.startAt-sim.elapsed)} с`:!delivery.landed?'Снабжение · ящик в центре арены':'Ремонт доставлен · к зелёной метке'):'';
     this.text('support-status',[supplyText,zone?`Ремонтная зона · ${Math.ceil(zone.until-sim.elapsed)} с`:null].filter(Boolean).join(' / '));this.show('support-status',playing&&!!(delivery||zone));
     this.text('heal-status', sim.healTimer > 0 ? `${Math.ceil(sim.healTimer)} С` : 'ГОТОВ');
     const power = sim.powerTime > 0, ready = sim.charge >= C.power.max;
     this.text('touch-dash-value', dashBlocked ? `${sim.dashCooldown.toFixed(1)} С` : 'РЫВОК'+scoutDash);
     this.el['touch-dash'].setAttribute('aria-disabled', String(!playing || !alive || dashBlocked || sim.dashTime>0));
-    this.text('touch-power-name',role?role.power.toUpperCase():'УСИЛЕНИЕ');
-    this.text('touch-power-value', power ? `${sim.powerTime.toFixed(1)} С` : ready ? 'ГОТОВО' : `${sim.charge} / 67`);
-    this.el['touch-power'].setAttribute('aria-disabled', String(!playing || !alive || !ready || power));
-    this.el['touch-power'].classList.toggle('ready', ready || power);
-    this.el['touch-power'].style.setProperty('--charge', `${power ? sim.powerTime / (C.power.duration+powerBonus(sim.player)) * 100 : sim.charge / 67 * 100}%`);
+    const passing=!!intercept?.teams&&intercept.cargo.carrier===sim.localId;
+    const available=passing&&!!passTarget(intercept,sim.elapsed,sim.player,sim.allies??[],sim);
+    this.el['touch-power'].classList.toggle('yard-pass',passing);
+    this.el['touch-power'].setAttribute('aria-label',passing?'Пас напарнику':'SIX SEVEN');
+    this.text('touch-power-icon',passing?'ПАС':'67');
+    this.text('touch-power-name',passing?'':role?role.power.toUpperCase():'УСИЛЕНИЕ');
+    this.text('touch-power-value',passing?(available?'ГОТОВ':sim.elapsed<intercept.passAt?'ПАУЗА':'БЛИЖЕ'):power ? `${sim.powerTime.toFixed(1)} С` : ready ? 'ГОТОВО' : `${sim.charge} / 67`);
+    this.el['touch-power'].setAttribute('aria-disabled', String(!playing || !alive || (passing?!available:!ready||power)));
+    this.el['touch-power'].classList.toggle('ready', passing?available:ready||power);
+    this.el['touch-power'].style.setProperty('--charge', `${passing?(available?100:0):power ? sim.powerTime / (C.power.duration+powerBonus(sim.player)) * 100 : sim.charge / 67 * 100}%`);
     const chargeMarkup = power ? `${sim.powerTime.toFixed(1)}<span>СЕК</span>` : `${sim.charge}<span>/67</span>`;
     if (this.el.charge.innerHTML!==chargeMarkup) this.el.charge.innerHTML=chargeMarkup;
     this.el['power-fill'].style.width = `${power ? sim.powerTime / (C.power.duration+powerBonus(sim.player)) * 100 : sim.charge / 67 * 100}%`;

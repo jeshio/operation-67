@@ -1,3 +1,12 @@
+import type { RaceRecord } from './race';
+
+function readRace(value:unknown):RaceRecord|undefined{
+  const result=value as RaceRecord;
+  if(!result||!Number.isSafeInteger(result.ms)||result.ms<=0||!Array.isArray(result.splits)||result.splits.length!==4)return;
+  if(result.splits.some((t,i)=>!Number.isSafeInteger(t)||t<=(result.splits[i-1]??0)||t>=result.ms))return;
+  return {ms:result.ms,splits:[...result.splits]};
+}
+
 export interface RecordData { score: number; wave: number; time: number; battleId?: string; team?: string[]; }
 const KEY = 'roma-operation-67-v1';
 export const compareRecords = (a: RecordData, b: RecordData) => a.score - b.score || a.wave - b.wave;
@@ -10,7 +19,14 @@ export function readRecord(value: unknown): RecordData | undefined {
     ...(typeof r.battleId === 'string' ? { battleId: r.battleId.slice(0, 120) } : {}),
     ...(Array.isArray(r.team) ? { team: r.team.filter(n => typeof n === 'string').slice(0, 4).map(n => n.slice(0, 32)) } : {}) };
 }
+export interface SectorRecord {tenths:number; boosts:number}
+const sectorKeys=['tenths','boosts'] as const;
+export interface YardRecord { deliveries:number; steals:number; passes:number }
+const yardKeys=['deliveries','steals','passes'] as const;
 export class GameStorage {
+  readonly raceBest:Record<number,RaceRecord>={};
+  readonly sectorBest:SectorRecord={tenths:0,boosts:0};
+  readonly yardBest:YardRecord={deliveries:0,steals:0,passes:0};
   readonly eclipseBest=[0,0,0,0];
   record: RecordData = { score: 0, wave: 0, time: 0 }; muted = false; musicMuted = false; narratorMuted = false; seenIntro = false;
   constructor(private backend: Pick<Storage, 'getItem' | 'setItem'> | null, private key = KEY) {
@@ -21,12 +37,51 @@ export class GameStorage {
           const n=saved.eclipseBest[i];
           if(Number.isSafeInteger(n)&&n>0)this.eclipseBest[i]=n;
         });
+        for(let i=0;i<25;i++){
+          const time=readRace(saved.raceBest?.[i]);
+          if(time)this.raceBest[i]=time;
+        }
+        for(const key of sectorKeys){
+          const n=saved.sectorBest?.[key];
+          if(Number.isSafeInteger(n)&&n>0)this.sectorBest[key]=n;
+        }
+        for(const key of yardKeys){
+          const n=saved.yardBest?.[key];
+          if(Number.isSafeInteger(n)&&n>0)this.yardBest[key]=n;
+        }
         this.record = readRecord(saved.record) ?? this.record;
         this.muted = saved.muted === true; this.musicMuted = typeof saved.musicMuted === 'boolean' ? saved.musicMuted : this.muted; this.narratorMuted = typeof saved.narratorMuted === 'boolean' ? saved.narratorMuted : this.muted; this.seenIntro = saved.seenIntro === true;
       }
     } catch { /* Browser storage is optional. */ }
   }
-  save() { try { this.backend?.setItem(this.key, JSON.stringify({ record: this.record, eclipseBest:this.eclipseBest, muted: this.muted, musicMuted: this.musicMuted, narratorMuted: this.narratorMuted, seenIntro: this.seenIntro })); } catch { /* Keep the in-memory result. */ } }
+  save() { try { this.backend?.setItem(this.key, JSON.stringify({ record: this.record, yardBest:this.yardBest, sectorBest:this.sectorBest, raceBest:this.raceBest, eclipseBest:this.eclipseBest, muted: this.muted, musicMuted: this.musicMuted, narratorMuted: this.narratorMuted, seenIntro: this.seenIntro })); } catch { /* Keep the in-memory result. */ } }
+  saveRace(category:number,value:RaceRecord){
+    if(!Number.isInteger(category)||category<0||category>=25)return false;
+    const time=readRace(value);
+    if(!time||time.ms>=(this.raceBest[category]?.ms??Infinity))return false;
+    this.raceBest[category]=time;this.save();return true;
+  }
+  saveSector(result:SectorRecord){
+    let improved=false;
+    for(const key of sectorKeys){
+      const n=result[key];
+      if(Number.isSafeInteger(n)&&n>this.sectorBest[key]){this.sectorBest[key]=n;improved=true;}
+    }
+    if(improved)this.save();
+    return improved;
+  }
+  saveYard(result:YardRecord){
+    let improved=false;
+    for(const key of yardKeys){
+      const n=result[key];
+      if(Number.isSafeInteger(n)&&n>this.yardBest[key]){
+        this.yardBest[key]=n;
+        improved=true;
+      }
+    }
+    if(improved)this.save();
+    return improved;
+  }
   saveEclipse(size:number,ticks:number){
     if(!Number.isInteger(size)||size<1||size>4||!Number.isSafeInteger(ticks)||ticks<=this.eclipseBest[size-1])return false;
     this.eclipseBest[size-1]=ticks;

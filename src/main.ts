@@ -142,6 +142,12 @@ try {
     network.onCommit=commit=>{
       const mode=network?.room?.battleMode??'coop';
       profile.career.observe(commit,mode);
+      if(mode==='race'&&network&&commit.state.phase==='over'&&commit.race?.winners.includes(network.id))
+        onlineRecords.storage.saveRace(commit.race.category,commit.race.time);
+      if(mode==='sector'&&network&&commit.sector?.[network.id]&&commit.state.phase==='over')
+        onlineRecords.storage.saveSector(commit.sector[network.id]);
+      if(mode==='intercept'&&network&&commit.yard?.[network.id]&&commit.state.phase==='over')
+        onlineRecords.storage.saveYard(commit.yard[network.id]);
       if(mode!=='coop')return;
       if(commit.eclipse){
         onlineRecords.survival(commit.matchId+':'+commit.round,commit.eclipse,commit.state.phase);

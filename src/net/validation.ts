@@ -4,9 +4,10 @@ import { isArena, onLand, type ArenaId } from '../arenas';
 import { ELITES } from '../expedition';
 import { isRole,isTalent,TALENTS } from '../roles';
 import { talentWave, RESCUE, TACTICS } from '../tactics';
-import { INTERCEPT } from '../intercept';
-import { SECTOR } from '../sector';
-import { RACE, RACE_TEAMS } from '../race';
+import { CARGO, INTERCEPT, isYard, YARDS, cargoYardCover, yardGate, type Yard } from '../intercept';
+import { SECTOR, SECTORS, secondSite, sectorPoint, stationCover, type SectorState } from '../sector';
+import { raceSnapshotCover } from '../race-map';
+import { RACE, RACE_TEAMS, SUPPLY, type RaceState } from '../race';
 import { HOLIDAY, HOLIDAY_EFFECTS, isHolidayEffect } from '../holiday';
 import { isRaceBossKind, RACE_BOSSES, TITAN_CHARGE } from '../race-boss';
 import type { BattleMode } from '../battle-mode';
@@ -42,16 +43,37 @@ function bossCombat(enemy:Data) {
    &&v.charge.endsAt>=v.charge.startsAt&&time(v.charge.length)&&v.charge.length<=TITAN_CHARGE.maxDistance
    &&time(v.charge.travelled)&&v.charge.travelled<=v.charge.length+1e-8&&list(v.charge.hit,playerId,NET.players));
 }
-const deliveryCount=(n:number)=>integer(n)&&n>=0&&n<=INTERCEPT.deliveriesToWin;
+const deliveryCount=(n:number)=>integer(n)&&n>=0&&n<=INTERCEPT.pointsToWin;
 const teamSide=(v:unknown)=>v==='blue'||v==='orange';
 function interceptTeams(teams:unknown) {
  return teams===null||obj(teams)&&record(teams.sides,teamSide)&&obj(teams.scores)&&deliveryCount(teams.scores.blue)&&deliveryCount(teams.scores.orange)
   &&(teams.winner===null||teamSide(teams.winner));
 }
-function intercept(v:unknown,context:BattleContext) {
+const yardLayouts=YARDS.map((_,id)=>cargoYardCover(id as Yard));
+function intercept(v:unknown,context:BattleContext,world:Data,players:Data[]) {
  if(v===undefined)return context.battleMode!=='intercept';
  if(context.battleMode&&context.battleMode!=='intercept'||!obj(v)||!point(v.cargo))return false;
- const cargo=v.cargo;
+ const cargo=v.cargo,g=v.gate;
+ const tally=(n:number)=>integer(n)&&n>=0;
+ if(!isYard(v.map)||!record(v.roles,isRole)||typeof v.kind!=='string'||!Object.hasOwn(CARGO,v.kind)
+   ||(v.kind==='gold')!==v.overtime||!tally(v.hits)||v.hits>3||!time(v.hitUntil)||!time(v.fuseUntil)
+   ||!time(v.passAt)||!time(v.unlockAt)||!(v.locked===null||playerId(v.locked))
+   ||!record(v.passes,tally)||!record(v.steals,tally)||!record(v.bonus,n=>n===1)
+   ||!obj(g)||(g.side!==1&&g.side!==-1)||!time(g.closesAt)||typeof g.closed!=='boolean'
+   ||!optional(v.transfer,t=>point(t)&&Math.abs(t.x)<=INTERCEPT.arena.halfWidth&&Math.abs(t.z)<=INTERCEPT.arena.halfDepth
+      &&time(t.at)&&playerId(t.to)&&cargo.carrier===t.to))return false;
+ // Rendering uses the local geometry. Never accept a different collision map from the host.
+ const layout=yardLayouts[v.map];
+ if(world.obstacles.length!==layout.length+Number(g.closed))return false;
+ for(const [i,o] of world.obstacles.entries()){
+   const ref=layout[i]??yardGate(g.side);
+   if(o.id!==ref.id||o.x!==ref.x||o.z!==ref.z||o.w!==ref.w||o.d!==ref.d||o.kind!=='cover'||o.hp!==Infinity||o.yaw!==undefined)return false;
+ }
+ if(world.phase==='playing')for(const p of players){
+   if(!p.present)continue;
+   const seat=context.players?.find(q=>q.id===p.id);
+   if(!isRole(v.roles[p.id])||seat?.role&&seat.role!==v.roles[p.id])return false;
+ }
  return Math.abs(cargo.x)<=INTERCEPT.arena.halfWidth&&Math.abs(cargo.z)<=INTERCEPT.arena.halfDepth
   &&time(cargo.landsAt)&&(cargo.carrier===null||playerId(cargo.carrier))&&time(v.nextSalvoAt)
   &&integer(v.dropIndex)&&v.dropIndex>=0&&v.dropIndex<INTERCEPT.drops.length
@@ -59,13 +81,53 @@ function intercept(v:unknown,context:BattleContext) {
   &&list(v.waiting,playerId,NET.players)&&typeof v.overtime==='boolean'&&(v.winner===null||playerId(v.winner));
 }
 const site=(id:number)=>integer(id)&&id>=0&&id<SECTOR.sites.length;
-function sector(v:unknown,context:BattleContext) {
+const sectorLayouts=SECTORS.map((_,id)=>stationCover(id as Yard));
+function sector(v:unknown,context:BattleContext,world:Data,players:Data[]) {
  if(v===undefined)return context.battleMode!=='sector';
- if(context.battleMode&&context.battleMode!=='sector'||!obj(v))return false;
- return site(v.site)&&site(v.nextSite)&&v.nextSite!==v.site&&time(v.switchAt)
-  &&record(v.control,n=>time(n)&&n<=SECTOR.controlToWin)&&record(v.respawnAt,time)
-  &&(v.holder===null||playerId(v.holder))&&(v.winner===null||playerId(v.winner))
-  &&typeof v.overtime==='boolean'&&time(v.overtimeHold)&&v.overtimeHold<=1;
+ if(context.battleMode&&context.battleMode!=='sector'||!obj(v)||!isYard(v.map))return false;
+ const score=(n:number)=>time(n)&&n<=SECTOR.controlToWin;
+ const owner=(id:unknown)=>id===null||playerId(id);
+ if(!site(v.site)||!site(v.nextSite)||v.nextSite===v.site||!time(v.switchAt)||!integer(v.round)||v.round<0
+  ||v.round>Math.floor(SECTOR.duration/SECTOR.rotationTime)||v.switchAt!==(v.round+1)*SECTOR.rotationTime
+  ||!record(v.roles,isRole)||!record(v.control,score)||!record(v.respawnAt,time)
+  ||!owner(v.holder)||!owner(v.secondHolder)||!owner(v.winner)||typeof v.secondContested!=='boolean'
+  ||!(v.finalAt===null||time(v.finalAt)&&v.finalAt<=world.elapsed)
+  ||typeof v.overtime!=='boolean'||!time(v.overtimeHold)||v.overtimeHold>SECTOR.overtimeTime
+  ||(v.overtime?v.finalAt===null:v.overtimeHold!==0)
+  ||!owner(v.relayOwner)||!time(v.relayProgress)||v.relayProgress>SECTOR.relay.hold
+  ||!time(v.relayReady)||v.relayReady>world.elapsed+SECTOR.relay.cooldown
+  ||!record(v.boosts,n=>integer(n)&&n>=0&&n<=Math.ceil(SECTOR.duration/SECTOR.relay.cooldown))
+  ||!record(v.boostUntil,n=>time(n)&&n<=world.elapsed+SECTOR.relay.boost))return false;
+ const teams=v.teams;
+ if(teams!==null){
+   if(!obj(teams)||!record(teams.sides,teamSide)||!obj(teams.scores)||!score(teams.scores.blue)||!score(teams.scores.orange)
+      ||!(teams.winner===null||teamSide(teams.winner))||teams.winner!==(v.winner===null?null:teams.sides[v.winner]))return false;
+   const sizes={blue:0,orange:0};
+   for(const p of players)if(p.present){
+     const side=teams.sides[p.id];
+     if(!teamSide(side)||++sizes[side]>2)return false;
+   }
+ }
+ if(world.phase==='playing')for(const p of players)if(p.present){
+   const seat=context.players?.find(q=>q.id===p.id);
+   if(!isRole(v.roles[p.id])||seat?.role&&seat.role!==v.roles[p.id])return false;
+ }
+ if(world.phase!=='menu'){
+   const m=v as SectorState, point=sectorPoint(m,world.elapsed),c=world.capture;
+   if(!c||!time(c.progress)||c.progress>c.duration||c.hold!==0||Math.abs(c.x-point.x)>1e-5||c.z!==point.z||c.name!==point.name
+     ||c.duration!==(m.overtime?SECTOR.overtimeTime:SECTOR.controlToWin)
+     ||!secondSite(m)&&(m.secondHolder!==null||m.secondContested))return false;
+ }
+ // Only destructible barricades can disappear. Keep collision and rendered cover identical.
+ let i=0;
+ for(const ref of sectorLayouts[v.map]){
+   const o=world.obstacles[i];
+   if(ref.kind==='crate'&&o?.id!==ref.id)continue;
+   if(!o||o.id!==ref.id||o.kind!==ref.kind||o.x!==ref.x||o.z!==ref.z||o.w!==ref.w||o.d!==ref.d||o.yaw!==undefined
+     ||(o.kind==='crate'?o.hp<=0||o.hp>ref.hp:o.hp!==Infinity))return false;
+   i++;
+ }
+ return i===world.obstacles.length;
 }
 function holiday(v:unknown,elapsed:number,rail:boolean) {
  if(!obj(v)||!time(v.nextAt))return false;
@@ -77,14 +139,43 @@ function holiday(v:unknown,elapsed:number,rail:boolean) {
   &&(event.effect==='repair'?record(event.shielded,n=>integer(n)&&n>=0)&&Object.keys(event.shielded).length<=NET.players:event.shielded===undefined)
   &&v.nextAt-event.from>=HOLIDAY.interval.min-1e-8&&v.nextAt-event.from<=HOLIDAY.interval.max+1e-8;
 }
-function race(v:unknown,context:BattleContext,enemies:Data[]) {
+function race(v:unknown,context:BattleContext,world:Data,players:Data[],checkpoint=false) {
  if(v===undefined)return context.battleMode!=='race';
  if(context.battleMode&&context.battleMode!=='race'||!obj(v)||typeof v.teams!=='boolean')return false;
  const slot=(n:number)=>integer(n)&&(v.teams?RACE_TEAMS.some(lane=>lane===n):n>=0&&n<RACE.lanes.length);
  const maybeSlot=(n:unknown)=>n===null||typeof n==='number'&&slot(n);
- if(!record(v.lanes,slot)||!record(v.respawnAt,time)||!maybeSlot(v.winner))return false;
+ if(!record(v.lanes,slot)||!record(v.respawnAt,time)||!maybeSlot(v.winner)
+   ||!isYard(v.map)||!record(v.roles,isRole)||!crewSize(v.field)||v.teams&&v.field!==4)return false;
+ const occupied=RACE.lanes.map(()=>0);
+ if(world.phase==='playing')for(const p of players)if(p.present){
+   const lane=v.lanes[p.id],seat=context.players?.find(q=>q.id===p.id);
+   if(!slot(lane)||++occupied[lane]>(v.teams?2:1)||!isRole(v.roles[p.id])||seat?.role&&seat.role!==v.roles[p.id])return false;
+ }
+ if(occupied.reduce((count,n)=>count+n,0)>v.field)return false;
  if(!list(v.carts,cart=>obj(cart)&&finite(cart.x)&&cart.x>=RACE.start&&cart.x<=RACE.finish&&time(cart.waveAt)&&integer(cart.wave)&&cart.wave>=0&&typeof cart.active==='boolean'&&typeof cart.moving==='boolean'&&typeof cart.blocked==='boolean',RACE.lanes.length)
    ||v.carts.length!==RACE.lanes.length||!Array.isArray(v.stops)||v.stops.length!==RACE.stops.length)return false;
+ for(const cart of v.carts){
+   if(!list(cart.kits,k=>k===null||k==='repair'||k==='turbo',5)||cart.kits.length!==5
+    ||!time(cart.boostUntil)||cart.boostUntil>world.elapsed+SUPPLY.boost
+    ||!time(cart.guardUntil)||cart.guardUntil>world.elapsed+SUPPLY.shield
+    ||!time(cart.streak)||cart.streak>4
+    ||!list(cart.splits,t=>time(t)&&t<=world.elapsed,RACE.stops.length)
+    ||cart.splits.some((t:number,i:number)=>i>0&&t<=cart.splits[i-1]))return false;
+ }
+ if(v.winner!==null){
+   const winner=v.carts[v.winner];
+   if(world.phase!=='over'||!winner.active||winner.x!==RACE.finish
+     ||winner.splits.length!==RACE.stops.length||winner.splits[0]<=0||winner.splits.at(-1)>=world.elapsed)return false;
+ }
+ if(checkpoint){
+   const cover=raceSnapshotCover(v as RaceState,world.elapsed);
+   if(cover.length!==world.obstacles.length||cover.some((ref,i)=>{
+     const o=world.obstacles[i];
+     return ref.id!==o.id||ref.x!==o.x||Math.abs(ref.z-o.z)>1e-6||ref.w!==o.w||ref.d!==o.d
+       ||o.kind!=='cover'||o.hp!==Infinity||Math.abs((ref.yaw??0)-(o.yaw??0))>1e-6;
+   }))return false;
+ }
+ const enemies:Data[]=world.enemies;
  return v.stops.every((stop:unknown,index:number)=>obj(stop)
    &&integer(stop.difficulty)&&stop.difficulty>=1&&stop.difficulty<=NET.players
    &&(stop.bossId===null||integer(stop.bossId)&&stop.openAt===null&&enemies.some(enemy=>enemy.id===stop.bossId&&enemy.kind===RACE.stops[index].kind))
@@ -210,12 +301,12 @@ const events=(v:unknown)=>list(v,e=>point(e)&&typeof e.type==='string'&&optional
 export function validCheckpoint(cp:unknown,context:BattleContext):cp is BattleCheckpoint {
  if(!obj(cp)||cp.version!==1||!matches(cp as BattleCheckpoint,context)||!integer(cp.tick)||cp.tick<0||!integer(cp.eventCursor)||!record(cp.ack,integer)||!record(cp.actions,a=>list(a,integer,128)))return false;
  const c=cp.simulation?.core,p=cp.simulation?.coop;
- if(cp.simulation?.version!==1||!obj(c)||!obj(p)||!world(c,p.members,context)||!holiday(c.holiday,c.elapsed,!!cp.simulation.race)||!integer(c.holidaySeed)||!intercept(cp.simulation.intercept,context)||!sector(cp.simulation.sector,context)||!race(cp.simulation.race,context,c.enemies)||!tank(c.player)||!tank(c.lev)||!events(c.events))return false;
+ if(cp.simulation?.version!==1||!obj(c)||!obj(p)||!world(c,p.members,context)||!holiday(c.holiday,c.elapsed,!!cp.simulation.race)||!integer(c.holidaySeed)||!intercept(cp.simulation.intercept,context,c,p.members)||!sector(cp.simulation.sector,context,c,p.members)||!race(cp.simulation.race,context,c,p.members,true)||!tank(c.player)||!tank(c.lev)||!events(c.events))return false;
  if(!nums(c,'charge powerTime healTimer spawnTimer remainingToSpawn spawnIndex introTime dashTime dashCooldown rapidTime deathTime streak powerKills regularKills dropIndex moved fired kills nextId seed levPathTimer emergencyReadyAt')||!point(c.dashDirection)||!list(c.levPath,point,1024)||typeof c.bossWarned!=='boolean'||!['intro','playing','dying'].includes(c.previousPhase))return false;
  const w=c.wavePlan;
  return obj(w)&&nums(w,'wave cycle count')&&(w.captureIndex===null||integer(w.captureIndex))&&list(w.bosses,kind,64)&&list(w.roster,kind,64)
   &&crewSize(p.peak)&&(!c.expedition?.eclipse||c.expedition.eclipse.size===p.peak)&&nums(p,'lastStandWave tick eventSequence')&&ids(p.roster)&&ids(p.deaths);
 }
 export function validSnapshot(s:unknown,context:BattleContext):s is WorldSnapshot {
- return obj(s)&&s.kind==='snapshot'&&matches(s as WorldSnapshot,context)&&integer(s.tick)&&s.tick>=0&&integer(s.eventCursor)&&record(s.ack,integer)&&world(s.state,s.state?.players,context)&&crewSize(s.state.peak)&&holiday(s.state.holiday,s.state.elapsed,!!s.state.race)&&intercept(s.state.intercept,context)&&sector(s.state.sector,context)&&race(s.state.race,context,s.state.enemies)&&(!s.state.race||s.state.obstacles.length===0)&&events(s.events);
+ return obj(s)&&s.kind==='snapshot'&&matches(s as WorldSnapshot,context)&&integer(s.tick)&&s.tick>=0&&integer(s.eventCursor)&&record(s.ack,integer)&&world(s.state,s.state?.players,context)&&crewSize(s.state.peak)&&holiday(s.state.holiday,s.state.elapsed,!!s.state.race)&&intercept(s.state.intercept,context,s.state,s.state.players)&&sector(s.state.sector,context,s.state,s.state.players)&&race(s.state.race,context,s.state,s.state.players)&&(!s.state.race||s.state.obstacles.length===0)&&events(s.events);
 }

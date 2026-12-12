@@ -287,6 +287,7 @@ export class NetworkGame {
   wake(){if(!this.background)return;this.background=false;this.bootstrap=true;this.recovering=!!this.room;this.pongAt=this.now();this.report();if(this.connected)this.send('hello');else this.scheduleReconnect();}
   continue(){this.needsResume=false;this.awayMessage='';this.releaseInput();}
   start(){this.send('start');}
+  chooseYard(choice:import('./intercept').YardChoice){if(this.room)this.send('yard-choice',{...this.envelope,...choice});}
   selectRole(role:Role){if(this.room)this.send('squad-role',{...this.envelope,role});}
   selectMode(battleMode:BattleMode){if(this.room)this.send('battle-mode',{...this.envelope,battleMode});}
   nextWatch(){const alive=this.state?.players.filter(p=>p.tank.hp>0)??[];this.watched=alive[(alive.findIndex(p=>p.id===this.watched)+1)%Math.max(1,alive.length)]?.id;}

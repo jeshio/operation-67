@@ -5,9 +5,9 @@ import type { Elite, Expedition } from './expedition';
 import { fury, powerBonus, type Loadout } from './roles';
 import { DRILL_OPENING, vulnerability, type Choice, type Tactic } from './tactics';
 import { activeHoliday, chooseHoliday, holidayShield, holidayStrength, HOLIDAY, HOLIDAY_EFFECTS, type HolidayEffect, type HolidayState } from './holiday';
-import { SECTOR, type SectorState } from './sector';
-import { RACE, type RaceState } from './race';
-import { INTERCEPT, type InterceptState } from './intercept';
+import { inSector, SECTOR, type SectorState } from './sector';
+import { RACE, nearCart, type RaceState } from './race';
+import { cargoSpeed, INTERCEPT, type InterceptState } from './intercept';
 import { PROJECTILE, coverHitTime, enemyHitTime, enemyModelScale, obstacleClearance, obstacleHitTime, obstacleRouteClearance, raceBossHull, segmentCircle } from './tank-shape';
 import { artilleryImpacts, mortarMuzzle, type ArtilleryFlight, type ArtilleryKind, type ArtilleryOrigin, type ArtilleryStrike } from './artillery';
 import { isRaceBossKind, makeRaceBossCombat, type RaceBossCombat } from './race-boss';
@@ -759,6 +759,24 @@ export class Simulation {
     for (const key of ['powerTime', 'healTimer', 'dashTime', 'dashCooldown', 'rapidTime'] as const) this[key] = Math.max(0, this[key] - dt);
     if (input.power) this.activatePower(); if (input.dash) this.activateDash(input);
     const stats=tankStats(this.player);
+    // Shared by host and prediction. PvP jobs never grant expedition equipment.
+    const pvpMatch=this.intercept??this.sector??this.race;
+    if(pvpMatch){
+      const id=this.player.id,role=pvpMatch.roles[id];
+      if(this.intercept){
+        stats.speed*=cargoSpeed(this.intercept,id);
+        if(role==='assault'&&this.intercept.cargo.carrier!==id)stats.cooldown*=.9;
+      }else if(this.race){
+        if(role==='scout')stats.speed*=1.12;
+        if(role==='assault'&&this.enemies.some(e=>e.raceBoss&&e.hp>0&&distance(e,this.player)<30))stats.cooldown*=.9;
+      }else if(this.sector){
+        if(role==='scout')stats.speed*=1.12;
+        if(role==='assault'&&!inSector(this.sector,this.elapsed,this.player))stats.cooldown*=.9;
+        if(this.sector.boostUntil[id]>this.elapsed){stats.speed*=1.18;stats.cooldown*=.85;}
+      }
+      if(role==='engineer'&&(!this.race||nearCart(this.race,this.player))&&this.player.hp>0&&this.elapsed-(this.player.lastDamageAt??0)>=5)
+        this.player.hp=Math.min(this.player.maxHp,this.player.hp+3*dt);
+    }
     switch(this.districtBonus(this.player)){
       case 0:stats.speed*=1.3;break;
       case 1:stats.cooldown/=1.2;break;
@@ -885,7 +903,7 @@ export class Simulation {
       const heavy=isHeavyShell(b), radius=heavy?HEAVY_SHELL.radius:PROJECTILE.radius;
       const coverRadius=heavy?HEAVY_SHELL.radius:PROJECTILE.coverRadius;
       const end={x:b.x+b.vx*dt,z:b.z+b.vz*dt};
-      const teams=b.owner==='enemy'?undefined:this.intercept?.teams?.sides ?? (this.race?.teams ? this.race.lanes : undefined);
+      const teams=b.owner==='enemy'?undefined:this.intercept?.teams?.sides ?? this.sector?.teams?.sides ?? (this.race?.teams ? this.race.lanes : undefined);
       const side=b.source===undefined?undefined:teams?.[b.source];
       // Sweep the complete segment, choosing the nearest surface, not array order.
       // A piercing shot can continue through one tank; cover and shields always stop it.
@@ -909,7 +927,7 @@ export class Simulation {
           obstacle.hp-=b.damage;
           if(b.owner==='enemy'&&this.expedition?.eclipse)this.emit('hit',b,undefined,'enemy',{weapon:b.weapon,y:b.y});
           else this.emit('hit',b);
-          if(obstacle.hp<=0){this.obstacles=this.obstacles.filter(o=>o.id!==obstacle!.id);this.emit('crate',obstacle);this.dropCrateBonus(obstacle);}
+          if(obstacle.hp<=0){this.obstacles=this.obstacles.filter(o=>o.id!==obstacle!.id);this.emit('crate',obstacle);if(!this.sector)this.dropCrateBonus(obstacle);}
           // Keep a splash on the near side of the surface.
           b.x=from.x+(end.x-from.x)*Math.max(0,time-1e-6);b.z=from.z+(end.z-from.z)*Math.max(0,time-1e-6);
         }else if(player){
