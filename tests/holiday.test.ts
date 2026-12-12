@@ -54,6 +54,8 @@ for(const battleMode of ['coop','intercept','sector','race'] as const){
     const from=sim.elapsed, until=from+HOLIDAY_EFFECTS[effect].duration;
     sim.holiday={nextAt:from+HOLIDAY.interval.min,event:{effect,from,until}};
     sim.elapsed=until-HOLIDAY.fade/2;
+    // Keep the moving point at the same simulated instant as the weather.
+    if(sim.sector){sim.elapsed-=dt;host.step(11);}
     const checkpoint=host.checkpoint(), snapshot=host.snapshot();
     assert(validCheckpoint(checkpoint,assignment)&&validSnapshot(snapshot,assignment));
     assert(!validSnapshot({...snapshot,state:{...snapshot.state,holiday:undefined}},assignment));

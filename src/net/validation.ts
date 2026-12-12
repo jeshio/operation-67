@@ -5,7 +5,7 @@ import { ELITES } from '../expedition';
 import { isRole,isTalent,TALENTS } from '../roles';
 import { talentWave, RESCUE, TACTICS } from '../tactics';
 import { CARGO, INTERCEPT, isYard, YARDS, cargoYardCover, yardGate, type Yard } from '../intercept';
-import { SECTOR } from '../sector';
+import { SECTOR, SECTORS, secondSite, sectorPoint, stationCover, type SectorState } from '../sector';
 import { RACE, RACE_TEAMS } from '../race';
 import { HOLIDAY, HOLIDAY_EFFECTS, isHolidayEffect } from '../holiday';
 import { isRaceBossKind, RACE_BOSSES, TITAN_CHARGE } from '../race-boss';
@@ -80,13 +80,53 @@ function intercept(v:unknown,context:BattleContext,world:Data,players:Data[]) {
   &&list(v.waiting,playerId,NET.players)&&typeof v.overtime==='boolean'&&(v.winner===null||playerId(v.winner));
 }
 const site=(id:number)=>integer(id)&&id>=0&&id<SECTOR.sites.length;
-function sector(v:unknown,context:BattleContext) {
+const sectorLayouts=SECTORS.map((_,id)=>stationCover(id as Yard));
+function sector(v:unknown,context:BattleContext,world:Data,players:Data[]) {
  if(v===undefined)return context.battleMode!=='sector';
- if(context.battleMode&&context.battleMode!=='sector'||!obj(v))return false;
- return site(v.site)&&site(v.nextSite)&&v.nextSite!==v.site&&time(v.switchAt)
-  &&record(v.control,n=>time(n)&&n<=SECTOR.controlToWin)&&record(v.respawnAt,time)
-  &&(v.holder===null||playerId(v.holder))&&(v.winner===null||playerId(v.winner))
-  &&typeof v.overtime==='boolean'&&time(v.overtimeHold)&&v.overtimeHold<=1;
+ if(context.battleMode&&context.battleMode!=='sector'||!obj(v)||!isYard(v.map))return false;
+ const score=(n:number)=>time(n)&&n<=SECTOR.controlToWin;
+ const owner=(id:unknown)=>id===null||playerId(id);
+ if(!site(v.site)||!site(v.nextSite)||v.nextSite===v.site||!time(v.switchAt)||!integer(v.round)||v.round<0
+  ||v.round>Math.floor(SECTOR.duration/SECTOR.rotationTime)||v.switchAt!==(v.round+1)*SECTOR.rotationTime
+  ||!record(v.roles,isRole)||!record(v.control,score)||!record(v.respawnAt,time)
+  ||!owner(v.holder)||!owner(v.secondHolder)||!owner(v.winner)||typeof v.secondContested!=='boolean'
+  ||!(v.finalAt===null||time(v.finalAt)&&v.finalAt<=world.elapsed)
+  ||typeof v.overtime!=='boolean'||!time(v.overtimeHold)||v.overtimeHold>SECTOR.overtimeTime
+  ||(v.overtime?v.finalAt===null:v.overtimeHold!==0)
+  ||!owner(v.relayOwner)||!time(v.relayProgress)||v.relayProgress>SECTOR.relay.hold
+  ||!time(v.relayReady)||v.relayReady>world.elapsed+SECTOR.relay.cooldown
+  ||!record(v.boosts,n=>integer(n)&&n>=0&&n<=Math.ceil(SECTOR.duration/SECTOR.relay.cooldown))
+  ||!record(v.boostUntil,n=>time(n)&&n<=world.elapsed+SECTOR.relay.boost))return false;
+ const teams=v.teams;
+ if(teams!==null){
+   if(!obj(teams)||!record(teams.sides,teamSide)||!obj(teams.scores)||!score(teams.scores.blue)||!score(teams.scores.orange)
+      ||!(teams.winner===null||teamSide(teams.winner))||teams.winner!==(v.winner===null?null:teams.sides[v.winner]))return false;
+   const sizes={blue:0,orange:0};
+   for(const p of players)if(p.present){
+     const side=teams.sides[p.id];
+     if(!teamSide(side)||++sizes[side]>2)return false;
+   }
+ }
+ if(world.phase==='playing')for(const p of players)if(p.present){
+   const seat=context.players?.find(q=>q.id===p.id);
+   if(!isRole(v.roles[p.id])||seat?.role&&seat.role!==v.roles[p.id])return false;
+ }
+ if(world.phase!=='menu'){
+   const m=v as SectorState, point=sectorPoint(m,world.elapsed),c=world.capture;
+   if(!c||!time(c.progress)||c.progress>c.duration||c.hold!==0||Math.abs(c.x-point.x)>1e-5||c.z!==point.z||c.name!==point.name
+     ||c.duration!==(m.overtime?SECTOR.overtimeTime:SECTOR.controlToWin)
+     ||!secondSite(m)&&(m.secondHolder!==null||m.secondContested))return false;
+ }
+ // Only destructible barricades can disappear. Keep collision and rendered cover identical.
+ let i=0;
+ for(const ref of sectorLayouts[v.map]){
+   const o=world.obstacles[i];
+   if(ref.kind==='crate'&&o?.id!==ref.id)continue;
+   if(!o||o.id!==ref.id||o.kind!==ref.kind||o.x!==ref.x||o.z!==ref.z||o.w!==ref.w||o.d!==ref.d||o.yaw!==undefined
+     ||(o.kind==='crate'?o.hp<=0||o.hp>ref.hp:o.hp!==Infinity))return false;
+   i++;
+ }
+ return i===world.obstacles.length;
 }
 function holiday(v:unknown,elapsed:number,rail:boolean) {
  if(!obj(v)||!time(v.nextAt))return false;
@@ -231,12 +271,12 @@ const events=(v:unknown)=>list(v,e=>point(e)&&typeof e.type==='string'&&optional
 export function validCheckpoint(cp:unknown,context:BattleContext):cp is BattleCheckpoint {
  if(!obj(cp)||cp.version!==1||!matches(cp as BattleCheckpoint,context)||!integer(cp.tick)||cp.tick<0||!integer(cp.eventCursor)||!record(cp.ack,integer)||!record(cp.actions,a=>list(a,integer,128)))return false;
  const c=cp.simulation?.core,p=cp.simulation?.coop;
- if(cp.simulation?.version!==1||!obj(c)||!obj(p)||!world(c,p.members,context)||!holiday(c.holiday,c.elapsed,!!cp.simulation.race)||!integer(c.holidaySeed)||!intercept(cp.simulation.intercept,context,c,p.members)||!sector(cp.simulation.sector,context)||!race(cp.simulation.race,context,c.enemies)||!tank(c.player)||!tank(c.lev)||!events(c.events))return false;
+ if(cp.simulation?.version!==1||!obj(c)||!obj(p)||!world(c,p.members,context)||!holiday(c.holiday,c.elapsed,!!cp.simulation.race)||!integer(c.holidaySeed)||!intercept(cp.simulation.intercept,context,c,p.members)||!sector(cp.simulation.sector,context,c,p.members)||!race(cp.simulation.race,context,c.enemies)||!tank(c.player)||!tank(c.lev)||!events(c.events))return false;
  if(!nums(c,'charge powerTime healTimer spawnTimer remainingToSpawn spawnIndex introTime dashTime dashCooldown rapidTime deathTime streak powerKills regularKills dropIndex moved fired kills nextId seed levPathTimer emergencyReadyAt')||!point(c.dashDirection)||!list(c.levPath,point,1024)||typeof c.bossWarned!=='boolean'||!['intro','playing','dying'].includes(c.previousPhase))return false;
  const w=c.wavePlan;
  return obj(w)&&nums(w,'wave cycle count')&&(w.captureIndex===null||integer(w.captureIndex))&&list(w.bosses,kind,64)&&list(w.roster,kind,64)
   &&crewSize(p.peak)&&(!c.expedition?.eclipse||c.expedition.eclipse.size===p.peak)&&nums(p,'lastStandWave tick eventSequence')&&ids(p.roster)&&ids(p.deaths);
 }
 export function validSnapshot(s:unknown,context:BattleContext):s is WorldSnapshot {
- return obj(s)&&s.kind==='snapshot'&&matches(s as WorldSnapshot,context)&&integer(s.tick)&&s.tick>=0&&integer(s.eventCursor)&&record(s.ack,integer)&&world(s.state,s.state?.players,context)&&crewSize(s.state.peak)&&holiday(s.state.holiday,s.state.elapsed,!!s.state.race)&&intercept(s.state.intercept,context,s.state,s.state.players)&&sector(s.state.sector,context)&&race(s.state.race,context,s.state.enemies)&&(!s.state.race||s.state.obstacles.length===0)&&events(s.events);
+ return obj(s)&&s.kind==='snapshot'&&matches(s as WorldSnapshot,context)&&integer(s.tick)&&s.tick>=0&&integer(s.eventCursor)&&record(s.ack,integer)&&world(s.state,s.state?.players,context)&&crewSize(s.state.peak)&&holiday(s.state.holiday,s.state.elapsed,!!s.state.race)&&intercept(s.state.intercept,context,s.state,s.state.players)&&sector(s.state.sector,context,s.state,s.state.players)&&race(s.state.race,context,s.state.enemies)&&(!s.state.race||s.state.obstacles.length===0)&&events(s.events);
 }

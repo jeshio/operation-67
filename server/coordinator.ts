@@ -66,7 +66,7 @@ export class BattleCoordinator {
   chooseYard(id:number,request:unknown){
     const p=this.seats.get(id);
     if(!p?.connected||!p.present||!p.foreground||this.nextRound!==null||this.info.stage!=='running'
-      ||this.info.nextMode||this.info.battleMode!=='intercept'||(this.info.round!==0&&this.roundCore()?.phase!=='over'))return;
+      ||this.info.nextMode||!['intercept','sector'].includes(this.info.battleMode??'')||(this.info.round!==0&&this.roundCore()?.phase!=='over'))return;
     const c=request as (Pick<RoomInfo,'matchId'|'round'|'hostEpoch'>&{vote?:unknown;format?:unknown;partner?:unknown})|null;
     if(!c||!matches(c,this.context))return;
     if(isYard(c.vote)){
@@ -87,7 +87,7 @@ export class BattleCoordinator {
     const player=this.seats.get(id);
     if(!player?.connected||!player.present||this.nextRound!==null||this.info.stage!=='running')return;
     const mode=this.info.nextMode??this.info.battleMode;
-    if((mode!=='coop'&&mode!=='intercept')||(this.info.round!==0&&this.roundCore()?.phase!=='over'))return;
+    if((mode!=='coop'&&mode!=='intercept'&&mode!=='sector')||(this.info.round!==0&&this.roundCore()?.phase!=='over'))return;
     const choice=request as (Pick<RoomInfo,'matchId'|'round'|'hostEpoch'> & {role?:unknown})|null;
     if(!choice||!matches(choice,this.context)||!isRole(choice.role)||choice.role===player.role)return;
     player.role=choice.role;
@@ -131,7 +131,9 @@ export class BattleCoordinator {
     if(this.nextRound!==null){
       const mode=this.info.nextMode??this.info.battleMode;
       if(this.canPlay(mode)){
-        this.currentYard=mode==='intercept'?yardSetup(this.info,this.currentYard?.map):undefined;
+        const same=mode===this.info.battleMode;
+        const ballot=same?this.info:{...this.info,players:this.info.players.map(p=>({...p,yardVote:-1}))};
+        this.currentYard=mode==='intercept'||mode==='sector'?yardSetup(ballot,same?this.currentYard?.map:undefined):undefined;
         for(const p of this.seats.values())delete p.yardVote;
         this.info.round=this.nextRound;this.info.battleMode=mode;
       }
@@ -157,8 +159,25 @@ export class BattleCoordinator {
   authorized(id:number){return id===this.info.host&&this.now()<this.leaseUntil&&['running','handoff'].includes(this.info.stage);}
   checkpoint(id:number,cp:BattleCheckpoint,stopped=false){
     if(id!==this.info.host||!validCheckpoint(cp,this.info)||(!stopped&&!this.authorized(id)))return false;
-    if(this.currentYard&&cp.simulation.intercept?.map!==this.currentYard.map)return false;
     const latest=this.checkpoints.at(-1);
+    if(this.currentYard){
+      const match=cp.simulation.intercept??cp.simulation.sector;
+      if(match?.map!==this.currentYard.map)return false;
+      const sector=cp.simulation.sector;
+      if(sector){
+        if(!!sector.teams!==!!this.currentYard.blue)return false;
+        if(sector.teams){
+          const prior=latest?.round===cp.round?latest.simulation:undefined;
+          for(const p of cp.simulation.coop.members)if(p.present){
+            // A replacement may take the open slot. Continuing players keep their side.
+            const expected=prior
+              ?prior.coop.members.some(q=>q.present&&q.id===p.id)&&prior.sector?.teams?.sides[p.id]
+              :this.currentYard.blue?.includes(p.id)?'blue':'orange';
+            if(expected&&sector.teams.sides[p.id]!==expected)return false;
+          }
+        }
+      }
+    }
     if(latest&&matches(latest,cp)&&cp.tick<latest.tick)return false;
     if(!latest||!matches(latest,cp)||cp.tick>latest.tick){this.checkpoints.push(structuredClone(cp));if(this.checkpoints.length>2)this.checkpoints.shift();this.checkpointAt=this.now();
       const c=cp.simulation.core;const commit:Commit={...this.context,tick:cp.tick,state:{score:c.score,wave:c.wave,elapsed:c.elapsed,phase:c.phase},names:cp.simulation.coop.members.filter(p=>p.present).map(p=>p.name)};
@@ -167,6 +186,13 @@ export class BattleCoordinator {
         commit.yard={};
         for(const {id,present} of cp.simulation.coop.members)if(present)commit.yard[id]={
           deliveries:yard.deliveries[id]??0,steals:yard.steals[id]??0,passes:yard.passes[id]??0,
+        };
+      }
+      const sector=cp.simulation.sector;
+      if(sector&&c.phase==='over'){
+        commit.sector={};
+        for(const {id,present} of cp.simulation.coop.members)if(present)commit.sector[id]={
+          tenths:Math.round((sector.control[id]??0)*10),boosts:sector.boosts[id]??0,
         };
       }
       const night=c.expedition?.eclipse;
@@ -197,7 +223,7 @@ export class BattleCoordinator {
     }
     if(this.info.public&&this.info.round===0&&this.info.battleMode!=='coop'&&this.canPlay(this.info.battleMode)&&
        this.info.stage==='running'&&this.countdownAt===null&&this.nextRound===null)
-      this.beginCountdown(this.info.battleMode==='intercept'&&!active.every(p=>isYard(p.yardVote))?25:3);
+      this.beginCountdown(['intercept','sector'].includes(this.info.battleMode??'')&&!active.every(p=>isYard(p.yardVote))?25:3);
     const core=this.roundCore();
     if(this.info.nextMode&&this.countdownAt===null&&this.nextRound===null&&this.info.stage==='running'&&core&&
        (core.phase==='over'||core.phase==='menu'||this.info.battleMode==='coop'&&core.breakTime>0)){

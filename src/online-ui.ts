@@ -8,7 +8,7 @@ import { RESCUE } from './tactics';
 import { icon } from './ui-icons';
 import { BATTLE_MODES, isBattleMode, minPlayers } from './battle-mode';
 import { RACE, RACE_COLORS, raceLaneName, raceProgress, type RaceState } from './race';
-import { SECTOR } from './sector';
+import { SECTORS } from './sector';
 import { edgePoint, inside, placeNames } from './view';
 import { YardLobby } from './yard-lobby';
 import { CARGO, YARDS, passTarget, requiredHits, INTERCEPT, INTERCEPT_SIDES, personalPoints, type InterceptTeams } from './intercept';
@@ -205,7 +205,7 @@ export class OnlineUI {
     const modeBanner=this.get('net-mode-banner');
     const bannerParent=overlayOpen?this.get('net-room'):document.getElementById('context-slot')!;
     if(modeBanner.parentElement!==bannerParent)bannerParent.prepend(modeBanner);
-    const intercept=!!s?.intercept, teams=s?.intercept?.teams, sector=s?.sector, race=s?.race;
+    const intercept=!!s?.intercept, teams=s?.intercept?.teams??s?.sector?.teams, sector=s?.sector, race=s?.race;
     const pvp=intercept||!!sector||!!race;
     if(s)this.squad.update(s,renderer,!pvp&&!overlayOpen&&!this.element.inert&&s.phase==='playing');
     else this.squad.choice.hide();
@@ -226,7 +226,7 @@ export class OnlineUI {
     }
     const compactRace=!!race&&!!playing&&!overlayOpen&&document.body.classList.contains('touch-mode');
     const raceSlots=race?.carts.flatMap((cart,slot)=>cart.active?[slot]:[])??[];
-    const scoreboard=playing&&intercept?(teams?this.teamScoreboard(teams):'')
+    const scoreboard=playing&&(intercept||sector)?(teams?this.teamScoreboard(teams):'')
       :playing&&race&&!compactRace&&raceSlots.length>1?this.raceScoreboard(race,raceSlots):'';
     const format=this.get('net-format'), objective=this.get('net-objective');
     const positions=this.get('net-race-positions');
@@ -292,7 +292,8 @@ export class OnlineUI {
       const own=p.id===g.id;
       label.classList.toggle('self',own);
       label.style.setProperty('--paint',color(p));
-      const text=own?'Вы':p.name;
+      const charging=sector&&sector.boostUntil[p.id]>s.elapsed;
+      const text=(charging?'ϟ ':'')+(own?'Вы':p.name);
       paintName(label,text,p,s);
       const t=g.view.allies?.find(t=>t.id===p.id)??p.tank;
       const point=renderer.screen(t);
@@ -311,7 +312,7 @@ export class OnlineUI {
     if(intercept&&playing&&!overlayOpen)this.yardMarkers(s,renderer);
     let heading=s.phase==='over'?(s.expedition?.won?'Победа · Операция 67':'Отряд вернулся на базу'):playing?'Бой продолжается':'Собираем отряд';
     if(intercept)heading=s.phase==='over'?'Итоги перехвата':playing?YARDS[s.intercept!.map].name:'Перехват';
-    if(sector)heading=s.phase==='over'?'Итоги «Царя сектора»':playing?'Радиостанция 67':'Лобби «Царя сектора»';
+    if(sector)heading=s.phase==='over'?'Итоги «Царя сектора»':playing?SECTORS[sector.map].name:'Лобби «Царя сектора»';
     if(race)heading=s.phase==='over'?'Итоги гонки':playing?RACE.name:'Лобби «Гонки тележек»';
     this.text('net-heading',g.recovering?'Восстанавливаем бой…':heading);
     this.text('room-mode',BATTLE_MODES[mode].name);
@@ -346,12 +347,12 @@ export class OnlineUI {
     start.disabled=(this.get('net-back') as HTMLButtonElement).disabled=g.recovering;
     const picker=this.get('lobby-role');
     const squad=(room.nextMode??room.battleMode)==='coop';
-    const yard=mode==='intercept'&&!pending&&!playing&&room.stage==='running'&&!g.recovering;
+    const yard=(mode==='intercept'||mode==='sector')&&!pending&&!playing&&room.stage==='running'&&!g.recovering;
     this.card.classList.toggle('yard-lobby',yard);
     this.yard.update(room,yard);
     picker.hidden=(!squad&&!yard)||playing||room.stage!=='running'||g.recovering;
     const roles=overlayOpen&&(squad||yard)?new Map(room.players.map(p=>[p.id,(playing?s.players.find(m=>m.id===p.id)?.tank.role:undefined)??p.role??'assault'])):undefined;
-    if(!picker.hidden)paintRole(picker,roles?.get(g.id)??this.profile.role,yard);
+    if(!picker.hidden)paintRole(picker,roles?.get(g.id)??this.profile.role,mode);
     const team=this.get('net-team');
     const order=(member:Member)=>Number(teams?.sides[member.id]==='orange');
     const members=teams?[...s.players].sort((a,b)=>order(a)-order(b)):s.players;
@@ -369,7 +370,7 @@ export class OnlineUI {
         name.textContent=(carrying?'◆ ':'')+p.name;
         hp.textContent=!p.connected?'Нет связи':p.tank.hp<=0?'Подбит':`${Math.ceil(p.tank.hp)} ♥`;
         if(s.intercept&&!teams)hp.textContent+=` · ${personalPoints(s.intercept,p.id)}/${INTERCEPT.pointsToWin}`;
-        if(sector)hp.textContent+=` · ${Math.floor(sector.control[p.id]??0)} с`;
+        if(sector&&!teams)hp.textContent+=` · ${Math.floor(sector.control[p.id]??0)} с`;
         if(dials)line.append(roleDial(p));
         line.append(name);
         if(overlayOpen&&(squad||yard)){
@@ -411,7 +412,7 @@ export class OnlineUI {
     if(overlayOpen)moduleList(this.get('net-modules'),ownModules,!!night);
     const results=this.get('net-results');
     const resultKey=s.phase==='over'?JSON.stringify([
-      room.code,room.round,night,this.records.storage.eclipseBest,this.records.eclipseWinner,s.intercept,this.records.storage.yardBest,sector?.winner,sector?.control,teams,race?.winner,race?.carts,s.score,s.wave,
+      room.code,room.round,night,this.records.storage.eclipseBest,this.records.eclipseWinner,s.intercept,this.records.storage.yardBest,sector,this.records.storage.sectorBest,teams,race?.winner,race?.carts,s.score,s.wave,
       s.players.map(p=>[p.id,p.name,p.kills,Math.round(p.damage),p.bestStreak,p.rescues]),this.records.storage.record,
     ]):'';
     if(s.phase==='over'&&results.dataset.key!==resultKey){
@@ -429,12 +430,23 @@ export class OnlineUI {
       } else if(sector){
         const winner=s.players.find(player=>player.id===sector.winner);
         const title=document.createElement('h3');
-        title.textContent=winner?`Победитель · ${winner.name}`:'Матч завершён';
+        title.textContent=teams?.winner?'Победа · '+INTERCEPT_SIDES[teams.winner].name:winner?'Победитель · '+winner.name:'Матч завершён';
         results.append(title);
+        if(teams){
+          const tally=document.createElement('p');
+          tally.textContent='Синие '+teams.scores.blue.toFixed(1)+' с · '+teams.scores.orange.toFixed(1)+' с Оранжевые';
+          results.append(tally);
+        }
+        const best=this.records.storage.sectorBest;
+        const summary=document.createElement('p');
+        summary.className='yard-personal';
+        summary.textContent='Личные рекорды · '+(best.tenths/10).toFixed(1)+' с контроля · усилений '+best.boosts;
+        results.append(summary);
         const seconds=(id:number)=>sector.control[id]??0;
         for(const player of [...s.players].sort((a,b)=>seconds(b.id)-seconds(a.id))){
           const line=document.createElement('p');
-          line.textContent=`${player.name} · ${Math.min(SECTOR.controlToWin,seconds(player.id)).toFixed(1)} с контроля`;
+          line.textContent=player.name+' · '+seconds(player.id).toFixed(1)+' с контроля · усилений '+(sector.boosts[player.id]??0);
+          if(teams)line.style.color=color(player);
           results.append(line);
         }
       } else if(s.intercept){
@@ -484,7 +496,8 @@ export class OnlineUI {
     const side=teams.sides[this.game.id];
     if(!side)return this.teamTally(teams);
     const rival=side==='blue'?'orange':'blue';
-    return INTERCEPT_SIDES[side].name+' (вы) '+teams.scores[side]+' : '+teams.scores[rival]+' '+INTERCEPT_SIDES[rival].name;
+    const value=(n:number)=>this.game.view.sector?Math.floor(n+1e-8)+' с':String(n);
+    return INTERCEPT_SIDES[side].name+' (вы) '+value(teams.scores[side])+' · '+value(teams.scores[rival])+' '+INTERCEPT_SIDES[rival].name;
   }
   private interceptStatus(state:BattleState) {
     const m=state.intercept!,id=this.game.id,cargo=m.cargo,now=state.elapsed;

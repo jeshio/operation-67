@@ -31,9 +31,9 @@ export class HostSimulation {
     this.tick=cp?.tick??0;this.ack=cp&&matches(cp,this.context)?{...cp.ack}:{};this.drivers.clear();this.events=[];
     this.syncMembers(assignment.players);
     if(assignment.round>0&&cp?.round!==assignment.round){
-      if(this.sim instanceof InterceptSimulation||this.sim instanceof RaceSimulation){
+      if(this.sim instanceof InterceptSimulation||this.sim instanceof SectorSimulation||this.sim instanceof RaceSimulation){
         const lineup=assignment.players.filter(p=>p.present&&p.connected&&p.foreground).map(p=>p.id);
-        if(this.sim instanceof InterceptSimulation)this.sim.start(false,lineup,assignment.yard);
+        if(!(this.sim instanceof RaceSimulation))this.sim.start(false,lineup,assignment.yard);
         else this.sim.start(false,lineup);
       }else this.sim.start(false);
       this.tick=0;this.ack={};
@@ -47,7 +47,7 @@ export class HostSimulation {
     for(const p of present.values()){
       let m=this.sim.members.get(p.id);
       if(!m?.present)m=this.sim.addMember(p.id,p.name,p.skin);
-      const yard=this.sim.intercept;
+      const yard=this.sim.intercept??this.sim.sector;
       if(yard&&(!yard.roles[p.id]||this.sim.phase==='menu'))yard.roles[p.id]=p.role??'assault';
       if(this.squad&&p.role&&(!m.tank.role||this.sim.phase==='menu'))this.sim.assignRole(m,p.role);
       m.name=p.name;m.skin=p.skin;m.tank.displayName=p.name;m.tank.skin=p.skin;m.connected=p.connected;m.away=!p.foreground;

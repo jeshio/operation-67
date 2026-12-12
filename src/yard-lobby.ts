@@ -1,3 +1,4 @@
+import { SECTORS } from './sector';
 import { art } from './location-art';
 import { isYard, YARDS, yardSetup } from './intercept';
 import type { NetworkGame } from './network';
@@ -11,10 +12,15 @@ export class YardLobby {
     this.panel.hidden=!visible;
     if(!visible){this.key='';return;}
     const me=this.game.id, owner=room.owner===me;
-    const key=[room.revision,room.matchId,me].join('.');
+    const key=[room.battleMode,room.revision,room.matchId,me].join('.');
     if(this.key===key)return;
     this.key=key;
-    if(!this.panel.childElementCount)this.build();
+    const sector=room.battleMode==='sector';
+    const maps=sector?SECTORS:YARDS;
+    if(this.panel.dataset.mode!==room.battleMode){
+      this.panel.dataset.mode=room.battleMode;
+      this.build(maps);
+    }
     const active=room.players.filter(p=>p.present&&p.foreground&&p.connected);
     const voted=active.filter(p=>isYard(p.yardVote));
     const own=voted.find(p=>p.id===me)?.yardVote;
@@ -27,7 +33,7 @@ export class YardLobby {
       b.setAttribute('aria-pressed',String(own===i));
       b.querySelector('em')!.textContent=(own===i?'✓ ':'')+(votes.length||'');
       b.querySelector('em')!.toggleAttribute('hidden',!votes.length);
-      b.querySelector('small')!.textContent=votes.length?votes.map(p=>p.id===me?'Вы':p.name).join(' · '):YARDS[i].route;
+      b.querySelector('small')!.textContent=votes.length?votes.map(p=>p.id===me?'Вы':p.name).join(' · '):maps[i].route;
     });
     const paired=yardSetup(room).blue;
     const group=this.panel.querySelector<HTMLElement>('.yard-format')!;
@@ -52,12 +58,15 @@ export class YardLobby {
     if(paired)for(const [i,el] of [...pairs.children].entries()){
       el.textContent=active.filter(p=>paired.includes(p.id)===(i===0)).map(p=>p.name).join(' + ');
     }
-    this.panel.querySelector('.yard-rules')!.textContent='До 3 очков за 4 минуты. Вези ящик к любому выходу. Два попадания за 2 с выбивают обычный груз.'+
+    this.panel.querySelector('.yard-rules')!.textContent=sector
+      ? 'Цель — 40 с контроля. Держите центр 2 с для разгона на 10 с. При 34 с у лидера финал в центре.'+
+        (paired?' На двух точках выгодно разделиться.':'')
+      : 'До 3 очков за 4 минуты. Вези ящик к любому выходу. Два попадания за 2 с выбивают обычный груз.'+
       (paired?' Пас напарнику в пределах 15 м · пробел или кнопка «Пас».':' При ничьей решает золотой ящик.');
   }
-  private build(){
+  private build(maps:typeof SECTORS|typeof YARDS){
     this.panel.innerHTML=`<header>Выберите арену <output></output></header>
-      <div class="yard-cards" role="group" aria-label="Голосование за арену">${YARDS.map((y,i)=>
+      <div class="yard-cards" role="group" aria-label="Голосование за арену">${maps.map((y,i)=>
         `<button data-yard="${i}" type="button"><img alt="" src="${art[y.art]}"><em hidden></em><strong>${y.name}</strong><small></small></button>`).join('')}</div>
       <div class="yard-voters" aria-live="polite"></div>
       <div class="yard-format" hidden>

@@ -82,3 +82,22 @@
 }
 .intercept-mode #net-team .has-cargo b {color:#ffd27c}
 .yard-lobby #net-results .yard-personal {color:#7ee3d6;font-weight:700}
+
+.sector-mode #battle-stack #point-help {display:block;color:#ffdd96;line-height:1.25}
+.sector-mode #battle-stack #point-status {text-transform:none;color:#f1fffe}
+.sector-mode #battle-stack .objective-heading b {text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.sector-mode #battle-stack #objective {grid-template-columns:minmax(0,1fr) auto}
+.sector-mode #battle-stack #net-format {margin:0;white-space:normal}
+.sector-mode #battle-stack #net-mode-banner {background:#0b283ae8;border-color:#86bcdf66;padding:4px 8px}
+.sector-mode #relay-marker {background:#61401cf2;color:#ffdd79;border-color:#ffbf67}
+.sector-mode .point-marker {width:34px;height:32px;font-family:Arial}
+.sector-mode .point-marker b {font-size:13px}
+#sector-weather {pointer-events:none;position:absolute;inset:0;opacity:0;transition:opacity .65s}
+.sector-mode #sector-weather:not([class=""]) {opacity:1}
+#sector-weather.fog {background:radial-gradient(ellipse 52% 56% at var(--focus),transparent 25%,#d1eff64f 62%,#d1edf9dd 122%)}
+#sector-weather.night {background:radial-gradient(ellipse 60% 65% at var(--focus),transparent 16%,#10225466 68%,#041236b5)}
+#sector-weather.blackout {background:radial-gradient(ellipse 53% 55% at var(--focus),transparent 22%,#04122796 66%,#020d1de3)}
+@media(max-height:520px) and (orientation:landscape) {
+  .sector-mode.touch-mode #battle-stack #objective {padding:4px 10px;gap:2px 6px}
+  .sector-mode.touch-mode #battle-stack #net-mode-banner {padding:2px 6px;font-size:11px}
+}

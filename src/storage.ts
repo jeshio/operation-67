@@ -10,9 +10,12 @@ export function readRecord(value: unknown): RecordData | undefined {
     ...(typeof r.battleId === 'string' ? { battleId: r.battleId.slice(0, 120) } : {}),
     ...(Array.isArray(r.team) ? { team: r.team.filter(n => typeof n === 'string').slice(0, 4).map(n => n.slice(0, 32)) } : {}) };
 }
+export interface SectorRecord {tenths:number; boosts:number}
+const sectorKeys=['tenths','boosts'] as const;
 export interface YardRecord { deliveries:number; steals:number; passes:number }
 const yardKeys=['deliveries','steals','passes'] as const;
 export class GameStorage {
+  readonly sectorBest:SectorRecord={tenths:0,boosts:0};
   readonly yardBest:YardRecord={deliveries:0,steals:0,passes:0};
   readonly eclipseBest=[0,0,0,0];
   record: RecordData = { score: 0, wave: 0, time: 0 }; muted = false; musicMuted = false; narratorMuted = false; seenIntro = false;
@@ -24,6 +27,10 @@ export class GameStorage {
           const n=saved.eclipseBest[i];
           if(Number.isSafeInteger(n)&&n>0)this.eclipseBest[i]=n;
         });
+        for(const key of sectorKeys){
+          const n=saved.sectorBest?.[key];
+          if(Number.isSafeInteger(n)&&n>0)this.sectorBest[key]=n;
+        }
         for(const key of yardKeys){
           const n=saved.yardBest?.[key];
           if(Number.isSafeInteger(n)&&n>0)this.yardBest[key]=n;
@@ -33,7 +40,16 @@ export class GameStorage {
       }
     } catch { /* Browser storage is optional. */ }
   }
-  save() { try { this.backend?.setItem(this.key, JSON.stringify({ record: this.record, yardBest:this.yardBest, eclipseBest:this.eclipseBest, muted: this.muted, musicMuted: this.musicMuted, narratorMuted: this.narratorMuted, seenIntro: this.seenIntro })); } catch { /* Keep the in-memory result. */ } }
+  save() { try { this.backend?.setItem(this.key, JSON.stringify({ record: this.record, yardBest:this.yardBest, sectorBest:this.sectorBest, eclipseBest:this.eclipseBest, muted: this.muted, musicMuted: this.musicMuted, narratorMuted: this.narratorMuted, seenIntro: this.seenIntro })); } catch { /* Keep the in-memory result. */ } }
+  saveSector(result:SectorRecord){
+    let improved=false;
+    for(const key of sectorKeys){
+      const n=result[key];
+      if(Number.isSafeInteger(n)&&n>this.sectorBest[key]){this.sectorBest[key]=n;improved=true;}
+    }
+    if(improved)this.save();
+    return improved;
+  }
   saveYard(result:YardRecord){
     let improved=false;
     for(const key of yardKeys){

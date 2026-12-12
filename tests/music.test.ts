@@ -16,7 +16,7 @@ test('battle, intermission and every boss and mini have distinct local music', (
   assert.equal(battleTrack(sim), 'breather');
   sim.skipIntro();
   assert.equal(battleTrack(sim), 'battle');
-  const tracks = ['battle', 'breather', 'intercept'];
+  const tracks = ['battle', 'breather', 'intercept', 'sector'];
   for (const kind of Object.keys(ENEMY_META) as EnemyKind[]) {
     sim.enemies = [sim.createEnemy(kind, { x: 45, z: 0 })];
     if (ENEMY_META[kind].tier === 'regular') assert.equal(battleTrack(sim), 'battle');

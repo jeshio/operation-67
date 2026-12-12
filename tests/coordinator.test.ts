@@ -146,3 +146,51 @@ test('Intercept lobby authorizes choices, starts the voted map with the selected
  c.chooseYard(owner,{...c.context,vote:0});
  assert.equal(ballot(owner),0);
 });
+
+test('Sector public ballot, fixed pairs, confirmed personal records and a solo rematch in the same room',()=>{
+ const f=fixture(4,true,'sector'),c=f.c,owner=c.info.owner,menu=f.activate();
+ const start=(previous:HostSimulation)=>{
+   for(let i=0;i<3;i++){c.renew(owner,{...c.context,nonce:i});f.advance(1000);}
+   assert(c.checkpoint(owner,previous.checkpoint(),true));
+   return f.activate();
+ };
+ f.advance(50);
+ assert.equal(c.info.countdown,25);
+ c.chooseYard(-2,{...c.context,format:'solo'});
+ c.chooseYard(owner,{...c.context,partner:-3});
+ c.selectRole(-3,{...c.context,role:'guardian'});
+ c.chooseYard(-4,{...c.context,vote:1,round:42});
+ for(const id of [-1,-2,-3])c.chooseYard(id,{...c.context,vote:2});
+ assert.equal(c.info.countdown,25);
+ c.chooseYard(-4,{...c.context,vote:1});
+ assert.equal(c.info.countdown,3);
+ const game=start(menu),m=game.sim.sector!;
+ assert.equal(m.map,2);
+ assert.equal(m.roles[-3],'guardian');
+ assert.deepEqual(m.teams?.sides,{'-1':'blue','-2':'orange','-3':'blue','-4':'orange'});
+ assert(c.info.players.every(p=>p.yardVote===-1));
+ game.step(f.now());
+ const swapped=game.checkpoint();
+ Object.assign(swapped.simulation.sector!.teams!.sides,{'-3':'orange','-2':'blue'});
+ assert(!c.checkpoint(owner,swapped));
+ assert(c.checkpoint(owner,game.checkpoint()));
+ c.chooseYard(owner,{...c.context,vote:0});
+ c.selectRole(-3,{...c.context,role:'scout'});
+ assert.equal(c.info.players.find(p=>p.id===-3)?.role,'guardian');
+ assert.equal(c.info.players[0].yardVote,-1);
+ m.control[-3]=15.25;m.boosts[-3]=1;
+ m.teams!.scores.blue=15.25;
+ game.sim.elapsed=180;game.step(f.now()+20);
+ assert(c.checkpoint(owner,game.checkpoint()));
+ const result=f.messages.filter(m=>m.type==='commit').at(-1)!.data;
+ assert.deepEqual(result.sector[-3],{tenths:153,boosts:1});
+ c.chooseYard(owner,{...c.context,format:'solo'});
+ c.chooseYard(owner,{...c.context,vote:4});
+ c.start(owner);
+ const rematch=start(game);
+ assert.equal(c.info.round,2);
+ assert.equal(rematch.sim.sector?.map,4);
+ assert.equal(rematch.sim.sector?.teams,null);
+ assert.deepEqual(rematch.sim.sector?.control,{});
+ assert(c.checkpoint(owner,rematch.checkpoint()));
+});

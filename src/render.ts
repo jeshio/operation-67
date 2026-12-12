@@ -3,7 +3,8 @@ import { KITS } from './career';
 import { fury, type Role } from './roles';
 import { powerFields, RoleEffects } from './role-effects';
 import { HangarView } from './hangar-view';
-import { SECTOR, STATION_STRUCTURES } from './sector';
+import { SectorView } from './sector-view';
+import { SECTOR, sectorRadius, sectorWeather, STATION_STRUCTURES } from './sector';
 import { RaceView } from './race-view';
 import { activeHoliday } from './holiday';
 import { HolidayView } from './holiday-view';
@@ -136,7 +137,7 @@ export class GameRenderer {
   private holidayView:HolidayView;
   private raceBossViews=new Map<number,RaceBossView>();
   private artilleryView=new ArtilleryView();
-  private sectorPreview?: THREE.Mesh;
+  private sectors?:SectorView;
   private stationDish?: THREE.Group;
   private yard?:YardView;
   private obstacleViews = new Map<number, THREE.Group>(); private obstacleSignature = '';
@@ -214,7 +215,7 @@ export class GameRenderer {
     this.trackMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.trackMesh.frustumCulled = false; this.clearTracks(); this.scene.add(this.trackMesh);
     batchRigid(this.coopWorld,new Set<THREE.Object3D>([this.doorLeft,this.doorRight]),true);
     batchRigid(this.yardWorld,new Set(),true);
-    batchRigid(this.sectorWorld,new Set([this.stationDish,this.sectorPreview]),true);
+    batchRigid(this.sectorWorld,new Set([this.stationDish]),true);
     this.coopWorld.add(this.festive);buildHolidayScenery(this.festive,'coop');
     buildHolidayScenery(this.sectorWorld,'sector');
     this.holidayView=new HolidayView();
@@ -291,9 +292,6 @@ export class GameRenderer {
       const tag=decal(point.name.toUpperCase(),6.2,.95,'#edfaf6');
       tag.position.set(point.x,.035,point.z+3.15);this.sectorWorld.add(tag);
     }
-    const preview=new THREE.Mesh(ringGeometry,new THREE.MeshBasicMaterial({color:0xffd184,side:THREE.DoubleSide,depthWrite:false,transparent:true,opacity:.8}));
-    preview.rotation.x=-Math.PI/2;preview.scale.setScalar(SECTOR.radius);preview.visible=false;
-    this.sectorPreview=preview;this.sectorWorld.add(preview);
     for(const structure of STATION_STRUCTURES)this.buildStationStructure(structure);
     this.sectorWorld.visible=false;
   }
@@ -558,7 +556,11 @@ export class GameRenderer {
     }
     if (this.zone && c && this.flag) {
       this.zone.visible = true;
+      this.zone.position.set(c.x,.05,c.z);
+      for(let i=0;i<3;i++)this.zone.children[i].visible=!sim.sector;
+      if(sim.sector)this.zone.children[3].position.x=.3-sectorRadius(sim.sector,sim.elapsed);
       const progress = Math.min(1, (c.progress + c.hold) / c.duration);
+      this.flag.visible=!sim.sector||sim.sector.finalAt===null;
       this.flag.position.y = 0.85 + progress * 2.5;
       this.flagCloth.color.setHex(c.status === 'contested' ? 0xffb79d : progress > 0 ? 0xffffff : 0x87949b);
       const vertices = flagGeometry.attributes.position;
@@ -679,7 +681,7 @@ export class GameRenderer {
     this.cameraRig.update(center,sim.phase,delta,this.reducedMotion,sim.previousPhase,
       sim.pvp||district!==undefined?sim.arenaBounds:undefined,district!==undefined);
     const raceOnField=!!sim.race&&sim.phase!=='menu';
-    this.yardWorld.visible=!!sim.intercept;this.sectorWorld.visible=!!sim.sector;this.coopWorld.visible=(!sim.pvp&&district===undefined)||!!sim.race&&!raceOnField;
+    this.yardWorld.visible=!!sim.intercept;this.sectorWorld.visible=sim.sector?.map===0;this.coopWorld.visible=(!sim.pvp&&district===undefined)||!!sim.race&&!raceOnField;
     const holiday=sim.phase==='playing'?activeHoliday(sim.holiday,sim.elapsed):undefined;
     const drivers=holiday?(sim.allies??[sim.player]).map(tank=>({...tank,...this.motion.sample(tank,alpha,!moving)})):[];
     this.holidayView.root.visible=!night||intro<4;
@@ -692,14 +694,12 @@ export class GameRenderer {
     }else{
       if(this.raceView)this.raceView.root.visible=false;
     }
-    if(this.sectorPreview){
-      this.sectorPreview.visible=!!sim.sector&&sim.phase==='playing'&&sim.sector.switchAt-sim.elapsed<=SECTOR.previewTime;
-      if(sim.sector){
-        const next=SECTOR.sites[sim.sector.nextSite];
-        this.sectorPreview.position.set(next.x,.067,next.z);
-        if(this.stationDish)this.stationDish.rotation.y=this.reducedMotion ? .6 : this.clock*.36;
-      }
-    }
+    if(sim.sector){
+      if(!this.sectors){this.sectors=new SectorView(decal);this.scene.add(this.sectors.root);}
+      this.sectors.root.visible=true;
+      this.sectors.update(sim.sector,sim.elapsed,sim.localId,sim.capture?.status==='contested',sim.phase==='playing',this.reducedMotion);
+      if(this.stationDish)this.stationDish.rotation.y=this.reducedMotion?.6:this.clock*.36;
+    }else if(this.sectors)this.sectors.root.visible=false;
     const arena=district;
     // Light pools are baked into both ground textures. Rebuild only on the
     // change of district or power state, including a direct start in darkness.
@@ -721,6 +721,11 @@ export class GameRenderer {
       const district=RACE_DISTRICT_BOUNDS.findIndex(x=>x>focus.x)-1;
       this.sunlight.color.lerp(raceSunTints[district]??sunTint,1-Math.exp(-delta/.34));
     }else this.sunlight.color.copy(arena===undefined?sunTint:this.north!.sun);
+    const weather=sim.sector&&sectorWeather(sim.sector,sim.elapsed);
+    if(weather==='night'||weather==='blackout'){
+      this.sunlight.color.setHex(0x779cee);
+      this.sunlight.intensity=weather==='night'?1.5:.38;
+    }
     const cargo=sim.intercept?.cargo;
     if(night){
       this.eclipseWorld??=new EclipseWorld(this.scene);
@@ -736,11 +741,11 @@ export class GameRenderer {
     }
     // Static district cover is part of the combined world mesh. Only crates
     // and the independent non-expedition modes need per-obstacle views.
-    const props=sim.intercept?[]:district===undefined?sim.obstacles:sim.obstacles.filter(o=>o.kind==='crate');
+    const props=sim.intercept?[]:district===undefined&&!sim.sector?sim.obstacles:sim.obstacles.filter(o=>o.kind==='crate');
     const signature = props.map(o => o.id).join(',');
     if (signature !== this.obstacleSignature) {
       for (const [id, group] of this.obstacleViews) if (!props.some(o => o.id === id)) { this.disposeGroup(group); this.obstacleViews.delete(id); }
-      for (const o of props) if (!sim.sector&&!sim.race&&!this.obstacleViews.has(o.id)) {
+      for (const o of props) if (!sim.race&&!this.obstacleViews.has(o.id)) {
         const group = new THREE.Group(); group.position.set(o.x, 0, o.z);
         group.add(obstacleModel(o,!!sim.intercept));
         this.scene.add(group); this.obstacleViews.set(o.id, group);

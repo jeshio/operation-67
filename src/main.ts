@@ -142,6 +142,8 @@ try {
     network.onCommit=commit=>{
       const mode=network?.room?.battleMode??'coop';
       profile.career.observe(commit,mode);
+      if(mode==='sector'&&network&&commit.sector?.[network.id]&&commit.state.phase==='over')
+        onlineRecords.storage.saveSector(commit.sector[network.id]);
       if(mode==='intercept'&&network&&commit.yard?.[network.id]&&commit.state.phase==='over')
         onlineRecords.storage.saveYard(commit.yard[network.id]);
       if(mode!=='coop')return;
