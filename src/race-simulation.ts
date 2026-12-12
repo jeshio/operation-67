@@ -214,7 +214,7 @@ export class RaceSimulation extends PvpSimulation {
         gun.recoil=1;
         if(kind==='railShield')boss.burst=(boss.burst||SHIELD_BURST.shots)-1;
       }
-      const reload=stats.cooldown+(index===0?0:.32)-extra*.13-(boss.enraged?.18:0);
+      const reload=stats.cooldown+(index===0?0:.32)-extra*.13-(boss.enraged ? 0.18 : 0);
       gun.readyAt=this.elapsed+(kind==='railShield'&&boss.burst>0?SHIELD_BURST.interval:reload);
     });
     boss.angle=combat.guns[0].angle;

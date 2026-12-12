@@ -80,7 +80,7 @@ export function shadeModel(type:Shade,body:THREE.Group,turret:THREE.Group,gun:TH
     const many=type==='mother'||type==='crimson';
     for(let i=0;i<(many?5:1);i++){
       const eye=new THREE.Mesh(plate,iris);
-      eye.position.set(i?Math.sin(i*1.571)*.56:0,i?.75:type==='mourner'?1.59:type==='watcher'?1.15:many?1.18:.82,i?Math.cos(i*1.571)*.54:.18);
+      eye.position.set(i?Math.sin(i*1.571)*.56:0,i ? 0.75 : type==='mourner'?1.59:type==='watcher'?1.15:many?1.18:.82,i?Math.cos(i*1.571)*.54:.18);
       eye.rotation.x=-Math.PI/2;turret.add(eye);eyes.push(eye);
     }
   }
@@ -94,7 +94,7 @@ export function shadeModel(type:Shade,body:THREE.Group,turret:THREE.Group,gun:TH
     veins.scale.y=1+.12*Math.sin(t*4);
     turret.rotation.y+=reduced?0:Math.pow(Math.max(0,Math.sin(t*3+e.id)),30)*.28*Math.sin(t*45);
     eyes.forEach((eye,i)=>{
-      const w=i?.52:type==='watcher'?1.6:1;
+      const w=i ? 0.52 : type==='watcher'?1.6:1;
       const blink=reduced?0:Math.pow(Math.max(0,Math.sin(t*2.35+e.id+i)),48);
       eye.scale.set(w,w*(1-.98*blink),1);
     });

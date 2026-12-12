@@ -502,12 +502,12 @@ export class GameRenderer {
       if(e.type==='shot'&&e.owner==='roma'&&(!sim?.network||e.source===sim.localId))this.aimSector.pulse();
       if(e.type==='shot'&&!(night&&e.owner==='enemy'))for(const tip of e.muzzles??[]){
         if(isHeavyShell(e))this.heavyMuzzle(tip);
-        else this.particle(tip,'fire',e.owner==='roma'&&(!sim?.network||e.source===sim.localId)?.24:.19,.075,e.muzzles!.length===2);
+        else this.particle(tip,'fire',e.owner==='roma'&&(!sim?.network||e.source===sim.localId) ? 0.24 : .19,.075,e.muzzles!.length===2);
       }
       if(e.type==='launch'&&!(night&&e.artillery==='shell')){
         const rocket=e.artillery==='rocket';
-        this.particle(e,'fire',rocket?.59:.42,rocket?.19:.14);
-        this.particle(e,'smoke',rocket?.58:.42,.54);
+        this.particle(e,'fire',rocket ? 0.59 : .42,rocket ? 0.19 : .14);
+        this.particle(e,'smoke',rocket ? 0.58 : .42,.54);
       }
       if(e.type==='shield'&&e.owner==='roma'&&sim?.allies&&!this.reducedMotion)
         this.roleEffects.block(e,sim.allies,this.clock);
@@ -533,12 +533,12 @@ export class GameRenderer {
       if(night&&e.type==='explode'&&e.owner==='hazard'&&(e.weapon==='circle'||e.weapon==='ring'))continue;
       if (e.type === 'explode' || e.type === 'crate') {
         const scale=e.blastRadius!==undefined?Math.min(3.1,.75+e.blastRadius*.56)
-          :e.tier==='boss'?2.2:e.tier==='mini'?1.4:e.owner==='hazard'?.65:.9;
+          :e.tier==='boss'?2.2:e.tier==='mini'?1.4:e.owner==='hazard' ? 0.65 : .9;
         for(const impact of e.impacts??[e])this.blast(impact,scale);
         if (e.tier === 'boss') { this.shake = .28; for (let i = 1; i <= 4; i++) this.delayedBlasts.push({ at: { x: e.x + (Math.random() - 0.5) * 3, z: e.z + (Math.random() - 0.5) * 3 }, delay: i * 0.16 }); }
       }
       const count = e.type === 'power' ? 30 : e.type === 'heal' || e.type === 'pickup' ? 12 : e.type === 'hit' ? 4 : e.type === 'shield' || e.type === 'dash' ? 10 : 0;
-      for (let i = 0; i < count*(this.reducedMotion?.2:this.mobile?.6:1); i++) this.particle(e, 'spark', 0.07 + Math.random() * 0.07, 0.4 + Math.random() * 0.6, ['power', 'heal', 'shield', 'dash'].includes(e.type));
+      for (let i = 0; i < count*(this.reducedMotion ? 0.2 : this.mobile ? 0.6 : 1); i++) this.particle(e, 'spark', 0.07 + Math.random() * 0.07, 0.4 + Math.random() * 0.6, ['power', 'heal', 'shield', 'dash'].includes(e.type));
       if (e.type === 'phase') { this.particle(e, 'ring', 2.5, 0.9); this.particle(e, 'fire', 1.5, 0.25); }
       if (e.type === 'capture' && e.text === 'complete') this.particle(e, 'ring', 3, 1, true);
     }
@@ -672,7 +672,7 @@ export class GameRenderer {
     const wide=night&&!this.reducedMotion
       ?Math.max(0,Math.min(1,echoTime+1,(COUNTDOWN-1-echoTime)/2)):0;
     const opening=night&&!this.reducedMotion&&intro<INTRO?Math.min(1,Math.max(0,(intro-5)/4)):0;
-    this.camera.zoom=1-(this.layout.portrait?.65:.27)*opening-(this.layout.portrait?.44:.21)*wide;
+    this.camera.zoom=1-(this.layout.portrait ? 0.65 : .27)*opening-(this.layout.portrait ? 0.44 : .21)*wide;
     const center=wide?{x:focus.x*(1-wide),z:focus.z*(1-wide)}:focus;
     const district=sim.expedition?.arena;
     if(district!==this.activeDistrict){
