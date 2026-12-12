@@ -1,7 +1,7 @@
 import { corners, miniature } from './miniature';
 import type { Obstacle } from './config';
 
-const snow=0xe0f3f5,slate=0x516e80,steel=0x2d4556,amber=0xffb343,windowLight=0xffd480;
+const snow=0xe0f3f5,slate=0x516e80,steel=0x2d4556,amber=0xffb343;
 
 /** Neutral snow caps indicate permanent cover. Wood and crossed braces indicate breakable crates. */
 export function obstacleModel(o:Pick<Obstacle,'kind'|'w'|'d'>,yard:boolean){
@@ -34,8 +34,9 @@ export function obstacleModel(o:Pick<Obstacle,'kind'|'w'|'d'>,yard:boolean){
   return cover;
 }
 
-export function depot(){
-  return miniature('depot',m=>{
+export function depot(blackout=false){
+  const windowLight=blackout?0x0b1019:0xffd480;
+  return miniature(blackout?'depot-dark':'depot',m=>{
     m.block(slate,0,1.435,.91,6.82,2.87,1.02,.16);
     for(const side of [-1,1]){
       m.block(steel,side*3.23,1.573,0,.601,3.146,3.18,.117);

@@ -1,3 +1,4 @@
+import { voting } from './expedition';
 import { type Role } from './roles';
 import { offerAfter,talentWindow } from './tactics';
 import type { BattleMode } from './battle-mode';
@@ -14,6 +15,7 @@ import { RouteMesh } from './net/mesh';
 import { validSnapshot } from './net/validation';
 import { ClientPrediction } from './net/prediction';
 import type { HostCommand } from './net/host-worker';
+import { FrameMetrics } from './net/frame-metrics';
 import { raceSnapshotCover } from './race-map';
 import { forgetRoom, readLastRoom, rememberRoom } from './last-room';
 export interface HostPort {postMessage(command:HostCommand):void;terminate():void;onmessage:((event:{data:any})=>void)|null;}
@@ -34,6 +36,7 @@ async function hostPort():Promise<HostPort>{
   port={onmessage:null,postMessage:command=>runner.receive(command),terminate:()=>runner.stop()};return port;
 }
 export class NetworkGame {
+  readonly frameMetrics=new FrameMetrics();
   readonly view=new Simulation();room?:RoomInfo;id=0;state?:BattleState;status='Подключение…';error='';connected=false;
   rejoinMatchId?:string;
   presence:PresenceEvent[]=[];events:GameEvent[]=[];watched?:number;
@@ -215,14 +218,15 @@ export class NetworkGame {
     if(!this.room||this.background||snapshot.tick<=this.lastTick||!validSnapshot(snapshot,this.room))return;
     const previous=this.state,old=this.predicted?.tank,battle=`${this.room.matchId}:${this.room.round}`,newRound=battle!==this.appliedBattle,restoring=this.bootstrap;
     const own=snapshot.state.players.find(p=>p.id===this.id);if(!own)return;
-    if(previous&&(previous.players.find(p=>p.id===this.id)?.tank.controlEpoch??0)!==(own.tank.controlEpoch??0)){this.resetPrediction();this.onControlReset();}
+    const reset=previous&&(previous.players.find(p=>p.id===this.id)?.tank.controlEpoch??0)!==(own.tank.controlEpoch??0);
+    if(reset){this.resetPrediction();this.onControlReset();}
     if(this.recoveryAt&&this.room.stage==='running'){this.pauseMs.push(this.now()-this.recoveryAt);this.pauseMs=this.pauseMs.slice(-100);this.recoveryAt=0;}
     const wireState=snapshot.state;
     const state=wireState.race?{...wireState,obstacles:raceSnapshotCover(wireState.race,wireState.elapsed)}:wireState;
     this.lastTick=snapshot.tick;this.state=state;this.snapshotAt=this.now();this.recovering=this.room.stage!=='running';
     if(snapshot.ack[this.id]!==undefined&&snapshot.ack[this.id]>this.ack){this.ack=snapshot.ack[this.id];for(const [seq,at] of this.commandTimes)if(seq<=this.ack){const ms=this.now()-at;this.acknowledgementMs.push(ms);this.onAcknowledgement?.(ms);this.commandTimes.delete(seq);}this.acknowledgementMs=this.acknowledgementMs.slice(-500);this.ackAt=this.now();this.sequence=Math.max(this.sequence,this.ack);}
     this.prediction.reconcile(snapshot.state,this.id,this.ack,this.now());this.predicted=this.prediction.member;
-    if(old&&this.predicted&&old.hp>0&&this.predicted.tank.hp>0&&!restoring){const dx=old.x-this.predicted.tank.x,dz=old.z-this.predicted.tank.z;if(Math.hypot(dx,dz)<2){this.offset.x+=dx;this.offset.z+=dz;const n=Math.hypot(this.offset.x,this.offset.z);if(n>.75){this.offset.x*=.75/n;this.offset.z*=.75/n;}}else this.offset={x:0,z:0};}
+    if(!reset&&old&&this.predicted&&old.hp>0&&this.predicted.tank.hp>0&&!restoring){const dx=old.x-this.predicted.tank.x,dz=old.z-this.predicted.tank.z;if(Math.hypot(dx,dz)<2){this.offset.x+=dx;this.offset.z+=dz;const n=Math.hypot(this.offset.x,this.offset.z);if(n>.75){this.offset.x*=.75/n;this.offset.z*=.75/n;}}else this.offset={x:0,z:0};}
     this.frames.push({at:this.now(),state});if(this.frames.length>8)this.frames.shift();
     if(restoring&&this.awayPhase){if(this.awayPhase!=='over'&&snapshot.state.phase==='over')this.awayMessage='Бой закончился, пока тебя не было';this.awayPhase=undefined;}
     if(restoring||newRound){this.events=[];this.lastEvent=snapshot.eventCursor;this.bootstrap=false;this.appliedBattle=battle;}
@@ -251,7 +255,8 @@ export class NetworkGame {
     const s=this.state,own=s?.players.find(m=>m.id===this.id);
     if(!this.room||!s||!own||s.phase!=='playing'||s.breakTime<=0||this.view.pvp)return;
     const talent=own.offer&&talentWindow(s.wave,s.breakTime);
-    const order=talent?{wave:s.wave,slot,talent:true as const}:slot!==2&&offerAfter(s.wave)?{wave:s.wave,slot}:null;
+    const route=s.expedition?.fork&&voting(s.wave,s.breakTime);
+    const order=route?(slot===2?null:{wave:s.wave,slot,route:true as const}):talent?{wave:s.wave,slot,talent:true as const}:slot!==2&&offerAfter(s.wave)?{wave:s.wave,slot}:null;
     if(order)this.choice={context:this.envelope,order,epoch:own.tank.controlEpoch??0};
   }
   step(input:Input){
@@ -278,7 +283,7 @@ export class NetworkGame {
     this.prediction.step(frame,this.now());this.predicted=this.prediction.member;this.events.push(...this.prediction.events.splice(0));this.flush();
   }
   releaseInput(){this.outgoing=[];if(this.room&&this.connected&&!this.background&&!this.recovering){this.step({...emptyInput(),aim:{x:this.view.player.x,z:this.view.player.z-1}});this.flush(true);}}
-  sleep(){if(this.background)return;this.awayPhase=this.state?.phase;this.releaseInput();this.background=true;this.needsResume=!!this.room;this.resetPrediction();this.report();if(this.room?.host===this.id)this.host?.postMessage({type:'stop',checkpoint:true});}
+  sleep(){if(this.background)return;this.frameMetrics.clear();this.awayPhase=this.state?.phase;this.releaseInput();this.background=true;this.needsResume=!!this.room;this.resetPrediction();this.report();if(this.room?.host===this.id)this.host?.postMessage({type:'stop',checkpoint:true});}
   wake(){if(!this.background)return;this.background=false;this.bootstrap=true;this.recovering=!!this.room;this.pongAt=this.now();this.report();if(this.connected)this.send('hello');else this.scheduleReconnect();}
   continue(){this.needsResume=false;this.awayMessage='';this.releaseInput();}
   start(){this.send('start');}
@@ -286,7 +291,8 @@ export class NetworkGame {
   selectMode(battleMode:BattleMode){if(this.room)this.send('battle-mode',{...this.envelope,battleMode});}
   nextWatch(){const alive=this.state?.players.filter(p=>p.tank.hp>0)??[];this.watched=alive[(alive.findIndex(p=>p.id===this.watched)+1)%Math.max(1,alive.length)]?.id;}
   private resetPrediction(){this.choice=undefined;this.commandTimes.clear();this.prediction.reset();this.predicted=undefined;this.previousPosition=undefined;this.offset={x:0,z:0};this.frames=[];this.outgoing=[];this.ownShots.reset();this.events=[];}
-  private report(){this.reportAt=this.now();this.send('health',{foreground:!this.background,stepP95:this.stepP95,serverRtt:this.serverRtt,links:this.mesh?.stats()??[]});}
+  private report(){this.reportAt=this.now();this.send('health',{foreground:!this.background,stepP95:this.stepP95,serverRtt:this.serverRtt,...this.frameMetrics.read(this.now()),links:this.mesh?.stats()??[]});}
+  recordFrame(ms:number){if(!this.background)this.frameMetrics.record(ms,this.now());}
   private maintenance(){if(this.stopped)return;this.mesh?.tick();if(this.now()-this.heartbeatAt>=NET.heartbeatMs)this.renew();if(this.now()-this.reportAt>=NET.probeMs){this.report();this.send('ping',{at:this.now()});}this.checkConnection();}
   private checkConnection(){
     if(this.stopped||!this.room||this.background)return;
@@ -307,19 +313,19 @@ export class NetworkGame {
     for(let i=1;i<this.frames.length;i++)if(this.frames[i].at>=target){a=this.frames[i-1];b=this.frames[i];break;}
     const alpha=b.at<=a.at?1:Math.max(0,Math.min(1,(target-a.at)/(b.at-a.at)));
     const blend=<T extends {id:number;x:number;z:number;angle?:number;bodyAngle?:number}>(current:T[],before:T[])=>current.map(t=>{const old=before.find(p=>p.id===t.id);if(!old||Math.hypot(t.x-old.x,t.z-old.z)>4)return{...t};return{...t,x:old.x+(t.x-old.x)*alpha,z:old.z+(t.z-old.z)*alpha,angle:t.angle===undefined?undefined:(old.angle??t.angle)+Math.atan2(Math.sin(t.angle-(old.angle??t.angle)),Math.cos(t.angle-(old.angle??t.angle)))*alpha,bodyAngle:t.bodyAngle===undefined?undefined:(old.bodyAngle??t.bodyAngle)+Math.atan2(Math.sin(t.bodyAngle-(old.bodyAngle??t.bodyAngle)),Math.cos(t.bodyAngle-(old.bodyAngle??t.bodyAngle)))*alpha};});
-    const v=this.view;v.intercept=state.intercept;v.sector=state.sector;v.race=state.race;v.holiday=state.holiday;v.obstacles=state.obstacles;v.phase=state.phase;v.wave=state.wave;v.score=state.score;v.elapsed=state.elapsed;v.breakTime=state.breakTime;v.remainingToSpawn=state.remaining;
+    const v=this.view;v.expedition=state.expedition;v.peak=state.peak;v.intercept=state.intercept;v.sector=state.sector;v.race=state.race;v.holiday=state.holiday;v.obstacles=state.obstacles;v.phase=state.phase;v.wave=state.wave;v.score=state.score;v.elapsed=state.elapsed;v.breakTime=state.breakTime;v.remainingToSpawn=state.remaining;
     const elapsed=state.phase==='playing'?Math.min(.05,Math.max(0,(this.now()-this.snapshotAt)/1000)):0;
     const previous=this.frames.at(-2)?.state;
     v.enemies=presentEnemies(state.enemies,previous?.enemies??[],previous?state.elapsed-previous.elapsed:0,elapsed,(x,z,r)=>v.walkable(x,z,r),(a,b,r)=>v.lineOfSight(a,b,r));
     const enemyShots=blend(b.state.bullets,a.state.bullets).filter(b=>b.owner==='enemy'&&!isHeavyShell(b));
     v.portals=state.portals;v.hazards=state.hazards;v.pickups=state.pickups;v.lootBatch=state.lootBatch??null;v.capture=state.capture;v.deliveries=state.deliveries??[];v.repairZone=state.repairZone??null;v.emergencyReadyAt=state.emergencyReadyAt??0;
     const tanks=blend(b.state.players.map(p=>p.tank),a.state.players.map(p=>p.tank));
-    v.allies=state.players.map(m=>({...m.tank,...tanks.find(t=>t.id===m.id),netPower:m.powerTime,netShield:m.shield+m.dashTime}));
+    v.allies=state.players.map(m=>({...m.tank,...tanks.find(t=>t.id===m.id),netInactive:!m.connected||m.away,netRepairing:(m.repairingUntil??0)>state.elapsed,netPower:m.powerTime,netShield:m.shield+m.dashTime}));
     v.rescueSites=state.players.filter(m=>m.rescueProgress!==undefined&&m.tank.hp<=0&&m.connected&&!m.away).map(m=>m.tank);
     const own=state.players.find(p=>p.id===this.id);if(own){
       const predicted=this.predicted??own;this.offset.x*=Math.exp(-dt/.1);this.offset.z*=Math.exp(-dt/.1);
       const previous=this.previousPosition??predicted.tank;const blendOwn=own.tank.hp>0&&Math.hypot(previous.x-predicted.tank.x,previous.z-predicted.tank.z)<2?Math.max(0,Math.min(1,fraction)):1;
-      v.player={...own.tank,...predicted.tank,x:previous.x+(predicted.tank.x-previous.x)*blendOwn+this.offset.x,z:previous.z+(predicted.tank.z-previous.z)*blendOwn+this.offset.z,netPower:own.powerTime,netShield:own.shield+predicted.dashTime};
+      v.player={...own.tank,...predicted.tank,x:previous.x+(predicted.tank.x-previous.x)*blendOwn+this.offset.x,z:previous.z+(predicted.tank.z-previous.z)*blendOwn+this.offset.z,netInactive:!own.connected||own.away,netRepairing:(own.repairingUntil??0)>state.elapsed,netPower:own.powerTime,netShield:own.shield+predicted.dashTime};
       v.allies=v.allies.map(t=>t.id===this.id?v.player:t);for(const k of ['charge','powerTime','dashTime','dashCooldown','rapidTime','streak','moved','fired'] as const)v[k]=own[k];
       v.kills=own.kills;
     }

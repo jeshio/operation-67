@@ -1,17 +1,34 @@
 // Short, pre-rendered reports keep each shot to one Web Audio voice.
 const profiles = {
+  eclipse: { duration:.48, crack:.34, body:.52, boom:.21, tail:.16, pitch:335, floor:55 },
   cannon: { duration:.22, crack:.70, body:.48, boom:.28, tail:.14, pitch:152, floor:66 },
   heavy: { duration:.54, crack:.86, body:.64, boom:.49, tail:.36, pitch:117, floor:48 },
   mortar: { duration:.37, crack:.48, body:.52, boom:.40, tail:.24, pitch:106, floor:57 },
   rocket: { duration:.74, crack:.64, body:.46, boom:.31, tail:.48, pitch:198, floor:80 },
 } as const;
-export type WeaponReport = keyof typeof profiles;
+export type WeaponReport = keyof typeof profiles|'toll';
+
+// Slightly detuned, inharmonic partials create a slow metallic beating.
+// Mix once at unlock, so simultaneous waves don't exhaust the voice budget.
+function toll(context:BaseAudioContext,rate:number){
+  const buffer=context.createBuffer(1,rate*2,rate),out=buffer.getChannelData(0);
+  for(let i=0;i<out.length;i++){
+    const t=i/rate,p=t*2*Math.PI;
+    const body=.39*Math.sin(91*p)+.33*Math.sin(182*p)+.22*Math.sin(185*p);
+    const metal=.21*Math.sin(433*p)+.14*Math.sin(547*p)+.08*Math.sin(814*p);
+    const strike=.32*Math.sin(1125*p)+.17*Math.sin(1711*p);
+    out[i]=(1-Math.exp(-t*260))*Math.min(1,(2-t)*5)*Math.tanh(
+      body*Math.exp(-t*1.78)+metal*Math.exp(-t*3.1)+strike*Math.exp(-t*29));
+  }
+  return buffer;
+}
 
 export function buildWeaponReports(context:BaseAudioContext) {
   const rate=24000;
   const reports={} as Record<WeaponReport,AudioBuffer>;
   const envelope=(time:number,attack:number,decay:number)=>(1-Math.exp(-time/attack))*Math.exp(-time/decay);
-  for(const name of Object.keys(profiles) as WeaponReport[]){
+  reports.toll=toll(context,rate);
+  for(const name of Object.keys(profiles) as (keyof typeof profiles)[]){
     const profile=profiles[name], rocket=name==='rocket';
     const buffer=context.createBuffer(1,Math.ceil(rate*profile.duration),rate), samples=buffer.getChannelData(0);
     let hiss=0, mid=0, rumble=0, phase=0;
@@ -28,7 +45,15 @@ export function buildWeaponReports(context:BaseAudioContext) {
       const boom=rumble*3.1*profile.boom*envelope(time,.006,name==='cannon'?.065:.18);
       const tail=(mid-rumble+rumble*1.35)*profile.tail*(rocket?3.5:2.2)*envelope(time,rocket?.077:.018,profile.duration*.40);
       const release=Math.min(1,(profile.duration-time)/.045);
-      samples[i]=Math.tanh((crack+shell+boom+tail)*1.32)*release;
+      // A falling, detuned cry and a breath of filtered noise. Render it
+      // into the same mono buffer so an entire volley uses one audio voice.
+      let cry=0;
+      if(name==='eclipse'){
+        const rasp=Math.sin(phase*3.13+.84*Math.sin(phase*1.57));
+        const overtone=Math.sin(phase*4.68+rasp)+.38*Math.sin(phase*6.28);
+        cry=(.28*rasp+.15*overtone+.30*(hiss-mid))*envelope(time,.012,.134);
+      }
+      samples[i]=Math.tanh((crack+shell+boom+tail+cry)*1.32)*release;
     }
     reports[name]=buffer;
   }

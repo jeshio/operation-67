@@ -1,3 +1,4 @@
+import { INTRO, MIRRORS, PULSE, seconds, stage } from './eclipse';
 import { AudioRecovery } from './audio-recovery';
 import { hitFeedback } from './feedback';
 import { BattleMusic } from './music';
@@ -14,6 +15,11 @@ export class GameAudio {
   private sources = new Set<AudioScheduledSourceNode>(); private voice?: AudioBufferSourceNode;
   private clips = new Map<Callout, AudioBuffer>(); private gate = new AnnouncerGate();
   private santaLaugh?:AudioBuffer;
+  private radio:AudioBuffer[]=[];
+  private radioLoading=false;
+  private nightTime?:number;
+  private victory=false;
+  private nextBeat=0;
   private music?: BattleMusic;
   private duckUntil = 0; private lastMoved = 0;
   private engine?: OscillatorNode; private engineGain?: GainNode;
@@ -56,6 +62,7 @@ export class GameAudio {
     if (this.engine) { try { this.engine.stop(); } catch {} this.engine.disconnect(); } this.engine = undefined; this.engineGain?.disconnect(); this.engineGain = undefined;
   }
   reset(){this.stopSources();
+    this.nightTime=undefined;this.nextBeat=0;this.victory=false;
     this.music?.reset(); this.gate.reset(); this.duckUntil = this.lastMoved = 0;
   }
   pause() { this.recovery.stop();this.music?.pause();this.stopSources();if(this.ctx&&this.ctx.state!=='closed')void this.ctx.suspend().catch(() => {}); }
@@ -88,22 +95,48 @@ export class GameAudio {
     this.play(source,buffer.duration/source.playbackRate.value,'sfx',volume,0,pan,.009);
   }
   handle(events: GameEvent[], sim: Simulation) {
-    if(this.ctx?.state!=='running')return;
-    const rocketSalvos=new Set<string>();
+    if(this.ctx?.state!=='running'||sim.opening)return;
+    const night=sim.expedition?.eclipse;
+    const salvos=new Set<string>();
     for (const e of events) {
+      if(night&&e.type==='over')continue;
+      if(night&&e.type==='explode'&&e.target!==undefined&&e.target>1){
+        this.tone(294,.45,'triangle',.11,42);
+        this.tone(382,.62,'sine',.09,33,.05);
+      }
       if(sim.race && e.actorId!==sim.localId && e.type==='ready')continue;
       const pan = ((e.x - sim.player.x) * 0.76 - (e.z - sim.player.z) * 0.65) / 16;
       const volume = 1 / (1 + Math.hypot(e.x - sim.player.x, e.z - sim.player.z) * 0.07);
+      if(night&&e.owner==='hazard'&&e.type==='explode'&&(e.weapon==='circle'||e.weapon==='ring')){
+        const key=e.weapon+'/'+e.source+'/'+e.tick;
+        if(salvos.has(key))continue;
+        salvos.add(key);
+        if(e.weapon==='ring'){
+          this.weaponReport('toll',1.18*volume,pan,.83);
+          this.tone(105,.56,'sine',.64*volume,29,0,pan);
+        }else{
+          this.weaponReport('eclipse',.86*volume,pan,.57);
+          this.burst(.19*volume,.22,pan);
+        }
+        continue;
+      }
       if (e.type === 'shot') {
-        if(isHeavyShell(e))this.weaponReport('heavy',.31+.94*volume,pan);
+        if(night&&e.owner==='enemy'){
+          const key=e.source+'/'+e.tick;
+          if(salvos.has(key))continue;
+          salvos.add(key);
+          const boss=e.weapon==='citadel'||e.weapon==='factory';
+          this.weaponReport('eclipse',(boss?1.12:.74)*volume,pan,boss?.68:e.weapon==='sniper'?1.21:1);
+        }else if(isHeavyShell(e))this.weaponReport('heavy',.31+.94*volume,pan);
         else if(e.powered)this.weaponReport('heavy',.99*volume,pan,1.26);
         else this.weaponReport('cannon',.88*volume,pan,e.owner==='lev'?1.24:e.owner==='enemy'?.9:1);
       } else if(e.type==='launch'){
         const rocket=e.artillery==='rocket';
         const key=`${e.source}/${e.tick}`;
-        if(rocket&&rocketSalvos.has(key))continue;
-        if(rocket)rocketSalvos.add(key);
-        this.weaponReport(rocket?'rocket':'mortar',rocket?.34+.95*volume:.2+.76*volume,pan);
+        if(rocket&&salvos.has(key))continue;
+        if(rocket)salvos.add(key);
+        if(night&&!rocket)this.weaponReport('eclipse',volume*.93,pan,.83);
+        else this.weaponReport(rocket?'rocket':'mortar',rocket?.34+.95*volume:.2+.76*volume,pan);
       } else if (e.type === 'explode' || e.type === 'crate') {
         const size = e.blastRadius!==undefined?Math.min(1.7,.9+e.blastRadius*.19):e.tier==='boss'?2.4:e.tier==='mini'?1.5:1;
         this.tone(60 + Math.random() * 30, 0.4 * size, 'sine', volume * 0.7, 22, 0, pan); this.burst(volume * 0.3 * size, 0.3 * size, pan);
@@ -118,6 +151,15 @@ export class GameAudio {
       else if(e.type==='zoneRepair')this.tone(640,.08,'sine',.035*volume,760,0,pan);
       else if (e.type === 'heal' || e.type === 'pickup' || e.type === 'rescue') [420, 560, 740].forEach((f, i) => this.tone(f, 0.15, 'sine', 0.25 * volume, f, i * 0.09, pan));
       else if (e.type === 'ready') [520, 780].forEach((f, i) => this.tone(f, 0.22, 'triangle', 0.3, f, i * 0.13));
+      else if(night&&e.type==='warning'&&(e.weapon==='bell'||e.weapon==='mourner')){
+        this.weaponReport('toll',volume*.86,pan,e.weapon==='bell'?1:1.55);
+      }else if(night&&e.type==='warning'&&e.weapon==='circle'){
+        const key='mark/'+e.source+'/'+e.tick;
+        if(salvos.has(key))continue;
+        salvos.add(key);
+        this.tone(174,.84,'triangle',.23*volume,573,0,pan);
+        this.tone(261,.74,'sine',.16*volume,882,.09,pan);
+      }
       else if (e.type === 'warning') this.tone(500, 0.1, 'sine', 0.2 * volume, 900, 0, pan);
       else if (e.type === 'capture') this.tone(e.text === 'contested' ? 220 : 660, 0.2, 'triangle', 0.25, e.text === 'contested' ? 160 : 880);
       else if (e.type === 'achievement' || e.type === 'phase') [196, 294, 392].forEach((f, i) => this.tone(f, 0.2, 'triangle', 0.22, f, i * 0.07));
@@ -140,6 +182,7 @@ export class GameAudio {
       }
       else if (e.type === 'over') [230, 174, 116].forEach((f, i) => this.tone(f, 0.28, 'triangle', 0.3, f, i * 0.16));
     }
+    if(night)return;
     const chosen = this.gate.choose(events.flatMap(e => e.callout && !(sim.race && e.type==='power' && e.actorId!==sim.localId) ? [e.callout] : []), sim.elapsed);
     const clip = chosen && this.clips.get(chosen);
     if (clip && this.ctx && this.buses && !this.options.narratorMuted) {
@@ -147,9 +190,91 @@ export class GameAudio {
       source.onended = () => { source.disconnect(); if (this.voice === source) this.voice = undefined; };
     }
   }
+  private heartbeat(volume:number){
+    this.tone(84,.23,'sine',volume,31);
+    this.tone(67,.22,'sine',volume*.73,24,.21);
+  }
+  private breath(inhale:boolean){
+    if(!this.ctx||!this.buses||!this.noise||this.options.muted||this.sources.size>=48)return;
+    const c=this.ctx,t=c.currentTime,end=t+(inhale?1.06:1.55);
+    const air=c.createBufferSource(),throat=c.createBiquadFilter(),gain=c.createGain();
+    air.buffer=this.noise;air.loop=true;
+    throat.type='bandpass';throat.Q.value=1.1;
+    throat.frequency.setValueAtTime(inhale?245:1150,t);
+    throat.frequency.exponentialRampToValueAtTime(inhale?1750:150,end);
+    gain.gain.setValueAtTime(.001,t);
+    gain.gain.linearRampToValueAtTime(inhale?1.28:1.13,t+(inhale?.82:.095));
+    gain.gain.exponentialRampToValueAtTime(.001,end);
+    air.connect(throat).connect(gain).connect(this.buses.sfx);
+    const dispose=()=>{
+      air.disconnect();throat.disconnect();gain.disconnect();
+      this.cleanup.delete(air);this.sources.delete(air);
+    };
+    this.cleanup.set(air,dispose);this.sources.add(air);air.onended=dispose;
+    air.start(t);air.stop(end);
+    this.tone(inhale?39:95,inhale?1:1.5,'sine',.62,inhale?99:24);
+  }
+  private roar(){
+    for(const [i,pitch] of [98,108,148,185].entries())
+      this.tone(pitch,1.55,'sawtooth',.09,25+i*2,i*.075,(i-1.5)*.4);
+    this.burst(.19,1.1);this.tone(69,1.8,'sine',.63,21);
+  }
+  private eclipseAudio(sim:Simulation){
+    const run=sim.expedition?.eclipse;
+    if(!run||!this.ctx||!this.buses)return;
+    const ctx=this.ctx,time=seconds(run);
+    if(this.nightTime===undefined){
+      this.stopSources();this.music?.pause();this.nextBeat=Math.max(-INTRO+4,time);
+      if(!this.radioLoading){
+        this.radioLoading=true;
+        for(const [i,key] of ['lost','echo','whisper'].entries()){
+          void fetch('./audio/radio-'+key+'.wav').then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b))
+            .then(buffer=>this.radio[i]=buffer).catch(()=>{this.radioLoading=false;});
+        }
+      }
+    }
+    const last=this.nightTime??time-.1;
+    this.nightTime=time;
+    const hit=(at:number)=>last<at&&time>=at&&time-at<.8;
+    if(hit(-4))this.roar();
+    if(hit(0)||stage(run)>0&&hit(stage(run)*PULSE)){
+      this.heartbeat(1.25);this.roar();
+    }
+    const alone=sim.allies?.some(t=>t.hp>0&&t.adrenaline);
+    if((time< -2||alone)&&time>=this.nextBeat){
+      this.heartbeat(.88);
+      this.nextBeat=time+(alone?.55:.96);
+    }
+    const dim=run.blackout;
+    if(dim&&hit(dim.at))this.breath(true);
+    if(dim&&hit(dim.at+1+dim.duration))this.breath(false);
+    const whisper=dim?.whisper?dim.at+1.65:Infinity;
+    for(const [i,at] of [MIRRORS-5,MIRRORS,whisper].entries()){
+      if(!hit(at))continue;
+      if(i!==2){this.burst(.21,.4);this.tone(1310,.09,'sine',.15,1010);}
+      if(this.options.narratorMuted||!this.radio[i])continue;
+      this.stopVoice();const voice=ctx.createBufferSource();
+      voice.buffer=this.radio[i];
+      const behind=i===2?ctx.createPanner():undefined;
+      if(behind){
+        // The default listener looks down -Z. Put Lev behind the left shoulder.
+        behind.panningModel='HRTF';
+        behind.positionX.value=-.38;behind.positionZ.value=.7;
+        voice.connect(behind).connect(this.buses.voice);
+      }else voice.connect(this.buses.voice);
+      this.voice=voice;voice.start(ctx.currentTime+.12);
+      this.duckUntil=sim.elapsed+voice.buffer.duration+.25;
+      voice.onended=()=>{voice.disconnect();behind?.disconnect();if(this.voice===voice)this.voice=undefined;};
+    }
+  }
   update(sim: Simulation) {
     if (!this.ctx || this.ctx.state!=='running' || !this.buses || sim.phase === 'paused') return;
-    const active = sim.phase === 'playing' || sim.phase === 'intro';
+    const active = sim.phase==='playing'&&!sim.opening||sim.phase==='intro';
+    if(sim.expedition?.won&&!this.victory){
+      this.victory=true;
+      if(!sim.expedition.eclipse)[196,247,294,392,494,587].forEach((n,i)=>this.tone(n,1.7,'triangle',.18,n,i*.145));
+    }
+    if(sim.expedition?.eclipse&&sim.phase==='playing')this.eclipseAudio(sim);
     if (!this.options.musicMuted) this.music?.update(sim, sim.elapsed < this.duckUntil);
     if (active && !this.engine) {
       this.engine = this.ctx.createOscillator(); this.engine.type = 'triangle'; this.engineGain = this.ctx.createGain(); this.engineGain.gain.value = 0; this.engine.connect(this.engineGain); this.engineGain.connect(this.buses.sfx); this.engine.start();

@@ -11,17 +11,27 @@ export function readRecord(value: unknown): RecordData | undefined {
     ...(Array.isArray(r.team) ? { team: r.team.filter(n => typeof n === 'string').slice(0, 4).map(n => n.slice(0, 32)) } : {}) };
 }
 export class GameStorage {
+  readonly eclipseBest=[0,0,0,0];
   record: RecordData = { score: 0, wave: 0, time: 0 }; muted = false; musicMuted = false; narratorMuted = false; seenIntro = false;
   constructor(private backend: Pick<Storage, 'getItem' | 'setItem'> | null, private key = KEY) {
     try {
       const saved = JSON.parse(backend?.getItem(this.key) ?? 'null');
       if (saved && typeof saved === 'object') {
+        if(Array.isArray(saved.eclipseBest))this.eclipseBest.forEach((_,i)=>{
+          const n=saved.eclipseBest[i];
+          if(Number.isSafeInteger(n)&&n>0)this.eclipseBest[i]=n;
+        });
         this.record = readRecord(saved.record) ?? this.record;
         this.muted = saved.muted === true; this.musicMuted = typeof saved.musicMuted === 'boolean' ? saved.musicMuted : this.muted; this.narratorMuted = typeof saved.narratorMuted === 'boolean' ? saved.narratorMuted : this.muted; this.seenIntro = saved.seenIntro === true;
       }
     } catch { /* Browser storage is optional. */ }
   }
-  save() { try { this.backend?.setItem(this.key, JSON.stringify({ record: this.record, muted: this.muted, musicMuted: this.musicMuted, narratorMuted: this.narratorMuted, seenIntro: this.seenIntro })); } catch { /* Keep the in-memory result. */ } }
+  save() { try { this.backend?.setItem(this.key, JSON.stringify({ record: this.record, eclipseBest:this.eclipseBest, muted: this.muted, musicMuted: this.musicMuted, narratorMuted: this.narratorMuted, seenIntro: this.seenIntro })); } catch { /* Keep the in-memory result. */ } }
+  saveEclipse(size:number,ticks:number){
+    if(!Number.isInteger(size)||size<1||size>4||!Number.isSafeInteger(ticks)||ticks<=this.eclipseBest[size-1])return false;
+    this.eclipseBest[size-1]=ticks;
+    this.save();return true;
+  }
   submit(value: RecordData) {
     const result = readRecord(value); if (!result) return false;
     const order = compareRecords(result, this.record), best = order > 0;

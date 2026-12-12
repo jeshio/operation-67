@@ -25,8 +25,8 @@ export interface BattleCheckpoint extends Envelope {
 }
 export interface HostAssignment extends Envelope {battleMode?:BattleMode;host:number; checkpoint:BattleCheckpoint|null; players:Participant[]; nonce:string;}
 export interface LinkStats {peerId:number; directRtt:number|null; relayRtt:number|null; loss:number; route:'relay'|'direct';}
-export interface HealthReport {foreground:boolean; stepP95:number|null; serverRtt:number|null; links:LinkStats[];}
-export interface Commit extends Envelope {tick:number; state:Pick<BattleState,'score'|'wave'|'elapsed'|'phase'>; names:string[];}
+export interface HealthReport {foreground:boolean; stepP95:number|null; serverRtt:number|null; frameP95Ms?:number|null; fps?:number|null; links:LinkStats[];}
+export interface Commit extends Envelope {tick:number; eclipse?:{ticks:number;size:number}; state:Pick<BattleState,'score'|'wave'|'elapsed'|'phase'>; names:string[];}
 export interface GameError {code:'VERSION'|'FULL'|'NOT_FOUND'|'INVALID'|'BUSY'|'CLOSED'|'SESSION_REPLACED'|'RECOVERY_TIMEOUT'; message:string;}
 export type GamePacket = InputBatch | WorldSnapshot | {kind:'ping'|'pong'; id:number; at:number} | {kind:'route-request'|'route-ready';id:number};
 export function validInput(value:unknown):value is Input {

@@ -236,6 +236,17 @@ function opponentTop(m:Miniature,kind:EnemyKind,paint:number){
         m.block(white,x,1.122,.205,.604,.037,.184);
       }
       break;
+    case 'citadel':
+      m.drum(ink,0,.24,0,.79,.53,'y',8);
+      m.drum(paint,0,.59,0,.67,.26,'y',8);
+      m.drum(gold,0,.75,0,.46,.09,'y',8);
+      m.drum(0xff4382,0,.82,0,.32,.12,'y',8);
+      for(const s of sides){
+        m.block(paint,s*.65,.58,-.34,.27,1.08,.35,.06);
+        m.block(gold,s*.65,1.14,-.34,.19,.09,.26);
+        m.block(0xff4382,s*.54,.34,.58,.25,.17,.12);
+      }
+      break;
     case 'factory':
       m.block(steel,0,.132,.304,.939,.399,.725,.099);
       m.block(ice,0,.228,.662,.667,.119,.047);

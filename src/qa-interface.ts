@@ -1,5 +1,6 @@
 // Local, static fixtures using the real UI/renderer. Excluded from the production entry.
-import {arenaObstacles} from './arenas';
+import { MIRRORS, infect, shadeKind, type Shade } from './eclipse';
+import {isArena,arenaObstacles} from './arenas';
 import './style.css';import './hangar.css';import './battle-ui.css';
 import { CoopSimulation } from './coop';import { GameRenderer } from './render';import { GameUI } from './ui';import { OnlineUI } from './online-ui';import type { NetworkGame } from './network';import { GameStorage } from './storage';import { BattleRecords } from './records';import { GameProfile } from './profile';import { MODULES,type ModuleId } from './modules';import { Controls } from './input';
 const app=document.getElementById('app')!,s=new CoopSimulation(),r=new GameRenderer(document.getElementById('arena')!);
@@ -16,7 +17,31 @@ const mode=params.get('case')??'break',module=(params.get('module')??'turbo') as
 if(mode==='boss'||mode==='upgrade'){s.breakTime=0;s.wave=45;s.enemies=['factory','factory','barrier','barrier'].map((kind,i)=>s.createEnemy(kind as 'factory'|'barrier',{x:-8+i*5,z:-8}));}
 if(mode==='entry'){s.breakTime=0;s.wave=5;s.portals=[{id:7,x:9,z:5,remaining:.85,kind:'drill'}];}
 if(params.has('enraged'))for(const enemy of s.enemies)if(enemy.kind==='factory'){enemy.enraged=true;enemy.hp=enemy.maxHp*.42;}
-if(params.has('arena'))s.obstacles=arenaObstacles(params.get('arena')==='2'?2:params.get('arena')==='1'?1:0);
+const district=Number(params.get('arena'));
+if(isArena(district)){
+  s.obstacles=arenaObstacles(district);
+  s.expedition!.arena=district;s.expedition!.recent=[district];
+}
+if(mode==='route'||mode==='victory'){
+  s.wave=mode==='route'?5:67;s.breakTime=0;s.finishWave();s.breakTime=10;
+  if(mode==='route')s.expedition!.fork!.maps=[4,5];
+  s.members.get(-2)!.vote=0;s.members.get(-3)!.vote=1;
+  game.chooseTactic=slot=>{if(slot!==2)s.members.get(-1)!.vote=slot;};
+}
+if(mode==='final'){
+  s.wave=67;s.breakTime=0;
+  const boss=s.createEnemy('citadel',{x:0,z:-5});
+  boss.hp=boss.maxHp*.29;boss.cooldown=0;
+  s.enemies=[boss];s.updateEnemy(boss,.05);
+  for(const [i,elite] of (['swift','plated','unstable'] as const).entries()){
+    const e=s.createEnemy('light',{x:-10+10*i,z:-10});e.elite=elite;s.enemies.push(e);
+  }
+}
+if(mode==='drone'){
+  s.breakTime=0;
+  for(const m of s.members.values())if(m.id!==-1)m.present=false;
+  s.allies=[s.player];s.peak=1;s.assignRole(s.members.get(-1)!,'engineer');
+}
 if(mode==='tactic'){s.wave=Number(params.get('wave')??1);s.breakTime=5;game.chooseTactic=slot=>{if(slot!==2)s.members.get(-1)!.nextTactic=slot;};}
 if(mode==='talent'||mode==='roles'){
   const roles=['guardian','engineer','scout','assault'] as const;
@@ -26,7 +51,56 @@ if(mode==='talent'||mode==='roles'){
     s.finishWave();
     game.chooseTactic=slot=>{s.members.get(-1)!.nextTalent=slot;};
   }else{
-    s.player.netPower=5;s.powerTime=5;s.allies![2].hp=50;
+    s.player.netPower=5;s.members.get(-1)!.powerTime=s.powerTime=5;s.allies![2].hp=50;
+  }
+}
+if(mode==='night'||mode==='shades'||mode==='echoes'||mode==='lost'){
+  s.wave=67;s.breakTime=0;
+  const roles=['guardian','engineer','scout','assault'] as const;
+  for(const [i,m] of [...s.members.values()].entries()){
+    s.assignRole(m,roles[i]);m.tank.x=3*i-4.5;m.tank.z=4;m.tank.modules=['loader','repair'];
+  }
+  s.finishWave();
+  for(const m of s.members.values())m.vote=1;
+  s.advanceBreak(12);
+  const run=s.expedition!.eclipse!;
+  run.ticks=Math.round(Number(params.get('time')??236)*60);run.supplyAt=900;
+  if(mode==='shades'){
+    const kinds:Shade[]=['hound','watcher','phantom','hive','maw','mourner','mother','bell','faceless','crimson'];
+    for(const [i,type] of kinds.entries()){
+      const e=s.createEnemy(shadeKind(type),{x:i<6?i*4-10:(i-6)*6-9,z:i<6?-1:-8});
+      infect(s,e,type);s.enemies.push(e);
+    }
+  }
+  if(mode==='echoes'){run.ticks=MIRRORS*60-1;s.updateAll(1/60,new Map());}
+  if(mode==='lost'){
+    s.phase='over';run.ticks=523*60;run.kills=361;run.bosses=14;run.saves=6;
+    records.survival('undefined:1',run,'over');
+  }
+}
+if(mode==='shades'||mode==='roles'){
+  const [guard,engineer,scout,attacker]=s.state().players;
+  guard.charge=s.charge=guard.powerTime?0:37;engineer.charge=67;scout.charge=46;
+  if(params.has('combo')){
+    guard.charge=s.charge=0;
+    guard.tank.netPower=guard.powerTime=s.powerTime=5;
+    attacker.tank.netPower=attacker.powerTime=3;
+    guard.tank.hp-=30;guard.repairingUntil=s.elapsed+.5;guard.tank.netRepairing=true;
+    if(params.has('ghost'))scout.tank.netPower=scout.powerTime=4;
+    engineer.reserve={hp:20,until:s.elapsed+6};
+    if(params.has('overlap')){
+      delete guard.repairingUntil;guard.tank.netRepairing=false;
+      for(const m of [engineer,scout,attacker]){
+        s.assignRole(m,'guardian');m.charge=0;m.tank.netPower=m.powerTime=5;
+      }
+    }
+    if(s.enemies.length){
+      scout.focusMark={id:s.enemies[3].id,until:s.elapsed+2};
+      if(params.has('alert')){
+        const boss=s.enemies[7];boss.state='windup';
+        s.addHazard(boss,{x:guard.tank.x+1,z:guard.tank.z+2.6},2.1,1,25);
+      }
+    }
   }
 }
 if(mode==='rescue'){
@@ -44,8 +118,8 @@ if(mode==='gallery'){s.breakTime=0;s.obstacles=[];s.player.z=9;s.pickups=[];Obje
 if(mode==='detail'){s.breakTime=0;s.obstacles=[];s.player.z=8;s.pickups=[{id:9200,x:0,z:2,kind:'module',module,life:999}];}
 if(mode==='break')s.scheduleDelivery('boss',5,0);
 if(params.has('stress')){s.player.adrenaline=true;s.scheduleDelivery('boss',5,0);}
-const nav=document.createElement('details');nav.style.cssText='position:fixed;z-index:60;bottom:0;left:0;background:#123849;color:white;font:10px Arial';nav.innerHTML='<summary>QA</summary>'+['break','tactic','rescue','opening','boss','upgrade','capture','gallery','detail'].map(c=>`<a style="color:white;padding:5px" href="?case=${c}">${c}</a>`).join('')+Object.keys(MODULES).map(id=>`<a style="color:white;padding:5px" href="?case=detail&module=${id}">${id}</a>`).join('')+'<button id="qa-menu">Меню отряда</button><pre id="layout-report"></pre>';app.append(nav);document.getElementById('qa-menu')!.onclick=()=>online.toggle();
+const nav=document.createElement('details');nav.style.cssText='position:fixed;z-index:60;bottom:0;left:0;background:#123849;color:white;font:10px Arial';nav.innerHTML='<summary>QA</summary>'+['break','tactic','route','victory','final','drone','night','shades','echoes','lost','rescue','opening','boss','upgrade','capture','gallery','detail'].map(c=>`<a style="color:white;padding:5px" href="?case=${c}">${c}</a>`).join('')+Object.keys(MODULES).map(id=>`<a style="color:white;padding:5px" href="?case=detail&module=${id}">${id}</a>`).join('')+'<button id="qa-menu">Меню отряда</button><pre id="layout-report"></pre>';app.append(nav);document.getElementById('qa-menu')!.onclick=()=>online.toggle();
 window.addEventListener('resize',()=>r.resize());let last=performance.now();
-function frame(now:number){const dt=Math.min(.05,(now-last)/1000);last=now;game.state=s.state();r.render(s,dt);ui.update(s,mode==='upgrade'?0:dt,r);online.update([],r);ui.arrange(s,r);
+function frame(now:number){const dt=Math.min(.05,(now-last)/1000);last=now;game.state=s.state();r.render(s,dt,1,game.state.players);ui.update(s,mode==='upgrade'?0:dt,r);online.update([],r);ui.arrange(s,r);
  document.getElementById('layout-report')!.textContent=JSON.stringify({free:r.layout.free,player:r.screen(s.player),stats:r.stats()});requestAnimationFrame(frame);}
 requestAnimationFrame(frame);

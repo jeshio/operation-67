@@ -1,3 +1,4 @@
+import { FINALE } from './config';
 import type { Enemy } from './simulation';
 
 /** A personal choice during the intermission, applied on the next wave. */
@@ -10,21 +11,23 @@ export const TACTICS = {
   sprint: { name: 'Спринт', effect: 'Откат рывка −25%' },
 } as const;
 export type Tactic = keyof typeof TACTICS;
-export type Choice = {wave:number; slot:0|1; talent?:never}|{wave:number; slot:0|1|2; talent:true};
+export type Choice = {wave:number; slot:0|1; talent?:never; route?:true}|{wave:number; slot:0|1|2; talent:true; route?:never};
 export const talentWave=(wave:number)=>wave>0&&wave%5===0;
-// Leave the usual tactic window intact when both offers share an intermission.
-export const talentWindow=(wave:number,seconds:number)=>talentWave(wave)&&seconds>(offerAfter(wave)?6:0);
+// Eight seconds for a skill, then a route vote and, when scheduled, a tactic.
+export const ROUTE_START=12;
+export const talentWindow=(wave:number,seconds:number)=>talentWave(wave)&&seconds>ROUTE_START;
 const offers = [['tempo','mobility'],['guard','energy'],['salvage','sprint']] as const;
 export function offerAfter(wave:number) {
-  return wave>0 && wave%3===1 ? offers[((wave-1)/3)%offers.length] : undefined;
+  return wave>0 && wave!==FINALE && wave%3===1 ? offers[((wave-1)/3)%offers.length] : undefined;
 }
 export function lastTacticWave(wave:number) {
   return 4+3*Math.floor((wave-2)/3);
 }
 export function validChoice(value:unknown):value is Choice {
   if(!value||typeof value!=='object'||Array.isArray(value))return false;
-  const {wave,slot,talent}=value as Choice;
+  const {wave,slot,talent,route}=value as Choice;
   if(!Number.isSafeInteger(wave))return false;
+  if(route!==undefined)return route===true&&talent===undefined&&(talentWave(wave)||wave===FINALE)&&(slot===0||slot===1);
   return talent===true?talentWave(wave)&&(slot===0||slot===1||slot===2)
     :talent===undefined&&!!offerAfter(wave)&&(slot===0||slot===1);
 }
@@ -35,6 +38,7 @@ export const DRILL_OPENING = 1.8;
 /** Shared by the host and the boss bar, including after host migration. */
 export function vulnerability(enemy:Pick<Enemy,'kind'|'state'|'attackHit'>) {
   if(enemy.state!=='recover')return 1;
+  if(enemy.kind==='citadel')return 1.5;
   if(enemy.kind==='drill'&&!enemy.attackHit)return 2;
   return enemy.kind==='saw'?1.5:1;
 }

@@ -9,12 +9,14 @@ import { NET } from '../src/net/config';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { RateLimit, RequestError, clientAddress, configuredOrigins, configuredProxies, object, originAllowed, readJoinBody, securityHeaders } from './security';
 import { release } from './release';
+import { diagnosticSocket } from './diagnostics';
+import { operatorRecorder } from './operator-snapshot';
 
 const errors:Record<string,string>={VERSION:'Обнови страницу: версия игры изменилась.',FULL:'В комнате уже четыре игрока.',NOT_FOUND:'Комната не найдена или уже закрыта.',SEAT_EXPIRED:'Время на возврат истекло. Можно присоединиться снова, если в комнате есть место.',INVALID:'Проверь имя и выбранный танк.',BUSY:'Сервер временно занят. Попробуй позже.',RATE_LIMIT:'Слишком много попыток. Подожди немного.'};
 export function roomLimitFromEnvironment(env:NodeJS.ProcessEnv=process.env){
   return Math.min(env.GAME_QA==='1'?128:64,Math.max(1,Math.floor(Number(env.MAX_ROOMS)||4)));
 }
-export function createGameServer({root=resolve('dist'),origins=process.env.ALLOWED_ORIGINS?.split(',')??[],maxRooms=roomLimitFromEnvironment(),qa=process.env.GAME_QA==='1',production=process.env.NODE_ENV==='production',trustedProxies=configuredProxies(process.env.TRUSTED_PROXY_IPS??'')}={}){
+export function createGameServer({root=resolve('dist'),origins=process.env.ALLOWED_ORIGINS?.split(',')??[],maxRooms=roomLimitFromEnvironment(),qa=process.env.GAME_QA==='1',production=process.env.NODE_ENV==='production',trustedProxies=configuredProxies(process.env.TRUSTED_PROXY_IPS??''),operatorSocket=undefined as string|undefined}={}){
   origins=configuredOrigins(origins,production);
   if(production&&qa)throw Error('QA is forbidden in production.');
   const registry=new RoomRegistry(maxRooms);
@@ -78,6 +80,9 @@ export function createGameServer({root=resolve('dist'),origins=process.env.ALLOW
     }catch{json(res,404,{code:'NOT_FOUND'});}
   };
   const transport=new MeasuredTransport({server:http,maxPayload:NET.maxFrameBytes+4096,perMessageDeflate:false,verifyClient:(info:{origin:string;req:IncomingMessage})=>!closing&&!registry.draining&&originAllowed(info.origin,origins,production)&&upgrades.take(clientAddress(info.req,trustedProxies))},registry.metrics);
+  const recorder=operatorSocket?operatorRecorder(registry,()=>transport.queueMetrics(),release,row=>console.log(JSON.stringify(row))):undefined;
+  const operator=operatorSocket&&recorder?diagnosticSocket(operatorSocket,recorder.snapshot):undefined;
+  http.once('close',()=>{recorder?.close();void operator?.close();});
   transport.httpHandler=(req,res)=>{void handler(req,res).catch(()=>{if(!res.headersSent)json(res,500,{code:'INTERNAL'});else res.destroy();});};
   // Only /api/join may grant seats. HTTP exposure is disabled independently of room privacy.
   matchMaker.controller.exposedMethods=[];
@@ -87,7 +92,7 @@ export function createGameServer({root=resolve('dist'),origins=process.env.ALLOW
   // Covers direct game.listen(), including the existing Colyseus testing harness.
   http.on('listening',()=>{listening=true;});http.on('close',()=>{listening=false;});
   return{http,rooms:registry,game,
-    listen:(port=5179,host='127.0.0.1')=>game.listen(port,host),
+    listen:async(port=5179,host='127.0.0.1')=>{await game.listen(port,host);if(operator)await operator.listen().catch(()=>console.error('Operator diagnostics socket unavailable.'));},
     drain:(enabled=true)=>{if(!closing)registry.draining=enabled;},
     close:()=>{closing=true;registry.draining=true;lag?.disable();return closed??=game.gracefullyShutdown(false);},
   };
@@ -95,7 +100,7 @@ export function createGameServer({root=resolve('dist'),origins=process.env.ALLOW
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   if(Number(process.versions.node.split('.')[0])<22)throw Error('Use a supported Node.js 22.12+ or Node.js 24 LTS.');
   if(process.env.NODE_ENV==='production'&&!/^[a-f0-9]{40}$/.test(release.commit))throw Error('Production requires an identified build.');
-  const app=createGameServer();
+  const app=createGameServer({operatorSocket:'/tmp/operation67-diagnostics.sock'});
   void app.listen(Number(process.env.PORT??5179),process.env.HOST??'127.0.0.1').then(()=>console.log('ОПЕРАЦИЯ 67 · сервер готов')).catch(()=>{console.error('Server startup failed.');process.exit(1);});
   let stopping=false;
   for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>{

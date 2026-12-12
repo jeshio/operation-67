@@ -1,3 +1,6 @@
+import { EclipseUI, survivalPanel } from './eclipse-ui';
+import { clockText, seconds } from './eclipse';
+import { signalGuide, paintName, roleDial, SquadSignals, updateDial } from './squad-hud';
 import { SquadActions } from './squad-actions';
 import { rolePicker,bindRoles,paintRole } from './role-picker';
 import { ROLES } from './roles';
@@ -24,6 +27,8 @@ const entryTitles={create:'Создать комнату',code:'Войти по 
 
 export class OnlineUI {
   private squad:SquadActions;
+  private signals:SquadSignals;
+  private eclipse:EclipseUI;
   private refs:Record<string,HTMLElement>={};
   element:HTMLElement;private card:HTMLElement;private flow:JoinFlow;private entryStage='';private menu=false;private feed:{text:string;until:number}[]=[];private copied='';private copiedUntil=0;private savedRound=-1;private names=new Map<number,HTMLElement>();
   constructor(private game:NetworkGame,root:HTMLElement,private profile:GameProfile,private records:BattleRecords,private actions:{gesture:()=>void;settings:()=>void},private entryPage:keyof typeof entryTitles='create'){
@@ -54,10 +59,12 @@ export class OnlineUI {
       <div id="net-joining" role="status" hidden><div class="joining-symbol" aria-hidden="true">67</div><p>Скоро ты будешь на арене</p></div><div id="net-entry-error" hidden><p id="net-entry-message" role="alert"></p><button id="net-retry" class="primary-button">Попробовать ещё раз</button></div>
       <div id="net-room" hidden><div class="room-composition"><div id="net-room-info"><div><b id="room-mode"></b><span id="room-size"></span></div><strong id="room-digits" aria-label="Код комнаты"></strong></div><div id="net-roster"></div><div class="net-two"><button id="net-copy-code">Копировать код</button><button id="net-copy-link">Ссылка другу</button></div>
         <label id="net-manual-copy" hidden>Скопируй вручную<input id="net-invitation" readonly spellcheck="false"></label>
-      </div>${rolePicker('lobby-role')}<p id="net-xp" hidden></p><p id="net-room-hint" role="status"></p><button id="net-start" class="primary-button">Начать бой</button><button id="net-back" class="primary-button">Продолжить бой</button><p id="net-tactic" hidden></p><p id="net-supply" class="supply-cooldown"></p><details id="net-modules" class="module-list"><summary></summary><ul></ul></details><div id="net-results"></div><details id="mode-options"><summary>Сменить режим</summary><div id="net-switch-mode" hidden>${roomModes.map(mode=>`<button id="net-switch-${mode}" class="secondary-button" hidden>${BATTLE_MODES[mode].action}</button>`).join('')}<button id="net-cancel-mode" class="secondary-button" hidden>Отменить смену режима</button></div></details></div>
+      </div>${rolePicker('lobby-role')}<p id="net-xp" hidden></p><p id="net-room-hint" role="status"></p><button id="net-start" class="primary-button">Начать бой</button><button id="net-back" class="primary-button">Продолжить бой</button><p id="net-tactic" hidden></p>${signalGuide()}<p id="net-supply" class="supply-cooldown"></p><details id="net-modules" class="module-list"><summary></summary><ul></ul></details><div id="net-results"></div><details id="mode-options"><summary>Сменить режим</summary><div id="net-switch-mode" hidden>${roomModes.map(mode=>`<button id="net-switch-${mode}" class="secondary-button" hidden>${BATTLE_MODES[mode].action}</button>`).join('')}<button id="net-cancel-mode" class="secondary-button" hidden>Отменить смену режима</button></div></details></div>
       <p id="net-status" role="status"></p><button id="net-leave" class="text-button">Выйти в главное меню</button></div></div>`;
     root.append(this.element);for(const e of this.element.querySelectorAll<HTMLElement>('[id]'))this.refs[e.id]=e;this.card=this.element.querySelector('.net-card')!;
     bindRoles(this.get('lobby-role'),role=>{game.selectRole(role);profile.selectRole(role);});
+    this.eclipse=new EclipseUI(root);
+    this.signals=new SquadSignals(this.get('net-names'));
     this.squad=new SquadActions(game,this.element);
     this.flow=new JoinFlow(profile,request=>{actions.gesture();game.enter(request);},()=>game.stop());
     const name=this.get<HTMLInputElement>('net-name');name.value=profile.nameConfirmed?profile.name:'';
@@ -173,12 +180,14 @@ export class OnlineUI {
   get<T extends HTMLElement=HTMLElement>(id:string){return this.refs[id] as T;}
   get blocked(){return this.game.recovering||this.game.needsResume||!this.game.connected||!this.game.room||this.menu||this.game.view.phase!=='playing';}
   toggle(value=!this.menu){this.menu=value;if(!value){this.game.continue();this.actions.gesture();}}
-  destroy(){this.squad.destroy();for(const id of ['net-team','net-feed','net-connection','net-mode-banner'])this.get(id).remove();this.element.remove();document.body.classList.remove('battle-menu-open','intercept-mode','sector-mode','race-mode','pvp-mode');}
+  destroy(){this.eclipse.destroy();this.squad.destroy();for(const id of ['net-team','net-feed','net-connection','net-mode-banner'])this.get(id).remove();this.element.remove();document.body.classList.remove('battle-menu-open','intercept-mode','sector-mode','race-mode','pvp-mode');}
   update(events:GameEvent[],renderer:GameRenderer){
     const g=this.game,s=g.state,room=g.room;this.flow.observe(room,g.error);this.paintEntry();const playing=s?.phase==='playing'||s?.phase==='dying';
     if(room&&room.round!==this.savedRound){this.savedRound=room.round;if(!g.needsResume)this.menu=false;}
     this.get('net-overlay').hidden=!!room&&!!playing&&!this.menu&&!g.needsResume&&!g.recovering&&g.connected;
     const overlayOpen=!this.get('net-overlay').hidden;
+    this.eclipse.update(s,g.id,!overlayOpen);
+    const night=s?.expedition?.eclipse;
     if(overlayOpen!==document.body.classList.contains('battle-menu-open')){
       document.body.classList.toggle('battle-menu-open',overlayOpen);
       this.card.scrollTop=0;
@@ -239,7 +248,15 @@ export class OnlineUI {
     for(const e of g.presence.splice(0))if(e.playerId!==g.id)this.feed.push({text:`${e.name} ${words[e.kind]}`,until:now+5000});
     for(const e of events)if(e.type==='upgrade'&&e.module&&e.actorId!==g.id)this.feed.push({text:`${s?.players.find(p=>p.id===e.actorId)?.name??'Игрок'} установил ${MODULES[e.module].name}`,until:now+5000});
 
-    this.feed=this.feed.filter(e=>e.until>now).slice(-3);this.text('net-feed',this.feed.map(e=>e.text).join('\n'));
+    this.feed=this.feed.filter(e=>e.until>now).slice(-3);
+    // Landscape sticks occupy the corners. The middle stays playable down to the lower edge.
+    const {free,width,height,portrait}=renderer.layout;
+    const field=!pvp&&!portrait&&document.body.classList.contains('touch-mode')
+      ?{left:0,right:width,top:Math.min(height*.35,115),bottom:height-16}:free;
+    const feed=this.get('net-feed');
+    const tip=this.signals.update(s,g.view.enemies,g.id,this.savedRound,renderer,!pvp&&!overlayOpen,feed,!this.feed.length&&connection.hidden,field);
+    feed.classList.toggle('team-cue',!!tip);
+    this.text('net-feed',tip??this.feed.map(e=>e.text).join('\n'));
     if(!s||!room){if(g.error&&this.flow.stage==='friends')this.get('net-heading').textContent='Комната закрыта';return;}
     const color=(member:Member)=>{
       const lane=race?.lanes[member.id];
@@ -261,23 +278,23 @@ export class OnlineUI {
       label.classList.toggle('self',own);
       label.style.setProperty('--paint',color(p));
       const text=own?'Вы':p.name;
-      if(label.textContent!==text)label.textContent=text;
+      paintName(label,text,p,s);
       const t=g.view.allies?.find(t=>t.id===p.id)??p.tank;
-      const point=renderer.screen(t),free=renderer.layout.free;
-      label.hidden=!playing||overlayOpen||p.tank.hp<=0||!inside(point,free);
-      if(!label.hidden)tags.push({...point,id:p.id,label,width:0,height:0});
+      const point=renderer.screen(t);
+      label.hidden=!playing||overlayOpen||p.tank.hp<=0||!inside(point,field);
+      if(!label.hidden)tags.push({...point,id:p.id,label,width:0,height:0,status:own||label.childElementCount>1});
     }
     // Finish the visibility and text changes before measuring the squad in one layout pass.
     for(const tag of tags){tag.width=tag.label.offsetWidth;tag.height=tag.label.offsetHeight;}
     tags.sort((a,b)=>Number(b.id===g.id)-Number(a.id===g.id));
-    const placed=placeNames(tags,renderer.layout.free);
+    const placed=placeNames(tags,field);
     for(const tag of tags){
       const label=this.names.get(tag.id)!,position=placed.find(v=>v.id===tag.id);
       label.hidden=!position;
       if(position){label.style.left=position.x+'px';label.style.top=position.y+'px';}
     }
     if(intercept&&playing&&!overlayOpen)this.yardMarkers(s,renderer);
-    let heading=s.phase==='over'?'Отряд вернулся на базу':playing?'Бой продолжается':'Собираем отряд';
+    let heading=s.phase==='over'?(s.expedition?.won?'Победа · Операция 67':'Отряд вернулся на базу'):playing?'Бой продолжается':'Собираем отряд';
     if(intercept)heading=s.phase==='over'?'Итоги перехвата':playing?'Грузовой двор':'Лобби «Перехвата»';
     if(sector)heading=s.phase==='over'?'Итоги «Царя сектора»':playing?'Радиостанция 67':'Лобби «Царя сектора»';
     if(race)heading=s.phase==='over'?'Итоги гонки':playing?RACE.name:'Лобби «Гонки тележек»';
@@ -315,12 +332,13 @@ export class OnlineUI {
     const picker=this.get('lobby-role');
     const squad=(room.nextMode??room.battleMode)==='coop';
     picker.hidden=!squad||playing||room.stage!=='running'||g.recovering;
-    const roles=overlayOpen&&squad?new Map(room.players.map(p=>[p.id,p.role??'assault'])):undefined;
+    const roles=overlayOpen&&squad?new Map(room.players.map(p=>[p.id,(playing?s.players.find(m=>m.id===p.id)?.tank.role:undefined)??p.role??'assault'])):undefined;
     if(!picker.hidden)paintRole(picker,roles?.get(g.id)??this.profile.role);
     const team=this.get('net-team');
     const order=(member:Member)=>Number(teams?.sides[member.id]==='orange');
     const members=teams?[...s.players].sort((a,b)=>order(a)-order(b)):s.players;
-    const teamKey=`${mode}:${g.id}:${overlayOpen&&squad}:`+members.map(p=>`${roles?.get(p.id)}:${p.id}:${color(p)}:${p.name}:${Math.ceil(p.tank.hp)}:${p.connected}:${s.intercept?.deliveries[p.id]??0}:${Math.floor(sector?.control[p.id]??0)}`).join('|');
+    const dials=!overlayOpen&&!pvp&&playing;
+    const teamKey=dials?'crew:'+g.id+':'+members.map(p=>[p.id,p.skin,p.tank.role,p.name].join(':')).join('|'):`${mode}:${g.id}:${overlayOpen&&squad}:`+members.map(p=>`${roles?.get(p.id)}:${p.id}:${color(p)}:${p.name}:${Math.ceil(p.tank.hp)}:${p.connected}:${s.intercept?.deliveries[p.id]??0}:${Math.floor(sector?.control[p.id]??0)}`).join('|');
     if(team.dataset.key!==teamKey){
       team.dataset.key=teamKey;
       team.replaceChildren(...members.map(p=>{
@@ -332,6 +350,7 @@ export class OnlineUI {
         hp.textContent=!p.connected?'Нет связи':p.tank.hp<=0?'Подбит':`${Math.ceil(p.tank.hp)} ♥`;
         if(s.intercept&&!teams)hp.textContent+=` · ${s.intercept.deliveries[p.id]??0}/${INTERCEPT.deliveriesToWin}`;
         if(sector)hp.textContent+=` · ${Math.floor(sector.control[p.id]??0)} с`;
+        if(dials)line.append(roleDial(p));
         line.append(name);
         if(overlayOpen&&squad){
           const tag=document.createElement('small'),r=ROLES[roles?.get(p.id)??'assault'];
@@ -343,6 +362,7 @@ export class OnlineUI {
         line.append(hp);return line;
       }));
     }
+    if(dials&&!team.hidden)members.forEach((m,i)=>updateDial(team.children[i] as HTMLElement,m));
     const roster=this.get('net-overlay').hidden?document.getElementById('squad-slot')!:this.get('net-roster');if(team.parentElement!==roster)roster.append(team);
     const self=s.players.find(p=>p.id===g.id);
     const dead=g.view.player.hp<=0&&s.phase==='playing';this.get('net-observe').hidden=!dead||this.menu||g.needsResume||g.recovering;this.get('net-watch').hidden=s.players.filter(p=>p.tank.hp>0).length<2;
@@ -356,14 +376,22 @@ export class OnlineUI {
       this.text('net-observe-note','Напарник может вернуть тебя в бой. Или дождись передышки.');
       if(self.rescueProgress>0)this.text('net-progress',`Тебя чинят · ${Math.floor(self.rescueProgress/RESCUE.seconds*100)}%`);
     }
+    if(dead&&night){
+      this.text('net-observe-note',self?.rescueProgress!==undefined?'Тебя может спасти напарник':'Спасение откроется на следующем витке');
+      if(!self?.rescueProgress)this.text('net-progress','Время выживания · '+clockText(seconds(night)));
+    }
+    const guide=this.get<HTMLDetailsElement>('signal-guide');
+    guide.hidden=pvp||s.phase!=='playing'||s.peak<=1;
+    if(!overlayOpen&&guide.open)guide.open=false;
     const ownModules=self?.tank.modules??[];
     this.get('net-supply').hidden=pvp||s.phase!=='playing';
     this.get('net-modules').hidden=this.get('net-supply').hidden||!ownModules.length;
-    if(overlayOpen)this.text('net-supply',`Экстренный ремонт с воздуха: ${s.elapsed>=(s.emergencyReadyAt??0)?'готов':`через ${Math.ceil((s.emergencyReadyAt??0)-s.elapsed)} с`}`);
-    if(overlayOpen)moduleList(this.get('net-modules'),ownModules);
+    if(overlayOpen&&night)this.text('net-supply','Снабжение через '+Math.max(0,Math.ceil(night.supplyAt-seconds(night)))+' с');
+    else if(overlayOpen)this.text('net-supply',`Экстренный ремонт с воздуха: ${s.elapsed>=(s.emergencyReadyAt??0)?'готов':`через ${Math.ceil((s.emergencyReadyAt??0)-s.elapsed)} с`}`);
+    if(overlayOpen)moduleList(this.get('net-modules'),ownModules,!!night);
     const results=this.get('net-results');
     const resultKey=s.phase==='over'?JSON.stringify([
-      room.code,room.round,s.intercept?.winner,s.intercept?.deliveries,sector?.winner,sector?.control,teams,race?.winner,race?.carts,s.score,s.wave,
+      room.code,room.round,night,this.records.storage.eclipseBest,this.records.eclipseWinner,s.intercept?.winner,s.intercept?.deliveries,sector?.winner,sector?.control,teams,race?.winner,race?.carts,s.score,s.wave,
       s.players.map(p=>[p.id,p.name,p.kills,Math.round(p.damage),p.bestStreak,p.rescues]),this.records.storage.record,
     ]):'';
     if(s.phase==='over'&&results.dataset.key!==resultKey){
@@ -407,9 +435,10 @@ export class OnlineUI {
           results.append(line);
         }
       } else {
-        if(this.records.isRecord){const badge=document.createElement('b');badge.className='net-record-badge';badge.textContent='Новый рекорд в отряде!';results.append(badge);}
-        const total=document.createElement('h3');total.textContent=`${s.score.toLocaleString('ru-RU')} очков · волна ${s.wave}`;results.append(total);
-        const best=document.createElement('p');best.className='net-record-summary';best.textContent=`Рекорд в отряде: ${recordSummary(this.records.storage.record)}`;results.append(best);
+        if(night)results.append(survivalPanel(night,this.records,room.matchId+':'+room.round));
+        else if(this.records.isRecord){const badge=document.createElement('b');badge.className='net-record-badge';badge.textContent='Новый рекорд в отряде!';results.append(badge);}
+        const total=document.createElement('h3');total.textContent=night?'Победа · Цитадель 67 уничтожена':`${s.score.toLocaleString('ru-RU')} очков · волна ${s.wave}`;results.append(total);
+        const best=document.createElement('p');best.className='net-record-summary';best.textContent=`Рекорд в отряде: ${recordSummary(this.records.storage.record)}`;if(!night)results.append(best);
         const label=document.createElement('h4');label.textContent='Личный вклад';results.append(label);
         for(const p of s.players){const line=document.createElement('p');line.textContent=`${p.name}: ${p.kills} уничтожений · ${Math.round(p.damage)} урона · серия ${p.bestStreak} · спасений ${p.rescues??0}`;results.append(line);}
       }

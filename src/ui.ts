@@ -1,7 +1,10 @@
+import { NET } from './net/config';
+import { clockText, eclipseTitle, seconds, SHADES, waveArrival } from './eclipse';
+import { evolution, patternName } from './boss-patterns';
 import { rolePicker,bindRoles,paintRole } from './role-picker';
 import { powerBonus,powerEffect,ROLES } from './roles';
 import { openCareer } from './career-view';
-import { ARENAS,arenaId } from './arenas';
+import { ARENAS, DISTRICTS, arenaId } from './arenas';
 import { icon } from './ui-icons';
 import { TACTICS, vulnerability } from './tactics';
 import { breakHint } from './break-hint';
@@ -13,7 +16,7 @@ import { moduleList } from './module-ui';
 import { SKINS } from './coop';
 import { hitFeedback } from './feedback';
 import { GameProfile, NAME_ERROR } from './profile';
-import { CONFIG as C, BALANCE as B, ENEMY_META } from './config';
+import { FINALE, CONFIG as C, BALANCE as B, ENEMY_META } from './config';
 import { CALLOUTS } from './announcer';
 import { activeHoliday, holidayStrength, HOLIDAY_EFFECTS } from './holiday';
 import { INTERCEPT, interceptScore } from './intercept';
@@ -39,7 +42,7 @@ export class GameUI {
       <div id="vignette" aria-hidden="true"></div><div id="holiday-glow" aria-hidden="true" hidden></div><div id="damage-flash" aria-hidden="true"></div><div id="shield-flash" aria-hidden="true"></div>
       <header class="topbar">
         <div class="brand"><span class="brand-mark">67</span><div><b>${C.player.firstName.toUpperCase()}<span class="brand-slash"> / </span>ОПЕРАЦИЯ 67</b><span class="location" id="arena-name">${C.city.toUpperCase()} <span>—</span> ${C.sector.toUpperCase()}</span></div></div>
-        <div class="top-right"><div id="run-stats" class="run-stats" hidden><div><span class="eyebrow">ВОЛНА</span><b id="wave">01</b></div><div><span class="eyebrow" id="score-label">ОЧКИ</span><b id="score">0</b></div><div class="streak-stat"><span class="eyebrow">СЕРИЯ</span><b id="streak">0</b></div><span id="time" class="timer">00:00</span></div><button id="pause" class="icon-button" title="Пауза · Esc" aria-label="Пауза" hidden>Ⅱ</button></div>
+        <div class="top-right"><div id="run-stats" class="run-stats" hidden><div><span class="eyebrow">ВОЛНА</span><b id="wave">01</b></div><div><span class="eyebrow" id="score-label">ОЧКИ</span><b id="score">0</b></div><div class="streak-stat"><span class="eyebrow" id="streak-label">СЕРИЯ</span><b id="streak">0</b></div><span id="time" class="timer">00:00</span></div><button id="pause" class="icon-button" title="Пауза · Esc" aria-label="Пауза" hidden>Ⅱ</button></div>
       </header>
       <section id="menu" class="hangar-menu">
         <header class="hangar-header">
@@ -138,15 +141,24 @@ export class GameUI {
       if (sim?.network && e.actorId!==sim.localId && (e.type==='ready'||e.type==='power')) continue;
       if(e.type==='shot' && e.owner==='enemy' && e.source!==undefined) this.shots.set(e.source,.45);
       if(e.type==='hit'&&e.target===0){const impact=hitFeedback(e,sim?.player.hp,sim?.player.maxHp);this.damageFlash=Math.max(this.damageFlash,impact.opacity);this.damageTime=this.damageDuration=impact.duration;}
-      if (e.type === 'rescue') this.lastStandUntil=0;
+      if (e.type === 'rescue') {
+        this.lastStandUntil=0;
+        if(e.text&&e.actorId===sim?.localId){this.el['dialogue-text'].textContent=e.text;this.dialogueTime=2;}
+      }
       if (e.type === 'shield' && e.target === 0) this.shieldFlash = 0.45;
       if (e.text && ['line', 'heal', 'ready'].includes(e.type)) { this.el['dialogue-text'].textContent = document.body.classList.contains('portrait-mode') ? this.shortLine(e) : e.text; this.dialogueTime = document.body.classList.contains('portrait-mode') ? 2 : 4; this.show('dialogue', true); }
       if (e.type === 'power') {
         this.toastTime = 1.8;
         const role=sim?.player.role;
-        this.el['power-banner'].querySelector('small')!.textContent=role&&sim?ROLES[role].power.toUpperCase()+' · '+powerEffect(sim.player):'ДВОЙНЫЕ ПУШКИ · ЩИТ АКТИВЕН';
+        this.el['power-banner'].querySelector('small')!.textContent=role&&sim?ROLES[role].power.toUpperCase()+' · '+powerEffect(sim.player,sim.soloCrew):'ДВОЙНЫЕ ПУШКИ · ЩИТ АКТИВЕН';
       }
-      if (e.type === 'wave') { this.el['wave-title'].textContent = `ВОЛНА ${e.text!.padStart(2, '0')}`; this.el['wave-kicker'].textContent = planWave(Number(e.text)).bosses.length ? bossCaption(planWave(Number(e.text)).bosses) : planWave(Number(e.text)).captureIndex !== null ? 'ЗАХВАТ И УДЕРЖАНИЕ' : 'ДЕРЖИ ОБОРОНУ'; if(sim?.player.tactic&&!sim.pvp&&sim.wave%3===2){
+      if (e.type === 'wave') {
+        const wave=Number(e.text),arena=sim?.expedition?.arena,plan=planWave(wave,arena);
+        this.el['wave-title'].textContent = 'ВОЛНА '+e.text!.padStart(2,'0');
+        this.el['wave-kicker'].textContent=plan.bosses.length?bossCaption(plan.bosses):plan.captureIndex!==null?'ЗАХВАТ И УДЕРЖАНИЕ':'ДЕРЖИ ОБОРОНУ';
+        if(arena!==undefined&&wave%5===1)
+          this.el['wave-kicker'].textContent=ARENAS[arena]+' · '+DISTRICTS[arena].effect;
+        else if(sim?.player.tactic&&!sim.pvp&&sim.wave%3===2){
           const tactic=TACTICS[sim.player.tactic];
           this.el['wave-kicker'].textContent=tactic.name+' · '+tactic.effect;
         }
@@ -301,24 +313,58 @@ export class GameUI {
     const role=sim.player.role&&ROLES[sim.player.role];
     const dashBlocked=sim.dashCooldown>0&&!sim.player.extraDash;
     const scoutDash=sim.player.role==='scout'?(sim.dashCooldown>0?'×1':'×2'):'';
-    this.text('streak', String(sim.streak)); this.text('dash-status', sim.dashTime > 0 ? 'РЫВОК!' : dashBlocked ? `${sim.dashCooldown.toFixed(1)} С` : 'ГОТОВ '+scoutDash);
-    this.text('arena-name',sim.pvp?C.city.toUpperCase():C.city.toUpperCase()+' · '+ARENAS[arenaId(sim.obstacles)].toUpperCase());
+    const night=sim.expedition?.eclipse;
+    const best=night&&this.onlineRecords.storage.eclipseBest[night.size-1];
+    this.text('streak-label',night?'РЕКОРД':'СЕРИЯ');
+    this.text('streak',night?(best?clockText(best/NET.tickRate):'—'):String(sim.streak));
+    this.text('dash-status', sim.dashTime > 0 ? 'РЫВОК!' : dashBlocked ? `${sim.dashCooldown.toFixed(1)} С` : 'ГОТОВ '+scoutDash);
+    const pad=sim.districtBonus(sim.player);
+    const location=pad!==undefined?ARENAS[pad]+' · '+DISTRICTS[pad].effect:C.city+' · '+ARENAS[arenaId(sim.obstacles)];
+    this.text('arena-name',(sim.pvp?C.city:location).toUpperCase());
     const bosses = sim.enemies.filter(e => ENEMY_META[e.kind].tier !== 'regular'&&(!race||Math.hypot(e.x-sim.player.x,e.z-sim.player.z)<30));
-    this.el['boss-bars'].classList.toggle('crowded', bosses.length > 2);
+    const groups=new Map<string|number,{enemy:typeof bosses[number];count:number;hp:number;maxHp:number}>();
+    for(const enemy of bosses){
+      const key=night&&enemy.shade?enemy.shade.type:enemy.id;
+      const group=groups.get(key);
+      if(group){
+        group.count++;group.hp+=enemy.hp;group.maxHp+=enemy.maxHp;
+        if(enemy.state==='windup')group.enemy=enemy;
+      }else groups.set(key,{enemy,count:1,hp:enemy.hp,maxHp:enemy.maxHp});
+    }
+    const compact=groups.size>=2&&!race;
+    this.el['boss-bars'].classList.toggle('crowded',compact||groups.size>2);
+    this.el['boss-bars'].classList.toggle('compact',compact);
     const arrival=!sim.pvp&&!bosses.length?sim.portals.find(p=>ENEMY_META[p.kind].tier!=='regular'):undefined;
     this.show('boss-bars', (!!arrival||bosses.length > 0) && playing);
-    const warning=arrival?.kind==='drill'?'Уходи от тарана вбок':arrival?.kind==='hail'?'Выходи из красных зон':
+    const warning=arrival?.shade?'ПОГЛОЩЁННЫЕ':arrival?.kind==='drill'?'Уходи от тарана вбок':arrival?.kind==='hail'?'Выходи из красных зон':
       arrival?.kind==='factory'?'Оставь путь для отхода':'Держи дистанцию';
     const bossMarkup = arrival?
-      `<div class="boss-bar arrival"><div><b>⚠ ${ENEMY_META[arrival.kind].name}</b><span>${warning}</span></div><i><em style="width:${Math.round(100*(1-arrival.remaining/C.waves.warning))}%"></em></i></div>`
-      :bosses.map(e => {
+      `<div class="boss-bar arrival"><div><b>⚠ ${arrival.shade?SHADES[arrival.shade].name:ENEMY_META[arrival.kind].name}</b><span>${warning}</span></div><i><em style="width:${Math.round(100*(1-arrival.remaining/C.waves.warning))}%"></em></i></div>`
+      :[...groups.values()].map(({enemy:e,count,hp,maxHp}) => {
       const stop=race?.stops.findIndex(item=>item.bossId===e.id)??-1;
+      const rank=sim.expedition&&!night?evolution(sim.wave,e):1;
+      const pattern=sim.expedition&&e.state==='windup'&&(e.kind==='citadel'||e.attack%2)?patternName(sim.wave,e):undefined;
       const multiplier=vulnerability(e);
-      const status=multiplier>1
+      let arrivalTime=Infinity;
+      if(e.shade?.type==='bell')for(const h of sim.hazards){
+        if(h.ring&&bosses.some(b=>b.id===h.source))arrivalTime=Math.min(arrivalTime,waveArrival(h,sim.player));
+      }
+      const ring=arrivalTime<Infinity;
+      const dodge=arrivalTime<=.32&&!dashBlocked&&sim.dashTime<=0&&sim.powerTime<=0;
+      const warning=ring||e.state==='windup';
+      const percent=Math.max(0,Math.ceil(hp/maxHp*100));
+      const full=eclipseTitle(e);
+      const name=compact&&e.shade?.type==='crimson'?'ЦИТАДЕЛЬ':full;
+      const status=compact?(
+        ring?(dodge?'РЫВОК!':'ВОЛНА!'):pattern?pattern.toUpperCase()+'!':warning?(e.kind==='drill'?'ВБОК!':'АТАКА!'):
+        multiplier>1?'×'+String(multiplier).replace('.',',')+' · '+Math.ceil(e.stateTime)+' с':
+        (e.enraged&&e.kind!=='citadel'?'II · ':'')+percent+'%'
+      ):ring?(dodge?'УХОДИ РЫВКОМ':'ЗВУКОВАЯ ВОЛНА'):multiplier>1
         ? `УРОН ×${String(multiplier).replace('.',',')} · ${(Math.ceil(e.stateTime*10)/10).toFixed(1).replace('.',',')} с`
+        : pattern?pattern.toUpperCase()+'!'
         : e.state==='windup' && e.kind==='drill' ? 'ТАРАН · УЙДИ ВБОК'
-        : (e.enraged?'ФАЗА 2 · ':'')+(e.state==='windup'?'АТАКА!':`${Math.ceil(e.hp)} / ${Math.ceil(e.maxHp)}`);
-      return `<div class="boss-bar ${ENEMY_META[e.kind].tier}${e.enraged?' enraged':''}${multiplier>1?' vulnerable':''}"><div><b>${RACE.stops[stop]?.boss??ENEMY_META[e.kind].name}</b><span>${status}</span></div><i><em style="width:${Math.max(0, e.hp / e.maxHp * 100)}%"></em></i></div>`;
+        : (e.enraged&&e.kind!=='citadel'?'ФАЗА 2 · ':'')+(e.state==='windup'?'АТАКА!':`${Math.ceil(hp)} / ${Math.ceil(maxHp)}`);
+      return `<div class="boss-bar ${ENEMY_META[e.kind].tier}${e.enraged?' enraged':''}${multiplier>1?' vulnerable':''}${warning?' danger':''}"><div><b>${RACE.stops[stop]?.boss??name}${count>1?' ×'+count:''}${rank>1?' '+['','I','II','III'][rank]:''}</b><span>${status}</span></div><i><em style="width:${compact?percent:Math.max(0, hp / maxHp * 100)}%"></em></i></div>`;
     }).join('');
     if (bossMarkup!==this.bossMarkup) { this.el['boss-bars'].innerHTML=bossMarkup;this.bossMarkup=bossMarkup; }
     const sector=sim.sector;
@@ -345,12 +391,12 @@ export class GameUI {
     if(race)this.raceObjective(sim,renderer,touch);
     const intercept=sim.intercept;
     const cart=race?.carts[race.lanes[sim.localId]??-1];
-    this.text('score-label',race?'МАРШРУТ':sector?'КОНТРОЛЬ':intercept?'ДОСТАВКИ':'ОЧКИ');
-    this.text('wave',String(sim.wave || 1).padStart(2, '0'));
-    this.text('score',race?`${cart?raceProgress(cart.x):0}%`:sector?`${Math.floor((sector.control[sim.localId]??0)+1e-8)}/${SECTOR.controlToWin} с`:intercept?`${interceptScore(intercept,sim.localId)}/${INTERCEPT.deliveriesToWin}`:number(sim.score));
+    this.text('score-label',night?'ВРЕМЯ':race?'МАРШРУТ':sector?'КОНТРОЛЬ':intercept?'ДОСТАВКИ':'ОЧКИ');
+    this.text('wave',night?'∞':String(sim.wave || 1).padStart(2, '0'));
+    this.text('score',night?clockText(seconds(night)):race?`${cart?raceProgress(cart.x):0}%`:sector?`${Math.floor((sector.control[sim.localId]??0)+1e-8)}/${SECTOR.controlToWin} с`:intercept?`${interceptScore(intercept,sim.localId)}/${INTERCEPT.deliveriesToWin}`:number(sim.score));
     const remainingTime=sector?SECTOR.duration-sim.elapsed:INTERCEPT.duration-sim.elapsed;
-    this.text('time',intercept?.overtime||sector?.overtime?'ОВЕРТАЙМ':formatTime(!race&&sim.pvp?Math.max(0,Math.ceil(remainingTime)):sim.elapsed));
-    this.text('hp', String(Math.ceil(sim.player.hp))); this.text('max-hp',String(sim.player.maxHp)); moduleList(this.el['solo-modules'],sim.player.modules??[]); this.el['health-fill'].style.width = `${100*sim.player.hp/sim.player.maxHp}%`; this.el['health-fill'].classList.toggle('low', sim.player.hp/sim.player.maxHp < .35);
+    this.text('time',night?'×'+night.kills:intercept?.overtime||sector?.overtime?'ОВЕРТАЙМ':formatTime(!race&&sim.pvp?Math.max(0,Math.ceil(remainingTime)):sim.elapsed));
+    this.text('hp', String(Math.ceil(sim.player.hp))); this.text('max-hp',String(sim.player.maxHp)); moduleList(this.el['solo-modules'],sim.player.modules??[],!!night); this.el['health-fill'].style.width = `${100*sim.player.hp/sim.player.maxHp}%`; this.el['health-fill'].classList.toggle('low', sim.player.hp/sim.player.maxHp < .35);
     this.text('solo-supply',`Экстренный ремонт с воздуха: ${sim.elapsed>=sim.emergencyReadyAt?'готов':`через ${Math.ceil(sim.emergencyReadyAt-sim.elapsed)} с`}`);
     this.show('adrenaline-status',playing&&!!sim.player.adrenaline&&alive);
     const delivery=sim.deliveries.find(d=>!d.landed)??sim.deliveries[0],zone=sim.repairZone;
@@ -372,12 +418,13 @@ export class GameUI {
     let powerHint = race ? 'Попадай по танкам ИИ' : sim.network && !sim.pvp ? 'Рывок в момент удара даёт +7' : 'Попадания заряжают режим';
     if (sim.rapidTime>0) powerHint=`Скорострельность ×2 · ${sim.rapidTime.toFixed(1)} с`;
     if (ready) powerHint='Нажми пробел для усиления';
-    if (power) powerHint=role?powerEffect(sim.player):'Двойные пушки. Полная защита.';
+    if (power) powerHint=role?powerEffect(sim.player,sim.soloCrew):'Двойные пушки. Полная защита.';
     this.text('power-action', powerHint);
     this.el['power-panel'].classList.toggle('ready', ready || power); this.el['power-key'].classList.toggle('charged', ready);
     this.show('hint', playing && alive && sim.elapsed<15 && !(sim.moved > 8 && sim.fired >= 3));
-    this.show('break-note',playing&&sim.breakTime>0);
-    if(sim.breakTime>0){const title=`${(sim.wave+1)%5===0&&sim.breakTime<=5?'БОСС ЧЕРЕЗ':'ПЕРЕДЫШКА'} · ${Math.ceil(sim.breakTime)} с`;const markup=`<strong>${title}</strong><span>${breakHint(sim)}</span>`;if(this.el['break-note'].innerHTML!==markup)this.el['break-note'].innerHTML=markup;}
+    const victoryVote=sim.expedition?.fork?.maps===null&&sim.expedition.fork.locked===undefined;
+    this.show('break-note',playing&&sim.breakTime>0&&!victoryVote);
+    if(sim.breakTime>0){const title=`${sim.wave===FINALE?'ПОБЕДА':(sim.wave+1)%5===0&&sim.breakTime<=5?'БОСС ЧЕРЕЗ':'ПЕРЕДЫШКА'} · ${Math.ceil(sim.breakTime)} с`;const markup=`<strong>${title}</strong><span>${breakHint(sim)}</span>`;if(this.el['break-note'].innerHTML!==markup)this.el['break-note'].innerHTML=markup;}
 
     const priority=playing&&this.lastStandUntil>0&&!!survivor?'last-stand':playing&&this.upgrades.waiting?'upgrade-notice':playing&&this.achievementTime>0?'achievement':playing&&this.waveTime>0?'wave-banner':(playing||intro)&&this.dialogueTime>0&&sim.breakTime<=0?'dialogue':null;
     // On the shortest viewports, the installation/major announcement temporarily owns

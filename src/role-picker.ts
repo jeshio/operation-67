@@ -6,10 +6,13 @@ const marks:Record<Role,string>={
   engineer:'M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z',
   scout:'m3 20 9-17 9 17-9-5Z',
 };
+export function roleIcon(role:Role){
+  return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><path d="${marks[role]}"/></svg>`;
+}
 export function rolePicker(id:string){
   const buttons=Object.entries(ROLES).map(([key,r])=>
     `<button type="button" data-role="${key}" aria-label="${r.name}" style="--role:${r.color}" title="${r.name} · ${r.passive}">
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><path d="${marks[key as Role]}"/></svg>
+      ${roleIcon(key as Role)}
       <span>${r.name}</span></button>`).join('');
   return `<section class="role-picker" id="${id}" aria-label="Роль в отряде">
     <div role="group" aria-label="Выбери роль в отряде">${buttons}</div>

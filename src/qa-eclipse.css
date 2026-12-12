@@ -1,0 +1,37 @@
+.practice-home #app{visibility:hidden}
+#practice{
+  width:min(452px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 24px);
+  margin:auto;overflow:auto;overscroll-behavior:contain;padding:clamp(15px,4vw,25px);
+  text-align:center;color:#fff4e3;background:linear-gradient(155deg,#381321,#140e1b 66%);
+  border:1px solid #aa514d;border-radius:22px;box-shadow:0 12px 68px #000b;
+}
+#practice::backdrop{background:radial-gradient(ellipse at 50% 30%,#3b0a15ab,#06030af2)}
+.practice-home #practice::backdrop{background:radial-gradient(ellipse at 50% 30%,#4a0d19,#08030b 70%)}
+#practice>small{font-size:11px;letter-spacing:2px;color:#ff9e7c}
+#practice h1{font:700 clamp(24px,6.6vw,32px)/1.1 Georgia,serif;letter-spacing:.08em;text-transform:uppercase;margin:8px 0}
+#practice p,#practice footer{font:13px/1.35 Arial,sans-serif;color:#f2d6cf;margin:8px 0 14px}
+#practice #lobby-role{margin:12px 0 16px}
+#practice>button,#practice .practice-jumps button,#practice footer button{
+  font:700 15px/1.15 Arial,sans-serif;letter-spacing:0;border:1px solid #a95053;
+  margin:0;padding:13px 4px;min-width:0;border-radius:11px;background:#401d2c;color:#ffe9db;
+}
+#practice>button{width:100%;background:#ffbb74;color:#2d101a;border:0;font-size:17px}
+#practice #practice-resume{background:#ffcec0}
+#practice .practice-jumps{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-top:8px}
+#practice .practice-jumps button{font-size:clamp(12px,3vw,15px);padding:10px 0}
+#practice .practice-jumps small{display:block;color:#ffbd96;font:12px/1.1 monospace;margin-top:4px}
+#practice footer{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:13px 0 0;text-align:left;font-size:12px}
+#practice footer button{font-size:12px;background:none;border-color:#ffc5ac55;padding:9px;white-space:nowrap;flex:none}
+@media (max-width:380px){
+  #practice .practice-jumps{grid-template-columns:repeat(2,1fr)}
+}
+#practice button:hover{filter:brightness(1.16)}
+#practice button:focus-visible{outline:2px solid #ffe4c4;outline-offset:2px}
+@media (max-height:480px) and (min-width:550px){
+  #practice[open]{width:min(720px,calc(100vw - 24px));display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;padding:12px}
+  #practice #lobby-role{grid-column:1;grid-row:1/5;align-self:center;margin:0}
+  #practice>small{display:none}
+  #practice :is(h1,p,footer,.practice-jumps){margin:0}
+  #practice footer{grid-column:1/3}
+  #practice>button{padding:9px}
+}

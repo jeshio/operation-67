@@ -98,11 +98,12 @@ try {
     if(backgrounded||document.hidden){previous=now;accumulator=0;return;}
     applyViewport();
     if(frameReset){previous=now;accumulator=0;sampleTime=now;frameCount=0;frameReset=false;}
+    network?.recordFrame(now-previous);
     const dt = Math.min((now - previous) / 1000, 0.1); previous = now;
     const input = qaInput?.() ?? controls.read(simulation.player); queuedPower ||= input.power; queuedDash ||= !!input.dash; queuedFire ||= !!input.firePressed;
     accumulator += dt;
     while (accumulator >= 1 / 60) {
-      if(network){network.step(ui.settingsOpen||onlineUI?.blocked||simulation.player.hp<=0?{...emptyInput(),aim:input.aim}:{...input,power:queuedPower,dash:queuedDash,firePressed:queuedFire});queuedPower=queuedDash=queuedFire=false;accumulator-=1/60;continue;}
+      if(network){network.step(simulation.opening||ui.settingsOpen||onlineUI?.blocked||simulation.player.hp<=0?{...emptyInput(),aim:input.aim}:{...input,power:queuedPower,dash:queuedDash,firePressed:queuedFire});queuedPower=queuedDash=queuedFire=false;accumulator-=1/60;continue;}
       if (simulation.phase!=='paused' && simulation.phase!=='over') renderer.captureMotion(simulation);
       simulation.update(1 / 60, { ...input, power: queuedPower, dash: queuedDash, firePressed: queuedFire }); queuedPower = false; queuedDash = false; queuedFire = false; accumulator -= 1 / 60;
     }
@@ -113,9 +114,9 @@ try {
     // Prepare the arena under the lobby before the host starts sending battle frames.
     renderer.kit=profile.career.equipped;
     renderer.hangar(profile.skin,!network&&simulation.phase==='menu'?document.querySelector<HTMLElement>('#hangar-preview')!.getBoundingClientRect():undefined,profile.role);
-    const controllable=simulation.phase==='playing'&&alive&&!ui.settingsOpen&&(!network||!onlineUI?.blocked);
+    const controllable=simulation.phase==='playing'&&!simulation.opening&&alive&&!ui.settingsOpen&&(!network||!onlineUI?.blocked);
     renderer.aimAllowed=controllable;renderer.aiming=controllable&&(controls.aiming||!!input.firePressed);
-    if(!graphicsLost)renderer.render(simulation, dt, network?1:accumulator*60); ui.update(simulation, dt, renderer);onlineUI?.update(events,renderer);
+    if(!graphicsLost)renderer.render(simulation, dt, network?1:accumulator*60,network?.state?.players); ui.update(simulation, dt, renderer);onlineUI?.update(events,renderer);
     ui.audioRecovery(audio.needsAction,()=>{void audio.retry();});
     const state=controllable?'active':'inactive';
     if(document.body.dataset.controls!==state)document.body.dataset.controls=state;
@@ -142,6 +143,10 @@ try {
       const mode=network?.room?.battleMode??'coop';
       profile.career.observe(commit,mode);
       if(mode!=='coop')return;
+      if(commit.eclipse){
+        onlineRecords.survival(commit.matchId+':'+commit.round,commit.eclipse,commit.state.phase);
+        return;
+      }
       onlineRecords.observe({score:commit.state.score,wave:commit.state.wave,time:commit.state.elapsed,battleId:`${commit.matchId}:${commit.round}`,team:commit.names},commit.state.phase);};
     network.onRound=resetPresentation;network.onRestore=resetPresentation;
     network.onControlReset=clearInput;

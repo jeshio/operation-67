@@ -35,6 +35,11 @@ CSP разрешает локальные scripts/Worker/WebGL/audio, inline sty
 
 ## Здоровье, идентификатор и сигналы
 
+Служебный read-only snapshot доступен оператору внутри контейнера через Unix-сокет
+`/tmp/operation67-diagnostics.sock` (600), не через публичный HTTP. Порядок сбора
+и ограничения интерпретации: [DIAGNOSTICS.md](DIAGNOSTICS.md). UI игроков и
+публичный `/api/join` этой диагностикой не меняются; GAME_QA не требуется.
+
 - `GET /health`: совместимое `{ok:true, version, rooms, maxRooms}` плюс `release:{commit,dirty}` и `draining`. Liveness остаётся 200 при ожидании завершения комнат.
 - `GET /ready`: 200 только после listen и вне drain/shutdown; иначе 503, `{ok:false,release}`. Эти маршруты не выдают env, stack, токены или IP.
 - Commit — полный SHA-1 Git (40 hex), встроенный в сервер; клиентский, серверный и корневой manifests совпадают. Локальные изменения помечаются `dirty:true`; production deploy такой архив отвергает. Manifest не заменяет доверенный SHA-256 архива.

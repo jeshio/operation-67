@@ -98,3 +98,20 @@ test('cover variants use bounded unit geometry across different arena sizes',()=
   const g=new THREE.Group();g.add(wall,crate,depot());
   assert.equal(budget(g).draws,3);
 });
+
+test('depot blackout switches off all five panes without changing the model or the lit cache',()=>{
+  const lit=depot().geometry,dark=depot(true).geometry;
+  assert.equal(depot().geometry,lit);
+  assert.equal(depot(true).geometry,dark);
+  assert.deepEqual(lit.attributes.position.array,dark.attributes.position.array);
+  const a=lit.attributes.color,b=dark.attributes.color;
+  const on=new THREE.Color(0xffd480),off=new THREE.Color(0x0b1019);
+  let changed=0;
+  for(let i=0;i<a.count;i++){
+    const before=new THREE.Color().fromBufferAttribute(a,i).getHex();
+    const after=new THREE.Color().fromBufferAttribute(b,i).getHex();
+    if(before===on.getHex()){assert.equal(after,off.getHex());changed++;}
+    else assert.equal(before,after);
+  }
+  assert.equal(changed,5*6*4);
+});

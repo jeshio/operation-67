@@ -1,3 +1,7 @@
+import { FIRST_DARK, INTRO, nightWindow, SHADES, shadeKind, type Shade } from '../eclipse';
+import { SUPPORT } from '../squad-support';
+import { isArena } from '../arenas';
+import { ELITES } from '../expedition';
 import { isRole,isTalent,TALENTS } from '../roles';
 import { talentWave, RESCUE, TACTICS } from '../tactics';
 import { INTERCEPT } from '../intercept';
@@ -6,7 +10,7 @@ import { RACE, RACE_TEAMS } from '../race';
 import { HOLIDAY, HOLIDAY_EFFECTS, isHolidayEffect } from '../holiday';
 import { isRaceBossKind, RACE_BOSSES, TITAN_CHARGE } from '../race-boss';
 import type { BattleMode } from '../battle-mode';
-import { ENEMY_META } from '../config';
+import { FINALE, ENEMY_META, type EnemyKind } from '../config';
 import { MODULES } from '../modules';
 import { matches, type BattleCheckpoint, type Envelope, type Participant, type WorldSnapshot } from '../protocol';
 import { NET } from './config';
@@ -101,16 +105,77 @@ function member(v:unknown):boolean {
   &&optional(v.away,b=>typeof b==='boolean')&&optional(v.dashRewarded,b=>typeof b==='boolean')
   &&optional(v.offer,a=>list(a,isTalent,3)&&a.length===3&&new Set(a).size===3&&isRole(v.tank.role)
     &&a.every((id:keyof typeof TALENTS,i:number)=>TALENTS[id].role===(i<2?v.tank.role:null)))
+  &&optional(v.vote,k=>k===0||k===1)&&optional(v.droneUsed,b=>typeof b==='boolean'&&v.tank.role==='engineer')
   &&optional(v.nextTalent,k=>!!v.offer&&(k===0||k===1||k===2))
   &&optional(v.nextTactic,k=>k===0||k===1)&&optional(v.rescueProgress,n=>time(n)&&n<=RESCUE.seconds)
   &&optional(v.rescuedWave,n=>integer(n)&&n>0)&&optional(v.rescues,n=>integer(n)&&n>=0)
   &&typeof v.present==='boolean'&&typeof v.connected==='boolean'&&nums(v,'charge powerTime dashTime dashCooldown rapidTime streak powerKills moved fired shield kills damage bestStreak deadWave')&&point(v.dashDirection);
 }
+const crewSize=(n:number)=>integer(n)&&n>=1&&n<=NET.players;
+function validEclipse(n:unknown){
+ return obj(n)&&integer(n.ticks)&&n.ticks>=-INTRO*NET.tickRate&&crewSize(n.size)
+  &&['kills','bosses','saves'].every(k=>integer(n[k])&&n[k]>=0)&&n.bosses<=n.kills
+  &&optional(n.blackout,b=>n.ticks>=FIRST_DARK*NET.tickRate&&obj(b)&&integer(b.at)&&integer(b.duration)&&typeof b.whisper==='boolean'
+    &&b.duration>=(b.at>=600?7:5)&&b.duration<=(b.at>=600?9:7)&&nightWindow(b.at,b.duration)
+    &&b.at<=n.ticks/NET.tickRate+100&&b.at+b.duration+2>=n.ticks/NET.tickRate)
+  &&time(n.supplyAt)&&optional(n.marked,m=>obj(m)&&playerId(m.id)&&time(m.until));
+}
+function shadeType(k:unknown,base:EnemyKind):k is Shade{
+ return typeof k==='string'&&Object.hasOwn(SHADES,k)
+   &&(shadeKind(k as Shade)===base||shadeKind(k as Shade,true)===base);
+}
+function mutation(e:Data,night:boolean){
+ const m=e.shade;
+ if(!m)return m===undefined&&(!night||ENEMY_META[e.kind as EnemyKind].tier==='regular');
+ if(!night||!obj(m)||!shadeType(m.type,e.kind)||!finite(m.special))return false;
+ if(m.type==='echo'&&(!playerId(m.original)||!isRole(e.role)||!integer(e.skin)||e.skin<0||e.skin>=6
+     ||typeof e.displayName!=='string'||e.displayName.length>24))return false;
+ return optional(m.power,time)&&optional(m.growth,n=>m.type==='maw'&&integer(n)&&n>=0&&n<=5)
+  &&optional(m.vanish,n=>m.type==='phantom'&&time(n)&&n<=1.35)
+  &&optional(m.destination,p=>point(p)&&Math.abs(p.x)<19&&Math.abs(p.z)<15)
+  &&!!m.vanish===!!m.destination;
+}
+function validRun(v:Data,context:BattleContext){
+ const r=v.expedition;
+ if(!r)return r===undefined&&v.wave===0;
+ if(!integer(v.wave)||v.wave<1||context.battleMode&&context.battleMode!=='coop'||!obj(r)||!isArena(r.arena)
+    ||!list(r.recent,isArena,6)||r.recent.at(-1)!==r.arena||new Set(r.recent).size!==r.recent.length
+    ||!integer(r.pressure)||r.pressure< -2||r.pressure>3||!time(r.started)||r.started>v.elapsed
+    ||!integer(r.downs)||r.downs<0||typeof r.won!=='boolean')return false;
+ // At the final results screen both a defeat and a completed run are possible.
+ if(v.wave!==FINALE||v.phase!=='over'){
+   const cleared=v.wave>FINALE||v.wave===FINALE&&v.breakTime>0;
+   if(r.won!==cleared)return false;
+ }
+ if(r.eclipse!==undefined)return v.wave===FINALE+1&&v.breakTime===0&&v.capture===null&&r.fork===undefined
+    &&validEclipse(r.eclipse)&&Array.isArray(v.enemies)&&Array.isArray(v.portals)&&v.enemies.length+v.portals.length<=12;
+ if(v.wave>FINALE)return false;
+ const f=r.fork;
+ if(f===undefined)return !(v.breakTime>0&&(talentWave(v.wave)||v.wave===FINALE));
+ if(!obj(f)||v.breakTime<=0||f.wave!==v.wave||(f.tie!==0&&f.tie!==1)||!optional(f.locked,i=>i===0||i===1))return false;
+ if(f.wave===FINALE)return f.maps===null&&f.tie===0;
+ return talentWave(f.wave)&&list(f.maps,isArena,2)&&f.maps.length===2&&f.maps[0]!==f.maps[1]
+   &&f.maps.every((id:number)=>!r.recent.includes(id));
+}
+function validSupport(m:Data,elapsed:number,coop:boolean){
+ const scout=coop&&m.tank.role==='scout';
+ const enemyId=(id:unknown)=>integer(id)&&Number(id)>0;
+ const duration=(n:unknown,max:number)=>time(n)&&Number(n)<=elapsed+max+1e-6;
+ return optional(m.guardReadyAt,n=>coop&&m.tank.role==='guardian'&&duration(n,SUPPORT.chargeDelay))
+  &&optional(m.repairingUntil,n=>coop&&duration(n,.6))
+  &&optional(m.reserve,r=>coop&&obj(r)&&finite(r.hp)&&r.hp>0&&r.hp<=SUPPORT.reserve&&duration(r.until,SUPPORT.reserveSeconds))
+  &&optional(m.focusMark,f=>scout&&obj(f)&&enemyId(f.id)&&duration(f.until,SUPPORT.markSeconds))
+  &&optional(m.scan,s=>scout&&obj(s)&&duration(s.until,SUPPORT.markSeconds)&&list(s.ids,enemyId,SUPPORT.scanLimit)
+     &&s.ids.length>0&&new Set(s.ids).size===s.ids.length);
+}
 function world(v:unknown,players:unknown,context:BattleContext):boolean {
  if(!obj(v)||!phase(v.phase)||!nums(v,'score wave elapsed breakTime')||v.wave<0||v.elapsed<0||v.score<0||!list(players,member,NET.maxIdentities))return false;
+ if(!validRun(v,context))return false;
  if(new Set((players as Data[]).map(p=>p.id)).size!==(players as Data[]).length)return false;
  for(const m of players as Data[]){
    const t=m.tank;
+   if(!validSupport(m,v.elapsed,!!v.expedition&&(!context.battleMode||context.battleMode==='coop')))return false;
+   if(m.vote!==undefined&&!v.expedition?.fork||m.droneUsed!==undefined&&!v.expedition)return false;
    if(context.battleMode&&context.battleMode!=='coop'&&(t.role||t.talents||m.offer))return false;
    if(m.offer&&(!talentWave(v.wave)||v.breakTime<=0||m.offer.includes(t.talents?.at(-1))))return false;
    if(context.battleMode==='coop'&&v.phase==='playing'&&m.present){
@@ -119,11 +184,17 @@ function world(v:unknown,players:unknown,context:BattleContext):boolean {
    }
  }
  const lane=(slot:unknown)=>integer(slot)&&Number(slot)>=0&&Number(slot)<RACE.lanes.length;
- return list(v.enemies,e=>tank(e)&&kind(e.kind)&&bossCombat(e)&&optional(e.lane,lane)&&typeof e.attackHit==='boolean'&&point(e.target)&&list(e.path,point,1024)&&nums(e,'shotDelay pathTimer stateTime attack burst')&&['move','windup','execute','recover'].includes(e.state))
+ const night=!!v.expedition?.eclipse;
+ const allowedKind=(k:unknown)=>kind(k)&&(k!=='citadel'||night||v.wave===FINALE&&!!v.expedition);
+ return list(v.enemies,e=>tank(e)&&allowedKind(e.kind)&&mutation(e,night)
+  &&optional(e.elite,k=>!!v.expedition&&v.wave>=6&&ENEMY_META[e.kind as EnemyKind].tier==='regular'&&typeof k==='string'&&Object.hasOwn(ELITES,k))
+  &&bossCombat(e)&&optional(e.lane,lane)&&typeof e.attackHit==='boolean'&&point(e.target)&&list(e.path,point,1024)&&nums(e,'shotDelay pathTimer stateTime attack burst')&&['move','windup','execute','recover'].includes(e.state))
   &&list(v.bullets,b=>point(b)&&nums(b,'id vx vz damage life')&&['roma','lev','enemy'].includes(b.owner)&&typeof b.power==='boolean')
-  &&list(v.portals,p=>point(p)&&nums(p,'id remaining')&&kind(p.kind)&&optional(p.lane,lane))
+  &&list(v.portals,p=>point(p)&&nums(p,'id remaining')&&allowedKind(p.kind)&&optional(p.lane,lane)
+    &&optional(p.shade,k=>night&&k!=='echo'&&shadeType(k,p.kind)))
   &&list(v.obstacles,o=>point(o)&&nums(o,'id w d')&&optional(o.yaw,finite)&&(finite(o.hp)||o.hp===Infinity)&&['cover','crate'].includes(o.kind))
   &&list(v.hazards,h=>point(h)&&nums(h,'id source angle radius length delay life damage')&&['circle','line'].includes(h.kind)&&optional(h.hitPlayers,ids)
+   &&optional(h.ring,k=>night&&k===true&&h.kind==='circle'&&h.radius>0&&h.radius<=52&&h.life<=6)
    &&optional(h.artillery,a=>obj(a)&&artilleryOrigin(a.from)&&artilleryKind(a.style)&&time(a.duration)&&a.duration>0&&a.duration<=5
     &&h.radius>0&&h.radius<=16&&h.length>=0&&h.length<=64&&h.delay<=a.duration))
   &&list(v.pickups,p=>point(p)&&nums(p,'id life')&&['heal','charge','rapid','module'].includes(p.kind)&&(p.kind!=='module'||Object.hasOwn(MODULES,p.module))&&optional(p.flight,f=>obj(f)&&point(f.from)&&nums(f,'remaining delay')))
@@ -143,8 +214,8 @@ export function validCheckpoint(cp:unknown,context:BattleContext):cp is BattleCh
  if(!nums(c,'charge powerTime healTimer spawnTimer remainingToSpawn spawnIndex introTime dashTime dashCooldown rapidTime deathTime streak powerKills regularKills dropIndex moved fired kills nextId seed levPathTimer emergencyReadyAt')||!point(c.dashDirection)||!list(c.levPath,point,1024)||typeof c.bossWarned!=='boolean'||!['intro','playing','dying'].includes(c.previousPhase))return false;
  const w=c.wavePlan;
  return obj(w)&&nums(w,'wave cycle count')&&(w.captureIndex===null||integer(w.captureIndex))&&list(w.bosses,kind,64)&&list(w.roster,kind,64)
-  &&nums(p,'peak lastStandWave tick eventSequence')&&ids(p.roster)&&ids(p.deaths);
+  &&crewSize(p.peak)&&(!c.expedition?.eclipse||c.expedition.eclipse.size===p.peak)&&nums(p,'lastStandWave tick eventSequence')&&ids(p.roster)&&ids(p.deaths);
 }
 export function validSnapshot(s:unknown,context:BattleContext):s is WorldSnapshot {
- return obj(s)&&s.kind==='snapshot'&&matches(s as WorldSnapshot,context)&&integer(s.tick)&&s.tick>=0&&integer(s.eventCursor)&&record(s.ack,integer)&&world(s.state,s.state?.players,context)&&holiday(s.state.holiday,s.state.elapsed,!!s.state.race)&&intercept(s.state.intercept,context)&&sector(s.state.sector,context)&&race(s.state.race,context,s.state.enemies)&&(!s.state.race||s.state.obstacles.length===0)&&events(s.events);
+ return obj(s)&&s.kind==='snapshot'&&matches(s as WorldSnapshot,context)&&integer(s.tick)&&s.tick>=0&&integer(s.eventCursor)&&record(s.ack,integer)&&world(s.state,s.state?.players,context)&&crewSize(s.state.peak)&&holiday(s.state.holiday,s.state.elapsed,!!s.state.race)&&intercept(s.state.intercept,context)&&sector(s.state.sector,context)&&race(s.state.race,context,s.state.enemies)&&(!s.state.race||s.state.obstacles.length===0)&&events(s.events);
 }

@@ -1,8 +1,8 @@
 export const ROLES = {
   assault: { name:'Штурмовик', hp:100, speed:100, passive:'Урон +20%', power:'Ярость', effect:'Двойной темп и взрывные попадания', color:'#ffae68' },
-  guardian: { name:'Защитник', hp:160, speed:85, passive:'Усиленная броня', power:'Бастион', color:'#78cdff' },
-  engineer: { name:'Инженер', hp:90, speed:100, passive:'Ремонт союзников рядом', power:'Реанимация', color:'#74e6bd' },
-  scout: { name:'Разведчик', hp:80, speed:130, passive:'Двойной рывок', power:'Призрак', effect:'Ускорение и маскировка от врагов', color:'#ccb0ff' },
+  guardian: { name:'Защитник', hp:160, speed:85, passive:'Союзники рядом получают на 15% меньше урона', power:'Бастион', color:'#78cdff' },
+  engineer: { name:'Инженер', hp:90, speed:100, passive:'Чинит союзников и спасает за 1,6 с', power:'Реанимация', color:'#74e6bd' },
+  scout: { name:'Разведчик', hp:80, speed:130, passive:'Два рывка. Метка при попадании · союзникам +20% урона', power:'Призрак', effect:'Ускорение, маскировка и метки на видимых врагах', color:'#ccb0ff' },
 } as const;
 export type Role=keyof typeof ROLES;
 export const isRole=(value:unknown):value is Role=>typeof value==='string'&&Object.hasOwn(ROLES,value);
@@ -30,9 +30,17 @@ export const hasTalent=(t:Loadout,id:Talent)=>!!t.talents?.includes(id);
 export const shieldRadius=(t:Loadout)=>hasTalent(t,'canopy')?7:5;
 export const burstArmor=(t:Loadout)=>hasTalent(t,'reboot')?45:25;
 export const repairRadius=(t:Loadout)=>hasTalent(t,'field')?6.5:4.5;
-export function powerEffect(t:Loadout){
-  if(t.role==='guardian')return 'Купол защищает союзников в радиусе '+shieldRadius(t)+' м';
-  if(t.role==='engineer')return '+'+burstArmor(t)+' брони отряду и спасение подбитых';
+export function talentEffect(id:Talent,solo:boolean){
+  if(solo&&id==='field')return 'Дрон чинит уже через 1 с';
+  if(solo&&id==='canopy')return 'Бастион сразу возвращает рывок';
+  return TALENTS[id].effect;
+}
+export function powerEffect(t:Loadout,solo=false){
+  if(solo&&t.role==='guardian')return hasTalent(t,'canopy')?'Личный щит и возврат рывка':'Личный щит';
+  if(solo&&t.role==='scout')return 'Маскировка, ускорение и +20 брони';
+  if(solo&&t.role==='engineer')return 'Восстановление до '+burstArmor(t)+' брони';
+  if(t.role==='guardian')return 'Купол '+shieldRadius(t)+' м · защита и +15% к темпу огня союзников';
+  if(t.role==='engineer')return '+'+burstArmor(t)+' брони, спасение и до 20 временной брони';
   return ROLES[t.role??'assault'].effect;
 }
 export const fury=(t:Loadout)=>!t.role||t.role==='assault';

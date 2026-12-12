@@ -1,6 +1,7 @@
 import { ROLES,hasTalent,type Loadout } from './roles';
 import type { Tactic } from './tactics';
 import { CONFIG as C, BALANCE as B } from './config';
+const capacitorEffect=(bonus:number)=>'+'+bonus+' заряда за уничтожение';
 export const MODULES = {
   armor: { labelBg:'#285347', boss:'drill', name:'Бронекомплект', effect:'+30 максимальной брони', mark:'БР', color:0x729a86 },
   cannon: { labelBg:'#70412e', boss:'drill', name:'Усиленная пушка', effect:'+20% урона', mark:'УД', color:0xb89465 },
@@ -11,11 +12,14 @@ export const MODULES = {
   pierce: { labelBg:'#626122', boss:'hail', name:'Бронебойный сердечник', effect:'Пробивает двух врагов', mark:'ББ', color:0xa9a575 },
   ballistics: { labelBg:'#334878', boss:'hail', name:'Баллистический модуль', effect:'+25% скорости снарядов', mark:'БЛ', color:0x7d9eac },
   repair: { labelBg:'#315d32', boss:'factory', name:'Ремонтный блок', effect:'Авторемонт: 2 брони/с', mark:'РМ', color:0x72a787 },
-  capacitor: { labelBg:'#71532b', boss:'factory', name:'Конденсатор', effect:'+3 заряда за уничтожение', mark:'КН', color:0xb8a268 },
+  capacitor: { labelBg:'#71532b', boss:'factory', name:'Конденсатор', effect:capacitorEffect(C.power.capacitor), mark:'КН', color:0xb8a268 },
   magnet: { labelBg:'#693d67', boss:'factory', name:'Магнит', effect:'Подбор с 2,2 м', mark:'МГ', color:0x9e829e },
   tracks: { labelBg:'#285c5b', boss:'factory', name:'Усиленная ходовая', effect:'+15% скорости', mark:'ХД', color:0x839c9b },
 } as const;
 export type ModuleId = keyof typeof MODULES;
+export function moduleEffect(id:ModuleId,eclipse:boolean){
+  return id==='capacitor'&&eclipse?capacitorEffect(C.power.eclipse.capacitor):MODULES[id].effect;
+}
 export type BigBoss = typeof MODULES[ModuleId]['boss'];
 export interface Equipped extends Loadout { tactic?:Tactic; modules?: ModuleId[]; adrenaline?: boolean; }
 export const hasModule = (t: Equipped, id: ModuleId) => !!t.modules?.includes(id);

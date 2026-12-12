@@ -10,7 +10,7 @@ export interface CoordinatorHooks {
   changed(info:RoomInfo):void;
   closed():void;
 }
-interface Seat extends Participant {identity:string; disconnectedAt:number|null; health:HealthReport; failedAt:number;}
+interface Seat extends Participant {identity:string; disconnectedAt:number|null; health:HealthReport; healthAt?:number; failedAt:number;}
 export class BattleCoordinator {
   readonly seats=new Map<number,Seat>();readonly checkpoints:BattleCheckpoint[]=[];
   readonly info:RoomInfo; private nextId=-1;private presence=0;
@@ -51,7 +51,7 @@ export class BattleCoordinator {
     if(this.info.owner===id)this.info.owner=[...this.seats.values()].find(q=>q.connected&&q.present)?.id??id;
     this.announce(p,leave?'left':'lost');this.publish();if(this.info.host===id)this.recover('host-disconnected');}
   health(id:number,report:HealthReport){const p=this.seats.get(id);if(!p||!p.connected)return;
-    const changed=p.foreground!==report.foreground;p.health=report;p.foreground=report.foreground;
+    const changed=p.foreground!==report.foreground;p.health=report;p.healthAt=this.now();p.foreground=report.foreground;
     if(changed){this.publish();if(!p.foreground&&this.info.host===id)this.handoff(0,'host-background');}
   }
   start(id:number){
@@ -134,6 +134,8 @@ export class BattleCoordinator {
     if(latest&&matches(latest,cp)&&cp.tick<latest.tick)return false;
     if(!latest||!matches(latest,cp)||cp.tick>latest.tick){this.checkpoints.push(structuredClone(cp));if(this.checkpoints.length>2)this.checkpoints.shift();this.checkpointAt=this.now();
       const c=cp.simulation.core;const commit:Commit={...this.context,tick:cp.tick,state:{score:c.score,wave:c.wave,elapsed:c.elapsed,phase:c.phase},names:cp.simulation.coop.members.filter(p=>p.present).map(p=>p.name)};
+      const night=c.expedition?.eclipse;
+      if(night)commit.eclipse={ticks:night.ticks,size:night.size};
       this.hooks.broadcast('commit',commit);
       const backup=this.best(this.info.host)?.id??0;if(this.info.backup!==backup){this.info.backup=backup;this.publish();}
       if(backup)this.hooks.send(backup,'backup',cp);
@@ -186,4 +188,7 @@ export class BattleCoordinator {
   close(message:string){this.info.stage='closed';this.leaseUntil=0;this.publish();this.hooks.broadcast('game-error',{code:'RECOVERY_TIMEOUT',message});this.hooks.closed();}
   debug(){return{...this.info,checkpointAgeMs:this.checkpointAt?this.now()-this.checkpointAt:null,checkpointTicks:this.checkpoints.map(c=>c.tick),reason:this.lastReason};}
   hostLatency(){return this.seats.get(this.info.host)?.health.serverRtt??null;}
+  operatorNow(){return this.now();}
+  operatorSeats(){return [...this.seats.values()].filter(p=>p.present).slice(0,4).map(p=>
+    ({id:p.id,connected:p.connected,foreground:p.foreground,age:p.healthAt===undefined?null:this.now()-p.healthAt,health:p.health}));}
 }

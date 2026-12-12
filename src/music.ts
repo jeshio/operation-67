@@ -1,11 +1,16 @@
+import { darkness, stage } from './eclipse';
 import { ENEMY_META, type EnemyKind } from './config';
 import type { Simulation } from './simulation';
 
-type Track = 'battle' | 'breather' | EnemyKind;
+type Track = 'eclipse' | 'battle' | 'breather' | EnemyKind;
 
 export function battleTrack(sim: Simulation, current?: Track): Track | undefined {
   if (sim.phase === 'intro') return 'breather';
   if (sim.phase !== 'playing') return;
+  if(sim.expedition?.eclipse){
+    if(sim.opening||sim.allies?.some(t=>t.hp>0&&t.adrenaline))return;
+    return 'eclipse';
+  }
   if (sim.breakTime > 0) return 'breather';
 
   const listener = sim.focus ?? sim.player;
@@ -35,7 +40,7 @@ interface Loop {
 }
 
 export class BattleMusic {
-  private ducked = false;
+  private level = .14;
   private buffers = new Map<Track, AudioBuffer>();
   private requested?: Track;
   private loading?: AbortController;
@@ -51,9 +56,12 @@ export class BattleMusic {
   get playing() { return this.current?.track; }
 
   update(sim: Simulation, ducked = false) {
-    if (ducked !== this.ducked) {
-      this.output.gain.setTargetAtTime(ducked ? 0.035 : 0.14, this.ctx.currentTime, ducked ? 0.035 : 0.15);
-      this.ducked = ducked;
+    const night=sim.expedition?.eclipse;
+    const silent=night&&(darkness(night)?.remaining??0)>0;
+    const level=silent?0:ducked?.035:night?Math.min(.21,.08+stage(night)*.017):.14;
+    if(level!==this.level){
+      this.output.gain.setTargetAtTime(level,this.ctx.currentTime,silent||ducked?.035:this.level===0?.065:.3);
+      this.level=level;
     }
     const track = battleTrack(sim, this.requested);
     if (track === this.requested && (this.loading || this.playing === track || this.ctx.currentTime < this.retryAt)) return;

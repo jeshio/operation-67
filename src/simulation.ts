@@ -1,3 +1,7 @@
+import { SOUND_WAVE, isHidden, echoWaiting, type Mutation, type Shade } from './eclipse';
+import { citadelVolley, evolution, windup } from './boss-patterns';
+import { onPad } from './arenas';
+import type { Elite, Expedition } from './expedition';
 import { fury, powerBonus, type Loadout } from './roles';
 import { DRILL_OPENING, vulnerability, type Choice, type Tactic } from './tactics';
 import { activeHoliday, chooseHoliday, holidayShield, holidayStrength, HOLIDAY, HOLIDAY_EFFECTS, type HolidayEffect, type HolidayState } from './holiday';
@@ -10,20 +14,20 @@ import { isRaceBossKind, makeRaceBossCombat, type RaceBossCombat } from './race-
 import { advanceKnockback, RAM_PUSH, type Knockback } from './knockback';
 import { breakDuration, type Delivery, type RepairZone } from './support';
 import { MODULES, hasModule, tankStats, chooseModules, type ModuleId, type BigBoss } from './modules';
-import { HEAVY_SHELL, isHeavyShell, muzzles, GUN, type Muzzle } from './weapons';
+import { BULLET_LIFETIME, HEAVY_SHELL, isHeavyShell, muzzles, GUN, type Muzzle } from './weapons';
 import { CONFIG as C, BALANCE as B, ENEMY_META, POINTS, makeObstacles, type EnemyKind, type Obstacle } from './config';
 import { planWave, bossScale, bossCaption, captureDuration, wavePacing, type WavePlan } from './waves';
 import { CALLOUTS, type Callout } from './announcer';
 export type Phase = 'menu' | 'intro' | 'playing' | 'paused' | 'dying' | 'over';
 export interface Point { x: number; z: number; }
 export interface Input { tactic?:Choice; x: number; z: number; aim: Point; fire: boolean; firePressed?: boolean; power: boolean; dash?: boolean; shotId?: string; }
-export interface Tank extends Point, Loadout { extraDash?:boolean; tactic?:Tactic; id: number; angle: number; bodyAngle: number; hp: number; maxHp: number; cooldown: number; recoil: number; displayName?: string; skin?: number; netPower?: number; netShield?: number; modules?: ModuleId[]; lastDamageAt?: number; ramHits?: number[]; adrenaline?: boolean; controlEpoch?: number; knockback?:Knockback; }
-export interface Enemy extends Tank { kind: EnemyKind; shotDelay: number; path: Point[]; pathTimer: number; state: 'move' | 'windup' | 'execute' | 'recover'; stateTime: number; target: Point; attack: number; attackHit: boolean; enraged: boolean; burst: number; hitPlayers?: number[]; targetId?: number; lane?: number; raceBoss?: RaceBossCombat; }
+export interface Tank extends Point, Loadout { extraDash?:boolean; tactic?:Tactic; id: number; angle: number; bodyAngle: number; hp: number; maxHp: number; cooldown: number; recoil: number; displayName?: string; skin?: number; netInactive?: boolean; netRepairing?: boolean; netPower?: number; netShield?: number; modules?: ModuleId[]; lastDamageAt?: number; ramHits?: number[]; adrenaline?: boolean; controlEpoch?: number; knockback?:Knockback; }
+export interface Enemy extends Tank { shade?:Mutation; elite?:Elite; kind: EnemyKind; shotDelay: number; path: Point[]; pathTimer: number; state: 'move' | 'windup' | 'execute' | 'recover'; stateTime: number; target: Point; attack: number; attackHit: boolean; enraged: boolean; burst: number; hitPlayers?: number[]; targetId?: number; lane?: number; raceBoss?: RaceBossCombat; }
 interface EnemyDirective { target?: Tank; waypoint: Point; speed: number; attackRange: number; approach?: number; }
 
 export interface Bullet extends Point { id: number; vx: number; vz: number; owner: 'roma' | 'lev' | 'enemy'; damage: number; life: number; power: boolean; weapon?: string; source?: number; y?: number; barrel?: number; hitIds?: number[]; pierce?: boolean; splash?: boolean; splashDamage?: number; predictionId?: string; }
-export interface Portal extends Point { id: number; remaining: number; kind: EnemyKind; lane?: number; }
-export interface Hazard extends Point { id: number; source: number; kind: 'circle' | 'line'; angle: number; radius: number; length: number; delay: number; life: number; damage: number; hit: boolean; blockedByCover: boolean; hitPlayers?: number[]; artillery?: ArtilleryFlight; }
+export interface Portal extends Point { shade?:Shade; id: number; remaining: number; kind: EnemyKind; lane?: number; }
+export interface Hazard extends Point { ring?:boolean; id: number; source: number; kind: 'circle' | 'line'; angle: number; radius: number; length: number; delay: number; life: number; damage: number; hit: boolean; blockedByCover: boolean; hitPlayers?: number[]; artillery?: ArtilleryFlight; }
 export interface Pickup extends Point { id: number; kind: 'heal' | 'charge' | 'rapid' | 'module'; life: number; module?: ModuleId; flight?: { from: Point; remaining: number; delay: number }; landedAt?: number; batchId?: number; deliveryId?:number; reward?:'mini'|'boss'|'emergency'; }
 export interface LootBatch { id:number; eligible:number[]; claimed:number[]; }
 export interface Capture extends Point { name: string; progress: number; hold: number; duration: number; status: 'capture' | 'hold' | 'contested' | 'away' | 'complete'; }
@@ -37,11 +41,21 @@ export function circleBox(x: number, z: number, r: number, o: Obstacle) {
   return Math.hypot(x-Math.max(o.x-o.w/2,Math.min(x,o.x+o.w/2)),z-Math.max(o.z-o.d/2,Math.min(z,o.z+o.d/2)))<r;
 }
 export class Simulation {
+  expedition?:Expedition;
+  peak=1;
+  get opening(){return (this.expedition?.eclipse?.ticks??0)<0;}
+  get soloCrew(){return !!this.expedition&&this.peak===1;}
+  districtBonus(t:Tank){
+    const id=this.expedition?.arena;
+    return id!==undefined&&this.breakTime<=0&&onPad(id,t)?id:undefined;
+  }
   rescueSites:Point[]=[];
   network = false; allies: Tank[] | null = null; focus?: Point; localId = 0;
   lootParticipants(): Tank[] { return [this.player]; }
   lootBatch: LootBatch | null = null;
   deliveries:Delivery[]=[]; repairZone:RepairZone|null=null; emergencyReadyAt=0; private bossWarned=false;
+  protected squadTempo(){return 1;}
+  protected squadDamage(_enemy:Enemy,_source:number|undefined,_direct:boolean){return 1;}
   creditDamage(_source: number | undefined, _damage:number) {}
   targetPlayers(): Tank[] { return [this.player]; }
   damageTank(t: Tank, amount: number, source?: number, weapon?: string) { if(t.id===this.player.id)this.damagePlayer(amount,source,weapon); }
@@ -66,6 +80,7 @@ export class Simulation {
     return structuredClone({ version: 1 as const, core: {
       player: this.player,
       lev: this.lev,
+      ...(this.expedition&&{expedition:this.expedition}),
       lootBatch: this.lootBatch,
       deliveries: this.deliveries,
       repairZone: this.repairZone,
@@ -129,6 +144,7 @@ export class Simulation {
     this.bullets = data.bullets;
     this.portals = data.portals;
     this.obstacles = data.obstacles;
+    this.expedition = data.expedition;
     this.events = data.events;
     this.hazards = data.hazards;
     this.pickups = data.pickups;
@@ -208,7 +224,7 @@ export class Simulation {
     this.emit('holiday',living[0],undefined,undefined,{holiday:effect});
   }
   beginWave() {
-    this.wave++; this.wavePlan = planWave(this.wave); this.spawnIndex = 0; this.remainingToSpawn = this.wavePlan.count; this.spawnTimer = 0; this.breakTime = 0;
+    this.wave++; this.wavePlan = planWave(this.wave,this.expedition?.arena); this.spawnIndex = 0; this.remainingToSpawn = this.wavePlan.count; this.spawnTimer = 0; this.breakTime = 0;
     this.capture = this.wavePlan.captureIndex === null ? null : { ...POINTS[this.wavePlan.captureIndex], progress: 0, hold: 0, duration: captureDuration(this.wave), status: 'away' };
     this.emit('wave', this.player, String(this.wave));
     const names = bossCaption(this.wavePlan.bosses);
@@ -259,6 +275,7 @@ export class Simulation {
   move(t: Tank, dx: number, dz: number, radius: number) {
     const before = { x: t.x, z: t.z };
     const free = (x: number, z: number) => this.walkable(x, z, radius) && (!this.targetPlayers().some(p=>p.id===t.id) || this.enemies.every(e => {
+      if(isHidden(e))return true;
       const hull=raceBossHull(e);
       if(hull)return !circleBox(x,z,radius,hull)||obstacleClearance(x,z,hull)>obstacleClearance(t.x,t.z,hull)+1e-8
         || (circleBox(t.x,t.z,radius,hull)&&Math.hypot(e.x-x,e.z-z)>Math.hypot(e.x-t.x,e.z-t.z)+1e-8);
@@ -349,7 +366,7 @@ export class Simulation {
       if (this.bullets.length >= C.limits.bullets) break;
       if (!this.lineOfSight(t,tip,heavy?HEAVY_SHELL.radius:undefined)) { this.emit('hit', t); continue; }
       const id = this.nextId++, vx = sx * speed, vz = sz * speed;
-      this.bullets.push({ ...tip, id, vx, vz, owner, damage:impactDamage, life: 4, power, weapon, source: t.id, pierce:hasModule(t,'pierce'), splash:hasModule(t,'splash')||(power&&t.role==='assault'), splashDamage:12*tankStats(t).damageMultiplier, hitIds:[], ...(predictionId ? {predictionId: `${predictionId}:${tip.barrel}`} : {}) });
+      this.bullets.push({ ...tip, id, vx, vz, owner, damage:impactDamage, life: BULLET_LIFETIME, power, weapon, source: t.id, pierce:hasModule(t,'pierce'), splash:hasModule(t,'splash')||(power&&t.role==='assault'), splashDamage:12*tankStats(t).damageMultiplier, hitIds:[], ...(predictionId ? {predictionId: `${predictionId}:${tip.barrel}`} : {}) });
       shots.push({ ...tip, bulletId: id, vx, vz });
     }
     if (shots.length) { t.recoil = 1; this.emit('shot', t, undefined, owner, { source: t.id, weapon, powered: power, muzzles: shots, ...(predictionId ? {shotId: predictionId} : {}) }); }
@@ -377,10 +394,14 @@ export class Simulation {
     this.portals.push({ ...p, id: this.nextId++, remaining: C.waves.warning, kind });
     if (!forced) { this.remainingToSpawn = Math.max(0, this.remainingToSpawn - 1); this.spawnIndex++; } return true;
   }
-  addHazard(e: Enemy, p: Point, radius: number, delay: number, damage: number, kind: Hazard['kind'] = 'circle', angle = 0, length = 0, blockedByCover = false) {
+  addHazard(e: Enemy, p: Point, radius: number, delay: number, damage: number, kind: Hazard['kind']|'ring' = 'circle', angle = 0, length = 0, blockedByCover = false) {
     if (this.hazards.length >= B.hazards) return;
-    this.hazards.push({ ...p, id: this.nextId++, source: e.id, kind, radius, delay, damage, angle, length, life: 0.24, hit: false, blockedByCover });
-    this.emit('warning', p, undefined, 'enemy', { source: e.id, weapon: e.kind });
+    const wave=kind==='ring'?(e.shade?.type==='bell'?'bell':'mourner'):undefined;
+    this.hazards.push({ x:p.x,z:p.z, id:this.nextId++, source:e.id, kind:kind==='ring'?'circle':kind,
+      radius,delay,damage,angle,length,hit:false,blockedByCover,
+      ...(wave?{ring:true,life:SOUND_WAVE[wave]/SOUND_WAVE.speed}:{life:.24}) });
+    const area=kind==='circle'&&this.expedition?.eclipse;
+    this.emit('warning',p,undefined,'enemy',{source:e.id,weapon:wave??(area?'circle':e.kind)});
   }
   launchArtillery(source:number,from:ArtilleryOrigin,at:Point,strike:ArtilleryStrike) {
     if(this.hazards.length>=B.hazards)return;
@@ -391,6 +412,7 @@ export class Simulation {
   }
   steer(e: Enemy, goal: Point, dt: number, speed: number = C.enemy[e.kind].speed) {
     if(e.knockback)return;
+    if(e.elite==='swift')speed*=1.5;
     const r = C.enemy[e.kind].radius, len = distance(e, goal);
     if (len < 0.25) return;
     if (this.lineOfSight(e, goal, r + 0.05)) this.move(e, (goal.x - e.x) / len * Math.min(len, speed * dt), (goal.z - e.z) / len * Math.min(len, speed * dt), r);
@@ -407,11 +429,12 @@ export class Simulation {
     const damage = cfg.damage * (tier === 'regular' ? 1 : scaling.damage), interval = cfg.cooldown * (tier === 'regular' ? 1 / this.scale() : scaling.interval);
     const range = directive?.attackRange ?? cfg.range;
     e.cooldown -= dt; e.pathTimer -= dt; e.recoil = Math.max(0, e.recoil - dt * 7); e.shotDelay -= dt;
-    if (tier === 'boss' && !e.enraged && e.hp <= e.maxHp / 2) { e.enraged = true; this.emit('phase', e, `${ENEMY_META[e.kind].name}: ВТОРАЯ ФАЗА`, 'enemy', { tier, weapon: e.kind }); }
+    if (tier === 'boss' && e.kind!=='citadel' && !e.enraged && e.hp <= e.maxHp / 2) { e.enraged = true; this.emit('phase', e, `${ENEMY_META[e.kind].name}: ВТОРАЯ ФАЗА`, 'enemy', { tier, weapon: e.kind }); }
     if (e.state === 'windup') {
       e.stateTime -= dt;
       if (e.stateTime > 0) return;
       e.state = 'execute'; e.stateTime = e.kind === 'drill' ? 0.65 : 0.5; e.attackHit = false; e.hitPlayers=[];
+      if(e.kind==='citadel'){citadelVolley(this,e,damage);return;}
       if (e.kind === 'saw' || e.kind === 'drill') { this.emit('dash', e, undefined, 'enemy'); return; }
       if (e.kind === 'squall' || e.kind === 'barrier') for (const a of e.kind === 'squall' ? [-0.32, 0, 0.32] : [-0.14, 0.14]) this.shoot(e, 'enemy', damage, false, e.kind, e.angle + a);
       if (e.kind === 'factory') {
@@ -470,10 +493,12 @@ export class Simulation {
     } else if (goal !== target || !sight || d > approach) this.steer(e, goal, dt, directive?.speed);
     else if (['shooter', 'sniper', 'mortar', 'medic'].includes(e.kind) && d < 5) this.steer(e, { x: e.x + Math.sin(e.angle + Math.PI) * 2, z: e.z + Math.cos(e.angle + Math.PI) * 2 }, dt);
     if (e.burst > 0 && e.shotDelay <= 0) { if (sight) this.shoot(e, 'enemy', damage, false, e.kind); e.burst--; e.shotDelay = 0.18; }
-    if (e.cooldown > 0 || d > range + 1 || (!sight && !['mortar', 'hail'].includes(e.kind))) return;
+    if (e.cooldown > 0 || d > range + 1 || (!sight && !['mortar', 'hail', 'citadel'].includes(e.kind))) return;
     e.cooldown = interval; e.target = { x: target.x, z: target.z }; e.attack++; e.targetId=target.id;
     if (['light', 'shooter', 'flanker', 'medic'].includes(e.kind)) { this.shoot(e, 'enemy', damage, false, e.kind); if (e.kind === 'shooter') { e.burst = 2; e.shotDelay = 0.18; } return; }
     e.state = 'windup'; e.stateTime = 0.9;
+    if(this.expedition&&tier!=='regular')windup(this,e,damage);
+    if(e.kind==='citadel')return;
     if (e.kind === 'sniper') this.addHazard(e, e, 0.32, 0.9, damage, 'line', e.angle, 30, true);
     else if (e.kind === 'mortar') this.launchArtillery(e.id,mortarMuzzle(e),e.target,{style:'shell',radius:1.8,duration:1.2,damage});
     else if (e.kind === 'saw' || e.kind === 'drill') this.addHazard(e, e, cfg.radius, 0.9, 0, 'line', e.angle, e.kind === 'drill' ? 12 : 9);
@@ -494,12 +519,15 @@ export class Simulation {
       if (this.phase !== 'playing') break;
       h.delay -= dt; if (h.delay > 0) continue;
       h.life -= dt;
+      if(h.ring)h.radius+=SOUND_WAVE.speed*dt;
       const impact=!h.hit;
       if(impact){
         if(h.artillery){
           const impacts=artilleryImpacts(h);
           const center={x:(impacts[0].x+impacts.at(-1)!.x)/2,z:(impacts[0].z+impacts.at(-1)!.z)/2};
           this.emit('explode',center,undefined,'hazard',{tier:'regular',weapon:h.kind,source:h.source,artillery:h.artillery.style,blastRadius:h.radius,impacts});
+        }else if(this.expedition?.eclipse&&h.kind==='circle'){
+          this.emit('explode',h,undefined,'hazard',{tier:'regular',source:h.source,weapon:h.ring?'ring':'circle'});
         }else this.emit('explode',h,undefined,'hazard',{tier:'regular',weapon:h.kind});
         h.hit=true;
       }
@@ -507,7 +535,7 @@ export class Simulation {
       for(const p of this.targetPlayers()) {
         const dx=p.x-h.x,dz=p.z-h.z,along=dx*Math.sin(h.angle)+dz*Math.cos(h.angle),side=Math.abs(dx*Math.cos(h.angle)-dz*Math.sin(h.angle));
         const margin=h.artillery?0:C.player.radius;
-        const inside=h.kind==='circle'?distance(h,p)<=h.radius+margin:along>=0&&along<=h.length&&side<=h.radius+margin;
+        const inside=h.ring?Math.abs(distance(h,p)-h.radius)<=SOUND_WAVE.halfWidth+margin:h.kind==='circle'?distance(h,p)<=h.radius+margin:along>=0&&along<=h.length&&side<=h.radius+margin;
         if(p.hp>0 && inside && h.damage>0 && !h.hitPlayers?.includes(p.id) && (!h.blockedByCover||this.lineOfSight(h,p))) { this.damageTank(p,h.damage,h.source,h.kind);(h.hitPlayers??=[]).push(p.id); }
       }
     }
@@ -517,10 +545,14 @@ export class Simulation {
     if (this.phase !== 'playing' || !this.enemies.includes(e)) return;
     const tier = ENEMY_META[e.kind].tier;
     this.enemies = this.enemies.filter(q => q.id !== e.id); this.score += tier === 'boss' ? 1500 : tier === 'mini' ? 500 : 100;
-    this.kills++; this.streak++; this.addCharge(C.power.kill + (hasModule(this.player,'capacitor')?3:0)); this.emit('explode', e, undefined, owner, { tier, target: e.id, weapon: e.kind });
+    this.kills++; this.streak++;
+    const reward = this.expedition?.eclipse ? C.power.eclipse : C.power;
+    this.addCharge(reward.kill + (hasModule(this.player,'capacitor') ? reward.capacitor : 0));
+    this.emit('explode', e, undefined, owner, { tier, target: e.id, weapon: e.kind });
     const threshold = ({ 7: 'steel', 15: 'unstoppable', 30: 'master', 67: 'legend' } as Record<number, Callout>)[this.streak]; if (threshold) this.announce(threshold);
     if (this.powerTime > 0 && ++this.powerKills === 6) this.announce('six');
-    if (tier === 'boss') { this.announce('boss'); if (!isRaceBossKind(e.kind)) this.dropBossLoot(e, e.kind as BigBoss); }
+    if(this.expedition?.eclipse)return;
+    if (tier === 'boss') { this.announce('boss'); if (e.kind!=='citadel'&&!isRaceBossKind(e.kind)) this.dropBossLoot(e, e.kind as BigBoss); }
     if (tier === 'mini') this.scatterRepair(e,this.lootParticipants().length,{reward:'mini'});
     if (tier === 'regular' && ++this.regularKills % 4 === 0)
       this.launchPickup(e, (['heal', 'charge', 'rapid'] as const)[this.dropIndex++ % 3]);
@@ -669,11 +701,20 @@ export class Simulation {
     for (const key of ['powerTime', 'healTimer', 'dashTime', 'dashCooldown', 'rapidTime'] as const) this[key] = Math.max(0, this[key] - dt);
     if (input.power) this.activatePower(); if (input.dash) this.activateDash(input);
     const stats=tankStats(this.player);
+    switch(this.districtBonus(this.player)){
+      case 0:stats.speed*=1.3;break;
+      case 1:stats.cooldown/=1.2;break;
+      case 3:stats.damage*=1.25;break;
+      case 4:this.player.hp=Math.min(this.player.maxHp,this.player.hp+3*dt);break;
+      case 5:this.dashCooldown=Math.max(0,this.dashCooldown-dt);break;
+      case 8:if(Math.floor(this.elapsed*2)>Math.floor((this.elapsed-dt)*2))this.addCharge(1);break;
+    }
     if(hasModule(this.player,'repair')&&this.player.hp>0&&this.elapsed-(this.player.lastDamageAt??0)>=5)this.player.hp=Math.min(this.player.maxHp,this.player.hp+2*dt);
     if(this.dashTime>0&&hasModule(this.player,'ram')){
       const contacts=[...this.enemies,...this.targetPlayers().filter(t=>t.id!==this.player.id),...(!this.network?[this.lev]:[])];
       for(const target of contacts){
         const enemy='kind' in target?target as Enemy:undefined;
+        if(enemy&&(isHidden(enemy)||echoWaiting(enemy)))continue;
         const radius=enemy?C.enemy[enemy.kind].radius:target===this.lev&&!this.network ? 0.52 : C.player.radius;
         const dx=target.x-this.player.x,dz=target.z-this.player.z,len=Math.hypot(dx,dz);
         if(target.hp<=0||len>=C.player.radius+radius+B.dash.speed*dt+.12||(dx*this.dashDirection.x+dz*this.dashDirection.z)/Math.max(.01,len)<=.35||!this.lineOfSight(this.player,target,.05))continue;
@@ -697,7 +738,7 @@ export class Simulation {
       const boosted=this.powerTime>0&&fury(this.player);
       const shots = this.shoot(this.player, 'roma', stats.damage, boosted, 'roma', this.player.angle, input.shotId);
       const fireRate=boosted||this.rapidTime>0 ? 2 : 1+(holiday?.effect==='rapid'?(HOLIDAY.rapidBoost-1)*holidayLevel:0);
-      this.player.cooldown=stats.cooldown/fireRate;
+      this.player.cooldown=stats.cooldown/(fireRate*this.squadTempo());
       if(shots)this.fired++;
     }
   }
@@ -747,7 +788,16 @@ export class Simulation {
     const dx=e.x-from.x,dz=e.z-from.z,len=Math.hypot(dx,dz);
     const front=b?(b.vx*Math.sin(e.angle)+b.vz*Math.cos(e.angle))/Math.hypot(b.vx,b.vz):(dx*Math.sin(e.angle)+dz*Math.cos(e.angle))/Math.max(.001,len);
     if(e.kind==='barrier'&&e.state!=='recover'&&front<-.45){this.emit('shield',e,undefined,'enemy');return false;}
-    const damage=Math.min(e.hp,amount*vulnerability(e));e.hp-=damage;
+    if(e.shade){
+      if(isHidden(e)||echoWaiting(e))return false;
+      if(e.role==='guardian'&&e.shade.power){this.emit('shield',e,undefined,'enemy');return false;}
+    }
+    const previous=e.kind==='citadel'&&!e.shade?evolution(this.wave,e):0;
+    const damage=Math.min(e.hp,amount*vulnerability(e)*this.squadDamage(e,source,direct));e.hp-=damage;
+    if(previous&&e.hp>0&&evolution(this.wave,e)>previous){
+      e.enraged=true;
+      this.emit('phase',e,'ЦИТАДЕЛЬ · ФАЗА '+evolution(this.wave,e),'enemy',{tier:'boss',weapon:e.kind});
+    }
     if(direct&&b)this.creditHit(b,damage);else this.creditDamage(source,damage);
     this.emit('hit',e,undefined,owner,{source,target:e.id,damage,weapon});
     if(e.hp<=0)this.killEnemy(e,owner,source);return true;
@@ -791,14 +841,16 @@ export class Simulation {
           if(t!==undefined&&(!found||t<time)){time=t;found=true;player=p;obstacle=undefined;}
         }
         if(b.owner!=='enemy')for(const e of this.enemies){
-          if(e.hp<=0||b.hitIds?.includes(e.id))continue;const t=enemyHitTime(from,end,e);
+          if(e.hp<=0||isHidden(e)||b.hitIds?.includes(e.id))continue;const t=enemyHitTime(from,end,e);
           if(t!==undefined&&(!found||t<time)){time=t;found=true;enemy=e;player=undefined;obstacle=undefined;}
         }
         b.x=from.x+(end.x-from.x)*time;b.z=from.z+(end.z-from.z)*time;
         if(!found)break;
         hit=true;
         if(obstacle){
-          obstacle.hp-=b.damage;this.emit('hit',b);
+          obstacle.hp-=b.damage;
+          if(b.owner==='enemy'&&this.expedition?.eclipse)this.emit('hit',b,undefined,'enemy',{weapon:b.weapon,y:b.y});
+          else this.emit('hit',b);
           if(obstacle.hp<=0){this.obstacles=this.obstacles.filter(o=>o.id!==obstacle!.id);this.emit('crate',obstacle);this.dropCrateBonus(obstacle);}
           // Keep a splash on the near side of the surface.
           b.x=from.x+(end.x-from.x)*Math.max(0,time-1e-6);b.z=from.z+(end.z-from.z)*Math.max(0,time-1e-6);

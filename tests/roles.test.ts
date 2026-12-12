@@ -76,17 +76,17 @@ test('Fury gains explosive twin shots, Bastion blocks within its radius only',()
   assert.equal(s.bullets.filter(p=>p.source===b.id&&!p.power).length,1);
   s.damageTank(c.tank,10);assert.equal(c.tank.hp,90);
   d.tank.x=10;s.damageTank(d.tank,10);assert.equal(d.tank.hp,70);
-  b.powerTime=0;s.damageTank(c.tank,10);assert.equal(c.tank.hp,80);
+  b.powerTime=0;s.damageTank(c.tank,10);assert.equal(c.tank.hp,81.5);
 });
-test('repair needs proximity and a damage-free interval, never stacks, rescue is once per wave',()=>{
+test('repair needs proximity, accelerates after three quiet seconds, never stacks, rescue is once per wave',()=>{
   const {s,members:[a,b,c,d]}=crew(['assault','engineer','engineer','scout']);
   s.damageTank(a.tank,50);d.tank.x=15;s.damageTank(d.tank,10);
-  s.updateAll(dt,new Map());assert.equal(a.tank.hp,50);
-  s.elapsed=4;s.updateAll(dt,new Map());assert.equal(a.tank.hp,50+2*dt);assert.equal(d.tank.hp,70);
+  s.updateAll(dt,new Map());assert.equal(a.tank.hp,50+dt);
+  s.elapsed=4;s.updateAll(dt,new Map());assert(Math.abs(a.tank.hp-50-3*dt)<1e-6);assert.equal(d.tank.hp,70);
   s.damageTank(d.tank,500);b.charge=67;
   s.updateAll(dt,new Map([[b.id,{...emptyInput(),power:true}]]));
   assert.equal(d.tank.hp,RESCUE.hp);assert.equal(b.rescues,1);assert.equal(d.rescuedWave,s.wave);
-  assert(Math.abs(a.tank.hp-75-4*dt)<1e-6);
+  assert(Math.abs(a.tank.hp-75-5*dt)<1e-6);
   d.shield=0;s.damageTank(d.tank,200);c.charge=67;
   s.updateAll(dt,new Map([[c.id,{...emptyInput(),power:true}]]));
   assert.equal(d.tank.hp,0);assert.equal(c.rescues,undefined);
@@ -137,7 +137,92 @@ test('upgraded abilities show the same radius and repair amount that the host ap
   d.tank.x=8;a.tank.hp=10;b.charge=c.charge=67;
   const power={...emptyInput(),power:true};
   s.updateAll(dt,new Map([[b.id,power],[c.id,power]]));
-  assert.equal(b.powerTime,8);assert.equal(a.tank.hp,55);
+  assert.equal(b.powerTime,8);assert.equal(a.tank.hp,55+2*dt);
   s.damageTank(d.tank,10);assert.equal(d.tank.hp,80);
-  d.tank.x=10;s.damageTank(d.tank,10);assert.equal(d.tank.hp,70);
+  assert.equal(d.reserve?.hp,20);
+  d.tank.x=10;s.damageTank(d.tank,30);assert.equal(d.tank.hp,70);
+  assert.equal(d.reserve,undefined);
+});
+
+test('two guardians grant one reduction, one capped charge and one Bastion attack bonus',()=>{
+  const {s,members:[a,b,c]}=crew(['assault','guardian','guardian']);
+  s.damageTank(a.tank,20);s.damageTank(a.tank,20);
+  assert.equal(a.tank.hp,66);assert.equal(b.charge,1);assert.equal(c.charge,0);
+  s.elapsed=1;s.damageTank(a.tank,20);assert.equal(b.charge,2);
+  b.powerTime=c.powerTime=2;
+  s.damageTank(a.tank,10);assert.equal(a.tank.hp,49);
+  const input={...emptyInput(),fire:true};
+  s.updateAll(dt,new Map([[a.id,input]]));
+  assert.equal(a.tank.cooldown,tankStats(a.tank).cooldown/1.15);
+  a.tank.x=10;a.tank.cooldown=0;
+  s.updateAll(dt,new Map([[a.id,input]]));
+  assert.equal(a.tank.cooldown,tankStats(a.tank).cooldown);
+  a.tank.x=0;c.connected=false;b.away=true;
+  s.damageTank(a.tank,10);assert.equal(a.tank.hp,39);
+});
+test('engineer rescue prioritizes a specialist and takes 1.6 seconds with any number of helpers',()=>{
+  const {s,members:[a,b,c,d]}=crew(['assault','engineer','engineer','scout']);
+  a.tank.x=-2;b.tank.x=2;c.tank.x=0;c.tank.z=2;d.tank.x=0;
+  s.damageTank(d.tank,100);
+  for(let i=0;i<95;i++)s.updateAll(dt,new Map());
+  assert.equal(d.tank.hp,0);
+  s.updateAll(dt,new Map());
+  assert.equal(d.tank.hp,RESCUE.hp);
+  assert.equal(b.rescues,1);assert.equal(c.rescues,undefined);assert.equal(a.rescues,undefined);
+});
+test('overheal uses only the actual surplus, expires, and cannot be stockpiled',()=>{
+  const {s,members:[a,b,c]}=crew(['assault','engineer','engineer']);
+  const power={...emptyInput(),power:true};
+  a.tank.hp=85;b.charge=c.charge=67;
+  s.updateAll(dt,new Map([[b.id,power],[c.id,power]]));
+  assert.equal(a.tank.hp,100);assert.equal(a.reserve?.hp,10);assert.equal(b.reserve?.hp,20);
+  s.damageTank(a.tank,6);assert.equal(a.tank.hp,100);assert.equal(a.reserve?.hp,4);
+  s.elapsed+=8;s.updateAll(dt,new Map());
+  assert.equal(a.reserve,undefined);s.damageTank(a.tank,8);assert.equal(a.tank.hp,92);
+  s.start();assert.equal(a.repairingUntil,undefined);assert.equal(b.reserve,undefined);
+  const solo=crew(['engineer']);solo.members[0].charge=67;
+  solo.s.updateAll(dt,new Map([[-1,power]]));assert.equal(solo.members[0].reserve,undefined);
+});
+test('only direct scout hits move focus, allies gain 20% once for three seconds',()=>{
+  const {s,members:[a,b,c]}=crew(['assault','scout','scout']);
+  const e=s.createEnemy('drill',{x:0,z:-5}),other=s.createEnemy('drill',{x:3,z:-5});
+  s.enemies=[e,other];
+  const hit=(m:typeof a,t=e,direct=true)=>{
+    const hp=t.hp;
+    s.hurtEnemy(t,10,m.tank,'roma',m.id,'roma',direct);
+    return hp-t.hp;
+  };
+  assert.equal(hit(b),10);assert.equal(hit(b),10);assert.equal(hit(a),12);
+  assert.equal(hit(c),12);assert.equal(hit(a),12);
+  hit(b,other,false);assert.equal(hit(a,other),10);
+  hit(b,other);assert.equal(hit(a,other),12);
+  c.away=true;assert.equal(hit(a),10);
+  s.elapsed+=3;assert.equal(hit(a,other),10);
+  s.damageTank(b.tank,200);assert.equal(b.focusMark,undefined);
+});
+test('Ghost scan respects cover, survives a new focus and host migration, rejects invalid support state',()=>{
+  const {host,assignment,s,members:[a,b,c,d]}=crew();
+  const e=s.createEnemy('drill',{x:6,z:-5}),other=s.createEnemy('drill',{x:10,z:-5});
+  const hidden=s.createEnemy('shooter',{x:6,z:7});
+  s.enemies=[e,other,hidden];s.obstacles=[{id:1000,kind:'cover',x:6,z:4,w:2,d:1,hp:Infinity}];
+  s.damageTank(a.tank,10);
+  c.charge=d.charge=67;
+  const power={...emptyInput(),power:true};
+  s.updateAll(dt,new Map([[c.id,power],[d.id,power]]));
+  assert.deepEqual(d.scan?.ids,[e.id,other.id]);
+  s.hurtEnemy(other,10,d.tank,'roma',d.id,'roma',true);
+  assert.equal(d.focusMark?.id,other.id);
+  const cp=host.checkpoint();assert(validCheckpoint(cp,assignment));assert(validSnapshot(host.snapshot(),assignment));
+  const next=new HostSimulation();next.load({...assignment,hostEpoch:2,checkpoint:cp});
+  const target=next.sim.enemies[0],hp=target.hp;
+  next.sim.hurtEnemy(target,10,a.tank,'roma',a.id,'roma',true);
+  assert.equal(target.hp,hp-12);
+  assert.deepEqual(next.sim.members.get(a.id)?.reserve,a.reserve);
+  assert.equal(next.sim.members.get(b.id)?.guardReadyAt,b.guardReadyAt);
+  for(const invalid of [{scan:{ids:[-1],until:1}},{scan:{ids:[e.id,e.id],until:1}},
+    {focusMark:{id:e.id,until:20}},{guardReadyAt:1},{reserve:{hp:21,until:1}},{repairingUntil:Infinity}]){
+    const packet=host.snapshot();Object.assign(packet.state.players[3],invalid);
+    assert(!validSnapshot(packet,assignment));
+  }
+  cp.simulation.coop.members[0].focusMark={id:e.id,until:2};assert(!validCheckpoint(cp,assignment));
 });

@@ -5,6 +5,10 @@ import type { Simulation } from './simulation';
 export class BattleRecords {
   private latest?: RecordData;
   private checkpoint = '';
+  eclipseWinner='';
+  survival(battle:string,run:{size:number;ticks:number},phase:Simulation['phase']){
+    if(phase==='over'&&this.storage.saveEclipse(run.size,run.ticks))this.eclipseWinner=battle;
+  }
   constructor(readonly storage: GameStorage) {}
   get isRecord() { return hasRecord(this.storage.record) && !!this.latest?.battleId && this.storage.record.battleId === this.latest.battleId; }
   observe(value: RecordData, phase: Simulation['phase']) {

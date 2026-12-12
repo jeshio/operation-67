@@ -1,0 +1,224 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { arenaIds, arenaObstacles, arenaId, DISTRICTS, PAD_RADIUS, type ArenaId } from '../src/arenas';
+import { evolution, patternName, windup } from '../src/boss-patterns';
+import { CONFIG, FINALE, POINTS } from '../src/config';
+import { CoopSimulation } from '../src/coop';
+import { result, voting, type Elite } from '../src/expedition';
+import { HostSimulation } from '../src/net/host';
+import { validCheckpoint, validSnapshot } from '../src/net/validation';
+import { validInput, type HostAssignment } from '../src/protocol';
+import { emptyInput } from '../src/simulation';
+import { vulnerability } from '../src/tactics';
+import { planWave } from '../src/waves';
+
+const dt=1/60;
+function crew(n=4){
+  const assignment:HostAssignment={matchId:'districts',round:1,host:-1,hostEpoch:1,checkpoint:null,nonce:'n',battleMode:'coop',
+    players:Array.from({length:n},(_,i)=>({id:-i-1,name:'P'+i,skin:i,role:'engineer',present:true,foreground:true,connected:true}))};
+  const host=new HostSimulation();host.load(assignment);
+  return {assignment,host,s:host.sim,players:[...host.sim.members.values()]};
+}
+function game(id:ArenaId=0){
+  const s=new CoopSimulation(47,47,id),a=s.addMember(-1,'Driver',1);
+  s.start();s.spawnTimer=999;
+  return {s,a};
+}
+const vote=(wave:number,slot:0|1)=>({...emptyInput(),tactic:{wave,slot,route:true as const}});
+
+test('all nine districts have accessible objectives, pads and paths for large enemies',()=>{
+  assert.equal(arenaIds.length,9);
+  for(const id of arenaIds){
+    const {s,a}=game(id);
+    assert.equal(arenaId(s.obstacles),id);
+    assert(s.walkable(a.tank.x,a.tank.z,CONFIG.player.radius));
+    const {x,z}=DISTRICTS[id];
+    for(const n of [-1,1])assert(s.walkable(x*n,z*n,PAD_RADIUS),'pad '+id);
+    for(const site of POINTS){
+      assert(s.walkable(site.x,site.z,2.6),'site '+id);
+      for(const entry of [{x:-17,z:0},{x:17,z:0},{x:0,z:-13},{x:0,z:13}]){
+        const p=s.findPath(entry,site,1.3).at(-1);
+        assert(p&&Math.hypot(p.x-site.x,p.z-site.z)<2,'district '+id+' / '+site.name);
+      }
+    }
+  }
+});
+
+test('host migration mid-vote preserves choices and brings the crew and unclaimed loot to the selected map',()=>{
+  const {s,host,assignment,players}=crew(),[a,b,c,d]=players;
+  a.tank.modules=['cannon'];a.tank.hp=57;a.charge=34;
+  s.wave=5;s.dropBossLoot({x:0,z:-5},'drill');s.finishWave();
+  const maps=s.expedition!.fork!.maps!;
+  assert(!maps.includes(s.expedition!.arena));assert.notEqual(maps[0],maps[1]);
+  s.updateAll(dt,new Map([[a.id,vote(5,1)]]));assert.equal(a.vote,undefined);
+  s.breakTime=10;
+  s.updateAll(dt,new Map([[a.id,vote(5,0)],[b.id,vote(5,1)],[c.id,vote(5,1)],[d.id,vote(5,0)]]));
+  const fork=s.expedition!.fork!;
+  assert.equal(result(fork,players).winner,fork.tie);
+  d.away=true;assert.deepEqual(result(fork,players),{counts:[1,2],winner:1});
+  d.away=false;
+  const frame={...host.context,playerId:d.id,seq:1,controlEpoch:0,input:vote(5,1)};
+  const batch={...host.context,kind:'input' as const,frames:[frame]};
+  assert(!host.accept(batch,a.id,0));assert(!host.accept({...batch,round:2},d.id,0));
+  assert(host.accept(batch,d.id,0));host.step(1);assert.equal(d.vote,1);
+  const cp=host.checkpoint();assert(validCheckpoint(cp,assignment));
+  const next=new HostSimulation();next.load({...assignment,host:-2,hostEpoch:2,checkpoint:cp});
+  assert.deepEqual(next.sim.expedition,s.expedition);
+  for(const sim of [s,next.sim]){
+    sim.breakTime=dt;sim.updateAll(dt,new Map());
+    const driver=sim.members.get(-1)!;
+    assert.equal(sim.wave,6);assert.equal(sim.expedition!.arena,maps[1]);
+    assert.deepEqual(sim.obstacles,arenaObstacles(maps[1]));
+    assert.equal(driver.tank.controlEpoch,1);assert.equal(driver.tank.hp,57);assert.equal(driver.charge,34);
+    assert.deepEqual(driver.tank.modules,['cannon']);assert.equal(driver.vote,undefined);
+    assert(sim.pickups.length>0&&sim.pickups.every(p=>p.kind==='module'&&!p.flight&&sim.walkable(p.x,p.z,.4)));
+    for(const m of sim.members.values())assert(sim.walkable(m.tank.x,m.tank.z,.64));
+  }
+  assert.deepEqual(s.state(),next.sim.state());assert(validSnapshot(next.snapshot(),next.context));
+});
+
+test('skill, vote and tactic windows are disjoint, votes lock before the tactic and skip recent maps',()=>{
+  const {s,players:[a,b]}=crew(2);
+  assert(!validInput(vote(4,1)));assert(!validInput(vote(5,2 as 1)));
+  assert(!validInput({...vote(5,1),tactic:{wave:5,slot:1,talent:true,route:true}}));
+  s.wave=10;s.finishWave();
+  assert(!voting(10,12.01));assert(voting(10,12));assert(!voting(10,6));
+  const picked=a.offer![1],destination=s.expedition!.fork!.maps![1];
+  s.updateAll(dt,new Map([[a.id,{...emptyInput(),tactic:{wave:10,slot:1,talent:true}}]]));
+  s.breakTime=6+dt/2;s.updateAll(dt,new Map([[a.id,vote(10,1)]]));
+  assert.equal(s.expedition!.fork!.locked,1);
+  a.away=true;
+  s.updateAll(dt,new Map([[a.id,vote(10,0)],[b.id,{...emptyInput(),tactic:{wave:10,slot:1}}]]));
+  s.beginWave();assert.equal(s.expedition!.arena,destination);
+  assert.deepEqual(a.tank.talents,[picked]);assert.equal(b.tank.tactic,'mobility');
+  for(let wave=15;wave<=175;wave+=5){
+    s.wave=wave;s.finishWave();
+    const run=s.expedition!;
+    assert(run.recent.length<=6);
+    assert(run.fork!.maps!.every(id=>!run.recent.includes(id)));
+    s.beginWave();
+  }
+  assert.notDeepEqual(planWave(45,0).bosses,planWave(45,1).bosses);
+  assert.notEqual(planWave(22,0).captureIndex,planWave(22,1).captureIndex);
+});
+
+test('invalid route, mode, pressure, vote, elite and round are rejected on the wire',()=>{
+  const {host,s,assignment}=crew();
+  s.wave=5;s.finishWave();s.breakTime=10;
+  const snapshot=host.snapshot();assert(validSnapshot(snapshot,assignment));
+  assert(!validSnapshot(snapshot,{...assignment,battleMode:'race'}));
+  assert(!validSnapshot(snapshot,{...assignment,round:2}));
+  for(const change of [{arena:11},{pressure:4},{recent:[]},{won:true},{fork:{wave:5,tie:0,maps:[3,3]}},{fork:{wave:10,tie:0,maps:[3,4]}}]){
+    const cp=host.checkpoint();Object.assign(cp.simulation.core.expedition!,change);
+    assert(!validCheckpoint(cp,assignment));
+  }
+  snapshot.state.players[0].vote=2 as 1;assert(!validSnapshot(snapshot,assignment));
+  s.beginWave();s.enemies.push(s.createEnemy('light',{x:0,z:0}));
+  s.enemies[0].elite='toString' as Elite;assert(!validSnapshot(host.snapshot(),assignment));
+});
+
+test('pressure reacts in both directions, scales by crew, and leaves room for elite counterplay',()=>{
+  const {s,players}=crew();
+  for(let i=3;i<=9;i++){s.wave=i;s.finishWave();s.beginWave();}
+  assert.equal(s.expedition!.pressure,3);
+  const fast=s.pacing().spawnInterval;
+  assert(s.countFor(4)>s.countFor(2)&&s.countFor(2)>s.countFor(1));
+  assert.equal(s.pacing().maxActive,12);
+  for(const m of players)m.tank.hp=10;
+  for(let i=0;i<6;i++){s.finishWave();s.beginWave();}
+  assert.equal(s.expedition!.pressure,-2);assert(s.pacing().spawnInterval>fast);
+  const elite=new Set<Elite>();
+  for(let i=0;i<500;i++){
+    const e=s.createEnemy('light',{x:0,z:0});
+    if(!e.elite)continue;
+    elite.add(e.elite);
+    if(e.elite==='plated')assert(e.hp>CONFIG.enemy.light.hp*s.scale()*s.multiplier('light'));
+    if(e.elite==='unstable'&&!s.hazards.length){s.enemies.push(e);s.killEnemy(e);assert(s.hazards[0].delay>=1);}
+  }
+  assert.equal(elite.size,3);assert.equal(s.createEnemy('drill',{x:2,z:0}).elite,undefined);
+});
+
+test('lone Engineer drone repairs and rescues once per map, Ghost repairs only a lone scout',()=>{
+  const {host,s,assignment,players:[a]}=crew(1);
+  a.shield=0;s.spawnTimer=999;s.damageTank(a.tank,30);
+  for(let i=0;i<179;i++)s.updateAll(dt,new Map());
+  assert.equal(a.tank.hp,60);
+  for(let i=0;i<62;i++)s.updateAll(dt,new Map());
+  assert(a.tank.hp>=62);assert((a.repairingUntil??0)>s.elapsed);
+  s.damageTank(a.tank,999);assert.equal(a.tank.hp,35);assert(a.droneUsed);assert.equal(s.expedition!.downs,1);
+  const cp=host.checkpoint();assert(validCheckpoint(cp,assignment));
+  const copy=new CoopSimulation();copy.importCheckpoint(cp.simulation);const driver=copy.members.get(a.id)!;
+  driver.shield=0;copy.damageTank(driver.tank,999);assert.equal(driver.tank.hp,0);
+  s.wave=5;s.finishWave();s.beginWave();assert.equal(a.droneUsed,undefined);
+  const {s:multi,players:[m]}=crew(4);m.shield=0;multi.damageTank(m.tank,999);assert.equal(m.tank.hp,0);
+  const solo=game();solo.s.assignRole(solo.a,'scout');solo.a.tank.hp=40;solo.a.charge=67;
+  solo.s.inPlayer(solo.a,()=>solo.s.activatePower());assert.equal(solo.a.tank.hp,60);
+});
+
+test('solo Bastion restores a dash with Canopy, and a second player switches back to the dome',()=>{
+  const {s,a}=game();s.assignRole(a,'guardian');a.tank.talents=['canopy'];a.dashCooldown=3;a.charge=67;
+  s.inPlayer(a,()=>s.activatePower());assert.equal(a.dashCooldown,0);
+  s.addMember(-2,'B',2);a.powerTime=0;a.dashCooldown=3;a.charge=67;
+  s.inPlayer(a,()=>s.activatePower());assert.equal(a.dashCooldown,3);assert(!s.soloCrew);
+});
+
+test('all nine bonuses apply inside the marked pad only during combat',()=>{
+  for(const id of arenaIds){
+    const {s,a}=game(id),t=a.tank;
+    const {x,z}=DISTRICTS[id];
+    t.x=x;t.z=z;t.hp=50;a.shield=0;a.dashCooldown=3;
+    assert.equal(s.districtBonus(t),id);
+    s.elapsed=.5;
+    s.inPlayer(a,()=>s.updateControlled(dt,{...emptyInput(),x:1,fire:true,aim:{x,z:z-5}}));
+    if(id===0)assert(t.x-x>7*dt);
+    if(id===1)assert(t.cooldown<.3);
+    if(id===2||id===6){
+      const e=s.createEnemy('light',{x:0,z:0});s.enemies.push(e);s.killEnemy(e,'roma',a.id);
+      if(id===2)assert.equal(a.charge,15);else assert.equal(t.hp,56);
+    }
+    if(id===3)assert.equal(s.bullets[0].damage,31.25);
+    if(id===4)assert(t.hp>50);
+    if(id===5)assert(Math.abs(a.dashCooldown-(3-2*dt))<1e-8);
+    if(id===7){s.damageTank(t,20);assert.equal(t.hp,35);}
+    if(id===8)assert.equal(a.charge,1);
+    s.breakTime=1;assert.equal(s.districtBonus(t),undefined);
+    t.x=t.z=s.breakTime=0;assert.equal(s.districtBonus(t),undefined);
+  }
+});
+
+test('six returning bosses telegraph additional attacks and the Citadel has three distinct phases',()=>{
+  const {s}=game();s.obstacles=[];
+  for(const kind of ['drill','hail','factory','saw','squall','barrier'] as const){
+    const boss=s.createEnemy(kind,{x:1,z:0});boss.attack=1;s.hazards=[];
+    s.wave=1;windup(s,boss,20);assert.equal(s.hazards.length,0);
+    s.wave=16;windup(s,boss,20);assert(s.hazards.length>0);assert(patternName(s.wave,boss));
+    s.wave=31;assert.equal(evolution(s.wave,boss),3);
+  }
+  s.wave=66;s.beginWave();assert.equal(s.remainingToSpawn,1);assert.equal(s.capture,null);
+  for(const [i,ratio] of [1,.6,.3].entries()){
+    const boss=s.createEnemy('citadel',{x:0,z:-5});boss.hp*=ratio;boss.cooldown=0;
+    s.hazards=[];s.bullets=[];s.portals=[];
+    s.updateEnemy(boss,dt);assert.equal(evolution(67,boss),i+1);
+    assert(s.hazards.length&&s.hazards.every(h=>h.delay>=1.2));
+    s.updateEnemy(boss,1.4);assert.equal(vulnerability(boss),1.5);
+    assert.equal(s.bullets.length,i===2?14:8);assert.equal(s.portals.length,i);
+  }
+});
+
+test('the 67th wave gives a win, ends by default or enters Eclipse and resets on replay',()=>{
+  for(const more of [false,true]){
+    const {s,host,assignment,players:[a]}=crew(1);
+    s.wave=66;s.beginWave();assert(s.queueEnemy());
+    assert.equal(s.portals[0].kind,'citadel');
+    const portal=s.portals.pop()!,boss=s.createEnemy(portal.kind,portal,portal.id);
+    s.enemies=[boss];assert(validSnapshot(host.snapshot(),assignment));
+    s.killEnemy(boss,'roma',a.id);s.updateAll(dt,new Map());
+    assert.equal(s.wave,FINALE);assert.equal(s.breakTime,12);assert(s.expedition!.won);
+    assert(validCheckpoint(host.checkpoint(),assignment));
+    if(more)s.updateAll(dt,new Map([[a.id,vote(67,1)]]));
+    s.advanceBreak(12);assert.equal(!!s.expedition!.eclipse,more);assert.equal(s.phase,more?'playing':'over');
+    assert.equal(s.wave,more?68:67);assert(s.expedition!.won);
+    assert(validSnapshot(host.snapshot(),assignment));
+    s.start();assert.equal(s.wave,1);assert(!s.expedition!.won);assert.equal(s.expedition!.recent.length,1);
+  }
+});

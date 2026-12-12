@@ -59,6 +59,7 @@ export class BattleRoom extends Room<{state:RoomState}> {
       const id=this.id(client);if(id===undefined||!this.limit(client,512)||!data||typeof data.foreground!=='boolean'||!Array.isArray(data.links)||data.links.length>3)return;
       const metric=(n:unknown)=>n===null||typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=10000;
       if(!metric(data.stepP95)||!metric(data.serverRtt)||!data.links.every(l=>l&&Number.isSafeInteger(l.peerId)&&metric(l.directRtt)&&metric(l.relayRtt)&&Number.isFinite(l.loss)&&l.loss>=0&&l.loss<=1))return;
+      if(data.frameP95Ms!==undefined&&!metric(data.frameP95Ms)||data.fps!==undefined&&(data.fps!==null&&(!Number.isFinite(data.fps)||data.fps<0||data.fps>1000)))return;
       this.coordinator.health(id,data);
     });
     this.onMessage('relay',(client,data)=>{
