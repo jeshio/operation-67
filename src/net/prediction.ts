@@ -13,7 +13,7 @@ export class ClientPrediction {
   reconcile(state:BattleState,id:number,ack:number,now:number){
     this.id=id;const data=structuredClone(state);
     const obstacles=data.race&&!data.obstacles.length?raceSnapshotCover(data.race,data.elapsed):data.obstacles;
-    Object.assign(this.sim,{intercept:data.intercept,sector:data.sector,race:data.race,holiday:data.holiday,expedition:data.expedition,peak:data.peak,breakTime:data.breakTime,phase:data.phase,wave:data.wave,elapsed:data.elapsed,obstacles,enemies:data.enemies,bullets:[],hazards:data.hazards});
+    Object.assign(this.sim,{life:data.life,intercept:data.intercept,sector:data.sector,race:data.race,holiday:data.holiday,expedition:data.expedition,peak:data.peak,breakTime:data.breakTime,phase:data.phase,wave:data.wave,elapsed:data.elapsed,obstacles,enemies:data.enemies,bullets:[],hazards:data.hazards});
     this.sim.members=new Map(data.players.map(p=>[p.id,p]));this.member=this.sim.members.get(id);
     for(const b of state.bullets)if(b.predictionId)this.ghosts.delete(b.predictionId);
     for(const [key,g] of this.ghosts)if(g.seq<=ack||now-g.at>NET.predictionMs)this.ghosts.delete(key);
@@ -27,6 +27,7 @@ export class ClientPrediction {
   private advance(frame:InputFrame,now:number,replay:boolean){
     const m=this.member;if(!m||m.tank.hp<=0||this.sim.phase!=='playing'||this.sim.opening)return;
     this.sim.bullets=[];this.sim.events=[];
+    if(this.sim.life&&!this.sim.breakTime)this.sim.life.age+=1/NET.tickRate;
     this.sim.inPlayer(m,()=>this.sim.updateControlled(1/NET.tickRate,frame.input));
     if(!replay){
       for(const b of this.sim.bullets)if(b.predictionId)this.ghosts.set(b.predictionId,{bullet:{...b,id:-100_000_000-frame.seq*4-(b.barrel??0)},at:now,seq:frame.seq});

@@ -1,7 +1,7 @@
 import type { Member } from './coop';
 import { PvpSimulation } from './pvp-simulation';
 import { CONFIG as C } from './config';
-import { INTERCEPT, cargoYardCover, requiredHits, passTarget, personalPoints, yardGate, type YardSetup, type InterceptSide, type InterceptState, type InterceptTeams } from './intercept';
+import { INTERCEPT, yardObstacles, requiredHits, passTarget, personalPoints, yardGate, type YardSetup, type InterceptSide, type InterceptState, type InterceptTeams } from './intercept';
 import { circleBox, type Enemy, type Input, type Point, type Tank } from './simulation';
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -12,7 +12,7 @@ export class InterceptSimulation extends PvpSimulation {
   constructor(seed: number) {
     super(seed);
     this.intercept = this.newMatch();
-    this.obstacles = cargoYardCover();
+    this.obstacles = yardObstacles();
   }
 
   private newMatch(): InterceptState {
@@ -43,7 +43,7 @@ export class InterceptSimulation extends PvpSimulation {
   }
 
   override beginWave() {
-    this.obstacles = cargoYardCover(this.intercept.map);
+    this.obstacles = yardObstacles(this.intercept.map);
   }
 
   protected get respawns() { return this.intercept.respawnAt; }

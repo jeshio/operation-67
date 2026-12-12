@@ -99,8 +99,21 @@ const layouts:Record<ArenaId,Layout>={
       [-21,-13,4,3],[21,13,4,3],[-6,13,6,2],[6,-13,6,2],[-22,0,2,4],[22,0,2,4]],
      crates:[[-5,6],[-6.4,6],[5,-6],[6.4,-6],[11,-9],[-11,9],[15,11],[-15,-11]]},
 };
+// These additional openings can change during combat. The load-bearing walls above never do.
+const shutters:Record<ArenaId,Rect[]>={
+  0:[[-15.2,1.8,3.3,1],[9,-7.3,3.95,1]],
+  1:[[-5,-1.7,1,3.6],[5,-1.7,1,3.6]],
+  2:[[-4.8,-7,3.4,1],[3.85,7,2.1,1]],
+  3:[[-4,.05,1,2.9],[4,-.05,1,2.9]],
+  4:[[-6,0,1,4.9],[6,0,1,4.9]],
+  5:[[-7,2,1,3.8],[7,-2,1,3.8]],
+  6:[[-9,9,1,3.8],[6,-6,3.8,1]],
+  7:[[-4,-3,1,3],[4,3,1,3]],
+  8:[[-6,3,1,3.8],[6,-3,1,3.8]],
+};
 export function arenaObstacles(id:ArenaId):Obstacle[]{
   const {walls,crates}=layouts[id];
   const cover=walls.map(([x,z,w,d],i)=>({id:id*100+i,x,z,w,d,kind:'cover' as const,hp:Infinity}));
-  return [...cover,...crates.map(([x,z],i)=>({id:id*100+walls.length+i,x,z,w:1.3,d:1.3,kind:'crate' as const,hp:50}))];
+  return [...cover,...crates.map(([x,z],i)=>({id:id*100+walls.length+i,x,z,w:1.3,d:1.3,kind:'crate' as const,hp:50})),
+    ...shutters[id].map(([x,z,w,d],i)=>({x,z,w,d,id:3000+i,kind:'crate' as const,hp:75}))];
 }

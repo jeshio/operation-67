@@ -85,5 +85,18 @@ const treeTrunks=RACE_HOLIDAY_TREES.map(({x,z,size})=>({x,z,w:.92*size,d:.92*siz
 export const raceCover = (map:Yard=0): Obstacle[] => [...routeStructures[map],...columns,...gantryPosts,...treeTrunks].map(({x,z,w,d}, index) =>
   ({ id: 300+index, x,z,w,d, hp:Infinity, kind:'cover' }));
 
+// The removable walls run parallel to the tracks, only in lateral crossovers.
+function crossovers(map:Yard){
+  return RACE.stops.flatMap(({x},i)=>[0,1,2].map(gap=>{
+    const at=x-19;
+    const z=(railPoint(gap,at,map).z+railPoint(gap+1,at,map).z)/2;
+    return {x:at,z,w:4,d:1,id:3000+3*i+gap,kind:'crate' as const,hp:75};
+  }));
+}
+const shortcuts=RACE_ROUTES.map((_,i)=>crossovers(i as Yard));
+export const raceShortcuts=(map:Yard)=>shortcuts[map];
 const fixedCover=RACE_ROUTES.map((_,i)=>raceCover(i as Yard));
-export const raceSnapshotCover = (race:RaceState, elapsed:number) => [...fixedCover[race.map],...raceMovingCover(race,elapsed)];
+export const raceSnapshotCover = (race:RaceState, elapsed:number):Obstacle[] => [
+  ...fixedCover[race.map],...shortcuts[race.map].flatMap((o,i)=>race.crossings[i]>0?[{...o,hp:race.crossings[i]}]:[]),
+  ...raceMovingCover(race,elapsed),
+];

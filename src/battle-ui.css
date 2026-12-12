@@ -516,3 +516,5 @@
 @media(max-height:650px){.portrait-mode #district-map{bottom:var(--safe-bottom,14px)}}
 .settings-open #district-map,.battle-menu-open #district-map,.tank-dead #district-map{display:none}
 @media(max-height:540px){body:not(.touch-mode) #district-map{width:114px;bottom:122px}}
+#world-hint{width:fit-content;max-width:100%;margin:auto;border-radius:10px;padding:5px 12px;color:#ffdd91;background:#102633e8;box-shadow:inset 3px 0 #62e2d4;font:bold 13px/1.2 Arial,sans-serif;text-align:center}
+.touch-mode #world-hint{font-size:11px;padding:4px 8px}

@@ -1,3 +1,4 @@
+import { animateDistrict } from './living-world';
 import { CoopSimulation, type Member } from './coop';
 import { CONFIG as C } from './config';
 import { emptyInput, type Input, type Point, type Tank } from './simulation';
@@ -41,6 +42,7 @@ export abstract class PvpSimulation extends CoopSimulation {
   }
 
   protected stepDrivers(present: Member[], inputs: Map<number, Input>, dt: number, waiting: readonly number[] = []) {
+    animateDistrict(this,present.filter(m=>m.connected&&!m.away&&m.tank.hp>0&&!waiting.includes(m.id)).map(p=>p.tank),dt);
     this.advanceCrewHoliday(present);
     for (const member of present) {
       member.shield = Math.max(0, member.shield - dt);

@@ -107,6 +107,22 @@ export class GameAudio {
       if(sim.race && e.actorId!==sim.localId && e.type==='ready')continue;
       const pan = ((e.x - sim.player.x) * 0.76 - (e.z - sim.player.z) * 0.65) / 16;
       const volume = 1 / (1 + Math.hypot(e.x - sim.player.x, e.z - sim.player.z) * 0.07);
+      if(e.type==='scenery'){
+        if(e.owner==='alarm'){
+          for(const at of [0,.38])this.tone(236,.36,'triangle',.14,520,at);
+        }else if(e.owner==='gate'){
+          this.burst(.085*volume,.24,pan);
+          this.tone(392,.18,'sine',.16*volume,784,0,pan);
+        }else if(e.owner==='event'){
+          this.tone(164,.85,'triangle',.12,47);this.burst(.1,.72,0);
+        }else if(volume>.51&&!salvos.has('scenery')){
+          salvos.add('scenery');
+          this.burst(.12*volume,.17,pan);
+          const glass=e.weapon==='lamp'||e.owner==='facade';
+          this.tone(glass?1620:167,.12,'triangle',volume*.095,glass?820:44,0,pan);
+        }
+        continue;
+      }
       if(night&&e.owner==='hazard'&&e.type==='explode'&&(e.weapon==='circle'||e.weapon==='ring')){
         const key=e.weapon+'/'+e.source+'/'+e.tick;
         if(salvos.has(key))continue;

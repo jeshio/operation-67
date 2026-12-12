@@ -52,7 +52,7 @@ export class RaceSimulation extends PvpSimulation {
 
   private newRace(): RaceState {
     return {
-      map:0,field:1,roles:{},teams: false, lanes: {}, carts: RACE.lanes.map(() => this.newCart()), respawnAt: {}, winner: null,
+      map:0,field:1,roles:{},crossings:Array(RACE.stops.length*3).fill(75),teams: false, lanes: {}, carts: RACE.lanes.map(() => this.newCart()), respawnAt: {}, winner: null,
       stops: RACE.stops.map(() => ({ bossId:null, difficulty:1, openAt:null, holder:null, hold:0, priority:null, contested:false, clamp:null })),
     };
   }

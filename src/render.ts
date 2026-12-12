@@ -30,6 +30,7 @@ import { COUNTDOWN, darkness, INTRO, MIRRORS, seconds, SHADES } from './eclipse'
 import { shadeModel } from './shade-model';
 import { ELITES } from './expedition';
 
+import { StreetView } from './street-view';
 import { BlastMarks } from './blast-marks';
 import { NorthWorld } from './north-world';
 import { MobileQuality } from './mobile-quality';
@@ -161,6 +162,7 @@ export class GameRenderer {
   private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   private mobile = window.matchMedia('(pointer: coarse)').matches;
   private marks=new BlastMarks();
+  private streets=new StreetView();
   private north?:NorthWorld;
   private activeDistrict?:NorthWorld['id'];
   private hangarBuilding=depot();
@@ -187,7 +189,7 @@ export class GameRenderer {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.mobile ? 1.25 : 1.75)); this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 1.15;
     this.renderer.domElement.setAttribute('aria-label', 'Снежная танковая арена. Управление: два стика или WASD, мышь и пробел.');
-    host.append(this.renderer.domElement);this.scene.add(this.supportView.root);
+    host.append(this.renderer.domElement);this.scene.add(this.supportView.root,this.streets.root);
     this.insetProbe=document.createElement('div'); this.insetProbe.setAttribute('aria-hidden','true');
     this.insetProbe.style.cssText='position:absolute;visibility:hidden;pointer-events:none;padding:max(8px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))';host.append(this.insetProbe);
     this.camera = new THREE.OrthographicCamera(-35, 35, 20, -20, 0.1, 180); this.camera.position.set(29, 43, 34); this.camera.lookAt(0, 0, 0); this.cameraRig = new ArenaCamera(this.camera);
@@ -440,7 +442,7 @@ export class GameRenderer {
     for (const g of this.hazardViews.values()) this.scene.remove(g); this.hazardViews.clear();
     for (const g of this.pickupViews.values()) this.disposeGroup(g); this.pickupViews.clear();
     if (this.zone) this.disposeGroup(this.zone); this.zone = undefined; this.flag = undefined; for (const n of this.pickupNotices) this.disposeGroup(n.sprite); this.pickupNotices = []; this.zoneName = ''; this.shake = 0; this.delayedBlasts = [];
-    this.marks.clear();this.clock=0;this.trackTimer=0;this.clearTracks(); this.obstacleSignature = 'reset'; this.lastPlayer = { x: 0, z: 7 }; this.lastLev = { x: 2.2, z: 9 };
+    this.streets.reset();this.marks.clear();this.clock=0;this.trackTimer=0;this.clearTracks(); this.obstacleSignature = 'reset'; this.lastPlayer = { x: 0, z: 7 }; this.lastLev = { x: 2.2, z: 9 };
   }
   private disposeGroup(g: THREE.Object3D) { for(const m of g.userData.ownedMaterials??[])m.dispose();g.traverse(o => { if(o instanceof THREE.InstancedMesh)o.dispose(); if (o instanceof THREE.Sprite) { o.material.map?.dispose(); o.material.dispose(); } }); g.removeFromParent(); }
   private makeFlagMaterial() {
@@ -488,6 +490,7 @@ export class GameRenderer {
     }
   }
   handle(events: GameEvent[], sim?:Simulation) {
+    this.streets.handle(events);
     const night=sim?.expedition?.eclipse;
     if(night&&events.length&&!this.reducedMotion)this.eclipseShots.handle(events,this.clock);
     for (const e of events) {
@@ -710,7 +713,7 @@ export class GameRenderer {
     }
     if(this.north){
       this.north.root.visible=arena!==undefined;
-      if(this.north.root.visible)this.north.update(this.clock,this.reducedMotion);
+      if(this.north.root.visible)this.north.update(this.clock,this.reducedMotion,sim);
     }
     const lightX=sim.pvp||district!==undefined?focus.x:0,lightZ=sim.pvp||district!==undefined?focus.z:0;
     this.sunlight.target.position.set(lightX,0,lightZ);
@@ -734,6 +737,7 @@ export class GameRenderer {
       this.eclipseShots.reset();this.eclipseHazards.reset();
       this.eclipseWorld.root.visible=false;this.sky.color.setHex(0xccefff);this.sky.intensity=2.4;
     }
+    this.streets.update(sim,delta,focus,this.reducedMotion,this.mobile);
     const carrier=cargo?.carrier!=null?sim.allies?.find(tank=>tank.id===cargo.carrier):undefined;
     if(sim.intercept){
       this.yard??=new YardView(this.yardWorld,decal);
@@ -741,7 +745,7 @@ export class GameRenderer {
     }
     // Static district cover is part of the combined world mesh. Only crates
     // and the independent non-expedition modes need per-obstacle views.
-    const props=sim.intercept?[]:district===undefined&&!sim.sector?sim.obstacles:sim.obstacles.filter(o=>o.kind==='crate');
+    const props=sim.life||sim.intercept?[]:district===undefined&&!sim.sector?sim.obstacles:sim.obstacles.filter(o=>o.kind==='crate');
     const signature = props.map(o => o.id).join(',');
     if (signature !== this.obstacleSignature) {
       for (const [id, group] of this.obstacleViews) if (!props.some(o => o.id === id)) { this.disposeGroup(group); this.obstacleViews.delete(id); }

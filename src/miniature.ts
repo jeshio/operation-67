@@ -21,6 +21,7 @@ export function circle(radius:number,count:number):XY[]{
 /** One vertex-coloured buffer per moving part. Built only on first use of a model. */
 export class Miniature {
   private positions:number[]=[];
+  get vertices(){return this.positions.length/3;}
   private colors:number[]=[];
   private indices:number[]=[];
   private ink=new THREE.Color();
