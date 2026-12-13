@@ -182,7 +182,10 @@ body[data-phase=menu] #vignette {background:linear-gradient(#04142577,transparen
 #net-overlay #net-code {letter-spacing:.25em;text-align:center;font-size:23px;font-weight:bold}
 #net-code::placeholder {letter-spacing:normal;font-size:16px;font-weight:400}
 .name-edit {display:flex;gap:8px;align-items:center}.name-edit input{flex:1}.name-edit button{min-height:44px;flex-shrink:0;font-weight:700;color:#ffcf95;font-size:14px;padding:7px;margin:0}
-.settings-channels {margin:16px 0 22px;display:grid}
+.settings-channels {margin:12px 0;display:grid}
+#sound-check {color:#96efda;min-height:44px;background:#112f3e;border-color:#76dec24d}
+#sound-check:disabled {opacity:.5}
+#sound-result:not(:empty) {display:block;line-height:1.35;color:#cde7ee;margin-top:8px}
 .settings-channels button {display:flex;justify-content:space-between;align-items:center;min-height:54px;background:none;border:0;border-bottom:1px solid #bde7ed1c;color:#e9f6f2;font-size:16px;padding:8px 0}
 .settings-channels i {display:block;width:44px;height:26px;border-radius:20px;background:#425e6b;border:1px solid #b2d3d82b;position:relative}
 .settings-channels i:after {content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#c9d8df;transition:transform .15s}

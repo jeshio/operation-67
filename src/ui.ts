@@ -18,7 +18,6 @@ import { MODULES } from './modules';
 import { UpgradeNotice, MODULE_DETAILS, moduleIcon } from './upgrade-notice';
 import { moduleList } from './module-ui';
 import { SKINS } from './coop';
-import { hitFeedback } from './feedback';
 import { GameProfile, NAME_ERROR } from './profile';
 import { FINALE, CONFIG as C, BALANCE as B, ENEMY_META } from './config';
 import { CALLOUTS } from './announcer';
@@ -38,8 +37,9 @@ import { jobs,branch } from './skills';
 export class GameUI {
   account?:AccountClient;
   private districtMap=new DistrictMap();
-  private el: Record<string, HTMLElement> = {}; private toastTime = 0; private dialogueTime = 0; private waveTime = 0; private lastPhase = ''; private isRecord = false; private achievementTime = 0; private damageFlash = 0; private damageTime=0;private damageDuration=.3; private shieldFlash = 0;
+  private el: Record<string, HTMLElement> = {}; private toastTime = 0; private dialogueTime = 0; private waveTime = 0; private lastPhase = ''; private isRecord = false; private achievementTime = 0; private shieldFlash = 0;
   private settingsFocus?:HTMLElement;
+  private stopPreview?:()=>void;
   private upgrades=new UpgradeNotice(); private upgradeMarkup='';
   get noticeBusy(){return this.upgrades.waiting||this.lastStandUntil>0||this.achievementTime>0||this.waveTime>0;}
 
@@ -83,7 +83,8 @@ export class GameUI {
           </div>
         </div>
       </section>
-      <div id="settings" class="settings-backdrop" hidden><section class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settings-title"><header><h2 id="settings-title">Настройки</h2><button id="settings-close" class="gear-button" aria-label="Закрыть настройки">${icon('close')}</button></header><form id="settings-profile" class="profile-field" novalidate><label for="settings-name">Имя в отряде</label><div class="name-edit"><input id="settings-name" maxlength="16" autocomplete="nickname" aria-describedby="settings-name-hint settings-name-error"><button class="text-button" type="submit">Сохранить</button></div><small id="settings-name-hint">Для следующего входа в комнату</small><small id="settings-name-error" class="field-error" role="status"></small></form><div class="settings-channels"><button id="sound"><span>Эффекты</span><i></i></button><button id="music"><span>Музыка</span><i></i></button><button id="narrator"><span>Диктор</span><i></i></button></div><button id="settings-guide" class="secondary-button">Повторить подсказки</button><small id="settings-note" role="status"></small></section></div>
+      <div id="settings" class="settings-backdrop" hidden><section class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settings-title"><header><h2 id="settings-title">Настройки</h2><button id="settings-close" class="gear-button" aria-label="Закрыть настройки">${icon('close')}</button></header><form id="settings-profile" class="profile-field" novalidate><label for="settings-name">Имя в отряде</label><div class="name-edit"><input id="settings-name" maxlength="16" autocomplete="nickname" aria-describedby="settings-name-hint settings-name-error"><button class="text-button" type="submit">Сохранить</button></div><small id="settings-name-hint">Для следующего входа в комнату</small><small id="settings-name-error" class="field-error" role="status"></small></form><div class="settings-channels"><button id="sound"><span>Эффекты</span><i></i></button><button id="music"><span>Музыка</span><i></i></button><button id="narrator"><span>Диктор</span><i></i></button></div><button id="sound-check" class="secondary-button">Проверить звук</button>
+        <small id="sound-result" role="status"></small><button id="settings-guide" class="secondary-button">Повторить подсказки</button><small id="settings-note" role="status"></small></section></div>
       <button id="audio-retry" hidden>Включить звук</button>
       <div id="intro" class="intro-caption" hidden><span class="eyebrow">СЕКРЕТНЫЙ АНГАР · ДОСТУП ОТКРЫТ</span><h2>Экипаж братьев — на выезд.</h2><button id="skip" class="text-button">Пропустить вступление</button></div>
       <div id="boss-bars" class="boss-bars" hidden></div><div id="objective" class="objective" hidden><div class="objective-heading"><span id="point-arrow">↑</span><b id="point-name"></b></div><span id="point-status"></span><div class="objective-track"><i id="point-fill"></i></div><small id="point-help"></small></div><div id="achievement" class="achievement" aria-live="polite" hidden><small id="achievement-kicker">СЕРИЯ БРАТЬЕВ</small><b id="achievement-title"></b><span id="achievement-sub"></span></div>
@@ -132,18 +133,31 @@ export class GameUI {
     this.refreshRecords(); this.sound();
   }
   get settingsOpen(){return !this.el.settings.hidden;}
-  settings(open=true){if(open)this.settingsFocus=document.activeElement as HTMLElement;this.el.settings.hidden=!open;for(const child of this.root.children)if(child instanceof HTMLElement&&child.id!=='settings'&&child.id!=='audio-retry')child.inert=open;document.body.classList.toggle('settings-open',open);if(open){this.sound();this.refreshRecords();(this.el['settings-name'] as HTMLInputElement).value=this.profile.nameConfirmed?this.profile.name:'';this.el['settings-name-error'].textContent='';this.el['settings-name'].removeAttribute('aria-invalid');this.el['settings-note'].textContent='';this.el['settings-close'].focus();}else{this.settingsFocus?.focus({preventScroll:true});this.settingsFocus=undefined;}}
+  settings(open=true){
+    if(!open&&this.settingsOpen)this.stopPreview?.();
+    this.text('sound-result','');
+    if(open)this.settingsFocus=document.activeElement as HTMLElement;this.el.settings.hidden=!open;for(const child of this.root.children)if(child instanceof HTMLElement&&child.id!=='settings'&&child.id!=='audio-retry')child.inert=open;document.body.classList.toggle('settings-open',open);if(open){this.sound();this.refreshRecords();(this.el['settings-name'] as HTMLInputElement).value=this.profile.nameConfirmed?this.profile.name:'';this.el['settings-name-error'].textContent='';this.el['settings-name'].removeAttribute('aria-invalid');this.el['settings-note'].textContent='';this.el['settings-close'].focus();}else{this.settingsFocus?.focus({preventScroll:true});this.settingsFocus=undefined;}}
   paintProfile(){paintRole(this.el['hangar-role'],this.profile.role);this.text('career-level',String(this.profile.career.level));this.text('profile-name',this.profile.nameConfirmed?this.profile.name:'');this.el['skin-name'].textContent=SKINS[this.profile.skin].name;this.el['skin-picker'].querySelectorAll<HTMLElement>('[data-skin]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.skin)===this.profile.skin)));}
-  audioRecovery(needed:boolean,retry:()=>void){this.el['audio-retry'].hidden=!needed;this.el['audio-retry'].onclick=retry;}
+  audioControls(preview:()=>Promise<boolean>,retry:()=>void,stop:()=>void){
+    this.stopPreview=stop;
+    this.el['audio-retry'].onclick=retry;
+    this.el['sound-check'].onclick=async()=>{
+      const ok=await preview();
+      if(this.settingsOpen)this.text('sound-result',ok?'Не слышно двух нот? Проверь громкость медиа и подключение наушников.':'Не удалось запустить звук. Нажми ещё раз.');
+    };
+  }
+  audioRecovery(needed:boolean){this.show('audio-retry',needed);}
   private refreshRecords(){this.text('menu-online-record',recordSummary(this.onlineRecords.storage.record));}
   private show(id: string, visible: boolean) { const el=this.el[id];if(el.hidden===visible)el.hidden=!visible; }
   private text(id: string, value: string) { if (this.el[id].textContent!==value) this.el[id].textContent=value; }
   sound() {
+    this.text('sound-result','');
+    (this.el['sound-check'] as HTMLButtonElement).disabled=this.storage.muted&&this.storage.musicMuted&&this.storage.narratorMuted;
     for (const [id, muted, name] of [['sound', this.storage.muted, 'эффекты'], ['music', this.storage.musicMuted, 'музыку'], ['narrator', this.storage.narratorMuted, 'диктора']] as const) {
       const button = this.el[id]; button.setAttribute('aria-label', `${muted ? 'Включить' : 'Выключить'} ${name}`); button.title = button.getAttribute('aria-label')!; button.setAttribute('aria-pressed', String(!muted)); button.classList.toggle('muted', muted);
     }
   }
-  reset() { this.upgrades.reset();this.upgradeMarkup='';this.show('upgrade-notice',false);this.lastStandUntil=0;this.show('last-stand',false);this.shots.clear(); for(const marker of this.markerEls)marker.hidden=true; this.show('point-marker',false); this.lastPhase = ''; this.isRecord = false; this.achievementTime = this.damageFlash = this.damageTime = this.shieldFlash = 0;this.el['damage-flash'].style.opacity='0';this.el['shield-flash'].style.opacity='0'; this.dialogueTime = this.waveTime = this.toastTime = 0; this.show('dialogue', false); this.show('power-banner', false); this.show('wave-banner', false); }
+  reset() { this.upgrades.reset();this.upgradeMarkup='';this.show('upgrade-notice',false);this.lastStandUntil=0;this.show('last-stand',false);this.shots.clear(); for(const marker of this.markerEls)marker.hidden=true; this.show('point-marker',false); this.lastPhase = ''; this.isRecord = false; this.achievementTime = this.shieldFlash = 0;this.el['damage-flash'].style.opacity='0';this.el['shield-flash'].style.opacity='0'; this.dialogueTime = this.waveTime = this.toastTime = 0; this.show('dialogue', false); this.show('power-banner', false); this.show('wave-banner', false); }
   handle(events: GameEvent[],sim?:Simulation) {
     this.upgrades.accept(events,sim?.localId??0,!!sim?.network);
     for(const e of events)if(e.type==='lastStand'){this.lastStandUntil=3;this.lastStandActor=e.actorId;this.el['last-stand'].textContent=e.text??'ВСЯ НАДЕЖДА НА ТЕБЯ!';}
@@ -152,7 +166,6 @@ export class GameUI {
     for (const e of events) {
       if (sim?.network && e.actorId!==sim.localId && (e.type==='ready'||e.type==='power')) continue;
       if(e.type==='shot' && e.owner==='enemy' && e.source!==undefined) this.shots.set(e.source,.45);
-      if(e.type==='hit'&&e.target===0){const impact=hitFeedback(e,sim?.player.hp,sim?.player.maxHp);this.damageFlash=Math.max(this.damageFlash,impact.opacity);this.damageTime=this.damageDuration=impact.duration;}
       if (e.type === 'rescue') {
         this.lastStandUntil=0;
         if(e.text&&e.actorId===sim?.localId){this.el['dialogue-text'].textContent=e.text;this.dialogueTime=2;}
@@ -340,7 +353,7 @@ export class GameUI {
       }
       this.lastPhase = sim.phase;
     }
-    if (sim.phase !== 'paused' && sim.phase !== 'over') { this.toastTime -= dt; this.dialogueTime -= dt; this.waveTime -= dt; this.achievementTime -= dt; this.damageTime=Math.max(0,this.damageTime-dt);if(!this.damageTime)this.damageFlash=0; this.shieldFlash = Math.max(0, this.shieldFlash - dt * 2); }
+    if (sim.phase !== 'paused' && sim.phase !== 'over') { this.toastTime -= dt; this.dialogueTime -= dt; this.waveTime -= dt; this.achievementTime -= dt; this.shieldFlash = Math.max(0, this.shieldFlash - dt * 2); }
     this.show('power-banner',this.toastTime>0&&playing&&!(race&&touch));
     const holiday=playing?activeHoliday(sim.holiday,sim.elapsed):undefined;
     const compactHoliday=sim.sector&&renderer.layout.width<760&&holiday;
@@ -363,7 +376,7 @@ export class GameUI {
       this.text('holiday-detail',effect.detail);
       this.text('holiday-time',`${Math.ceil(holiday.until-sim.elapsed)} с`);
     }
-    this.el['damage-flash'].style.opacity = String(this.damageFlash*Math.min(1,this.damageTime/this.damageDuration)); this.el['shield-flash'].style.opacity = String(this.shieldFlash);
+    this.el['damage-flash'].style.opacity = String(playing?renderer.damageOpacity:0); this.el['shield-flash'].style.opacity = String(this.shieldFlash);
     const role=sim.player.role&&ROLES[sim.player.role];
     const dashBlocked=sim.dashCooldown>0&&!sim.player.extraDash;
     const scoutDash=sim.player.role==='scout'?(sim.dashCooldown>0?'×1':'×2'):'';

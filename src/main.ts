@@ -65,6 +65,7 @@ try {
     narrator: () => { storage.narratorMuted = !storage.narratorMuted; storage.save(); audio.setOptions(storage); ui.sound(); },
     mute: () => { storage.muted = !storage.muted; storage.save(); audio.setOptions(storage); ui.sound(); },
   },profile,soloRecords,onlineRecords);
+  ui.audioControls(()=>audio.preview(),()=>void audio.retry(),()=>audio.pause());
   ui.account=client;
   mountAccount(client,profile,backend,()=>snapshot(profile,storage,onlineStorage));
   guide = new GuideView(app,backend,qaMode?'roma-guide-qa-v2':'roma-guide-v2');
@@ -87,7 +88,21 @@ try {
   controls = new Controls(renderer.renderer.domElement, renderer, () => simulation.phase === 'playing' && simulation.player.hp>0 && !backgrounded&&!ui.settingsOpen&&(!network || !onlineUI?.controlsBlocked), pause, syncOrientation);
   if (qaMode && new URLSearchParams(location.search).has('touch')) controls.setTouchMode(true);
   applyViewport();
-  guardGameGestures(app,()=>!ui.settingsOpen&&(!network||!onlineUI?.controlsBlocked)&&['playing','intro','dying'].includes(simulation.phase));
+  const inBattle=()=>!backgrounded&&!ui.settingsOpen&&(!network||!onlineUI?.blocked)&&
+    (simulation.phase==='playing'||simulation.phase==='intro'||simulation.phase==='dying');
+  guardGameGestures(app,()=>inBattle()&&!onlineUI?.controlsBlocked);
+  // Keep the gesture synchronous, including the end of a touch on WebKit.
+  // Recovering audio must never release the player's sticks or cancel a shot.
+  const recoverSound=(e:Event)=>{
+    if(!e.isTrusted||!inBattle()||!audio.needsAction)return;
+    if(e.target instanceof Element&&e.target.closest('#audio-retry'))return;
+    if(e instanceof KeyboardEvent&&e.repeat)return;
+    // Touch activation is granted on release. Don't start a hanging resume on press.
+    if(e instanceof PointerEvent&&e.type==='pointerdown'&&e.pointerType!=='mouse')return;
+    void audio.unlock();
+  };
+  for(const name of ['pointerdown','pointerup','touchend','keydown'])
+    window.addEventListener(name,recoverSound,{capture:true,passive:true});
   window.addEventListener('blur', suspend);
   document.addEventListener('visibilitychange', () => { if(document.hidden)hide();else wake(); });
   window.addEventListener('pagehide',hide);window.addEventListener('pageshow',wake);
@@ -128,7 +143,7 @@ try {
     const controllable=simulation.phase==='playing'&&!simulation.opening&&alive&&!ui.settingsOpen&&(!network||!onlineUI?.controlsBlocked);
     renderer.aimAllowed=controllable;renderer.aiming=controllable&&(controls.aiming||!!input.firePressed);
     if(!graphicsLost)renderer.render(simulation, dt, network?1:accumulator*60,network?.state?.players); ui.update(simulation, dt, renderer);onlineUI?.update(events,renderer);
-    ui.audioRecovery(audio.needsAction,()=>{void audio.retry();});
+    ui.audioRecovery(inBattle()&&audio.needsAction);
     const state=controllable?'active':'inactive';
     if(document.body.dataset.controls!==state)document.body.dataset.controls=state;
     guide.update(simulation,dt,renderer,controllable&&!ui.noticeBusy);
@@ -175,7 +190,7 @@ try {
     network.onControlReset=clearInput;
     network.onJoined=clearInvite;
     network.onConnectionLoss=()=>{clearInput();audio.pause();onlineUI?.toggle(true);frameReset=true;};
-    network.onLeave=(reason)=>{if(!network)return;if(reason){const notice=document.createElement('p');notice.className='network-exit-notice';notice.setAttribute('role','status');notice.textContent=reason;app.append(notice);setTimeout(()=>notice.remove(),12000);}onlineRecords.flush();void client.flush();clearInvite();ui.settings(false);onlineUI?.destroy();onlineUI=undefined;network?.stop();network=undefined;simulation=solo;simulation.phase='menu';ui.reset();document.body.classList.remove('network-mode');renderer.reset();renderer.resize();clearInput();audio.reset();guide.reset();refreshResumeButton();
+    network.onLeave=(reason)=>{if(!network)return;if(reason){const notice=document.createElement('p');notice.className='network-exit-notice';notice.setAttribute('role','status');notice.textContent=reason;app.append(notice);setTimeout(()=>notice.remove(),12000);}onlineRecords.flush();void client.flush();clearInvite();ui.settings(false);onlineUI?.destroy();onlineUI=undefined;network?.stop();network=undefined;simulation=solo;simulation.phase='menu';ui.reset();document.body.classList.remove('network-mode');renderer.reset();renderer.resize();clearInput();audio.pause();audio.reset();guide.reset();refreshResumeButton();
       requestAnimationFrame(()=>{
         if(network)return;
         (trigger instanceof HTMLButtonElement && !trigger.hidden ? trigger : onlineButton).focus({preventScroll:true});

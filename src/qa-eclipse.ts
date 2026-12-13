@@ -127,6 +127,7 @@ const ui=new GameUI(app,storage,{
   settings:showMenu,skip:()=>start('fight'),repeat:()=>start('intro'),
   mute:toggleSound,music:toggleSound,narrator:toggleSound,
 },profile,records,records);
+ui.audioControls(()=>audio.preview(),()=>void audio.retry(),()=>audio.pause());
 const eclipse=new EclipseUI(app);
 const active=()=>!!battle&&!dialog.open&&battle.sim.phase==='playing'&&!battle.sim.opening&&battle.driver.tank.hp>0;
 const resize=()=>{
@@ -168,7 +169,7 @@ renderer.renderer.setAnimationLoop(now=>{
     renderer.render(sim,delta,accumulator/dt,[driver]);
     ui.update(sim,delta,renderer);
     eclipse.update(sim.state(),driver.id,true);
-    ui.audioRecovery(audio.needsAction,()=>void audio.retry());
+    ui.audioRecovery(audio.needsAction);
     ui.arrange(sim,renderer);
   });
   if(sim.phase==='over')showMenu();

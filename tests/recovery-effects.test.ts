@@ -5,7 +5,9 @@ import { AudioRecovery } from '../src/audio-recovery';
 import { GameProfile } from '../src/profile';
 import { CoopSimulation } from '../src/coop';
 import { Simulation, emptyInput } from '../src/simulation';
-import { hitFeedback } from '../src/feedback';
+import { armorHit, DamagePulse, hitFeedback } from '../src/feedback';
+import { GameAudio } from '../src/audio';
+import { TankCondition } from '../src/tank-condition';
 import { AimSector } from '../src/aim-sector';
 import { makePickup, updatePickup } from '../src/pickup-view';
 
@@ -22,6 +24,24 @@ test('hung audio times out, explicit retry replaces it; old callbacks and backgr
   const retry=recovery.run(true);assert.equal(recovery.run(true),retry);old.state='running';stale();await Promise.resolve();assert(recovery.needsAction);
   fresh.state='running';latest();assert(await retry);assert(!recovery.needsAction);assert.equal(count,2);
   fresh.state='interrupted';const pending=recovery.run(true);recovery.stop();fresh.state='running';latest();assert.equal(await pending,false);
+});
+test('a later audio interruption is recoverable and a muted game releases its playback session',async t=>{
+  const session={type:'auto'};
+  const original=Object.getOwnPropertyDescriptor(navigator,'audioSession');
+  Object.defineProperty(navigator,'audioSession',{configurable:true,value:session});
+  t.after(()=>{if(original)Object.defineProperty(navigator,'audioSession',original);else Reflect.deleteProperty(navigator,'audioSession');});
+  const ctx={state:'running',async resume(){this.state='running';},async suspend(){this.state='suspended';}};
+  const audio=new GameAudio({muted:false,narratorMuted:true,musicMuted:true});
+  Object.assign(audio,{ctx});
+  assert(await audio.unlock());assert.equal(session.type,'playback');
+  ctx.state='interrupted';assert(audio.needsAction);
+  assert(await audio.unlock());assert(!audio.needsAction);
+  audio.setOptions({muted:true,narratorMuted:true,musicMuted:true});
+  assert.equal(session.type,'auto');assert(!audio.needsAction);assert(!await audio.preview());
+  assert.equal(ctx.state,'suspended');
+  session.type='ambient';
+  audio.setOptions({muted:false,narratorMuted:true,musicMuted:true});
+  assert(await audio.unlock());audio.pause();assert.equal(session.type,'ambient');
 });
 test('all six skins persist immediately, migrate old profile and rejoin without changing combat state',()=>{
   const saved=new Map([['roma-online-profile',JSON.stringify({name:'Лев',skin:2})]]);
@@ -43,6 +63,46 @@ test('hit feedback grows with low armor, is per-hit and bounded; shield causes n
   assert(values[0].sparks<values[2].sparks);const max=hitFeedback({damage:999,hpAfter:0,maxHp:100});assert(max.opacity<=.75&&max.duration<=.5&&max.shake<=.28);
   const s=new Simulation();s.start(false);s.drainEvents();s.damagePlayer(10);s.damagePlayer(15);assert.deepEqual(s.drainEvents().filter(e=>e.type==='hit').map(e=>e.hpAfter),[90,75]);
   s.powerTime=7;s.damagePlayer(10);assert(s.drainEvents().every(e=>e.type!=='hit'));
+});
+test('only actual local damage lights the hull and builds up a bounded, fading edge',()=>{
+  const hit={type:'hit' as const,x:0,z:0,target:0,damage:12,hpAfter:88,maxHp:100};
+  assert(armorHit(hit));
+  assert(!armorHit({...hit,type:'shield'}));
+  assert(!armorHit({...hit,damage:0}));
+  for(const target of [-2,3,undefined])assert(!armorHit({...hit,target}));
+  const pulse=new DamagePulse(),opacity=hitFeedback(hit).opacity;
+  pulse.strike(opacity);pulse.advance(.18);pulse.strike(opacity);
+  assert(pulse.edge>opacity);
+  for(let i=0;i<50;i++)pulse.strike(opacity);
+  assert(pulse.edge<=.55);
+  pulse.advance(.25);
+  assert.equal(pulse.armor,0);assert(pulse.edge>0);
+  pulse.advance(.8);assert.equal(pulse.edge,0);
+  pulse.strike(opacity);pulse.reset();assert.equal(pulse.edge+pulse.armor,0);
+});
+test('the local highlight leaves shared skins and identifying accents untouched, then clears',()=>{
+  const base=new THREE.MeshStandardMaterial({color:0x3577aa});
+  const body=new THREE.Group(),paint=new THREE.Mesh(new THREE.BoxGeometry(),base),accent=paint.clone();
+  accent.userData.identity=true;body.add(paint,accent);
+  const condition=new TankCondition(new THREE.Group(),body,new THREE.Group());
+  const tank=new Simulation().player;
+  condition.update(tank,0,false,false,1);
+  const glow=()=>paint.material.emissive.r*paint.material.emissiveIntensity;
+  const intensity=glow();
+  assert(paint.material.emissive.getHex()>0);assert.equal(accent.material.emissive.getHex(),0);
+  condition.update(tank,.1,true,false,1);assert(glow()>0&&glow()<intensity);
+  condition.update(tank,.3,false);assert.equal(paint.material.emissive.getHex(),0);
+  assert.equal(paint.material.color.getHex(),base.color.getHex());
+});
+test('overlapping armor sounds are limited and independent from shield and ally hits',()=>{
+  const audio=new GameAudio({muted:false,narratorMuted:true,musicMuted:true});
+  const ctx={state:'running',currentTime:1},played:string[]=[];
+  Object.assign(audio,{ctx,weaponReport:(name:string)=>played.push(name),tone:()=>played.push('tone')});
+  const sim=new Simulation(),hit={type:'hit' as const,x:0,z:0,target:0,damage:15};
+  audio.handle([{...hit,type:'shield'},{...hit,target:-2},hit,hit],sim);
+  ctx.currentTime+=.02;audio.handle([hit],sim);
+  ctx.currentTime+=.1;audio.handle([hit],sim);
+  assert.deepEqual(played,['tone','tone','armor','armor']);
 });
 test('crate drops: both branches, three kinds, one destruction, reachable position and bounded lifetime',()=>{
   const s=new Simulation();s.start(false);s.obstacles=[];

@@ -4,6 +4,7 @@ export interface ResumableAudio { readonly state: string; resume(): Promise<void
 export class AudioRecovery {
   needsAction=false;
   private attempt?:Promise<boolean>; private cancel?:()=>void; private generation=0;
+  get pending(){return !!this.attempt;}
   constructor(private context:(replace:boolean)=>ResumableAudio,private timeout=1500){}
   run(replace=false):Promise<boolean>{
     if(this.attempt)return this.attempt;

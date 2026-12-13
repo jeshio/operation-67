@@ -6,7 +6,19 @@ const profiles = {
   mortar: { duration:.37, crack:.48, body:.52, boom:.40, tail:.24, pitch:106, floor:57 },
   rocket: { duration:.74, crack:.64, body:.46, boom:.31, tail:.48, pitch:198, floor:80 },
 } as const;
-export type WeaponReport = keyof typeof profiles|'toll';
+export type WeaponReport = keyof typeof profiles|'toll'|'armor';
+
+// Short metallic attack and a dull knock, mixed once for small speakers.
+function armorImpact(context:BaseAudioContext,rate:number){
+  const buffer=context.createBuffer(1,Math.ceil(rate*.24),rate),out=buffer.getChannelData(0);
+  for(let i=0;i<out.length;i++){
+    const t=i/rate,p=2*Math.PI*t;
+    const knock=.72*Math.sin(p*154)+.46*Math.sin(p*321);
+    const ring=.48*Math.sin(p*781)+.27*Math.sin(p*1238)+.18*Math.sin(p*2130);
+    out[i]=Math.tanh(knock*Math.exp(-t*24)+ring*Math.exp(-t*19))*Math.min(1,(.24-t)*100);
+  }
+  return buffer;
+}
 
 // Slightly detuned, inharmonic partials create a slow metallic beating.
 // Mix once at unlock, so simultaneous waves don't exhaust the voice budget.
@@ -28,6 +40,7 @@ export function buildWeaponReports(context:BaseAudioContext) {
   const reports={} as Record<WeaponReport,AudioBuffer>;
   const envelope=(time:number,attack:number,decay:number)=>(1-Math.exp(-time/attack))*Math.exp(-time/decay);
   reports.toll=toll(context,rate);
+  reports.armor=armorImpact(context,rate);
   for(const name of Object.keys(profiles) as (keyof typeof profiles)[]){
     const profile=profiles[name], rocket=name==='rocket';
     const buffer=context.createBuffer(1,Math.ceil(rate*profile.duration),rate), samples=buffer.getChannelData(0);

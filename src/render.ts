@@ -39,7 +39,7 @@ import { TankCondition } from './tank-condition';
 import { MODULES } from './modules';
 import { placeLootLabels, type LabelRect, type LootLabel } from './loot-labels';
 import { addModuleParts } from './module-view';
-import { hitFeedback } from './feedback';
+import { armorHit, DamagePulse, hitFeedback } from './feedback';
 import { makePickup, updatePickup } from './pickup-view';
 import { ARTILLERY_GUN, GUN, HEAVY_SHELL, isHeavyShell, isSniperLine, SNIPER } from './weapons';
 import { SniperEffects } from './sniper-effects';
@@ -163,6 +163,8 @@ export class GameRenderer {
   private zone?: THREE.Group; private zoneName = ''; private shake = 0;
   private delayedBlasts: { at: Point; delay: number }[] = [];
   private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private damagePulse=new DamagePulse();
+  get damageOpacity(){return this.damagePulse.edge*(this.reducedMotion?.5:1);}
   private mobile = window.matchMedia('(pointer: coarse)').matches;
   private marks=new BlastMarks();
   private streets=new StreetView();
@@ -438,6 +440,7 @@ export class GameRenderer {
   reset() {
     this.hudExclusions.length=0;
     this.roleEffects.reset();this.blindness?.reset();this.eclipseShots.reset();this.eclipseHazards.reset();
+    this.damagePulse.reset();
     this.aimSector.reset();this.shotTrails.reset();this.sniperEffects.reset();this.aiming=this.aimAllowed=false;this.supportView.reset();this.installFlash.clear();
     this.cameraRig.reset();
     this.motion.reset();
@@ -528,11 +531,14 @@ export class GameRenderer {
       if (e.type === 'pickup' && (!sim?.network || e.actorId===sim.localId)) this.pickupNotice(e);
       if(e.type==='upgrade')this.particle(e,'ring',.85,.55,true);
       if(e.type==='landing'&&!this.reducedMotion){for(let i=0;i<3;i++)this.particle(e,'smoke',.18,.3);}
-      if (e.type === 'hit' && e.target === 0) {
+      if (armorHit(e)) {
         const impact=hitFeedback(e,sim?.player.hp,sim?.player.maxHp);
+        this.damagePulse.strike(impact.opacity);
         this.shake=Math.max(this.shake,impact.shake);
         if(!night||this.reducedMotion)this.particle({...e,y:1},'fire',impact.blast,impact.duration);
-        for(let i=0;i<impact.sparks;i++)this.particle({...e,y:1},'spark',.1,impact.duration);
+        const sparks=this.reducedMotion?2:this.mobile?Math.min(6,impact.sparks):impact.sparks;
+        for(let i=0;i<sparks;i++)this.particle({...e,y:1},'spark',.1,impact.duration);
+        continue;
       }
       if(sim?.expedition?.eclipse&&e.type==='explode'&&e.target!==undefined&&e.target>1){
         for(let i=0;i<(this.reducedMotion?2:11);i++)this.particle(e,'smoke',.22,.95);
@@ -788,7 +794,8 @@ export class GameRenderer {
         v.vents.scale.y=hot?(this.reducedMotion?2.45:2.45+.32*Math.sin(this.clock*7)):.64;
         v.health.position.y=2.54;
       }
-      v.condition.update(t,this.clock,this.reducedMotion,(this.installFlash.get(t.id)??0)>this.clock);
+      v.condition.update(t,this.clock,this.reducedMotion,(this.installFlash.get(t.id)??0)>this.clock,
+        t.id===sim.player.id?this.damagePulse.armor:0);
       v.body.rotation.y = t.id > 1 ? pose.bodyAngle! : this.angleLerp(v.body.rotation.y, pose.bodyAngle!, 1-Math.exp(-delta/.065)); v.turret.rotation.y = pose.angle!;
       v.gun.position.z = -t.recoil * (t.role==='artillery'?ARTILLERY_GUN.recoil:GUN.normalRecoil); v.powerGuns.position.z = -t.recoil * GUN.powerRecoil;
       const powered = sim.network ? (t.netPower??0)>0 : t.id === 0 && sim.powerTime > 0; v.powerGuns.visible = powered&&fury(t); v.gun.visible = !v.powerGuns.visible; v.shield.visible = powered || (sim.network?(t.netShield??0)>0:t.id === 0 && sim.dashTime > 0); v.root.visible = t.hp > 0; v.warning.visible = t.id > 1 && kind!=='sniper' && (t as Enemy).state === 'windup'; v.warning.scale.setScalar(1.4 + Math.sin(this.clock*16)*0.08);
@@ -956,6 +963,7 @@ export class GameRenderer {
       }
     }
     this.auroras.forEach((a, i) => { a.position.y = this.reducedMotion ? 0 : Math.sin(this.clock * 0.2 + i) * 0.5; });
+    this.damagePulse.advance(dt);
     this.shake = Math.max(0, this.shake - delta * 1.2);
     const sx = !this.reducedMotion && moving ? Math.sin(this.clock * 101) * this.shake : 0, sy = !this.reducedMotion && moving ? Math.cos(this.clock * 83) * this.shake * 0.6 : 0;
     this.camera.position.x += sx; this.camera.position.y += sy; this.renderer.render(this.scene, this.camera); this.camera.position.x -= sx; this.camera.position.y -= sy; this.camera.updateMatrixWorld();
