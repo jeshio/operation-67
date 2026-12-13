@@ -9,7 +9,7 @@ import pathlib, json, hashlib, platform, tarfile
 for tag,commit,folder in [('old','a'*40,'/opt/roma-operation-67'),('new','b'*40,'/tmp/release-new')]:
  r=pathlib.Path(folder);r.mkdir(parents=True)
  for d in ['dist','dist-server','node_modules']: (r/d).mkdir()
- release={'format':1,'commit':commit,'dirty':False,'platform':'linux','arch':{'x86_64':'x64','aarch64':'arm64'}[platform.machine()]}
+ release={'format':1,'protocol':39,'commit':commit,'dirty':False,'platform':'linux','arch':{'x86_64':'x64','aarch64':'arm64'}[platform.machine()]}
  for p in ['release.json','dist/release.json','dist-server/release.json']: (r/p).write_text(json.dumps(release))
  (r/'dist/index.html').write_text(tag)
  # If the release script executes archive code as root this test fails.
@@ -40,6 +40,7 @@ if pathlib.Path('/tmp/release-wrong').exists() and pathlib.Path('/opt/roma-opera
 print(json.dumps({'ok':True,'rooms':int(pathlib.Path('/tmp/release-rooms').read_text()),'draining':pathlib.Path('/tmp/release-draining').read_text().strip()=='true','release':r}))
 PY
 MOCK
+cp -a "$ROOT" /tmp/release-old
 chmod +x /tmp/release-bin/*
 export PATH=/tmp/release-bin:$PATH PUBLIC_ORIGIN=https://test.invalid
 LIMIT_FILE=/etc/systemd/system/roma67-game.service.d/90-room-limit.conf
@@ -74,3 +75,4 @@ touch /tmp/release-fail
 if bash /work/deploy/vps/release.sh deploy /tmp/release-new.tar.gz "$SHA" 64; then exit 1; fi
 [[ ! -f $LIMIT_FILE && $(cat "$ROOT/.managed-by") == roma-operation-67-v1 ]]
 echo 'PASS: checksum, room limit, drain/cancel, occupied rooms, release identity, explicit and automatic rollback, config restoration, no root payload execution'
+python3 -I /work/scripts/release/test-switch.py
