@@ -1,6 +1,6 @@
 import { INTRO, MIRRORS, PULSE, seconds, stage } from './eclipse';
 import { AudioRecovery } from './audio-recovery';
-import { hitFeedback } from './feedback';
+import { armorHit, hitFeedback } from './feedback';
 import { BattleMusic } from './music';
 import { AnnouncerGate, CALLOUTS, type Callout } from './announcer';
 import type { GameEvent, Simulation } from './simulation';
@@ -8,6 +8,7 @@ import { isHeavyShell } from './weapons';
 import { buildWeaponReports, type WeaponReport } from './weapon-audio';
 export interface AudioOptions { muted: boolean; musicMuted: boolean; narratorMuted: boolean; }
 type Bus = 'sfx' | 'music' | 'voice';
+type PlaybackSession = {type:string};
 export class GameAudio {
   private ctx?: AudioContext; private buses?: Record<Bus, GainNode>; private noise?: AudioBuffer;
   private reports?:Record<WeaponReport,AudioBuffer>;
@@ -20,6 +21,7 @@ export class GameAudio {
   private nightTime?:number;
   private victory=false;
   private nextBeat=0;
+  private nextImpact=0;
   private music?: BattleMusic;
   private duckUntil = 0; private lastMoved = 0;
   private engine?: OscillatorNode; private engineGain?: GainNode;
@@ -27,9 +29,47 @@ export class GameAudio {
   constructor(options: AudioOptions) { this.options = { muted: options.muted, musicMuted: options.musicMuted, narratorMuted: options.narratorMuted }; }
   private generation=0;
   private recovery=new AudioRecovery(replace=>this.ensureContext(replace));
-  get needsAction(){return this.recovery.needsAction && !(this.options.muted&&this.options.musicMuted&&this.options.narratorMuted);}
-  unlock(){return this.recovery.run();}
-  retry(){return this.recovery.run(true);}
+  private playback?:PlaybackSession;
+  private previewTimer?:ReturnType<typeof setTimeout>;
+  private get enabled(){return !(this.options.muted&&this.options.musicMuted&&this.options.narratorMuted);}
+  // An interruption can happen long after resume() succeeded, without a page hide.
+  get needsAction(){
+    return this.enabled&&!this.recovery.pending&&(this.ctx?this.ctx.state!=='running':this.recovery.needsAction);
+  }
+  private playbackMode(active:boolean){
+    // Optional on mobile browsers. Leave an existing explicit session alone.
+    try{
+      if(active){
+        const session=(navigator as Navigator & {audioSession?:PlaybackSession}).audioSession;
+        if(session?.type==='auto'){session.type='playback';this.playback=session;}
+      }else if(this.playback){
+        if(this.playback.type==='playback')this.playback.type='auto';
+        this.playback=undefined;
+      }
+    }catch{/* Web Audio also works without Audio Session support. */}
+  }
+  unlock(replace=false){
+    clearTimeout(this.previewTimer);
+    if(!this.enabled)return Promise.resolve(false);
+    this.playbackMode(true);
+    return this.recovery.run(replace);
+  }
+  retry(){return this.unlock(true);}
+  async preview(){
+    if(!await this.unlock(this.recovery.needsAction)||!this.ctx){
+      this.playbackMode(false);
+      return false;
+    }
+    clearTimeout(this.previewTimer);
+    this.stopSources();
+    for(const [hz,delay] of [[523,0],[784,.14]]){
+      const tone=this.ctx.createOscillator();
+      tone.frequency.value=hz;
+      this.play(tone,.19,'test',.09,delay);
+    }
+    this.previewTimer=setTimeout(()=>this.pause(),550);
+    return true;
+  }
   private ensureContext(replace=false){
     if(!this.ctx||this.ctx.state==='closed'||replace){
       const old=this.ctx;this.reset();for(const bus of Object.values(this.buses??{}))bus.disconnect();
@@ -50,6 +90,7 @@ export class GameAudio {
   }
   setOptions(options: AudioOptions) {
     this.options = { muted: options.muted, musicMuted: options.musicMuted, narratorMuted: options.narratorMuted };
+    if(!this.enabled){this.pause();return;}
     if (!this.ctx || !this.buses) return;
     this.buses.sfx.gain.setTargetAtTime(options.muted ? 0 : 0.24, this.ctx.currentTime, 0.02);
     if (options.musicMuted) this.music?.pause();
@@ -62,13 +103,19 @@ export class GameAudio {
     if (this.engine) { try { this.engine.stop(); } catch {} this.engine.disconnect(); } this.engine = undefined; this.engineGain?.disconnect(); this.engineGain = undefined;
   }
   reset(){this.stopSources();
-    this.nightTime=undefined;this.nextBeat=0;this.victory=false;
+    this.nightTime=undefined;this.nextBeat=0;this.nextImpact=0;this.victory=false;
     this.music?.reset(); this.gate.reset(); this.duckUntil = this.lastMoved = 0;
   }
-  pause() { this.recovery.stop();this.music?.pause();this.stopSources();if(this.ctx&&this.ctx.state!=='closed')void this.ctx.suspend().catch(() => {}); }
+  pause() {
+    clearTimeout(this.previewTimer);
+    this.recovery.stop();this.music?.pause();this.stopSources();
+    if(this.ctx&&this.ctx.state!=='closed')void this.ctx.suspend().catch(() => {});
+    this.playbackMode(false);
+  }
   resume() { return this.unlock(); }
-  private play(source: OscillatorNode | AudioBufferSourceNode, duration: number, bus: 'sfx' | 'voice', volume: number, delay = 0, pan = 0, release = duration) {
-    if (!this.ctx || !this.buses || this.sources.size >= 48) return;
+  private play(source: OscillatorNode | AudioBufferSourceNode, duration: number, bus: 'sfx' | 'voice' | 'test', volume: number, delay = 0, pan = 0, release = duration, priority=false) {
+    // Keep the last voice available for a hit on the local tank.
+    if (!this.ctx || !this.buses || this.sources.size >= (priority?48:47)) return;
     const ctx = this.ctx, start = ctx.currentTime + delay, gain = ctx.createGain(), panner = ctx.createStereoPanner();
     panner.pan.value = Math.max(-0.85, Math.min(0.85, pan));
     const level=Math.max(.002,volume);
@@ -76,7 +123,7 @@ export class GameAudio {
     gain.gain.exponentialRampToValueAtTime(level,start+.008);
     if(release<duration)gain.gain.setValueAtTime(level,start+duration-release);
     gain.gain.exponentialRampToValueAtTime(.001,start+duration);
-    source.connect(gain); gain.connect(panner); panner.connect(this.buses[bus]); source.start(start); source.stop(start + duration + 0.025); this.sources.add(source);
+    source.connect(gain); gain.connect(panner); panner.connect(bus==='test'?ctx.destination:this.buses[bus]); source.start(start); source.stop(start + duration + 0.025); this.sources.add(source);
     const dispose=()=>{source.disconnect();gain.disconnect();panner.disconnect();this.sources.delete(source);this.cleanup.delete(source);};this.cleanup.set(source,dispose);source.onended=dispose;
   }
   private tone(f: number, duration: number, type: OscillatorType = 'sine', volume = 0.3, end = f, delay = 0, pan = 0) {
@@ -92,7 +139,7 @@ export class GameAudio {
     const source=this.ctx.createBufferSource(), buffer=this.reports[report];
     source.buffer=buffer;
     source.playbackRate.value=pitch*(.95+Math.random()*.1);
-    this.play(source,buffer.duration/source.playbackRate.value,'sfx',volume,0,pan,.009);
+    this.play(source,buffer.duration/source.playbackRate.value,'sfx',volume,0,pan,.009,report==='armor');
   }
   handle(events: GameEvent[], sim: Simulation) {
     if(this.ctx?.state!=='running'||sim.opening)return;
@@ -157,7 +204,12 @@ export class GameAudio {
       } else if (e.type === 'explode' || e.type === 'crate') {
         const size = e.blastRadius!==undefined?Math.min(1.7,.9+e.blastRadius*.19):e.tier==='boss'?2.4:e.tier==='mini'?1.5:1;
         this.tone(60 + Math.random() * 30, 0.4 * size, 'sine', volume * 0.7, 22, 0, pan); this.burst(volume * 0.3 * size, 0.3 * size, pan);
-      } else if (e.type === 'hit') { this.tone(e.target === 0 ? 300 : 650, 0.07, 'square', e.target === 0 ? hitFeedback(e,sim.player.hp,sim.player.maxHp).volume : 0.1 * volume, 80, 0, pan); }
+      } else if(armorHit(e)){
+        if(this.ctx.currentTime>=this.nextImpact){
+          this.nextImpact=this.ctx.currentTime+.075;
+          this.weaponReport('armor',.6+hitFeedback(e,sim.player.hp,sim.player.maxHp).volume,0);
+        }
+      } else if (e.type === 'hit') this.tone(650,.07,'square',.1*volume,80,0,pan);
       else if (e.type === 'shield') this.tone(800, 0.18, 'sine', 0.25 * volume, 180, 0, pan);
       else if (e.type === 'dash') { this.burst(0.2 * volume, 0.25, pan); this.tone(70, 0.22, 'triangle', 0.3 * volume, 400, 0, pan); }
       else if(e.type==='landing'&&sim.intercept&&e.target!==undefined){
