@@ -73,6 +73,7 @@ export class GameUI {
             <button id="quick-entry" aria-label="Быстрый бой">${icon('play')}<span>Быстрый бой<small>Найти общую комнату</small></span><i aria-hidden="true"></i></button>
             <div class="hangar-rooms">
               <button id="online-entry">${icon('create')}Создать комнату</button>
+              <button id="eclipse-entry" hidden>${icon('eclipse')}Затмение</button>
               <button id="code-entry">${icon('code')}Войти по коду</button>
             </div>
             <div class="squad-record">${icon('trophy')} Рекорд отряда <b id="menu-online-record"></b></div>

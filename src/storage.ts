@@ -30,10 +30,22 @@ export class GameStorage {
   readonly sectorBest:SectorRecord={tenths:0,boosts:0};
   readonly yardBest:YardRecord={deliveries:0,steals:0,passes:0};
   eclipseUnlocked=false;
+  private eclipseGift:'waiting'|'ready'|'seen'='waiting';
+  get eclipseGiftPending(){return this.eclipseGift==='ready';}
+  acknowledgeEclipseGift(){
+    if(!this.eclipseGiftPending)return;
+    this.eclipseGift='seen';
+    this.save();
+  }
   readonly challengeBest=[0,0,0,0];
   readonly favorites:Partial<Record<Role,Preset>>={};
-  unlockEclipse(){
-    if(!this.eclipseUnlocked){this.eclipseUnlocked=true;this.save();}
+  unlockEclipse(finished=false){
+    // Access survives a disconnect during the vote. The gift waits for the final results.
+    const ready=finished&&this.eclipseGift==='waiting';
+    if(this.eclipseUnlocked&&!ready)return;
+    this.eclipseUnlocked=true;
+    if(ready)this.eclipseGift='ready';
+    this.save();
   }
   savePreset(build:Preset){
     const p=readPreset(build);
@@ -63,6 +75,10 @@ export class GameStorage {
         }
         this.record = readRecord(saved.record) ?? this.record;
         this.eclipseUnlocked=saved.eclipseUnlocked===true||(saved.eclipseUnlocked===undefined&&this.eclipseBest.some(n=>n>0));
+        if(this.eclipseUnlocked){
+          if(saved.eclipseGift==='seen'||saved.eclipseGiftSeen===true)this.eclipseGift='seen';
+          else if(saved.eclipseGift!=='waiting')this.eclipseGift='ready'; // Includes legacy unlocks.
+        }
         if(Array.isArray(saved.challengeBest))this.challengeBest.forEach((_,i)=>{
           const n=saved.challengeBest[i];
           if(Number.isSafeInteger(n)&&n>0)this.challengeBest[i]=n;
@@ -75,7 +91,7 @@ export class GameStorage {
       }
     } catch { /* Browser storage is optional. */ }
   }
-  save() { try { this.backend?.setItem(this.key, JSON.stringify({ record: this.record, yardBest:this.yardBest, sectorBest:this.sectorBest, raceBest:this.raceBest, eclipseBest:this.eclipseBest, eclipseUnlocked:this.eclipseUnlocked, favorites:this.favorites, challengeBest:this.challengeBest, muted: this.muted, musicMuted: this.musicMuted, narratorMuted: this.narratorMuted, seenIntro: this.seenIntro })); } catch { /* Keep the in-memory result. */ } }
+  save() { try { this.backend?.setItem(this.key, JSON.stringify({ record: this.record, yardBest:this.yardBest, sectorBest:this.sectorBest, raceBest:this.raceBest, eclipseBest:this.eclipseBest, eclipseUnlocked:this.eclipseUnlocked, eclipseGift:this.eclipseGift, favorites:this.favorites, challengeBest:this.challengeBest, muted: this.muted, musicMuted: this.musicMuted, narratorMuted: this.narratorMuted, seenIntro: this.seenIntro })); } catch { /* Keep the in-memory result. */ } }
   saveRace(category:number,value:RaceRecord){
     if(!Number.isInteger(category)||category<0||category>=25)return false;
     const time=readRace(value);

@@ -1,3 +1,4 @@
+import { presentEclipseGift } from './eclipse-gift';
 import { GuideView } from './guide-view';
 import './style.css';
 import './hangar.css';
@@ -125,6 +126,7 @@ try {
     frameCount++; if (now - sampleTime > 1000) { fps = frameCount * 1000 / (now - sampleTime); frameCount = 0; sampleTime = now; }
   });
   const onlineButton=document.querySelector<HTMLButtonElement>('#online-entry')!;
+  const eclipseButton=document.querySelector<HTMLButtonElement>('#eclipse-entry')!;
   const resumeButton=document.querySelector<HTMLButtonElement>('#resume-entry')!;
   const query=new URLSearchParams(location.search);
   const guestKey=`roma-online-token${qaMode?query.get('guest')??'qa':''}`;
@@ -134,7 +136,7 @@ try {
     if(!url.searchParams.has('room'))return;
     url.searchParams.delete('room');url.searchParams.delete('match');history.replaceState(null,'',url);
   };
-  const enterOnline=(intent?:JoinIntent,entry:'create'|'code'='create')=>{
+  const enterOnline=(intent?:JoinIntent,entry:'create'|'code'|'eclipse'='create')=>{
     const trigger=document.activeElement;
     if(network)return;saveProgress();clearInput();audio.reset();audio.unlock();document.body.classList.add('network-mode');
     network=new NetworkGame(backend,guestKey);simulation=network.view;ui.reset();renderer.reset();renderer.resize();
@@ -145,7 +147,7 @@ try {
         if(commit.eclipse)onlineRecords.survival(commit.matchId+':'+commit.round,commit.eclipse,commit.state.phase,true);
         return;
       }
-      if(mode==='coop'&&network&&commit.victors?.includes(network.id))onlineRecords.storage.unlockEclipse();
+      if(mode==='coop'&&network&&commit.victors?.includes(network.id))onlineRecords.awardEclipse(commit.matchId+':'+commit.round,commit.state.phase);
       profile.career.observe(commit,mode);
       if(mode==='race'&&network&&commit.state.phase==='over'&&commit.race?.winners.includes(network.id))
         onlineRecords.storage.saveRace(commit.race.category,commit.race.time);
@@ -164,9 +166,22 @@ try {
     network.onJoined=clearInvite;
     network.onConnectionLoss=()=>{clearInput();audio.pause();onlineUI?.toggle(true);frameReset=true;};
     network.onLeave=(reason)=>{if(!network)return;if(reason){const notice=document.createElement('p');notice.className='network-exit-notice';notice.setAttribute('role','status');notice.textContent=reason;app.append(notice);setTimeout(()=>notice.remove(),12000);}onlineRecords.flush();clearInvite();ui.settings(false);onlineUI?.destroy();onlineUI=undefined;network?.stop();network=undefined;simulation=solo;simulation.phase='menu';ui.reset();document.body.classList.remove('network-mode');renderer.reset();renderer.resize();clearInput();audio.reset();guide.reset();refreshResumeButton();
-      requestAnimationFrame(()=>{if(!network)(trigger instanceof HTMLButtonElement && !trigger.hidden ? trigger : onlineButton).focus({preventScroll:true});});
+      requestAnimationFrame(()=>{
+        if(network)return;
+        (trigger instanceof HTMLButtonElement && !trigger.hidden ? trigger : onlineButton).focus({preventScroll:true});
+        showReward();
+      });
     };
     if(intent)onlineUI.requestJoin(intent);
+  };
+  const showReward=()=>{
+    eclipseButton.hidden=!onlineStorage.eclipseUnlocked;
+    if(resumeButton.hidden)presentEclipseGift(app,onlineStorage,eclipseButton);
+  };
+  eclipseButton.onclick=()=>{
+    if(!onlineStorage.eclipseUnlocked)return;
+    if(onlineStorage.eclipseGiftPending){presentEclipseGift(app,onlineStorage,eclipseButton);return;}
+    enterOnline(undefined,'eclipse');
   };
   onlineButton.onclick=()=>enterOnline();
   document.querySelector<HTMLButtonElement>('#code-entry')!.onclick=()=>enterOnline(undefined,'code');
@@ -178,7 +193,7 @@ try {
   window.addEventListener('storage',refreshResumeButton);
   window.addEventListener('pageshow',refreshResumeButton);
   refreshResumeButton();
-  if(query.has('room'))enterOnline();
+  if(query.has('room'))enterOnline();else showReward();
   // Only local development with an explicit query exposes controls for integration QA.
   if (import.meta.env.DEV && qaMode) {
     void import('./qa-multiplayer').then(({mountMultiplayerQA})=>{qaInput=mountMultiplayerQA(()=>enterOnline(),()=>network,()=>({fps}));});

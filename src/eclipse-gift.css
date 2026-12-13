@@ -1,0 +1,85 @@
+.hangar-rooms:has(#eclipse-entry:not([hidden])) {
+  grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(5px,1vw,10px)
+}
+.hangar-rooms:has(#eclipse-entry:not([hidden])) button {
+  flex-direction:column;gap:4px;padding:4px 2px;font-size:clamp(12px,1.15vw,15px);line-height:1.13;
+}
+#eclipse-entry {
+  color:#ffe3b2;border-color:#ed9168;
+  background:radial-gradient(ellipse at 50% 0,#bb4148,transparent 71%),linear-gradient(#47162b,#251626)
+}
+#eclipse-entry svg {color:#ffd995}
+@media (max-height:410px) and (orientation:landscape),(max-width:660px) {
+  .hangar-rooms:has(#eclipse-entry:not([hidden])) svg {width:17px;height:17px}
+}
+@media(max-height:410px) and (orientation:landscape) {
+  .hangar-rooms:has(#eclipse-entry:not([hidden])) button {gap:2px;min-height:44px}
+  .hangar-rooms:has(#eclipse-entry:not([hidden])) button:not(#eclipse-entry) svg {display:none}
+}
+
+#eclipse-gift {
+  width:min(520px,calc(100vw - 28px));max-width:none;max-height:calc(100dvh - 28px);
+  pointer-events:auto;margin:auto;padding:0;overscroll-behavior:contain;touch-action:pan-y;
+  text-align:center;color:#fff4db;font:16px/1.45 Arial,sans-serif;
+  background:linear-gradient(#0c0c19 36%,#211420);border:1px solid #e99769;
+  border-radius:24px;box-shadow:0 25px 85px #000b,0 0 64px #db382529
+}
+#eclipse-gift::backdrop {background:#080814d9;backdrop-filter:blur(8px)}
+.gift-scene,.eclipse-brief {
+  background:#0c0c19 url('./eclipse-gift.svg') center / cover no-repeat
+}
+.gift-scene {position:relative;aspect-ratio:2.5;overflow:hidden}
+.gift-scene::before {
+  content:"";position:absolute;inset:0;
+  background:radial-gradient(circle at 50% 41%,transparent 17%,#ff7b3288 19%,transparent 40%);
+  mix-blend-mode:screen;opacity:.38
+}
+.gift-copy {padding:0 clamp(16px,5vw,36px) 25px;position:relative;margin-top:-12px}
+#gift-reason {
+  display:flex;align-items:center;justify-content:center;gap:9px;
+  color:#ffcb86;font:bold 13px/1.2 Arial,sans-serif;text-transform:uppercase;letter-spacing:.13em
+}
+#gift-reason::before,#gift-reason::after {content:"";width:9%;height:1px;background:#ffbc6866}
+#gift-title {margin:11px 0 6px;font:900 clamp(34px,10vw,54px)/1.07 'Arial Black',Arial,sans-serif;
+  text-transform:uppercase;letter-spacing:-.03em;transform:skewX(-7deg);color:#fff3d4;text-shadow:0 4px #a33035;outline:none}
+.gift-copy b {color:#ffaf91;font-size:15px}
+.gift-copy p {margin:16px auto 0;color:#f6e8e7;text-wrap:pretty;max-width:40ch}
+.gift-copy p+p {margin-top:9px;font-size:14px;color:#d4bfcc}
+#eclipse-gift form {display:flex;flex-wrap:wrap;gap:10px;margin-top:24px}
+#eclipse-gift button {
+  display:block;flex:auto;min-height:50px;border-radius:12px;border:1px solid #a1737a;
+  color:#ffe6da;font:700 16px/1.2 Balsamiq,Arial,sans-serif;background:#412535;padding:10px 14px;
+}
+#eclipse-gift button:first-child {background:linear-gradient(110deg,#ffda88,#ff9d59);border-color:#ffcd8d;color:#321422}
+#eclipse-gift button:hover {filter:brightness(1.12)}
+#eclipse-gift button:focus-visible {outline-color:#fff1b7;outline-offset:2px}
+@media(max-width:400px) {
+  #eclipse-gift form {gap:7px;margin-top:18px}
+  #eclipse-gift button {padding:10px;font-size:15px}
+  #gift-reason {font-size:11px}
+}
+@media(max-height:560px) and (orientation:landscape) {
+  #eclipse-gift {width:min(750px,calc(100vw - 32px));font-size:14px;border-radius:16px}
+  #eclipse-gift[open] {display:grid;grid-template-columns:33% 1fr}
+  .gift-scene {aspect-ratio:auto;background-size:auto 100%}
+  .gift-scene::before {height:100%;aspect-ratio:2.5;inset:0 auto 0 50%;transform:translateX(-50%)}
+  .gift-copy {margin:0;padding:16px}
+  #gift-title {font-size:32px;margin:6px 0}
+  #gift-reason {font-size:11px}
+  .gift-copy p,#eclipse-gift form {margin-top:10px}
+  #eclipse-gift button {min-height:44px;font-size:15px;padding:8px}
+}
+@media(prefers-reduced-motion:no-preference) {
+  #eclipse-gift[open] {animation:gift-arrival .38s ease-out}
+  .gift-scene::before {animation:gift-glow 2.8s ease-in-out infinite alternate}
+  @keyframes gift-arrival {from{opacity:0;transform:translateY(8px) scale(.97)}}
+  @keyframes gift-glow {from{opacity:.15}to{opacity:.8}}
+}
+
+.eclipse-brief {padding:112px 18px 16px;text-align:center;border-radius:16px;margin-bottom:16px;
+  background-image:linear-gradient(transparent 35%,#0c0c19 73%),url('./eclipse-gift.svg')}
+.eclipse-brief b {color:#ffd28a;font-size:18px}
+#net-overlay .eclipse-brief p {font:14px/1.35 Arial,sans-serif;color:#f7deda;margin:6px auto 0}
+@media(max-height:500px) and (min-width:530px) {
+  .eclipse-brief {grid-row:span 2;align-content:end;margin:0;padding:12px}
+}

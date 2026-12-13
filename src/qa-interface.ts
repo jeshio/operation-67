@@ -184,6 +184,7 @@ function frame(now:number){const dt=Math.min(.05,(now-last)/1000);last=now;previ
    }
    s.advanceBreak(dt);
  }
+ if(params.has('gift')&&s.expedition?.won)records.awardEclipse(game.room!.matchId+':'+game.room!.round,s.phase);
  game.state=s.state();r.render(s,dt,1,game.state.players);ui.update(s,mode==='upgrade'?0:dt,r);online.update([],r);ui.arrange(s,r);
  document.getElementById('layout-report')!.textContent=JSON.stringify({free:r.layout.free,player:r.screen(s.player),stats:r.stats()});requestAnimationFrame(frame);}
 requestAnimationFrame(frame);

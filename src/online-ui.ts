@@ -1,3 +1,4 @@
+import { presentEclipseGift } from './eclipse-gift';
 import { ARENAS } from './arenas';
 import { EclipseUI, survivalPanel } from './eclipse-ui';
 import { clockText, seconds } from './eclipse';
@@ -26,7 +27,7 @@ import type { GameEvent } from './simulation';
 import type { GameRenderer } from './render';
 
 const roomModes=Object.keys(BATTLE_MODES).filter(isBattleMode).filter(mode=>mode!=='eclipse');
-const entryTitles={create:'Создать комнату',code:'Войти по коду'};
+const entryTitles={create:'Создать комнату',code:'Войти по коду',eclipse:'Затмение'};
 
 import { honors } from './skills';
 export class OnlineUI {
@@ -35,9 +36,12 @@ export class OnlineUI {
   private squad:SquadActions;
   private signals:SquadSignals;
   private eclipse:EclipseUI;
+  private gift?:HTMLDialogElement;
   private refs:Record<string,HTMLElement>={};
   element:HTMLElement;private card:HTMLElement;private flow:JoinFlow;private entryStage='';private menu=false;private feed:{text:string;until:number}[]=[];private copied='';private copiedUntil=0;private savedRound=-1;private names=new Map<number,HTMLElement>();
   constructor(private game:NetworkGame,root:HTMLElement,private profile:GameProfile,private records:BattleRecords,private actions:{gesture:()=>void;settings:()=>void;clearInput?:()=>void},private entryPage:keyof typeof entryTitles='create'){
+    if(this.entryPage==='eclipse'&&!records.storage.eclipseUnlocked)this.entryPage='create';
+    const direct=this.entryPage==='eclipse';
     this.element=document.createElement('section');this.element.id='online';this.element.innerHTML=`
       <div id="net-mode-banner" role="status" hidden><b id="net-format" hidden></b><div id="net-race-positions" role="group" aria-label="Прогресс гонки" hidden></div><span id="net-objective"></span></div>
       <div id="net-cargo-guide" hidden><div id="net-cargo-marker" class="net-yard-marker cargo"><i>↑</i><b>Ящик</b></div><div id="net-exit-depot" class="net-yard-marker"><i>↑</i><b>Депо</b></div><div id="net-exit-gate" class="net-yard-marker"><i>↑</i><b>Ворота</b></div></div>
@@ -50,9 +54,10 @@ export class OnlineUI {
           <button id="net-settings" class="gear-button" aria-label="Настройки">${icon('settings')}</button>
         </div>
       <div id="net-create-options" hidden>
-      <fieldset class="room-options"><legend>Режим боя</legend>
-      ${roomModes.map(mode=>`<label class="room-option">${icon(mode)}<input type="radio" name="room-mode" value="${mode}" ${mode==='coop'?'checked':''}><b>${BATTLE_MODES[mode].name}</b><small>${BATTLE_MODES[mode].description}</small></label>`).join('')}
-      <label class="room-option eclipse-card">${icon('eclipse')}<input type="radio" name="room-mode" value="eclipse" ${records.storage.eclipseUnlocked?'':'disabled'}>
+      ${direct?'<div class="eclipse-brief"><b>Бесконечная волна · 1–4 игрока</b><p>За 60 секунд соберите танки и выберите карту. Попробуйте продержаться как можно дольше.</p></div>':''}
+      <fieldset class="room-options" ${direct?'hidden':''}><legend>Режим боя</legend>
+      ${roomModes.map(mode=>`<label class="room-option">${icon(mode)}<input type="radio" name="room-mode" value="${mode}" ${mode==='coop'&&!direct?'checked':''}><b>${BATTLE_MODES[mode].name}</b><small>${BATTLE_MODES[mode].description}</small></label>`).join('')}
+      <label class="room-option eclipse-card">${icon('eclipse')}<input type="radio" name="room-mode" value="eclipse" ${direct?'checked':''} ${records.storage.eclipseUnlocked?'':'disabled'}>
       <b>${records.storage.eclipseUnlocked?'Затмение':'??? · Секретное испытание'}</b>
       <small>${records.storage.eclipseUnlocked?BATTLE_MODES.eclipse.description:'Победи Цитадель на 67-й волне. По приглашению можно войти уже сейчас.'}</small></label>
       </fieldset>
@@ -171,7 +176,7 @@ export class OnlineUI {
     const screen=room?'room':entry?this.entryPage:stage;
     if(screen===this.entryStage && (room||entry||stage==='connecting'))return;
     const canRejoin=stage==='error'&&!!this.game.rejoinMatchId;
-    this.get('net-create-options').hidden=!entry||this.entryPage!=='create';
+    this.get('net-create-options').hidden=!entry||this.entryPage==='code';
     this.get('net-code-box').hidden=!entry||this.entryPage!=='code';
     this.get('open-nights').hidden=screen!=='code';
     if(screen==='code')void this.listNights();
@@ -204,6 +209,7 @@ export class OnlineUI {
         retry.hidden=(mode==='resume'||mode==='rejoin')&&!this.game.lastRoom;
         (retry.hidden?this.get('net-entry-back'):retry).focus();
       }else if(screen==='code')this.get('net-code').focus();
+      else if(screen==='eclipse')this.element.querySelector<HTMLInputElement>('[name=room-kind]:checked')?.focus();
       else if(screen==='create')this.element.querySelector<HTMLInputElement>('[name=room-mode]:checked')?.focus();
 
     }
@@ -450,7 +456,7 @@ export class OnlineUI {
     if(overlayOpen)moduleList(this.get('net-modules'),ownModules,!!night);
     const results=this.get('net-results');
     const resultKey=s.phase==='over'?JSON.stringify([
-      room.code,room.round,night,this.records.storage.challengeBest,this.records.storage.eclipseUnlocked,this.records.storage.eclipseBest,this.records.eclipseWinner,s.intercept,this.records.storage.yardBest,sector,this.records.storage.sectorBest,teams,race,this.records.storage.raceBest,s.score,s.wave,
+      room.code,room.round,night,this.records.storage.challengeBest,this.records.storage.eclipseBest,this.records.eclipseWinner,s.intercept,this.records.storage.yardBest,sector,this.records.storage.sectorBest,teams,race,this.records.storage.raceBest,s.score,s.wave,
       s.players.map(p=>[p.id,p.name,p.kills,Math.round(p.damage),p.bestStreak,p.rescues]),this.records.storage.record,
     ]):'';
     if(s.phase==='over'&&results.dataset.key!==resultKey){
@@ -525,10 +531,6 @@ export class OnlineUI {
         else if(this.records.isRecord){const badge=document.createElement('b');badge.className='net-record-badge';badge.textContent='Новый рекорд в отряде!';results.append(badge);}
         const total=document.createElement('h3');total.textContent=challenge?ARENAS[s.expedition!.arena]:night?'Победа · Цитадель 67 уничтожена':`${s.score.toLocaleString('ru-RU')} очков · волна ${s.wave}`;results.append(total);
         const best=document.createElement('p');best.className='net-record-summary';best.textContent=`Рекорд в отряде: ${recordSummary(this.records.storage.record)}`;if(!night)results.append(best);
-        if(!challenge&&s.expedition?.won&&this.records.storage.eclipseUnlocked){
-          const badge=document.createElement('b');badge.className='net-record-badge';
-          badge.textContent='Затмение открыто · Создай комнату в главном меню';results.append(badge);
-        }
         for(const award of honors(s.players)){
           const item=document.createElement('p');item.className='award-row';item.textContent=award;results.append(item);
         }
@@ -537,6 +539,14 @@ export class OnlineUI {
       }
     }
     results.hidden=preparing||s.phase!=='over';
+    // The final checkpoint and the results snapshot can arrive in either order.
+    const awardHere=mode==='coop'&&!results.hidden&&s.expedition?.won&&this.records.eclipseAward===room.matchId+':'+room.round;
+    if(!awardHere||room.countdown!==null){
+      this.gift?.close();
+      this.gift=undefined;
+    }else if(this.records.storage.eclipseGiftPending&&!this.element.inert&&!g.recovering){
+      this.gift=presentEclipseGift(this.element,this.records.storage);
+    }
   }
   private teamTally(teams:InterceptTeams) {
     return `${INTERCEPT_SIDES.blue.name} ${teams.scores.blue}:${teams.scores.orange} ${INTERCEPT_SIDES.orange.name}`;

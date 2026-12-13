@@ -7,6 +7,7 @@ import { HostSimulation } from '../src/net/host';
 import { validCheckpoint,validSnapshot } from '../src/net/validation';
 import type { HostAssignment } from '../src/protocol';
 import { GameStorage } from '../src/storage';
+import { BattleRecords } from '../src/records';
 
 const plan:ChallengePlan={...standard('artillery'),arena:8,ready:true,mods:[1,0,1]};
 test('challenge loadouts reject excess, duplicates, unknown and foreign choices',()=>{
@@ -57,6 +58,55 @@ test('local unlock migrates old campaign records only, favorites and guest recor
   assert.deepEqual(restored.favorites.artillery?.mods,plan.mods);
   restored.unlockEclipse();assert(new GameStorage(backend).eclipseUnlocked);
   raw='{"eclipseBest":[123,0,0,0]}';assert(new GameStorage(backend).eclipseUnlocked);
+});
+
+for(const ending of ['base','eclipse'] as const){
+  test('the unlock survives the vote but the gift waits for '+ending+' results',()=>{
+    let raw='{}';
+    const backend={getItem:()=>raw,setItem:(_:string,s:string)=>{raw=s;}};
+    const records=new BattleRecords(new GameStorage(backend));
+    records.survival('guest:1',{size:2,ticks:900},'over',true);
+    assert(!records.storage.eclipseGiftPending);
+    records.awardEclipse('squad:1','playing');
+    assert(records.storage.eclipseUnlocked);
+    assert(!records.storage.eclipseGiftPending);
+    assert.equal(records.eclipseAward,'');
+
+    const restored=new BattleRecords(new GameStorage(backend));
+    assert(restored.storage.eclipseUnlocked);
+    assert(!restored.storage.eclipseGiftPending);
+    if(ending==='eclipse'){
+      restored.awardEclipse('squad:1','playing');
+      restored.awardEclipse('squad:1','dying');
+      assert(!restored.storage.eclipseGiftPending);
+      assert.equal(restored.eclipseAward,'');
+    }
+    restored.awardEclipse('squad:1','over');
+    assert.equal(restored.eclipseAward,'squad:1');
+    assert(restored.storage.eclipseGiftPending);
+    assert(new GameStorage(backend).eclipseGiftPending);
+    restored.storage.acknowledgeEclipseGift();
+    restored.awardEclipse('squad:1','over');
+    assert(!restored.storage.eclipseGiftPending);
+    const next=new BattleRecords(new GameStorage(backend));
+    next.awardEclipse('squad:2','over');
+    assert.equal(next.eclipseAward,'');
+    assert(next.storage.eclipseUnlocked);
+    assert(!next.storage.eclipseGiftPending);
+  });
+}
+
+test('players with a legacy record or an existing unlock see the gift once',()=>{
+  for(const previous of [{eclipseBest:[0,0,0,75]},{eclipseUnlocked:true}]){
+    let raw=JSON.stringify(previous);
+    const backend={getItem:()=>raw,setItem:(_:string,s:string)=>{raw=s;}};
+    const storage=new GameStorage(backend);
+    assert(storage.eclipseGiftPending);
+    storage.acknowledgeEclipseGift();
+    const seen=new GameStorage(backend);
+    assert(seen.eclipseUnlocked);
+    assert(!seen.eclipseGiftPending);
+  }
 });
 
 test('private and public challenge creation require explicit local unlock',async()=>{

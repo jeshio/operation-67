@@ -6,6 +6,11 @@ export class BattleRecords {
   private latest?: RecordData;
   private checkpoint = '';
   eclipseWinner='';
+  eclipseAward='';
+  awardEclipse(battle:string,phase:Simulation['phase']){
+    this.storage.unlockEclipse(phase==='over');
+    if(phase==='over'&&this.storage.eclipseGiftPending)this.eclipseAward=battle;
+  }
   survival(battle:string,run:{size:number;ticks:number},phase:Simulation['phase'],challenge=false){
     if(phase==='over'&&this.storage.saveEclipse(run.size,run.ticks,challenge))this.eclipseWinner=battle;
   }
