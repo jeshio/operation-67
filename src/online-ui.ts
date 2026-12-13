@@ -235,6 +235,7 @@ export class OnlineUI {
     if(room&&room.round!==this.savedRound){this.savedRound=room.round;if(!g.needsResume)this.menu=false;}
     this.get('net-overlay').hidden=!!room&&!!playing&&!this.menu&&!g.needsResume&&!g.recovering&&g.connected;
     const overlayOpen=!this.get('net-overlay').hidden;
+    const compactCrew=!overlayOpen&&document.body.classList.contains('crew-hud');
     this.eclipse.update(s,g.id,!overlayOpen);
     const night=s?.expedition?.eclipse;
     if(overlayOpen!==document.body.classList.contains('battle-menu-open')){
@@ -260,7 +261,7 @@ export class OnlineUI {
     document.body.classList.toggle('sector-mode',!!sector);
     document.body.classList.toggle('race-mode',!!race);
     document.body.classList.toggle('pvp-mode',pvp);
-    const instructions=pending?`Следующий бой · ${pending}`:s&&playing&&intercept?this.interceptStatus(s):'';
+    const instructions=pending&&!compactCrew?`Следующий бой · ${pending}`:s&&playing&&intercept?this.interceptStatus(s):'';
     if(s?.intercept){
       const cargo=CARGO[s.intercept.kind], color='#'+cargo.color.toString(16).padStart(6,'0');
       modeBanner.style.setProperty('--cargo',color);
@@ -315,11 +316,11 @@ export class OnlineUI {
     // Landscape sticks occupy the corners. The middle stays playable down to the lower edge.
     const {free,width,height,portrait}=renderer.layout;
     const field=!pvp&&!portrait&&document.body.classList.contains('touch-mode')
-      ?{left:0,right:width,top:Math.min(height*.35,115),bottom:height-16}:free;
+      ?{left:0,right:width,top:compactCrew?free.top:Math.min(height*.35,115),bottom:height-16}:free;
     const feed=this.get('net-feed');
-    const tip=this.signals.update(s,g.view.enemies,g.id,this.savedRound,renderer,!pvp&&!overlayOpen,feed,!this.feed.length&&connection.hidden,field);
+    const tip=this.signals.update(s,g.view.enemies,g.id,this.savedRound,renderer,!pvp&&!overlayOpen,feed,(compactCrew||!this.feed.length)&&connection.hidden,field);
     feed.classList.toggle('team-cue',!!tip);
-    this.text('net-feed',tip??this.feed.map(e=>e.text).join('\n'));
+    this.text('net-feed',tip??(compactCrew?'':this.feed.map(e=>e.text).join('\n')));
     if(loading)return;
     if(!s||!room){if(g.error&&this.flow.stage==='friends')this.get('net-heading').textContent='Комната закрыта';return;}
     const color=(member:Member)=>{
@@ -343,16 +344,16 @@ export class OnlineUI {
       label.style.setProperty('--paint',color(p));
       const charging=sector&&sector.boostUntil[p.id]>s.elapsed;
       const text=(charging?'ϟ ':'')+(own?'Вы':p.name);
-      paintName(label,text,p,s);
+      paintName(label,text,p,s,compactCrew,own);
       const t=g.view.allies?.find(t=>t.id===p.id)??p.tank;
       const point=renderer.screen(t);
       label.hidden=!playing||overlayOpen||p.tank.hp<=0||!inside(point,field);
-      if(!label.hidden)tags.push({...point,id:p.id,label,width:0,height:0,status:own||label.childElementCount>1});
+      if(!label.hidden)tags.push({...point,id:p.id,label,width:0,height:0,self:own,status:compactCrew||own||label.childElementCount>1});
     }
     // Finish the visibility and text changes before measuring the squad in one layout pass.
     for(const tag of tags){tag.width=tag.label.offsetWidth;tag.height=tag.label.offsetHeight;}
     tags.sort((a,b)=>Number(b.id===g.id)-Number(a.id===g.id));
-    const placed=placeNames(tags,field);
+    const placed=placeNames(tags,field,compactCrew);
     for(const tag of tags){
       const label=this.names.get(tag.id)!,position=placed.find(v=>v.id===tag.id);
       label.hidden=!position;
@@ -376,7 +377,10 @@ export class OnlineUI {
     const owner=room.owner===g.id;
     this.card.classList.toggle('auto-start',mode==='coop'&&room.round===0&&room.countdown!==null);
     let hint=owner?'':'Ждём, когда создатель начнёт бой.';
-    if(playing)hint='Твой танк остаётся на арене.';
+    if(playing){
+      const score=overlayOpen&&document.body.classList.contains('crew-hud')?s.score.toLocaleString('ru-RU')+' очков · ':'';
+      hint=score+'Твой танк остаётся на арене.';
+    }
     else if(minPlayers(mode)===2&&ready<2)hint=s.phase==='over'?'Для реванша нужны два игрока.':sector?'Для старта нужны два игрока.':'Для старта «Перехвата» нужны два игрока.';
     if(room.countdown!==null)hint=room.countdown>0?`Начинаем через ${Math.ceil(room.countdown)} с`:'Начинаем бой…';
     const xp=s.phase==='over'?this.profile.career.earned(room.matchId,room.round):0;
@@ -438,7 +442,7 @@ export class OnlineUI {
       }));
     }
     if(dials&&!team.hidden)members.forEach((m,i)=>updateDial(team.children[i] as HTMLElement,m));
-    const roster=this.get('net-overlay').hidden?document.getElementById('squad-slot')!:this.get('net-roster');if(team.parentElement!==roster)roster.append(team);
+    const roster=this.get('net-overlay').hidden?document.getElementById(compactCrew?'crew-mates':'squad-slot')!:this.get('net-roster');if(team.parentElement!==roster)roster.append(team);
     const self=s.players.find(p=>p.id===g.id);
     const dead=g.view.player.hp<=0&&s.phase==='playing';this.get('net-observe').hidden=!dead||this.menu||g.needsResume||g.recovering;this.get('net-watch').hidden=s.players.filter(p=>p.tank.hp>0).length<2;
     const waiting=s.intercept?.waiting.includes(g.id);

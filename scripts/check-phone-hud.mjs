@@ -13,7 +13,7 @@ try{
   const page=await browser.newPage({isMobile:true,hasTouch:true,deviceScaleFactor:3,viewport:{width:390,height:645}});
   const errors=[];
   page.on('pageerror',err=>errors.push(err.message));
-  for(const scene of ['phone','roles']){
+  for(const scene of ['phone','roles','clutter']){
     await page.goto(url+scene);
     await page.waitForFunction(()=>document.querySelector('#layout-report')?.textContent);
     await page.addStyleTag({content:'#app>details{display:none}'});
@@ -30,7 +30,21 @@ try{
       const failures=await page.evaluate(async({scene,bottom,side})=>{
         for(let i=0;i<4;i++)await new Promise(requestAnimationFrame);
         const issues=[],boxes=[];
-        for(const id of ['move-stick','aim-stick','touch-skill','touch-dash','touch-power','touch-power-name','district-map']){
+        const visible=selector=>!!document.querySelector(selector)?.getBoundingClientRect().width;
+        if(!visible('#crew-strip')||visible('#run-stats')||visible('.health-panel')||visible('#touch-power-name'))
+          issues.push('expected the compact co-op HUD');
+        if(!visible('#touch-power-value')||!visible('#skill-name')||!visible('#touch-dash-value'))issues.push('missing ability labels');
+        if(scene==='clutter'){
+          if(!visible('#crew-streak.hot')||visible('#achievement')||visible('#holiday-detail')||visible('.stick small'))
+            issues.push('streak, bonus or stick labels');
+          if(document.querySelectorAll('#crew-mates .role-dial').length!==4||visible('#crew-mates .self')||visible('#crew-mates b'))
+            issues.push('crew icons');
+          if(document.querySelector('#battle-stack').getBoundingClientRect().height>0)issues.push('unexpected persistent notice');
+          if(!visible('#net-names .self svg')||visible('#net-names b'))issues.push('tank markers');
+        }
+        const controls=['move-stick','aim-stick','touch-skill','touch-dash','touch-power','district-map','crew-strip','pause'];
+        if(scene!=='roles')controls.push('holiday-banner');
+        for(const id of controls){
           const el=document.getElementById(id),r=el.getBoundingClientRect();
           if(!r.width||!r.height||r.left<side-1||r.right>innerWidth-side+1||r.top<0||r.bottom>innerHeight-bottom+1)
             issues.push(id+' clipped or missing');
@@ -38,7 +52,8 @@ try{
             if(r.left<b.right&&b.left<r.right&&r.top<b.bottom&&b.top<r.bottom)issues.push(id+' overlaps '+other);
           }
           boxes.push([id,r]);
-          if(id==='district-map'||id==='touch-power-name')continue;
+          if(id==='crew-strip'&&r.height>44)issues.push('header too tall');
+          if(id==='district-map'||id==='crew-strip'||id==='holiday-banner')continue;
           if(Math.min(r.width,r.height)<44||!el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)))
             issues.push(id+' touch target');
         }
@@ -55,6 +70,40 @@ try{
     }
     console.log(engine.name(),scene,'OK');
   }
+  const fixture=async name=>{
+    await page.goto(url+name);
+    await page.waitForFunction(()=>document.querySelector('#layout-report')?.textContent);
+    await page.addStyleTag({content:'#app>details{display:none}'});
+  };
+  await fixture('clutter&help&power');
+  assert.match(await page.locator('#crew-rescue').innerText(),/Рома/);
+  assert.ok(await page.locator('.rescue-marker').isVisible());
+  assert.ok(await page.locator('#touch-power.burst').isVisible());
+  assert.equal(await page.locator('#power-banner:visible,#achievement:visible,#support-status:visible').count(),0);
+  assert.ok(await page.locator('#battle-stack').evaluate(el=>el.offsetHeight<=36));
+  await page.locator('#pause').tap();
+  await page.locator('#net-roster #net-team').waitFor();
+  assert.match(await page.locator('#net-room-hint').innerText(),/10\s250 очков/);
+  assert.match(await page.locator('#net-roster').innerText(),/Рома/);
+  await page.locator('#signal-guide summary').tap();
+  assert.ok(await page.locator('#signal-guide .crew-guide').isVisible());
+  assert.ok(await page.locator('#signal-guide .dial-guide').isHidden());
+  await page.locator('#net-back').tap();
+  await page.locator('#crew-mates #net-team').waitFor();
+  assert.equal(await page.locator('#crew-mates .role-dial:visible').count(),3);
+  await fixture('clutter&pickup');
+  assert.equal(await page.locator('#pickup-note').innerText(),'+3 брони');
+  assert.ok(await page.locator('#pickup-note').isVisible());
+  assert.equal(await page.evaluate(()=>JSON.parse(document.querySelector('#layout-report').textContent).stats.pickupNotices),0);
+  await fixture('clutter&new');
+  assert.equal(await page.locator('.stick small:visible').count(),2);
+  await fixture('boss');
+  assert.equal(await page.locator('.boss-bar:visible').count(),4);
+  assert.ok(await page.locator('#battle-stack').evaluate(el=>el.offsetHeight<=40));
+  await fixture('clutter&desktop=1');
+  assert.ok(await page.locator('#crew-strip').isHidden());
+  assert.ok(await page.locator('#run-stats').isVisible());
+  console.log(engine.name(),'rescue, power, menu, onboarding, bosses and desktop OK');
   await page.goto(url+'phone&live');
   await page.locator('#break-note').waitFor();
   const skill=page.locator('#touch-skill');

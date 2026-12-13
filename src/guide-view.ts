@@ -24,6 +24,7 @@ export class GuideView {
   update(sim: Simulation, dt: number, renderer: GameRenderer, active: boolean) {
     const touch = document.body.classList.contains('touch-mode');
     if (touch !== this.lesson.touch) { this.lesson.touch = touch; this.reset(); }
+    document.body.classList.toggle('sticks-learned',touch&&this.lesson.knows('fire')&&this.lesson.knows('dash'));
     const available = { dash: sim.dashCooldown <= 0||!!sim.player.extraDash&&sim.dashTime<=0, power: sim.charge >= 67 && sim.powerTime <= 0 };
     for (const key of ['dash','power'] as const) {
       const button = document.querySelector<HTMLElement>(touch ? `#touch-${key}` : key === 'power' ? '#power-panel' : '.dash-status')!;

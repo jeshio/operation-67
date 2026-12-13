@@ -1,6 +1,7 @@
 import './style.css';
 import './hangar.css';
 import './battle-ui.css';
+import './phone-hud.css';
 import './qa-eclipse.css';
 import { ARENAS, isArena } from './arenas';
 import { GameAudio } from './audio';

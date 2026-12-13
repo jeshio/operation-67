@@ -1,0 +1,113 @@
+#pickup-note{
+  position:absolute;transform:translate(-50%,-50%);white-space:nowrap;pointer-events:none;
+  padding:4px 8px;border-radius:7px;background:#102e3eef;color:#a7ffe0;font:bold 12px/1.2 Arial;
+}
+#pickup-note[data-kind=charge]{color:#ffda8b}
+#pickup-note[data-kind=rapid]{color:#e4c3ff}
+
+/* One fixed strip and one contextual row in touch co-op. */
+.crew-hud #signal-guide .dial-guide,body:not(.crew-hud) #signal-guide .crew-guide{display:none}
+#crew-strip,#pause>.ui-icon,#holiday-banner>.ui-icon,#touch-skill>.ui-icon{display:none}
+body.crew-hud .topbar{
+  left:var(--safe-left);right:var(--safe-right);top:var(--safe-top);height:44px;
+  max-width:440px;margin:auto;padding:0;gap:6px;align-items:center;
+}
+.crew-hud .topbar .top-right{flex:none;margin:0}
+.crew-hud #run-stats,.crew-hud .health-panel,.crew-hud #pause-text,.crew-hud #touch-power-name{display:none}
+body.crew-hud.network-mode #pause,.crew-hud #crew-strip{
+  height:44px;border:1px solid #a6d9de36;border-radius:11px;background:#102e3eef;
+  display:flex;align-items:center;justify-content:center;color:#f2fffc;
+}
+body.crew-hud.network-mode #pause{width:44px;min-width:44px;padding:0}
+.crew-hud #pause>.ui-icon{display:block;width:22px;height:22px}
+.crew-hud #crew-strip{
+  flex:1;justify-content:space-evenly;gap:3px;padding:0 6px;
+  font:700 17px/1 Arial;font-variant-numeric:tabular-nums;
+}
+#crew-strip .ui-icon{width:18px;height:18px}
+#crew-health{position:relative;display:flex;align-items:center;justify-content:center;gap:5px;min-width:22%;padding-bottom:7px}
+#crew-health .ui-icon{color:#86f5dd}
+#crew-health i,#crew-mates #net-team>div:after{
+  content:'';height:4px;width:100%;border-radius:3px;
+  background:linear-gradient(to right,#89efda var(--armor),#466776 0);
+}
+#crew-health i{position:absolute;bottom:0}
+#crew-health.low i,#crew-mates #net-team>.low:after{background:linear-gradient(to right,#ffaf62 var(--armor),#466776 0)}
+#crew-health.low{color:#ffc480}
+#crew-stage{padding-left:clamp(7px,2.7vw,15px);border-left:1px solid #abd4df44;display:grid;gap:1px}
+#crew-label{font-size:10px;color:#bed3dc;letter-spacing:.3px}
+#crew-streak{display:flex;gap:3px;align-items:center;color:#ffca75;padding:5px;border-radius:8px}
+#crew-streak.hot{color:#142b36;background:#ffca73}
+#crew-mates #net-team{
+  position:static;display:flex;width:auto;gap:clamp(4px,1.4vw,8px);
+  border-left:1px solid #abd4df44;padding-left:clamp(6px,2vw,12px);
+}
+#crew-mates #net-team>div{display:grid;gap:2px;justify-content:stretch;background:none;padding:0;border:0}
+#crew-mates #net-team .self,#crew-mates #net-team :is(b,small,span),#crew-mates .role-dial:before{display:none}
+#crew-mates .role-dial{width:clamp(18px,5.6vw,23px);height:20px;margin:0;background:none;box-shadow:none}
+#crew-mates .role-dial svg{color:var(--role);width:18px;height:18px}
+#crew-mates #net-team>div:after{height:3px}
+#crew-mates .inactive svg{opacity:.42}
+#crew-mates #net-team>.inactive:after{background:#ff826d}
+.crew-hud #net-names .net-name{
+  justify-content:center;padding:0;width:19px;height:19px;border-radius:50%;
+  border:1px solid #ffffff85;background:#123342ef;color:var(--role);
+}
+.crew-hud #net-names .net-name.self{background:none;box-shadow:none;border:0;border-radius:0;height:14px}
+.crew-hud #net-names .self svg{width:100%;height:100%}
+
+body.touch-mode.crew-hud #battle-stack{
+  display:flex;align-items:stretch;gap:0;left:var(--safe-left);right:var(--safe-right);
+  transform:none;margin:auto;width:auto;max-width:380px;
+}
+.crew-hud #context-slot{gap:0}
+.crew-hud #point-help,
+.crew-hud #battle-stack:has(#guide:not([hidden])) #feed-slot,
+.crew-hud #battle-stack:has(#net-connection:not([hidden])) :is(#notice-slot,#guide-slot,#feed-slot),
+.crew-hud #context-slot:has(#net-connection:not([hidden]))>:not(#net-connection),
+.crew-hud #battle-stack:has(#eclipse-message:not([hidden])) :is(#notice-slot,#guide-slot,#feed-slot),
+.crew-hud #context-slot:has(#eclipse-message:not([hidden]))>:not(#net-connection,#eclipse-message){display:none!important}
+.crew-hud #battle-stack #objective{padding:5px 10px;gap:3px 6px}
+.crew-hud #battle-stack #break-note{padding:6px 10px;gap:6px}
+.crew-hud #battle-stack #upgrade-notice{padding:4px 8px 7px;gap:8px}
+.crew-hud #upgrade-icon{height:32px;flex-basis:32px}
+.crew-hud #upgrade-icon svg{width:28px;height:28px}
+.crew-hud .upgrade-copy small{display:none}
+.crew-hud .upgrade-copy b{font-size:13px;margin:0 0 2px}
+.crew-hud .upgrade-copy p{font-size:11px;line-height:1.15}
+/* Keep individual health bars in a single row. Make room for warnings as they arrive. */
+.crew-hud #battle-stack #boss-bars.crowded{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);grid-template-columns:none}
+.crew-hud #boss-bars:has(.danger) .boss-bar:not(.danger){display:none}
+.crew-hud #battle-stack #boss-bars:has(>.boss-bar:nth-child(3)):not(:has(.danger)) .boss-bar span{display:none}
+.crew-hud #battle-stack #boss-bars:has(>.danger:nth-child(3 of .danger)) .boss-bar b{display:none}
+.crew-hud #battle-stack .boss-bar span{overflow:hidden;text-overflow:ellipsis}
+.crew-hud #battle-stack #last-stand{font-size:13px;padding:6px}
+#crew-rescue{
+  align-self:center;max-width:100%;background:#103c3bf5;border:1px solid #6af2c9;
+  color:#b5ffe5;border-radius:9px;font:700 13px/1.2 Arial;padding:6px 12px;text-align:center;
+}
+.crew-hud .rescue-marker{padding:3px 6px 6px;border-radius:10px}
+.crew-hud .rescue-marker b,.crew-hud .rescue-marker span{display:none}
+.crew-hud .rescue-marker:before{content:'+';font:bold 20px/18px Arial}
+
+.crew-hud #touch-controls #holiday-banner:not([hidden]){
+  inset:auto calc(var(--safe-right) + 6px) calc(var(--safe-bottom) + var(--battle-stick-size,112px) + 4px) auto;
+  transform:none;padding:3px 7px 4px;gap:3px;background:#182e38f5;box-shadow:none;border-radius:8px;
+  white-space:nowrap;line-height:1;
+}
+.crew-hud #holiday-banner>.ui-icon{display:block;width:13px;height:13px}
+.crew-hud #holiday-title,.crew-hud #holiday-time{font-size:11px}
+.crew-hud #holiday-time:before{content:'· ';color:#d5e0dc}
+.crew-hud #holiday-detail,.crew-hud #touch-skill.drone #skill-time,.crew-hud.sticks-learned .stick small{display:none}
+.crew-hud #touch-skill.drone>.ui-icon{display:block;stroke-width:2.5}
+.crew-hud #touch-power.burst{box-shadow:0 0 0 2px #ffcf82,0 0 18px #ffa731b0}
+@media(prefers-reduced-motion:no-preference){
+  .crew-hud #touch-power.burst{animation:crew-power .75s ease-out}
+  .crew-hud #crew-streak{transition:color .15s,background-color .15s}
+}
+@keyframes crew-power{from{box-shadow:0 0 0 2px #ffcf82}to{box-shadow:0 0 0 11px #ffcf8200}}
+@media(max-width:415px){
+  .crew-hud #touch-controls #holiday-banner:not([hidden]){
+    bottom:calc(var(--safe-bottom) + var(--battle-stick-size));height:18px;padding:1px 5px 2px;
+  }
+}

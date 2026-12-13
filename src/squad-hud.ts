@@ -12,7 +12,8 @@ const targetIcon='<svg aria-hidden="true" viewBox="0 0 40 40" fill="none" stroke
 
 export function signalGuide(){
   return `<details id="signal-guide" hidden><summary>Как читать значки отряда</summary>
-    <p>Кольцо вокруг роли показывает заряд. Цифра 67 означает готовность. После активации видны оставшиеся секунды.</p>
+    <p class="dial-guide">Кольцо вокруг роли показывает заряд. Цифра 67 означает готовность. После активации видны оставшиеся секунды.</p>
+    <p class="crew-guide">Твой танк отмечен стрелкой. Значки над танками напарников показывают их роли. Полоска под значком вверху показывает запас брони. Чтобы спасти напарника, встань в круг с крестом.</p>
     <div style="--role:${ROLES.artillery.color}">${roleIcon('artillery')}<span><b>Буря</b> · «Гром» бьёт по меткам Разведчика. Залп Штурмовика разбивает лёд и наносит на 50% больше урона.</span></div>
     <div style="--role:${ROLES.assault.color}">${roleIcon('assault')}<span><b>Ярость</b> · Штурмовик ведёт двойной огонь. Пометь ему цель или накрой куполом.</span></div>
     <div style="--role:${ROLES.guardian.color}">${roleIcon('guardian')}<span><b>Щит</b> · рядом с Защитником урон по тебе −15%. В куполе урон не проходит, темп огня +15%.</span></div>
@@ -38,8 +39,12 @@ export function updateDial(line:HTMLElement,m:Member){
   const percent=live?Math.floor(clamp(fraction,0,1)*100):0;
   const extra=Math.ceil(m.reserve?.hp??0);
   const state=active?'active':ready?'ready':live?'charging':'inactive';
-  const key=[state,percent,Math.ceil(m.powerTime),Math.ceil(m.tank.hp),extra,m.connected,m.away].join('/');
+  const key=[state,percent,Math.ceil(m.powerTime),Math.ceil(m.tank.hp),m.tank.maxHp,extra,m.connected,m.away].join('/');
   if(dial.dataset.value===key)return;
+  const armor=live?m.tank.hp/m.tank.maxHp:0;
+  line.style.setProperty('--armor',100*armor+'%');
+  line.classList.toggle('low',armor<.45);
+  line.classList.toggle('inactive',!live);
   dial.dataset.value=key;
   dial.dataset.state=state;
   dial.style.setProperty('--filled',percent+'%');
@@ -49,6 +54,7 @@ export function updateDial(line:HTMLElement,m:Member){
   dial.setAttribute('aria-label',role.name+' · '+role.power+(active?' · осталось '+caption:ready?' · готово':live?' · '+caption:''));
   const hp=line.lastElementChild as HTMLElement;
   hp.textContent=!m.connected?'Нет связи':m.tank.hp<=0?'Подбит':m.away?'Отошёл':Math.ceil(m.tank.hp)+' ♥';
+  line.setAttribute('aria-label',m.name+' · '+role.name+' · '+hp.textContent);
   if(live&&extra){
     const value=document.createElement('em');value.textContent='+'+extra;hp.append(value);
   }
@@ -61,11 +67,21 @@ function conditions(s:BattleState,m:Member){
     fury:m.tank.role==='assault'&&m.powerTime>0};
 }
 
-export function paintName(label:HTMLElement,text:string,m:Member,s:BattleState){
+export function paintName(label:HTMLElement,text:string,m:Member,s:BattleState,compact=false,own=false){
+  if(compact){
+    const role=m.tank.role??'assault',key='marker/'+role+'/'+text+'/'+own;
+    if(label.dataset.status===key)return;
+    label.dataset.status=key;
+    label.setAttribute('aria-label',text);
+    label.style.setProperty('--role',ROLES[role].color);
+    label.innerHTML=own?'<svg aria-hidden="true" viewBox="0 0 20 14"><path d="M2 2H18L10 12Z" stroke="#103d4a" stroke-width="2" stroke-linejoin="round" fill="#8affdb"/></svg>':roleIcon(role);
+    return;
+  }
   const fx=s.expedition&&m.tank.hp>0?conditions(s,m):undefined;
   const key=[text,fx?.guard,fx?.dome,fx?.repair,fx?.fury,fx?.extra].join('/');
   if(label.dataset.status===key)return;
   label.dataset.status=key;
+  label.removeAttribute('aria-label');
   const title=document.createElement('b');
   title.textContent=text;label.replaceChildren(title);
   if(!fx)return;

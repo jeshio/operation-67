@@ -58,7 +58,7 @@ export class Simulation {
     const id=this.expedition?.arena;
     return id!==undefined&&this.breakTime<=0&&onPad(id,t)?id:undefined;
   }
-  rescueSites:Point[]=[];
+  rescueSites:Tank[]=[];
   network = false; allies: Tank[] | null = null; focus?: Point; localId = 0;
   lootParticipants(): Tank[] { return [this.player]; }
   lootBatch: LootBatch | null = null;
