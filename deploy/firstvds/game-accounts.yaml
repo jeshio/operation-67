@@ -1,0 +1,14 @@
+# Optional overlay. Use only after schema and provider configuration are ready.
+services:
+  game:
+    env_file:
+      - ./accounts/database.env
+      - ./accounts/providers.env
+    environment:
+      ACCOUNT_ORIGIN: https://67.jeshio.ru
+    networks:
+      profiles: {}
+networks:
+  profiles:
+    name: operation67-profiles
+    external: true

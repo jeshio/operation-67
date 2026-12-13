@@ -1,3 +1,4 @@
+import type {AccountClient} from './account-client';
 import { worldHint } from './living-world';
 import { NET } from './net/config';
 import { clockText, eclipseTitle, seconds, SHADES, waveArrival } from './eclipse';
@@ -35,6 +36,7 @@ import { responseHint,trialHint } from './encounters';
 import { ultimate } from './evolutions';
 import { jobs,branch } from './skills';
 export class GameUI {
+  account?:AccountClient;
   private districtMap=new DistrictMap();
   private el: Record<string, HTMLElement> = {}; private toastTime = 0; private dialogueTime = 0; private waveTime = 0; private lastPhase = ''; private isRecord = false; private achievementTime = 0; private damageFlash = 0; private damageTime=0;private damageDuration=.3; private shieldFlash = 0;
   private settingsFocus?:HTMLElement;
@@ -56,7 +58,8 @@ export class GameUI {
           <div class="hangar-logo"><svg width="43" height="44" viewBox="0 0 44 44" aria-hidden="true"><path fill="#ffb749" d="M2 3h40v24L22 42 2 27z"/><path fill="#102738" d="m7 20 9-12 5 7 6-9 10 14-10-6-6 7-5-5zM7 23l15 6 15-6v3L22 37 7 26z"/></svg><div>АНГАР БРАТЬЕВ<small>ХАНТЫ-МАНСИЙСК</small></div></div>
           <div class="hangar-tools">
           <button id="career-open" aria-label="Карьера и оформление танка" aria-haspopup="dialog">${icon('trophy')}<span class="career-label">Карьера</span><span id="career-level"></span></button>
-          <button id="menu-settings" aria-label="Настройки"><span id="profile-name"></span>${icon('settings')}</button></div>
+          <button id="account-open" aria-label="Профиль игрока" aria-haspopup="dialog">${icon('profile')}<span><span id="profile-name"></span><small id="account-status">Гость</small></span></button>
+          <button id="menu-settings" aria-label="Настройки">${icon('settings')}</button></div>
         </header>
         <div class="hangar-body">
           <div class="hangar-display">
@@ -110,7 +113,7 @@ export class GameUI {
     for(const id of ['boss-bars','objective','break-note','support-status','adrenaline-status','world-hint','skill-state'])this.el['context-slot'].append(this.el[id]);
     for(const id of ['last-stand','achievement','wave-banner','dialogue'])this.el['notice-slot'].append(this.el[id]);
     for (const [id, fn] of Object.entries({ pause: actions.pause, resume: actions.resume, restart: actions.restart, skip: actions.skip, sound: actions.mute, music: actions.music, narrator: actions.narrator, "menu-settings":actions.settings,"pause-settings":actions.settings,"solo-menu":actions.menu })) this.el[id].addEventListener('click', () => { fn(); if (id !== 'pause' && document.activeElement===this.el[id]) this.el[id].blur(); });
-    this.el['career-open'].onclick=()=>openCareer(profile.career);
+    this.el['career-open'].onclick=()=>openCareer(profile.career,this.account,()=>this.el['account-open'].click());
     this.el['settings-close'].onclick=()=>this.settings(false);
     this.el['settings-profile'].onsubmit=e=>{e.preventDefault();const input=this.el['settings-name'] as HTMLInputElement;
       const ok=profile.rename(input.value);input.setAttribute('aria-invalid',String(!ok));

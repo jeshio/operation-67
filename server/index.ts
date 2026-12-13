@@ -1,3 +1,4 @@
+import { accountConfig, accountRoutes } from './account/http';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
@@ -16,9 +17,10 @@ const errors:Record<string,string>={VERSION:'Обнови страницу: ве
 export function roomLimitFromEnvironment(env:NodeJS.ProcessEnv=process.env){
   return Math.min(env.GAME_QA==='1'?128:64,Math.max(1,Math.floor(Number(env.MAX_ROOMS)||4)));
 }
-export function createGameServer({root=resolve('dist'),origins=process.env.ALLOWED_ORIGINS?.split(',')??[],maxRooms=roomLimitFromEnvironment(),qa=process.env.GAME_QA==='1',production=process.env.NODE_ENV==='production',trustedProxies=configuredProxies(process.env.TRUSTED_PROXY_IPS??''),operatorSocket=undefined as string|undefined}={}){
+export function createGameServer({accounts=undefined as ReturnType<typeof accountConfig>,root=resolve('dist'),origins=process.env.ALLOWED_ORIGINS?.split(',')??[],maxRooms=roomLimitFromEnvironment(),qa=process.env.GAME_QA==='1',production=process.env.NODE_ENV==='production',trustedProxies=configuredProxies(process.env.TRUSTED_PROXY_IPS??''),operatorSocket=undefined as string|undefined}={}){
   origins=configuredOrigins(origins,production);
   if(production&&qa)throw Error('QA is forbidden in production.');
+  const account=accountRoutes(accounts,origins);
   const registry=new RoomRegistry(maxRooms);
   const lag=qa?monitorEventLoopDelay({resolution:10}):undefined;lag?.enable();
   const http=createServer({requestTimeout:10000,headersTimeout:10000,keepAliveTimeout:5000,maxHeaderSize:16384});
@@ -35,6 +37,11 @@ export function createGameServer({root=resolve('dist'),origins=process.env.ALLOW
     try{pathname=decodeURIComponent(new URL(req.url??'/', 'http://localhost').pathname);}catch{json(res,400,{code:'INVALID'});return;}
     if(pathname.includes('\\')||pathname.includes('\0')||pathname.split('/').some(part=>part.startsWith('.'))){json(res,404,{code:'NOT_FOUND'});return;}
     if(pathname.startsWith('/matchmake')||pathname.startsWith('/__')){json(res,404,{code:'NOT_FOUND'});return;}
+    if(pathname==='/api/account'||pathname.startsWith('/api/account/')){
+      if(closing||registry.draining){json(res,503,{code:'BUSY'});return;}
+      await account(req,res,pathname,clientAddress(req,trustedProxies));
+      return;
+    }
     if(req.method==='OPTIONS'){
       if(pathname!=='/api/join'){json(res,404,{code:'NOT_FOUND'});return;}
       res.setHeader('Access-Control-Allow-Methods','POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Content-Type');res.writeHead(204);res.end();return;
@@ -82,7 +89,7 @@ export function createGameServer({root=resolve('dist'),origins=process.env.ALLOW
   const transport=new MeasuredTransport({server:http,maxPayload:NET.maxFrameBytes+4096,perMessageDeflate:false,verifyClient:(info:{origin:string;req:IncomingMessage})=>!closing&&!registry.draining&&originAllowed(info.origin,origins,production)&&upgrades.take(clientAddress(info.req,trustedProxies))},registry.metrics);
   const recorder=operatorSocket?operatorRecorder(registry,()=>transport.queueMetrics(),release,row=>console.log(JSON.stringify(row))):undefined;
   const operator=operatorSocket&&recorder?diagnosticSocket(operatorSocket,recorder.snapshot):undefined;
-  http.once('close',()=>{recorder?.close();void operator?.close();});
+  http.once('close',()=>{void accounts?.store.close();recorder?.close();void operator?.close();});
   transport.httpHandler=(req,res)=>{void handler(req,res).catch(()=>{if(!res.headersSent)json(res,500,{code:'INTERNAL'});else res.destroy();});};
   // Only /api/join may grant seats. HTTP exposure is disabled independently of room privacy.
   matchMaker.controller.exposedMethods=[];
@@ -100,7 +107,7 @@ export function createGameServer({root=resolve('dist'),origins=process.env.ALLOW
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   if(Number(process.versions.node.split('.')[0])<22)throw Error('Use a supported Node.js 22.12+ or Node.js 24 LTS.');
   if(process.env.NODE_ENV==='production'&&!/^[a-f0-9]{40}$/.test(release.commit))throw Error('Production requires an identified build.');
-  const app=createGameServer({operatorSocket:'/tmp/operation67-diagnostics.sock'});
+  const app=createGameServer({accounts:accountConfig(process.env),operatorSocket:'/tmp/operation67-diagnostics.sock'});
   void app.listen(Number(process.env.PORT??5179),process.env.HOST??'127.0.0.1').then(()=>console.log('ОПЕРАЦИЯ 67 · сервер готов')).catch(()=>{console.error('Server startup failed.');process.exit(1);});
   let stopping=false;
   for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>{

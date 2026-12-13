@@ -1,3 +1,6 @@
+import {AccountClient} from './account-client';
+import {snapshot} from './account';
+import {mountAccount} from './account-view';
 import { presentEclipseGift } from './eclipse-gift';
 import { GuideView } from './guide-view';
 import './style.css';
@@ -23,12 +26,17 @@ app.innerHTML = '<div id="arena"></div>';
 let backend: Storage | null = null;
 try { backend = window.localStorage; } catch { /* Optional storage. */ }
 const qaMode = import.meta.env.DEV && new URLSearchParams(location.search).has('qa');
-const storage = new GameStorage(backend, qaMode ? 'roma-operation-67-qa' : undefined), audio = new GameAudio(storage);
+const client=new AccountClient();
+if(qaMode)boot();
+else void client.restore().then(boot);
+function boot(){
+const playerStorage=client.storage(backend);
+const storage = new GameStorage(playerStorage, qaMode ? 'roma-operation-67-qa' : undefined), audio = new GameAudio(storage);
 primeNetwork();
 setInterval(()=>{if(!document.hidden&&!document.body.classList.contains('network-mode'))primeNetwork();},5000);
-const profile=new GameProfile(backend,qaMode?'roma-online-profile-qa':'roma-online-profile');
+const profile=new GameProfile(playerStorage,qaMode?'roma-online-profile-qa':'roma-online-profile');
 const solo=new Simulation();let simulation=solo;
-const onlineStorage=new GameStorage(backend,qaMode?'roma-online-qa':'roma-online-v1');
+const onlineStorage=new GameStorage(playerStorage,qaMode?'roma-online-qa':'roma-online-v1');
 const soloRecords = new BattleRecords(storage), onlineRecords = new BattleRecords(onlineStorage);
 let soloBattle = '';
 const recordSolo = () => soloRecords.observe({score:solo.score,wave:solo.wave,time:solo.elapsed,battleId:soloBattle},solo.phase);
@@ -57,9 +65,11 @@ try {
     narrator: () => { storage.narratorMuted = !storage.narratorMuted; storage.save(); audio.setOptions(storage); ui.sound(); },
     mute: () => { storage.muted = !storage.muted; storage.save(); audio.setOptions(storage); ui.sound(); },
   },profile,soloRecords,onlineRecords);
+  ui.account=client;
+  mountAccount(client,profile,backend,()=>snapshot(profile,storage,onlineStorage));
   guide = new GuideView(app,backend,qaMode?'roma-guide-qa-v2':'roma-guide-v2');
   const suspend = () => { saveProgress();if(network)onlineUI?.toggle(true);else simulation.pause(); clearInput(); audio.pause();frameReset=true; };
-  const hide=()=>{if(backgrounded)return;backgrounded=true;suspend();network?.sleep();};
+  const hide=()=>{if(backgrounded)return;backgrounded=true;suspend();void client.flush();network?.sleep();};
   const wake=()=>{if(!backgrounded)return;backgrounded=false;frameReset=true;network?.wake();layoutPending=true;};
   let viewport = measureViewport(document.documentElement.clientWidth,window.innerHeight,window.visualViewport);
   let layoutPending = true;
@@ -165,7 +175,7 @@ try {
     network.onControlReset=clearInput;
     network.onJoined=clearInvite;
     network.onConnectionLoss=()=>{clearInput();audio.pause();onlineUI?.toggle(true);frameReset=true;};
-    network.onLeave=(reason)=>{if(!network)return;if(reason){const notice=document.createElement('p');notice.className='network-exit-notice';notice.setAttribute('role','status');notice.textContent=reason;app.append(notice);setTimeout(()=>notice.remove(),12000);}onlineRecords.flush();clearInvite();ui.settings(false);onlineUI?.destroy();onlineUI=undefined;network?.stop();network=undefined;simulation=solo;simulation.phase='menu';ui.reset();document.body.classList.remove('network-mode');renderer.reset();renderer.resize();clearInput();audio.reset();guide.reset();refreshResumeButton();
+    network.onLeave=(reason)=>{if(!network)return;if(reason){const notice=document.createElement('p');notice.className='network-exit-notice';notice.setAttribute('role','status');notice.textContent=reason;app.append(notice);setTimeout(()=>notice.remove(),12000);}onlineRecords.flush();void client.flush();clearInvite();ui.settings(false);onlineUI?.destroy();onlineUI=undefined;network?.stop();network=undefined;simulation=solo;simulation.phase='menu';ui.reset();document.body.classList.remove('network-mode');renderer.reset();renderer.resize();clearInput();audio.reset();guide.reset();refreshResumeButton();
       requestAnimationFrame(()=>{
         if(network)return;
         (trigger instanceof HTMLButtonElement && !trigger.hidden ? trigger : onlineButton).focus({preventScroll:true});
@@ -193,7 +203,7 @@ try {
   window.addEventListener('storage',refreshResumeButton);
   window.addEventListener('pageshow',refreshResumeButton);
   refreshResumeButton();
-  if(query.has('room'))enterOnline();else showReward();
+  if(query.has('room'))enterOnline();else if(!client.returned)showReward();
   // Only local development with an explicit query exposes controls for integration QA.
   if (import.meta.env.DEV && qaMode) {
     void import('./qa-multiplayer').then(({mountMultiplayerQA})=>{qaInput=mountMultiplayerQA(()=>enterOnline(),()=>network,()=>({fps}));});
@@ -203,4 +213,5 @@ try {
   console.error(error);
   app.innerHTML = '<section class="error-card"><span class="kicker">ОПЕРАЦИЯ 67</span><h1>Танку нужна 3D-графика</h1><p>Не удалось запустить WebGL 2. Открой игру в современном Safari или Chrome. На компьютере проверь, что аппаратное ускорение включено.</p><button class="primary-button">ПОПРОБОВАТЬ ЕЩЁ РАЗ</button></section>';
   app.querySelector('button')!.onclick=()=>location.reload();
+}
 }

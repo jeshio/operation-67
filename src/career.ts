@@ -29,6 +29,7 @@ export class Career {
       }
     }catch{/* Corrupt or unavailable local storage leaves a usable in-memory profile. */}
   }
+  progress(){return structuredClone(this.p);}
   get level(){return 1+Math.floor(this.p.xp/100);}
   get xp(){return this.p.xp;}
   get equipped(){return this.p.kit;}

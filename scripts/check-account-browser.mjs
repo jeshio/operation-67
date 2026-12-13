@@ -1,0 +1,110 @@
+import {chromium} from '@playwright/test';
+import assert from 'node:assert/strict';
+import {createGameServer} from '../dist-server/index.js';
+
+const app=createGameServer({origins:[],production:false,qa:false});
+await app.listen(0);
+const url='http://127.0.0.1:'+app.http.address().port;
+let browser;
+try{
+  browser=await chromium.launch({channel:'chromium',headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  const ctx=await browser.newContext({viewport:{width:390,height:844},hasTouch:true});
+  const page=await ctx.newPage(),errors=[];
+  page.on('pageerror',err=>errors.push(err.message));
+  page.setDefaultTimeout(12000);
+  await page.goto(url);
+  const click=name=>page.getByRole('button',{name,exact:true}).click();
+  const panel=page.locator('.account-panel');
+  const menu=page.locator('#account-open');
+  await menu.waitFor();
+  assert.equal(await panel.count(),0);
+  await menu.click();
+  await panel.getByText('Вход в аккаунт на этом сервере',{exact:false}).waitFor();
+  await click('Продолжить гостем');
+  await page.evaluate(()=>{
+    localStorage.setItem('roma-online-profile',JSON.stringify({name:'Рома',nameConfirmed:true,skin:2}));
+    localStorage.setItem('roma-online-profile-career-v1',JSON.stringify({xp:414}));
+  });
+  const first={id:'00000000-0000-4000-8000-000000000001',provider:'yandex',name:null,save:null,revision:0};
+  let account=null,stored=null,fail=false;
+  await page.route('**/api/account**',async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    const json=(data,status=200)=>route.fulfill({status,json:data});
+    if(path==='/api/account')return json({providers:['yandex','vk'],account});
+    const body=req.postDataJSON();
+    if(path.endsWith('/start')){
+      assert.equal(body.provider,'yandex');account=stored??{...first};
+      return json({url:url+'/?return='+account.revision+'#account'});
+    }
+    if(path.endsWith('/logout')){stored=account;account=null;return json({ok:true});}
+    if(path.endsWith('/save')){
+      if(fail)return json({code:'UNAVAILABLE'},503);
+      assert.equal(body.id,account.id);
+      if(body.revision!==account.revision)return json({code:'CONFLICT'},409);
+      account={...account,...body,suffix:'6742',revision:account.revision+1};
+      return json({account});
+    }
+    return route.abort();
+  });
+  await page.reload();await menu.waitFor();
+  assert.equal(await panel.count(),0);
+  await page.screenshot({path:'test-artifacts/account-hangar.png'});
+  await page.locator('#career-open').click();
+  await click('Не сейчас');await page.keyboard.press('Escape');
+  await page.reload();await page.locator('#career-open').click();
+  assert.equal(await page.locator('.cloud-offer').count(),0);
+  await page.keyboard.press('Escape');
+  await menu.click();
+  await panel.getByText('Войти через VK ID').waitFor();
+  await page.screenshot({path:'test-artifacts/account-guest.png'});
+  await click('Войти через Яндекс ID');
+  await panel.locator('input').waitFor();
+  assert.equal(await panel.locator('input').inputValue(),'Рома');
+  await page.screenshot({path:'test-artifacts/account-import.png'});
+  await click('Перенести прогресс · ур. 5');
+  await page.locator('#account-status').getByText('#6742').waitFor({state:'attached'});
+  assert.equal(account.save.career.xp,414);
+  assert.equal(account.save.skin,2);
+  await page.locator('[data-skin="3"]').first().click();
+  await menu.click();
+  await page.screenshot({path:'test-artifacts/account-signed.png'});
+  await click('Синхронизировать');
+  assert.equal(account.save.skin,3);
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('roma-online-profile')).skin),2);
+  await page.keyboard.press('Escape');
+  await page.reload();await menu.waitFor();
+  assert.equal(await page.locator('[data-skin="3"]').first().getAttribute('aria-pressed'),'true');
+  ++account.revision;
+  await page.locator('[data-skin="4"]').first().click();
+  await menu.click();await click('Синхронизировать');
+  await panel.getByText('Загрузить из облака').waitFor();
+  assert.equal(account.save.skin,3);
+  await click('Загрузить из облака');
+  await page.locator('#account-status').getByText('#6742').waitFor({state:'attached'});
+  assert.equal(await page.locator('[data-skin="3"]').first().getAttribute('aria-pressed'),'true');
+  await page.locator('[data-skin="4"]').first().click();
+  fail=true;
+  await menu.click();await click('Синхронизировать');
+  await panel.getByText('Нет связи с облаком.',{exact:false}).waitFor();
+  fail=false;
+  await click('Синхронизировать');
+  assert.equal(account.save.skin,4);
+  await click('Выйти из аккаунта');
+  await page.locator('#account-status').getByText('Гость').waitFor({state:'attached'});
+  assert.equal(await page.locator('[data-skin="2"]').first().getAttribute('aria-pressed'),'true');
+  assert.equal(account,null);
+  await page.setViewportSize({width:1180,height:760});
+  await menu.click();await click('Войти через Яндекс ID');
+  await click('Продолжить из облака');
+  await page.locator('#account-status').getByText('#6742').waitFor();
+  assert.equal(await page.locator('[data-skin="4"]').first().getAttribute('aria-pressed'),'true');
+  await page.screenshot({path:'test-artifacts/account-desktop.png'});
+  await menu.click();await click('Выйти из аккаунта');
+  await page.locator('#account-status').getByText('Гость').waitFor();
+  await page.goto(url+'/?room=0042&match=test');
+  await page.locator('#net-code').waitFor();
+  assert.equal(await page.locator('#net-code').inputValue(),'0042');
+  assert.equal(await panel.count(),0);
+  assert.deepEqual(errors,[]);
+  console.log('PASS guest, fifth level, persistent dismissal, sign-in UI, transfer, sync, conflict, retry, logout, existing cloud save and invite');
+}finally{await browser?.close();await app.close();}

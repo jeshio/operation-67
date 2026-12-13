@@ -1,7 +1,12 @@
 67.jeshio.ru {
 	encode zstd gzip
 	header Strict-Transport-Security "max-age=31536000"
-	request_body {
+	@save path /api/account/save
+	request_body @save {
+		max_size 32768
+	}
+	@other not path /api/account/save
+	request_body @other {
 		max_size 4096
 	}
 	reverse_proxy operation67-game:5179 {

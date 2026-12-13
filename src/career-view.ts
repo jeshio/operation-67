@@ -1,7 +1,8 @@
+import type {AccountClient} from './account-client';
 import {Career,KITS} from './career';
 import {icon} from './ui-icons';
 
-export function openCareer(career:Career){
+export function openCareer(career:Career,client?:AccountClient,openAccount?:()=>void){
   const dialog=document.createElement('dialog');
   dialog.className='career';
   dialog.setAttribute('aria-labelledby','career-title');
@@ -14,6 +15,11 @@ export function openCareer(career:Career){
         <div><h3>Уровень ${career.level}<span>${career.xp%100} / 100 опыта</span></h3>
         <progress value="${career.xp%100}" max="100" aria-label="Опыт уровня"></progress></div>
       </section>
+      ${client?.offer&&career.level>=5?`<section class="cloud-offer">
+        <h3>Сохрани свой прогресс</h3>
+        <p>Войди, чтобы продолжить игру на другом устройстве и сохранить свои достижения.</p>
+        <div><button type="button" class="accent">Войти</button><button type="button">Не сейчас</button></div>
+      </section>`:''}
       <section><h3>Задание дня<span>${daily.value===daily.goal?'Выполнено':'+'+daily.bonus+' опыта'}</span></h3>
         <div class="career-task">${daily.label}<b>${daily.value} / ${daily.goal}${daily.unit}</b></div>
         <progress value="${daily.value}" max="${daily.goal}" aria-label="Задание дня"></progress></section>
@@ -26,8 +32,14 @@ export function openCareer(career:Career){
       <section><h3>Награды<span>${badges.filter(b=>b.earned).length} / ${badges.length}</span></h3>
         <div class="career-badges">${badges.map(b=>`<div class="${b.earned?'earned':''}">${icon(b.earned?'trophy':'coop')}<div><b>${b.name}</b><small>${b.detail}</small></div></div>`).join('')}</div>
       </section>
-      <p>Каждые 15 секунд в бою дают 5 опыта. В отряде получаешь ещё 15 за пройденную волну и 5 за каждые 250 очков. Прогресс хранится в этом браузере.</p>
+      <p>Каждые 15 секунд в бою дают 5 опыта. В отряде получаешь ещё 15 за пройденную волну и 5 за каждые 250 очков. ${client?.active?'Сохранение в профиле · '+(client.dirty?'ожидает синхронизации':'в облаке'):'Прогресс хранится в этом браузере.'}</p>
     </div>`;
+  const offer=dialog.querySelector('.cloud-offer');
+  if(offer){
+    const [login,dismiss]=offer.querySelectorAll('button');
+    login.onclick=()=>{dialog.close();openAccount?.();};
+    dismiss.onclick=()=>{client?.dismiss();offer.remove();dialog.querySelector('button')?.focus();};
+  }
   const kits=dialog.querySelectorAll<HTMLButtonElement>('[data-kit]');
   kits.forEach((button,index)=>button.onclick=()=>{
     if(!career.equip(index))return;

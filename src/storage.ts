@@ -10,7 +10,7 @@ function readRace(value:unknown):RaceRecord|undefined{
 }
 
 export interface RecordData { score: number; wave: number; time: number; battleId?: string; team?: string[]; }
-const KEY = 'roma-operation-67-v1';
+export const SOLO_STORAGE_NAMESPACE = 'roma-operation-67-v1';
 export const compareRecords = (a: RecordData, b: RecordData) => a.score - b.score || a.wave - b.wave;
 export const hasRecord = (record: RecordData) => record.score > 0 || record.wave > 0;
 export function readRecord(value: unknown): RecordData | undefined {
@@ -53,7 +53,7 @@ export class GameStorage {
   }
   readonly eclipseBest=[0,0,0,0];
   record: RecordData = { score: 0, wave: 0, time: 0 }; muted = false; musicMuted = false; narratorMuted = false; seenIntro = false;
-  constructor(private backend: Pick<Storage, 'getItem' | 'setItem'> | null, private key = KEY) {
+  constructor(private backend: Pick<Storage, 'getItem' | 'setItem'> | null, private key = SOLO_STORAGE_NAMESPACE) {
     try {
       const saved = JSON.parse(backend?.getItem(this.key) ?? 'null');
       if (saved && typeof saved === 'object') {
@@ -91,7 +91,18 @@ export class GameStorage {
       }
     } catch { /* Browser storage is optional. */ }
   }
-  save() { try { this.backend?.setItem(this.key, JSON.stringify({ record: this.record, yardBest:this.yardBest, sectorBest:this.sectorBest, raceBest:this.raceBest, eclipseBest:this.eclipseBest, eclipseUnlocked:this.eclipseUnlocked, eclipseGift:this.eclipseGift, favorites:this.favorites, challengeBest:this.challengeBest, muted: this.muted, musicMuted: this.musicMuted, narratorMuted: this.narratorMuted, seenIntro: this.seenIntro })); } catch { /* Keep the in-memory result. */ } }
+  progress() {
+    const {score,wave,time,battleId}=this.record;
+    return {record:{score,wave,time,battleId},yardBest:this.yardBest,sectorBest:this.sectorBest,
+      raceBest:this.raceBest,eclipseBest:this.eclipseBest,eclipseUnlocked:this.eclipseUnlocked,
+      eclipseGift:this.eclipseGift,favorites:this.favorites,challengeBest:this.challengeBest};
+  }
+  save() {
+    try {
+      this.backend?.setItem(this.key, JSON.stringify({...this.progress(),record:this.record,
+        muted:this.muted,musicMuted:this.musicMuted,narratorMuted:this.narratorMuted,seenIntro:this.seenIntro}));
+    } catch { /* Keep the in-memory result. */ }
+  }
   saveRace(category:number,value:RaceRecord){
     if(!Number.isInteger(category)||category<0||category>=25)return false;
     const time=readRace(value);
