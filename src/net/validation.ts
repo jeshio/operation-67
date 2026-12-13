@@ -276,6 +276,8 @@ function validSupport(m:Data,elapsed:number,coop:boolean){
   &&optional(m.repairingUntil,n=>coop&&duration(n,.6))
   &&optional(m.reserve,r=>coop&&obj(r)&&finite(r.hp)&&r.hp>0&&r.hp<=SUPPORT.reserve&&duration(r.until,SUPPORT.reserveSeconds))
   &&optional(m.focusMark,f=>scout&&obj(f)&&enemyId(f.id)&&duration(f.until,SUPPORT.markSeconds))
+  &&optional(m.lure,s=>scout&&obj(s)&&duration(s.until,SUPPORT.markSeconds)&&list(s.ids,enemyId,SUPPORT.lureLimit)
+     &&s.ids.length>0&&new Set(s.ids).size===s.ids.length)
   &&optional(m.scan,s=>scout&&obj(s)&&duration(s.until,SUPPORT.markSeconds)&&list(s.ids,enemyId,SUPPORT.scanLimit)
      &&s.ids.length>0&&new Set(s.ids).size===s.ids.length);
 }

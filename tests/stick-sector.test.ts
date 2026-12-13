@@ -17,6 +17,36 @@ test('right stick centre never fires; deflection, recentring, release and cancel
   assert.equal(t.move.x,1); t.update(2,30,0,56); assert(!t.aiming);
 });
 
+test('switching from aim to an action preserves fire for 300 ms without taking the movement stick', () => {
+  const t = new TouchState();
+  t.begin('move', 1); t.update(1, 0, -50, 50);
+  t.begin('aim', 2); t.update(2, 50, 0, 50);
+  assert(t.consume().firePressed);
+  t.end(2, false, 1000);
+  t.end(2, true, 1001); // lostpointercapture following a normal release
+  t.begin('dash', 3);
+  assert.deepEqual(t.consume(), { power: false, dash: true, firePressed: false });
+  assert(!t.aiming && t.continuingFire(1299));
+  assert.deepEqual(t.lastAim, { x: 1, y: 0 });
+  assert.equal(t.move.y, -1);
+  assert(!t.continuingFire(1300));
+});
+
+test('recentering, cancellation, a new aim, clear and an unsampled flick leave no fire grace', () => {
+  for (const action of ['centre', 'cancel', 'new', 'clear', 'flick']) {
+    const t = new TouchState();
+    t.begin('aim', 1); t.update(1, 50, 0, 50);
+    if (action !== 'flick') t.consume();
+    if (action === 'centre') t.update(1, 1, 0, 50);
+    t.end(1, action === 'cancel', 1000);
+    if (action === 'new') t.begin('aim', 2);
+    if (action === 'clear') t.clear();
+    assert(!t.continuingFire(1001), action);
+    assert.equal(t.consume().firePressed, action === 'flick');
+    assert(!t.consume().firePressed);
+  }
+});
+
 test('eight stick aim directions keep their screen direction during camera follow, at every viewport and arena edge', () => {
   for (const [width,height] of [[360,640],[390,844],[430,932],[390,600],[844,390],[1280,720]]) {
     const layout=calculateLayout(width,height,true),camera=new THREE.OrthographicCamera(),rig=new ArenaCamera(camera);rig.configure(layout);

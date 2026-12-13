@@ -306,16 +306,22 @@ export class CoopSimulation extends Simulation {
     return armor*this.markBonus(e,source,direct);
   }
   private markBonus(e:Enemy,source:number|undefined,direct:boolean){
-    if(!this.expedition||this.soloCrew&&!this.expedition.eclipse||source===undefined)return 1;
+    if(!this.expedition||source===undefined)return 1;
     const shooter=this.members.get(source);
     if(!shooter)return 1;
     // A hit on a shield never reaches this hook. Splash cannot move a scout's focus.
-    if(direct&&shooter.tank.role==='scout'&&supporting(shooter))
+    if(direct&&(!this.soloCrew||this.expedition.eclipse)&&shooter.tank.role==='scout'&&supporting(shooter))
       shooter.focusMark={id:e.id,until:this.elapsed+SUPPORT.markSeconds};
-    if(this.soloCrew)return 1;
-    for(const m of this.members.values())
-      if(m!==shooter&&markedUntil(m,e.id)>this.elapsed){if(m.tank.kit)m.tank.kit.assists++;return 1+SUPPORT.mark;}
-    return 1;
+    // A hologram exposes bosses even for its owner. Multiple scouts cannot stack either bonus.
+    let assist:Member|undefined, exposed=false;
+    const boss=ENEMY_META[e.kind].tier!=='regular';
+    for(const m of this.members.values()){
+      if(markedUntil(m,e.id)<=this.elapsed)continue;
+      if(boss&&m.lure&&m.lure.until>this.elapsed&&m.lure.ids.includes(e.id))exposed=true;
+      if(!this.soloCrew&&m!==shooter)assist??=m;
+    }
+    if(assist?.tank.kit)assist.tank.kit.assists++;
+    return 1+(assist?SUPPORT.mark:0)+(exposed?SUPPORT.bossMark:0);
   }
   override activatePower(){
     if(!super.activatePower())return false;

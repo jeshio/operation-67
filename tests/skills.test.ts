@@ -221,7 +221,8 @@ test('remote barrier protects its actual footprint and scout trap explodes only 
   s.updateAll(dt,new Map([[g.id,{...skill,aim}],[r.id,{...skill,aim}]]));
   s.damageTank(r.tank,20);s.damageTank(g.tank,20);
   assert.equal(r.tank.hp,r.tank.maxHp);assert(g.tank.hp<g.tank.maxHp);
-  r.tank.kit!.field!.until=s.elapsed;
+  // The trap detonates after four seconds, once the three-second boss mark has worn off.
+  s.elapsed=r.tank.kit!.field!.until;
   s.updateAll(dt,new Map());s.updateAll(dt,new Map());
   assert.equal(r.damage,60);
 });
@@ -237,4 +238,103 @@ test('a late assault echo survives migration and is cancelled by a map break',()
   const migrated=next.sim.members.get(m.id)!;
   assert.deepEqual(migrated.tank.kit!.echo,m.tank.kit!.echo);
   next.sim.finishWave();assert(!migrated.tank.kit!.echo);
+});
+
+test('quick cast chooses nearby packs for salvo and density for storm; primary aim stays independent',()=>{
+  for(const role of ['assault','artillery'] as const){
+    const {host,s,members:[m]}=crew([role]);
+    const t=m.tank;
+    for(const x of [3,4,14,15,16])s.enemies.push(s.createEnemy('light',{x,z:0}));
+    const base={...host.context,playerId:m.id,controlEpoch:0};
+    const input={...skill,fire:true,skillAim:'auto' as const};
+    assert(host.accept({...host.context,kind:'input',frames:[{...base,seq:1,input}]},m.id,0));
+    host.step(1);
+    const field=t.kit!.field!;
+    assert.equal(field.x,role==='assault'?3:14);
+    assert.equal(field.z,0);
+    assert(Math.abs(Math.cos(t.angle)+1)<.01);
+    if(role==='artillery')assert.equal(t.cast!.z,skill.aim.z);
+  }
+});
+
+test('manual skill point is bounded, validated and retained when a newer frame moves the turret',()=>{
+  const {host,members:[m]}=crew(['assault']);
+  for(const point of [null,{},'random',{x:NaN,z:0},{x:0,z:Infinity},{x:500,z:0}])
+    assert(!validInput({...skill,skillAim:point}));
+  assert(!validInput({...skill,skill:false,skillAim:'auto'}));
+  const frame={...host.context,playerId:m.id,controlEpoch:0};
+  const input={...skill,skillAim:{x:50,z:0}};
+  const frames=[{...frame,seq:1,input},{...frame,seq:2,input:{...emptyInput(),aim:{x:0,z:8}}}];
+  assert(host.accept({...host.context,kind:'input',frames},m.id,0));
+  host.step(1);
+  assert.equal(m.tank.kit!.field!.x,17);
+  assert.equal(m.tank.angle,0);
+});
+
+test('remote upgrades keep tap at the player and allow deliberate placement by dragging',()=>{
+  for(const role of ['engineer','scout','guardian'] as const){
+    const {s,members:[m]}=crew([role]);
+    const k=m.tank.kit!;
+    s.wave=51;k.mods={15:1,30:0,50:0};
+    s.updateAll(dt,new Map([[m.id,{...skill,skillAim:'auto'}]]));
+    assert.equal(k.field!.z,m.tank.z);
+    k.next=0;
+    s.updateAll(dt,new Map([[m.id,{...skill,skillAim:{x:0,z:6}}]]));
+    assert.equal(k.field!.z,6);
+  }
+});
+
+test('repair front-loads armour without increasing the six-second total, including Mechanic',()=>{
+  for(const wave of [2,11,61]){
+    const {s,members:[m,ally]}=crew(['engineer','assault']);
+    const t=m.tank,k=t.kit!;
+    s.wave=wave;t.hp=1;ally.tank.x=15;
+    if(wave===11)k.spec=0;
+    const multi=wave===2?1:2;
+    s.updateAll(dt,new Map([[m.id,skill]]));
+    assert.equal(t.hp,1+12*multi);
+    for(let i=0;i<365;i++)s.updateAll(dt,new Map());
+    assert.equal(t.hp,1+30*multi);
+    assert(!k.field);
+  }
+});
+
+test('boss vulnerability comes from the hologram location, survives migration and expires after 3s',()=>{
+  const {host,s,members:[scout,ally],assignment}=crew(['scout','assault']);
+  s.wave=31;scout.tank.kit!.mods[30]=0;
+  const boss=s.createEnemy('drill',{x:14,z:0});
+  s.enemies.push(boss);
+  s.updateAll(dt,new Map([[scout.id,{...skill,skillAim:{x:14,z:0}}]]));
+  assert.deepEqual(scout.lure?.ids,[boss.id]);
+  const cp=host.checkpoint();assert(validCheckpoint(cp,assignment));
+  const next=new HostSimulation();next.load({...assignment,checkpoint:cp,hostEpoch:2,host:-2});
+  const sim=next.sim,target=sim.enemies[0];
+  const hit=(id:number)=>{
+    const hp=target.hp;
+    sim.hurtEnemy(target,10,scout.tank,'roma',id,'light',false);
+    return hp-target.hp;
+  };
+  assert.equal(hit(scout.id),11);
+  assert.equal(hit(ally.id),13);
+  sim.elapsed+=3;
+  assert.equal(hit(scout.id),10);
+  assert.equal(hit(ally.id),10);
+  cp.simulation.coop.members.find(m=>m.id===scout.id)!.lure!.ids=[boss.id,boss.id];
+  assert(!validCheckpoint(cp,assignment));
+});
+
+test('storm starts below base, ramps up for the final pulses and ends after four seconds',()=>{
+  const {s,members:[m]}=crew(['artillery']);
+  const target=s.createEnemy('drill',skill.aim);
+  s.enemies=[target];
+  const pulses:number[]=[];
+  for(let i=0;i<250;i++){
+    Object.assign(target,skill.aim);
+    const before=target.hp;
+    s.updateAll(dt,i?new Map():new Map([[m.id,skill]]));
+    if(before>target.hp)pulses.push(before-target.hp);
+  }
+  assert.equal(pulses.length,7);
+  assert(pulses[0]<pulses[3]&&pulses[3]<pulses[6]);
+  assert(!m.tank.kit!.field);
 });

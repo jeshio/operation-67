@@ -1,4 +1,5 @@
-import { jobs } from './skills';
+import { icon } from './ui-icons';
+import { cooldowns,jobs } from './skills';
 import { RACE_ROLES } from './race';
 import { SECTOR_ROLES } from './sector';
 import { YARD_ROLES } from './intercept';
@@ -21,7 +22,10 @@ export function rolePicker(id:string){
       <span>${r.name}</span></button>`).join('');
   return `<section class="role-picker" id="${id}" aria-label="Роль в отряде">
     <div role="group" aria-label="Выбери роль в отряде">${buttons}</div>
-    <div class="role-info" aria-live="polite"><div><strong></strong><span></span></div><div><b></b> <span></span></div></div>
+    <div class="role-info" aria-live="polite"><div class="role-stats"><strong></strong><span></span></div>
+      <div class="role-passive"><b>Пассивно</b><span></span></div>
+      <div class="role-skill"><b></b><span></span></div>
+      <div class="role-power"><b></b><span></span></div></div>
   </section>`;
 }
 export function bindRoles(picker:HTMLElement,select:(role:Role)=>void){
@@ -50,8 +54,12 @@ export function paintRole(picker:HTMLElement,role:Role,mode?:string){
   const info=picker.querySelector<HTMLElement>('.role-info')!;
   info.style.setProperty('--role',r.color);
   info.querySelector('strong')!.textContent=r.name;
-  info.querySelector('b')!.parentElement!.hidden=yard;
-  info.querySelector('span')!.textContent=yard?hints[role]:r.hp+' брони · '+r.speed+'% · '+r.passive+' · '+jobs[role][1];
-  info.querySelector('b')!.textContent='67 / '+r.power;
-  info.querySelector('b + span')!.textContent=powerEffect({role});
+  for(const row of info.querySelectorAll<HTMLElement>(':scope > div:not(.role-stats)'))row.hidden=yard;
+  info.querySelector('.role-stats span')!.textContent=yard?hints[role]:r.hp+' брони · скорость '+r.speed+'%';
+  if(yard)return;
+  info.querySelector('.role-passive span')!.textContent=r.passive;
+  info.querySelector('.role-skill b')!.innerHTML=icon(role)+jobs[role][0];
+  info.querySelector('.role-skill span')!.textContent=jobs[role][1]+' · раз в '+cooldowns[role]+' с';
+  info.querySelector('.role-power b')!.textContent='67';
+  info.querySelector('.role-power span')!.textContent=r.power+' · '+powerEffect({role});
 }

@@ -26,7 +26,7 @@ export class StreetView {
       this.hits.push({e,t:0});
     }
   }
-  update(s:Simulation,dt:number,focus:Point,still:boolean,small:boolean,aim?:Point){
+  update(s:Simulation,dt:number,focus:Point,still:boolean,small:boolean,aim?:Point,preview=false){
     const l=s.life,b=this.b,night=s.expedition?.eclipse;
     this.root.visible=!!l&&s.phase!=='menu';
     if(!l||!this.root.visible)return;
@@ -38,7 +38,7 @@ export class StreetView {
     const off=(a&&a.phase>=0&&(a.kind==='outage'||a.kind==='radar'))||
       (s.sector&&sectorWeather(s.sector,s.elapsed)==='blackout');
     b.begin();
-    paintSkills(b,s,still,aim);
+    paintSkills(b,s,still,aim,preview);
     this.barriers(s,plan,a?.kind==='crane');
     if(a)districtEvent(b,a,still,small);
     for(const [i,p] of plan.props.entries()){

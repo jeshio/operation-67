@@ -1,4 +1,4 @@
-import { paired,milestone,upgrades,ultimates,ultimate } from './evolutions';
+import { paired,milestone,upgrades,ultimates,ultimate,remoteUpgrade } from './evolutions';
 import { ARENAS, arrivalAt } from './arenas';
 import type { BattleState, Member } from './coop';
 import { result, voting, voterStatus } from './expedition';
@@ -167,8 +167,11 @@ export class ChoiceDialog {
       const effect=k?.learned.includes(id)?mastery[i]:talentEffect(id,s.peak===1);
       if(pair&&role){
         const [heading,text]=milestone(s.wave)?upgrades[role][s.wave][i]:[jobs[role][2+i*2],jobs[role][3+i*2]];
+        const remote=remoteUpgrade[role];
+        const description=remote&&remote[0]===s.wave&&remote[1]===i&&document.body.classList.contains('touch-mode')
+          ?'Потяни кнопку «'+jobs[role][0]+'», чтобы выбрать место':text;
         const detail=spec?'<br>67 · '+ultimates[role][i][0]+' · '+ultimates[role][i][1]:'';
-        return bonusCard(i,symbols[id],title,heading,text+detail+'<br>+ '+name+' · '+effect);
+        return bonusCard(i,symbols[id],title,heading,description+detail+'<br>+ '+name+' · '+effect);
       }
       return bonusCard(i,symbols[id],title,(k?.learned.includes(id)?'Усиление · ':'')+name,effect);
     }).join('');

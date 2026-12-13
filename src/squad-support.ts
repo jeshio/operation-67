@@ -3,25 +3,27 @@ import { shieldRadius } from './roles';
 
 export const SUPPORT = {
   guard: .15, haste: .15, chargeDelay: 1,
-  mark: .20, markSeconds: 3, scanLimit: 24,
+  mark: .20, bossMark: .10, markSeconds: 3, scanLimit: 24, lureLimit: 8,
   reserve: 20, reserveSeconds: 8, rescueSpeed: 1.5,
 } as const;
 
 export interface SquadSupport {
   guardReadyAt?:number;
   focusMark?:{id:number;until:number};
+  lure?:{ids:number[];until:number};
   scan?:{ids:number[];until:number};
   reserve?:{hp:number;until:number};
   repairingUntil?:number;
 }
 
 export function resetSupport(m:Member){
-  delete m.focusMark;delete m.scan;delete m.guardReadyAt;
+  delete m.focusMark;delete m.scan;delete m.lure;delete m.guardReadyAt;
   delete m.reserve;delete m.repairingUntil;
 }
 
 export function expireSupport(m:Member,now:number){
   if(m.focusMark&&m.focusMark.until<=now)delete m.focusMark;
+  if(m.lure&&m.lure.until<=now)delete m.lure;
   if(m.scan&&m.scan.until<=now)delete m.scan;
   if(m.reserve&&m.reserve.until<=now)delete m.reserve;
   if(m.repairingUntil!==undefined&&m.repairingUntil<=now)delete m.repairingUntil;
@@ -44,5 +46,5 @@ export function protector(crew:Iterable<Member>,target:Member){
 
 export function markedUntil(m:Member,id:number){
   if(m.tank.role!=='scout'||!supporting(m))return 0;
-  return Math.max(m.focusMark?.id===id?m.focusMark.until:0,m.scan?.ids.includes(id)?m.scan.until:0);
+  return Math.max(m.focusMark?.id===id?m.focusMark.until:0,m.scan?.ids.includes(id)?m.scan.until:0,m.lure?.ids.includes(id)?m.lure.until:0);
 }

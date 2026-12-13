@@ -1,5 +1,5 @@
-import { milestones,upgrades,ultimate } from './evolutions';
-import { branch,jobs } from './skills';
+import { aimsAtGround,milestones,upgrades,ultimate } from './evolutions';
+import { branch,jobs,skillDescription } from './skills';
 import { ARENAS, DISTRICTS } from './arenas';
 import { ChoiceDialog } from './choice-dialog';
 import { powerEffect, talentEffect, ROLES, TALENTS } from './roles';
@@ -43,7 +43,8 @@ export class SquadActions {
       }
       if(levels?.some(Boolean))lines.unshift('Радиус +'+levels[0]*5+'% · восстановление +'+levels[1]*5+'% · заряд +'+levels[2]);
       if(role&&me&&s.peak>1)lines.unshift('Комбо · активируй навык рядом с другой ролью в течение 4 с');
-      if(role&&me)lines.unshift([s.wave>60?'Обе специализации':branch(me.tank),'Мощь +'+(me.tank.kit?.bonus??0),jobs[role][1],'ПКМ / E'].filter(Boolean).join(' · '));
+      if(role&&me)lines.unshift([s.wave>60?'Обе специализации':branch(me.tank),'Мощь +'+(me.tank.kit?.bonus??0),jobs[role][0],skillDescription(me.tank,s.wave),
+        document.body.classList.contains('touch-mode')?(aimsAtGround(me.tank)?'Тап — автоматически. Потяни для прицела, верни в центр для отмены':'Нажми для применения рядом с собой'):'ПКМ / E'].filter(Boolean).join(' · '));
       if(active)lines.unshift(TACTICS[active].name+' · '+TACTICS[active].effect+(endless?'':' · волны '+(lastTacticWave(s.wave)-2)+'–'+lastTacticWave(s.wave)));
       if(role&&me)lines.unshift('67 / '+ROLES[role].power+' · '+powerEffect(me.tank,s.peak===1));
       if(s.peak>1&&role)lines.unshift(ROLES[role].name+' · '+ROLES[role].passive);

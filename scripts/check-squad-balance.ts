@@ -1,3 +1,4 @@
+// --touch exercises the same one-tap skill targeting as a phone.
 // Standard runs start from wave 1. --late explicitly tests the last seven waves
 // with an equipped crew. Neither run grants immunity or skips ongoing battles.
 import { practiceLoadout } from '../src/qa-eclipse-scenario';
@@ -12,6 +13,7 @@ import { voting } from '../src/expedition';
 const squads:Role[][]=[['assault'],['artillery'],['assault','assault','assault','assault'],
   ['assault','engineer','guardian','scout'],['artillery','engineer','guardian','scout']];
 const args=process.argv.slice(2),late=args.includes('--late'),evade=args.includes('--evade');
+const touch=args.includes('--touch');
 const numbers=args.filter(x=>!x.startsWith('--')).map(Number);
 const seeds=numbers.length?numbers:[6702,149,581,871,42];
 for(const seed of seeds)for(const roles of squads){
@@ -66,12 +68,12 @@ for(const seed of seeds)for(const roles of squads){
         const d=Math.hypot(i.aim.x-t.x,i.aim.z-t.z);
         const fire=i.fire||t.role==='artillery'&&!!sim.enemies.length&&d<17;
         const skill=fire&&d<16&&sim.elapsed>=t.kit!.next;
-        inputs.set(m.id,{...i,aim:{x:i.aim.x,z:i.aim.z},fire,skill});
+        inputs.set(m.id,{...i,aim:{x:i.aim.x,z:i.aim.z},fire,skill,...(skill&&touch?{skillAim:'auto' as const}:{})});
       }else inputs.delete(m.id);
     }
     sim.updateAll(1/60,inputs);
     for(const e of sim.drainEvents())if(e.type==='explode'&&e.owner==='roma'&&e.target!==undefined&&e.target<0)downs++;
   }
-  console.log(JSON.stringify({seed,roles,late,evade,at:sim.wave,won:!!sim.expedition?.won,downs,
+  console.log(JSON.stringify({seed,roles,late,evade,touch,at:sim.wave,won:!!sim.expedition?.won,downs,
     result:sim.phase==='playing'?'timeout':sim.phase,seconds:Math.round(sim.elapsed),wait:Math.round(wait/60)}));
 }
