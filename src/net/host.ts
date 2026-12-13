@@ -1,5 +1,5 @@
 import { ballot, equip } from '../challenge';
-import { roundArena } from '../arenas';
+import { CAMPAIGN } from '../arenas';
 import { SectorSimulation } from '../sector-simulation';
 import { RaceSimulation } from '../race-simulation';
 import { InterceptSimulation } from '../intercept-simulation';
@@ -25,7 +25,7 @@ export class HostSimulation {
     const mode=assignment.battleMode??(previous?.race?'race':previous?.sector?'sector':previous?.intercept?'intercept':'coop');
     this.squad=mode==='coop'||mode==='eclipse';
     const seed=Array.from(assignment.matchId).reduce((hash,c)=>Math.imul(hash,31)+c.charCodeAt(0)|0, assignment.round);
-    this.sim=mode==='race'?new RaceSimulation(seed):mode==='sector'?new SectorSimulation(seed):mode==='intercept'?new InterceptSimulation(seed):new CoopSimulation(seed,seed,mode==='eclipse'?ballot(assignment.players,seed):roundArena(assignment.matchId,assignment.round));
+    this.sim=mode==='race'?new RaceSimulation(seed):mode==='sector'?new SectorSimulation(seed):mode==='intercept'?new InterceptSimulation(seed):new CoopSimulation(seed,seed,mode==='eclipse'?ballot(assignment.players,seed):CAMPAIGN[0].arena);
     const available=assignment.checkpoint;
     const cp=available?.round===assignment.round?available:null;
     if(cp)this.sim.importCheckpoint(cp.simulation);
@@ -79,7 +79,7 @@ export class HostSimulation {
       }
       if(f.seq<=d.received)continue;d.received=f.seq;
       if(!f.input.x&&!f.input.z&&!f.input.fire&&!f.input.firePressed&&!f.input.dash&&!f.input.power)d.queue=[];
-      d.queue.push({frame:{...f,input:{...f.input,firePressed:false,skill:false,power:false,dash:false,tactic:undefined}},at:now});
+      d.queue.push({frame:{...f,input:{...f.input,firePressed:false,skill:false,skillAim:undefined,power:false,dash:false,tactic:undefined}},at:now});
       if(d.queue.length>NET.queueFrames)d.queue.splice(0,d.queue.length-NET.queueFrames);
     }
     return true;
@@ -101,7 +101,7 @@ export class HostSimulation {
           input.tactic=action.input.tactic;
           d.tacticSeq=seq;
         }
-        if(now-action.at<=NET.inputExpiryMs){if(action.input.firePressed)input.shotId=action.input.shotId;input.firePressed ||= action.input.firePressed;input.power ||= action.input.power;input.dash ||= action.input.dash;if(action.input.skill){input.skill=true;input.aim=action.input.aim;}}
+        if(now-action.at<=NET.inputExpiryMs){if(action.input.firePressed)input.shotId=action.input.shotId;input.firePressed ||= action.input.firePressed;input.power ||= action.input.power;input.dash ||= action.input.dash;if(action.input.skill){input.skill=true;input.skillAim=action.input.skillAim??action.input.aim;}}
       }
       while(d.seen.size>128)d.seen.delete(d.seen.values().next().value!);
       inputs.set(m.id,input);

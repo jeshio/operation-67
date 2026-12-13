@@ -1,5 +1,5 @@
 import type { BattleState, Member } from './coop';
-import { CONFIG } from './config';
+import { CONFIG, ENEMY_META } from './config';
 import { echoWaiting, isHidden } from './eclipse';
 import type { GameRenderer } from './render';
 import { roleIcon } from './role-picker';
@@ -14,11 +14,11 @@ export function signalGuide(){
   return `<details id="signal-guide" hidden><summary>Как читать значки отряда</summary>
     <p class="dial-guide">Кольцо вокруг роли показывает заряд. Цифра 67 означает готовность. После активации видны оставшиеся секунды.</p>
     <p class="crew-guide">Твой танк отмечен стрелкой. Значки над танками напарников показывают их роли. Полоска под значком вверху показывает запас брони. Чтобы спасти напарника, встань в круг с крестом.</p>
-    <div style="--role:${ROLES.artillery.color}">${roleIcon('artillery')}<span><b>Буря</b> · «Гром» бьёт по меткам Разведчика. Залп Штурмовика разбивает лёд и наносит на 50% больше урона.</span></div>
+    <div style="--role:${ROLES.artillery.color}">${roleIcon('artillery')}<span><b>Гроза</b> · «Гром» бьёт по меткам Разведчика. Залп Штурмовика разбивает лёд и наносит на 50% больше урона.</span></div>
     <div style="--role:${ROLES.assault.color}">${roleIcon('assault')}<span><b>Ярость</b> · Штурмовик ведёт двойной огонь. Пометь ему цель или накрой куполом.</span></div>
-    <div style="--role:${ROLES.guardian.color}">${roleIcon('guardian')}<span><b>Щит</b> · рядом с Защитником урон по тебе −15%. В куполе урон не проходит, темп огня +15%.</span></div>
+    <div style="--role:${ROLES.guardian.color}">${roleIcon('guardian')}<span><b>Щит</b> · рядом с Защитником урон по тебе −15%. Щит блокирует урон 3 с. Бастион также ускоряет огонь на 15%.</span></div>
     <div style="--role:${ROLES.engineer.color}">${roleIcon('engineer')}<span><b>Ремонт</b> · держись в зелёном круге. Крест появится, когда танк чинят. Запас до 20 брони действует 8 с.</span></div>
-    <div style="--role:${ROLES.scout.color}">${targetIcon}<span><b>Метка</b> · бей по цели в скобках. Напарники Разведчика наносят на 20% больше урона в течение 3 с.</span></div>
+    <div style="--role:${ROLES.scout.color}">${targetIcon}<span><b>Метка</b> · бей по цели в скобках. Союзники наносят на 20% больше урона 3 с. Голограмма даёт ещё +10% против боссов, в том числе самому Разведчику.</span></div>
   </details>`;
 }
 
@@ -137,11 +137,12 @@ export class SquadSignals {
   update(s:BattleState|undefined,enemies:Enemy[],id:number,round:number,renderer:GameRenderer,visible:boolean,feed:HTMLElement,free:boolean,field:ViewRect){
     if(round!==this.round){this.round=round;this.learned.clear();this.cue=undefined;this.next=0;}
     const me=s?.players.find(m=>m.id===id);
-    const enabled=visible&&s?.expedition&&s.phase==='playing'&&s.breakTime<=0&&s.players.length>1&&me;
+    const enabled=visible&&s?.expedition&&s.phase==='playing'&&s.breakTime<=0&&me;
     let n=0,own=false,ally=false;
     if(enabled&&s){
       for(const e of enemies){
         if(e.hp<=0||isHidden(e)||echoWaiting(e))continue;
+        if(s.players.length===1&&(ENEMY_META[e.kind].tier==='regular'||!me.lure?.ids.includes(e.id)||me.lure.until<=s.elapsed))continue;
         let until=0,fromAlly=false,fromMe=false;
         for(const m of s.players){
           const end=markedUntil(m,e.id);
@@ -156,7 +157,7 @@ export class SquadSignals {
       }
     }
     for(;n<this.marks.length;n++)this.marks[n].hidden=true;
-    const busy=!free||!enabled||!s||!me||me.tank.hp<=0||feed.parentElement?.hidden||
+    const busy=!free||!enabled||!s||s.players.length===1||!me||me.tank.hp<=0||feed.parentElement?.hidden||
       s.players.some(p=>p.rescueProgress!==undefined)||s.enemies.some(e=>e.state==='windup')||
       s.hazards.some(h=>h.delay>0)||s.expedition?.eclipse?.marked||
       !document.querySelector<HTMLElement>('#eclipse-message')?.hidden||

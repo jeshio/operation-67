@@ -1,7 +1,7 @@
 import type { Eclipse } from './eclipse';
-import { arenaIds,type ArenaId } from './arenas';
+import type { ArenaId } from './arenas';
 import type { Member } from './coop';
-import { routeStart, voteEnd } from './tactics';
+import { CHOICE_SECONDS } from './tactics';
 import { FINALE } from './config';
 
 export const ELITES={
@@ -12,7 +12,7 @@ export const ELITES={
 export type Elite=keyof typeof ELITES;
 export interface Fork {
   wave:number;
-  maps:[ArenaId,ArenaId]|null;
+  maps:null;
   tie:0|1;
   locked?:0|1;
 }
@@ -30,16 +30,7 @@ export interface Expedition {
 export function expedition(arena:ArenaId):Expedition{
   return {arena,recent:[arena],pressure:0,started:0,downs:0,won:false};
 }
-export function forkAfter(wave:number,run:Expedition,random:()=>number):Fork|undefined{
-  if(wave===FINALE)return {wave,maps:null,tie:0};
-  if(wave<=0||wave%5!==0)return;
-  // Offer unseen districts first. Even a skipped district can turn up later.
-  const pool=arenaIds.filter(id=>!run.recent.includes(id));
-  const take=()=>pool.splice(Math.floor(random()*pool.length),1)[0];
-  return {wave,maps:[take(),take()],tie:random()<.5?0:1};
-}
-export { voteEnd };
-export const voting=(wave:number,time:number)=>time>voteEnd(wave)&&time<=routeStart(wave);
+export const voting=(wave:number,time:number)=>wave===FINALE&&time>0&&time<=CHOICE_SECONDS.victory;
 export function voterStatus(m:Member){
   if(!m.present)return;
   if(!m.connected)return 'offline';

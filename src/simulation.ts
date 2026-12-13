@@ -4,7 +4,7 @@ import { aliveWorld, breakLightCover, clipScenery, damageGate, terrainSpeed, typ
 import { worldKey } from './world-layout';
 import { SOUND_WAVE, isHidden, echoWaiting, type Mutation, type Shade } from './eclipse';
 import { citadelVolley, evolution, windup } from './boss-patterns';
-import { FIELDS,onLand,onPad } from './arenas';
+import { arrivalAt,FIELDS,onLand,onPad } from './arenas';
 import type { Elite, Expedition } from './expedition';
 import { hasTalent,fury, powerBonus, type Loadout } from './roles';
 import { DRILL_OPENING, vulnerability, type Choice, type Tactic } from './tactics';
@@ -24,7 +24,7 @@ import { planWave, bossScale, bossCaption, captureDuration, wavePacing, type Wav
 import { CALLOUTS, type Callout } from './announcer';
 export type Phase = 'menu' | 'intro' | 'playing' | 'paused' | 'dying' | 'over';
 export interface Point { x: number; z: number; }
-export interface Input { skill?:boolean; tactic?:Choice; x: number; z: number; aim: Point; fire: boolean; firePressed?: boolean; power: boolean; dash?: boolean; shotId?: string; }
+export interface Input { skill?:boolean; skillAim?:Point|'auto'; tactic?:Choice; x: number; z: number; aim: Point; fire: boolean; firePressed?: boolean; power: boolean; dash?: boolean; shotId?: string; }
 export interface Tank extends Point, Loadout { chilled?:number; cast?:import('./skills').GroundCast; extraDash?:boolean; tactic?:Tactic; id: number; angle: number; bodyAngle: number; hp: number; maxHp: number; cooldown: number; recoil: number; displayName?: string; skin?: number; netInactive?: boolean; netRepairing?: boolean; netPower?: number; netShield?: number; modules?: ModuleId[]; lastDamageAt?: number; ramHits?: number[]; adrenaline?: boolean; controlEpoch?: number; knockback?:Knockback; }
 export interface Enemy extends Tank { trial?:1|2; trialUntil?:number; shade?:Mutation; elite?:Elite; kind: EnemyKind; shotDelay: number; path: Point[]; pathTimer: number; state: 'move' | 'windup' | 'execute' | 'recover'; stateTime: number; target: Point; attack: number; attackHit: boolean; enraged: boolean; burst: number; hitPlayers?: number[]; targetId?: number; lane?: number; raceBoss?: RaceBossCombat; }
 interface EnemyDirective { target?: Tank; waypoint: Point; speed: number; attackRange: number; approach?: number; }
@@ -749,7 +749,7 @@ export class Simulation {
         if(p.flight.remaining<=1e-8){p.landedAt=this.elapsed-rest;delete p.flight;this.emit('landing',p);}
       }
       // A three-step vote outlasts the boss repair drop. Travel clears it with the old map.
-      if(!p.flight&&p.kind!=='module'&&!(p.batchId&&this.expedition?.fork?.maps))p.life-=rest;
+      if(!p.flight&&p.kind!=='module'&&!(p.batchId&&this.expedition&&this.breakTime>0&&arrivalAt(this.wave+1)))p.life-=rest;
     }
     this.pickups=this.pickups.filter(p=>p.life>0);
   }

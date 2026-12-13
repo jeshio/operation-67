@@ -124,6 +124,7 @@ export class GameRenderer {
   renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); camera: THREE.OrthographicCamera;
   private tanks = new Map<number, TankView>(); private bulletViews = new Map<number, THREE.Mesh>(); private portalViews = new Map<number, THREE.Group>();
   private supportView=new SupportView();private installFlash=new Map<number,number>();
+  skillPreview?:{x:number;z:number};
   skillAim?:{x:number;z:number};
   private aimSector = new AimSector(); private shotTrails=new ShotTrails(); aiming=false; aimAllowed=false;
   kit=0;
@@ -441,7 +442,7 @@ export class GameRenderer {
     this.hudExclusions.length=0;
     this.roleEffects.reset();this.blindness?.reset();this.eclipseShots.reset();this.eclipseHazards.reset();
     this.damagePulse.reset();
-    this.aimSector.reset();this.shotTrails.reset();this.sniperEffects.reset();this.aiming=this.aimAllowed=false;this.supportView.reset();this.installFlash.clear();
+    this.aimSector.reset();this.shotTrails.reset();this.sniperEffects.reset();this.skillPreview=undefined;this.aiming=this.aimAllowed=false;this.supportView.reset();this.installFlash.clear();
     this.cameraRig.reset();
     this.motion.reset();
     for (const v of this.tanks.values()) this.disposeGroup(v.root); this.tanks.clear();
@@ -761,7 +762,10 @@ export class GameRenderer {
       this.eclipseShots.reset();this.eclipseHazards.reset();
       this.eclipseWorld.root.visible=false;this.sky.color.setHex(0xccefff);this.sky.intensity=2.4;
     }
-    this.streets.update(sim,delta,focus,this.reducedMotion,this.mobile,this.aimAllowed&&(tactical||aimsAtGround(sim.player)&&this.aiming&&sim.elapsed>=(sim.player.kit?.next??Infinity))?this.skillAim:undefined);
+    const ready=aimsAtGround(sim.player)&&sim.elapsed>=(sim.player.kit?.next??Infinity);
+    const preview=this.aimAllowed&&ready?this.skillPreview:undefined;
+    const cursor=this.aimAllowed&&(tactical||!this.mobile&&ready&&this.aiming)?this.skillAim:undefined;
+    this.streets.update(sim,delta,focus,this.reducedMotion,this.mobile,preview??cursor,!!preview);
     const carrier=cargo?.carrier!=null?sim.allies?.find(tank=>tank.id===cargo.carrier):undefined;
     if(sim.intercept){
       this.yard??=new YardView(this.yardWorld,decal);

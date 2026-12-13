@@ -46,24 +46,17 @@ test('all nine districts have accessible objectives, pads and paths for large en
   }
 });
 
-test('host migration mid-vote preserves choices and brings the crew and unclaimed loot to the selected map',()=>{
+test('host migration during skill selection preserves choices and unclaimed loot on the fixed route',()=>{
   const {s,host,assignment,players}=crew(),[a,b,c,d]=players;
   a.tank.modules=['cannon'];a.tank.hp=57;a.charge=34;
   s.wave=5;s.dropBossLoot({x:0,z:-5},'drill');s.finishWave();
-  const maps=s.expedition!.fork!.maps!;
-  assert(!maps.includes(s.expedition!.arena));assert.notEqual(maps[0],maps[1]);
-  s.updateAll(dt,new Map([[a.id,vote(5,1)]]));assert.equal(a.vote,undefined);
-  s.breakTime=10;
-  s.updateAll(dt,new Map([[a.id,vote(5,0)],[b.id,vote(5,1)],[c.id,vote(5,1)],[d.id,vote(5,0)]]));
-  const fork=s.expedition!.fork!;
-  assert.equal(result(fork,players).winner,fork.tie);
-  assert.equal(s.breakTime,3-dt);
-  d.away=true;assert.deepEqual(result(fork,players),{counts:[1,2],eligible:3,winner:1,allVoted:true});
-  d.away=false;
-  const frame={...host.context,playerId:d.id,seq:1,controlEpoch:0,input:vote(5,1)};
+  assert.equal(s.expedition!.fork,undefined);
+  assert(!validInput(vote(5,1)));
+  const input={...emptyInput(),tactic:{wave:5,slot:1 as const,talent:true as const}};
+  const frame={...host.context,playerId:d.id,seq:1,controlEpoch:0,input};
   const batch={...host.context,kind:'input' as const,frames:[frame]};
   assert(!host.accept(batch,a.id,0));assert(!host.accept({...batch,round:2},d.id,0));
-  assert(host.accept(batch,d.id,0));host.step(1);assert.equal(d.vote,1);
+  assert(host.accept(batch,d.id,0));host.step(1);assert.equal(d.nextTalent,1);
   const cp=host.checkpoint();assert(validCheckpoint(cp,assignment));
   const next=new HostSimulation();next.load({...assignment,host:-2,hostEpoch:2,checkpoint:cp});
   assert.deepEqual(next.sim.expedition,s.expedition);
@@ -71,9 +64,9 @@ test('host migration mid-vote preserves choices and brings the crew and unclaime
   for(const sim of [s,next.sim]){
     sim.breakTime=dt;sim.updateAll(dt,new Map());
     const driver=sim.members.get(-1)!;
-    assert.equal(sim.wave,6);assert.equal(sim.expedition!.arena,maps[1]);
-    assert.deepEqual(sim.obstacles,arenaObstacles(maps[1]));
-    assert.equal(driver.tank.controlEpoch,1);assert.equal(driver.tank.hp,[0,4,6].includes(maps[1])?72:57);assert.equal(driver.charge,[5,8].includes(maps[1])?46:34);
+    assert.equal(sim.wave,6);assert.equal(sim.expedition!.arena,1);
+    assert.deepEqual(sim.obstacles,arenaObstacles(1));
+    assert.equal(driver.tank.controlEpoch,1);assert.equal(driver.tank.hp,57);assert.equal(driver.charge,34);
     assert.deepEqual(driver.tank.modules,['cannon']);assert.equal(driver.vote,undefined);
     assert(sim.pickups.length>0&&sim.pickups.every(p=>p.kind==='module'&&!p.flight&&sim.walkable(p.x,p.z,.4)));
     for(const m of sim.members.values())assert(sim.walkable(m.tank.x,m.tank.z,.64));
@@ -83,7 +76,7 @@ test('host migration mid-vote preserves choices and brings the crew and unclaime
 
 test('voter badges match the tally when drivers switch tabs, reconnect or leave',()=>{
   const {s,players}=crew(),[a,b,c,d]=players;
-  s.wave=5;s.finishWave();
+  s.wave=FINALE;s.finishWave();
   const fork=s.expedition!.fork!;
   a.vote=0;b.vote=1;c.vote=1;c.away=true;d.connected=false;
   assert.deepEqual(players.map(voterStatus),['voted','voted','away','offline']);
@@ -99,42 +92,41 @@ test('voter badges match the tally when drivers switch tabs, reconnect or leave'
   assert(result(fork,players).allVoted);
 });
 
-test('last vote shortens only the route, allows a change and keeps all 5 seconds for the tactic',()=>{
-  const {s,players:[a,b,c,d]}=crew();
-  s.wave=10;s.finishWave();
-  const fork=s.expedition!.fork!,target=fork.maps![1];
-  s.advanceBreak(15);
-  s.updateAll(dt,new Map([[a.id,vote(10,0)],[b.id,vote(10,1)],[c.id,vote(10,1)]]));
-  assert.equal(s.breakTime,25-dt);
-  assert(!result(fork,s.members.values()).allVoted);
-  s.updateAll(dt,new Map([[d.id,vote(10,0)]]));
-  assert.equal(s.breakTime,8-dt);
-  assert.equal(fork.locked,undefined);
-  assert.deepEqual(result(fork,s.members.values()).counts,[2,2]);
-  s.advanceBreak(1);
-  s.updateAll(dt,new Map([[a.id,vote(10,1)]]));
-  assert(Math.abs(s.breakTime-(7-2*dt))<1e-8);
-  assert.equal(fork.locked,undefined);
-  s.advanceBreak(s.breakTime-5);
-  assert.equal(s.breakTime,5);assert.equal(fork.locked,1);
-  s.updateAll(dt,new Map([[b.id,vote(10,0)]]));
-  assert.equal(b.vote,1);assert.equal(s.breakTime,5-dt);
-  s.advanceBreak(s.breakTime);
-  assert.equal(s.wave,11);assert.equal(s.expedition!.arena,target);
+test('all 67 waves follow the same route across rooms and rematches, moving only at district boundaries',()=>{
+  const {assignment}=crew();
+  for(const [matchId,round] of [['one',1],['two',1],['two',2]] as const){
+    const host=new HostSimulation();host.load({...assignment,matchId,round});
+    const s=host.sim;
+    const stops=new Map([[1,0],[6,1],[11,2],[16,6],[21,5],[31,3],[41,4],[51,7],[61,8]]);
+    let arena=0;
+    for(let wave=1;wave<=67;wave++){
+      arena=stops.get(wave)??arena;
+      assert.equal(s.wave,wave);
+      assert.equal(s.expedition!.arena,arena);
+      assert.equal(arenaId(s.obstacles),arena);
+      const world=s.life;
+      s.finishWave();
+      if(wave===FINALE){assert.equal(s.expedition!.fork?.maps,null);break;}
+      assert.equal(s.expedition!.fork,undefined);
+      assert(!validInput(vote(wave,0)));
+      s.advanceBreak(s.breakTime);
+      assert.equal(s.life!==world,stops.has(wave+1));
+    }
+  }
 });
 
 test('readiness ignores disconnected, absent and background players but requires an active voter',()=>{
   const {s,players:[a,b,c,d]}=crew();
-  s.wave=5;s.finishWave();s.advanceBreak(15);
+  s.wave=FINALE;s.finishWave();
   b.connected=false;c.present=false;d.away=true;a.away=true;
   s.advanceBreak(1);assert.equal(s.breakTime,19);
   a.away=false;
-  s.updateAll(dt,new Map([[a.id,vote(5,0)]]));
+  s.updateAll(dt,new Map([[a.id,vote(FINALE,0)]]));
   assert.equal(s.breakTime,3-dt);
   d.away=false;
   assert(!result(s.expedition!.fork!,s.members.values()).allVoted);
   s.advanceBreak(1);
-  s.updateAll(dt,new Map([[d.id,vote(5,1)]]));
+  s.updateAll(dt,new Map([[d.id,vote(FINALE,1)]]));
   assert(Math.abs(s.breakTime-(2-2*dt))<1e-8);
 });
 
@@ -154,9 +146,7 @@ test('solo final vote shortens the wait, while late votes never extend it and a 
 
 test('port transition, remote driving, and Eclipse checkpoints share the same quays and open water',()=>{
   const {s,host,assignment,players}=crew(),[driver]=players;
-  s.wave=5;s.finishWave();
-  s.expedition!.fork!.maps=[5,8];
-  for(const p of players)p.vote=0;
+  s.wave=20;s.finishWave();
   s.advanceBreak(s.breakTime);
   assert.equal(s.expedition!.arena,5);
   const local=new ClientPrediction();
@@ -191,29 +181,21 @@ test('port transition, remote driving, and Eclipse checkpoints share the same qu
   }
 });
 
-test('skill, vote and tactic windows are disjoint, votes lock before the tactic and skip recent maps',()=>{
+test('skills lead directly into five seconds for tactics, stale map votes are ignored',()=>{
   const {s,players:[a,b]}=crew(2);
   assert(!validInput(vote(4,1)));assert(!validInput(vote(5,2 as 1)));
   assert(!validInput({...vote(5,1),tactic:{wave:5,slot:1,talent:true,route:true}}));
   s.wave=10;s.finishWave();
-  assert.equal(s.breakTime,40);
-  assert(!voting(10,25.01));assert(voting(10,25));assert(!voting(10,5));
-  assert(voting(5,20));assert(!voting(5,20.01));assert(!voting(5,0));
-  const picked=a.offer![1],destination=s.expedition!.fork!.maps![1];
+  assert.equal(s.breakTime,20);
+  assert(!voting(10,15));assert(!voting(5,5));assert(voting(FINALE,20));
+  const picked=a.offer![1],destination=2;
   s.updateAll(dt,new Map([[a.id,{...emptyInput(),tactic:{wave:10,slot:1,talent:true}}]]));
   s.breakTime=5+dt/2;s.updateAll(dt,new Map([[a.id,vote(10,1)]]));
-  assert.equal(s.expedition!.fork!.locked,1);
+  assert.equal(s.expedition!.fork,undefined);
   a.away=true;
   s.updateAll(dt,new Map([[a.id,vote(10,0)],[b.id,{...emptyInput(),tactic:{wave:10,slot:1}}]]));
   s.beginWave();assert.equal(s.expedition!.arena,destination);
   assert.deepEqual(a.tank.talents,[picked]);assert.equal(b.tank.tactic,'mobility');
-  for(let wave=15;wave<=175;wave+=5){
-    s.wave=wave;s.finishWave();
-    const run=s.expedition!;
-    assert(run.recent.length<=6);
-    assert(run.fork!.maps!.every(id=>!run.recent.includes(id)));
-    s.beginWave();
-  }
   assert.notDeepEqual(planWave(45,0).bosses,planWave(45,1).bosses);
   assert.notEqual(planWave(22,0).captureIndex,planWave(22,1).captureIndex);
 });

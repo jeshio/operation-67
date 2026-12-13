@@ -1,0 +1,155 @@
+// Local QA only — one browser context, no accounts or multiplayer services.
+import assert from 'node:assert/strict';
+import {chromium,webkit} from '@playwright/test';
+import {createServer} from 'vite';
+const engine=process.argv[2]==='webkit'?webkit:chromium;
+const server=await createServer({envFile:false,server:{host:'127.0.0.1',port:0,hmr:false}});
+let browser;
+try{
+  await server.listen();
+  const url='http://127.0.0.1:'+server.httpServer.address().port;
+  browser=await engine.launch(engine===webkit?{}:{channel:'chromium',args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  const page=await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:390,height:645},deviceScaleFactor:1});
+  const errors=[];
+  page.on('pageerror',err=>errors.push(err.message));
+  const buttons={assault:'Залп',guardian:'Щит',engineer:'Ремонт',scout:'Копия',artillery:'Гроза'};
+  const shot=async label=>page.screenshot({path:'test-artifacts/skill-'+engine.name()+'-'+label+'.png'});
+  await page.goto(url+'/?qa&touch');
+  await page.addStyleTag({content:'#qa-multiplayer,#qa-panel{display:none!important}'});
+  await page.locator('#hangar-role').waitFor();
+  for(const [width,height] of [[320,568],[568,320],[390,645],[844,390],[390,844]]){
+    await page.setViewportSize({width,height});
+    for(const [role,name] of Object.entries(buttons)){
+      await page.locator('#hangar-role button[data-role='+role+']').tap();
+      assert.equal(await page.locator('#hangar-role .role-skill b').innerText(),name);
+      const issues=await page.evaluate(()=>{
+        const issues=[];
+        for(const selector of ['#quick-entry','#hangar-role','.hangar-rooms','#skin-picker']){
+          const el=document.querySelector(selector),r=el.getBoundingClientRect();
+          if(r.y<0||r.bottom>innerHeight+1||r.x<0||r.right>innerWidth+1)issues.push([selector,r.toJSON()]);
+        }
+        return issues;
+      });
+      assert.deepEqual(issues,[],role+' '+width+'x'+height+' '+JSON.stringify(issues));
+    }
+    await shot('hangar-'+width+'x'+height);
+  }
+  await page.setViewportSize({width:390,height:645});
+  const skill=page.locator('#touch-skill');
+  const load=async variant=>{
+    await page.goto(url+'/qa-interface.html?arena=0&case=skill&freeze&role='+variant);
+    await page.waitForFunction(()=>document.querySelector('#layout-report')?.textContent);
+    await page.addStyleTag({content:'#app>details{display:none}'});
+  };
+  for(const [role,name] of Object.entries(buttons)){
+    await load(role==='assault'?role+'&bonus':role);
+    assert.equal(await skill.locator('small').innerText(),name);
+    assert(await skill.locator('svg').isVisible());
+    await page.locator('#skill-tip').waitFor({timeout:4000});
+    assert(await page.locator('#objective').isVisible());
+    assert(await page.locator('#guide').isHidden());
+    if(role==='assault')assert(await page.locator('#holiday-banner').isVisible());
+    if(role==='engineer'||role==='assault'){
+      for(const [width,height] of [[320,500],[568,320],[390,645]]){
+        await page.setViewportSize({width,height});
+        const issues=await page.evaluate(async()=>{
+          await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);
+          const tip=document.querySelector('#skill-tip').getBoundingClientRect(),issues=[];
+          if(!tip.width||tip.x<0||tip.y<0||tip.right>innerWidth||tip.bottom>innerHeight)issues.push('clipped tip');
+          const {player}=JSON.parse(document.querySelector('#layout-report').textContent);
+          if(tip.left<player.x+24&&player.x-24<tip.right&&tip.top<player.y+24&&player.y-24<tip.bottom)issues.push('covers player');
+          for(const el of document.querySelectorAll('.stick,.touch-abilities button,#objective,#holiday-banner')){
+            const r=el.getBoundingClientRect();
+            if(tip.left<r.right&&r.left<tip.right&&tip.top<r.bottom&&r.top<tip.bottom)issues.push(el.id);
+          }
+          return issues;
+        });
+        assert.deepEqual(issues,[],role+' hint '+width+'x'+height+' '+issues.join(', '));
+        if(role==='assault'&&width!==390)await shot('hint-'+width);
+      }
+      if(role==='engineer')await shot('hint');
+    }
+    await skill.tap();
+    await page.locator('#touch-skill[data-state=active]').waitFor({timeout:3000});
+    assert(await page.locator('#skill-tip').isHidden());
+    const field=await page.evaluate(()=>JSON.parse(document.querySelector('#layout-report').textContent).field);
+    const ranged=role==='assault'||role==='artillery';
+    assert.equal(field.x,ranged?5:0);
+    assert.equal(field.z,ranged?-2:4);
+    await shot(role);
+  }
+  for(const role of ['assault','artillery','engineer&remote']){
+    await load(role);
+    const stick=async(selector,pointerId,type)=>page.locator(selector).evaluate((el,{pointerId,type})=>{
+      const r=el.getBoundingClientRect();
+      el.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerType:'touch',pointerId,
+        clientX:r.x+r.width*.9,clientY:r.y+r.height*.5}));
+    },{pointerId,type});
+    const pointer=async (type,x,y)=>skill.evaluate((el,{type,x,y})=>{
+      const r=el.getBoundingClientRect();
+      el.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerType:'touch',pointerId:72,
+        clientX:r.x+r.width/2+x,clientY:r.y+r.height/2+y}));
+    },{type,x,y});
+    const report=()=>page.evaluate(async()=>{
+      await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);
+      return JSON.parse(document.querySelector('#layout-report').textContent);
+    });
+    await stick('#move-stick',70,'pointerdown');
+    await stick('#aim-stick',71,'pointerdown');
+    for(const end of ['pointercancel','lostpointercapture','pointerup']){
+      await pointer('pointerdown',0,0);
+      await pointer('pointermove',-105,0);
+      const {cursor,free}=await report();
+      assert(cursor&&cursor.x>=free.left-.01&&cursor.x<=free.right+.01);
+      if(end==='pointerup')await pointer('pointermove',0,0);
+      await pointer(end,0,end==='pointerup'?0:-45);
+      assert(!(await report()).preview);
+      assert(await skill.isEnabled());
+    }
+    await pointer('pointerdown',0,0);
+    await pointer('pointermove',10,-42);
+    const {preview}=await report();
+    assert(await page.locator('#skill-tip').isHidden());
+    if(role==='artillery')await shot('drag');
+    await pointer('pointerup',10,-42);
+    const {field}=await report();
+    assert(field&&Math.hypot(field.x-preview.x,field.z-preview.z)<.01,role);
+    assert.equal(await page.locator('.stick.engaged').count(),2);
+    await stick('#aim-stick',71,'pointerup');
+    assert(await page.locator('#move-stick.engaged').isVisible());
+    await stick('#move-stick',70,'pointerup');
+  }
+  // Two thumbs: keep driving, lift off aim, then tap the role button with that thumb.
+  await load('guardian');
+  const {held,cast,after}=await page.evaluate(async()=>{
+    const send=(id,type,pointerId,offset=0)=>{
+      const el=document.getElementById(id),r=el.getBoundingClientRect();
+      el.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerType:'touch',pointerId,
+        clientX:r.x+r.width/2+offset,clientY:r.y+r.height/2}));
+    };
+    const next=async()=>{
+      await new Promise(requestAnimationFrame);
+      return JSON.parse(document.querySelector('#layout-report').textContent).input;
+    };
+    send('move-stick','pointerdown',1,40);
+    send('aim-stick','pointerdown',2,-40);
+    const held=await next();
+    send('aim-stick','pointerup',2,-40);
+    send('touch-skill','pointerdown',3);
+    send('touch-skill','pointerup',3);
+    const cast=await next();
+    await new Promise(resolve=>setTimeout(resolve,320));
+    const after=await next();
+    send('move-stick','pointerup',1);
+    return {held,cast,after};
+  });
+  assert(held.fire&&cast.fire&&cast.skill&&!cast.firePressed&&!after.fire&&!after.skill);
+  assert.deepEqual(cast.aim,held.aim);
+  assert(Math.hypot(held.x,held.z)>.1);
+  for(const input of [cast,after])assert.deepEqual([input.x,input.z],[held.x,held.z]);
+  assert.deepEqual(errors,[]);
+  console.log(engine.name(),'hangar, skill taps, role hints, targeting, cancellation and two-thumb handoff OK');
+}finally{
+  await browser?.close();
+  await server.close();
+}

@@ -5,7 +5,7 @@ import { Simulation, emptyInput, type GameEvent } from '../src/simulation';
 import { CoopSimulation } from '../src/coop';
 import { planWave, wavePacing } from '../src/waves';
 import { Tutorial } from '../src/tutorial';
-import { TouchState } from '../src/touch-state';
+import { SkillGesture, TouchState } from '../src/touch-state';
 import { GUN, muzzles } from '../src/weapons';
 import { OwnShots } from '../src/own-shots';
 import { AnnouncerGate } from '../src/announcer';
@@ -101,4 +101,34 @@ test('presence distinguishes join, loss, restoration and final exit; owner trans
  const a=c.join('a','Рома',0),b=c.join('b','Лев',1);assert.deepEqual(events,['joined','joined']);
  c.disconnect(b);assert.equal(events.at(-1),'lost');c.join('b','Лев',1);assert.equal(events.at(-1),'returned');c.disconnect(b,true);assert.equal(events.at(-1),'left');
  c.join('b','Лев',1);c.disconnect(b);now+=30001;c.tick();assert.equal(events.at(-1),'left');c.join('c','Друг',2);c.disconnect(a,true);assert.equal(c.info.owner,-3);
+});
+
+test('skill gesture distinguishes taps, deliberate drags and release back at the origin',()=>{
+  const g=new SkillGesture(4,100,200);
+  g.update(106,198);assert(!g.cancelled&&!g.offset);
+  g.update(100,160);assert(g.offset!.y<0&&g.offset!.y>-1);
+  g.update(300,200);assert.deepEqual(g.offset,{x:1,y:0});
+  g.update(100,200);assert(g.cancelled&&!g.offset);
+  g.update(100,300);assert(!g.cancelled&&g.offset!.y===1);
+  const edge=new SkillGesture(5,80,200,100,200);
+  edge.update(80,140);edge.update(100,200);
+  assert(edge.cancelled);
+});
+
+test('campaign guidance teaches skills on wave 2, dash on wave 3 and remembers successful casts per role',()=>{
+  let saved='{}';
+  const storage={getItem:()=>saved,setItem:(_key:string,s:string)=>{saved=s;}};
+  const t=new Tutorial(storage);
+  t.confirm([{type:'shot',actorId:-1,x:0,z:0}],-1,true);
+  assert.equal(t.update(6,true,true,false,{wave:1,ready:'guardian'}),undefined);
+  assert.equal(t.update(1,true,true,false,{wave:2,ready:'guardian'}),'guardian');
+  const event={type:'scenery' as const,weapon:'guardian',x:0,z:0,actorId:-2};
+  t.confirm([event],-1,true);assert(!t.knows('guardian'));
+  t.confirm([{...event,actorId:-1}],-1,true);assert(!t.current);
+  const next=new Tutorial(storage);
+  assert(next.knows('guardian')&&!next.knows('engineer'));
+  assert.equal(next.update(7,true,true,false,{wave:2,ready:'guardian'}),undefined);
+  assert.equal(next.update(1,true,true,false,{wave:3,ready:'guardian'}),'dash');
+  next.touch=false;assert(!next.knows('guardian'));
+  next.touch=true;next.repeat();assert(!next.knows('guardian'));
 });

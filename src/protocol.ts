@@ -31,11 +31,15 @@ export interface HealthReport {foreground:boolean; stepP95:number|null; serverRt
 export interface Commit extends Envelope {victors?:number[]; tick:number; race?:{category:number;winners:number[];time:import('./race').RaceRecord}; sector?:Record<number,import('./storage').SectorRecord>; yard?:Record<number,import('./storage').YardRecord>; eclipse?:{ticks:number;size:number}; state:Pick<BattleState,'score'|'wave'|'elapsed'|'phase'>; names:string[];}
 export interface GameError {code:'VERSION'|'FULL'|'NOT_FOUND'|'INVALID'|'BUSY'|'CLOSED'|'SESSION_REPLACED'|'RECOVERY_TIMEOUT'; message:string;}
 export type GamePacket = InputBatch | WorldSnapshot | {kind:'ping'|'pong'; id:number; at:number} | {kind:'route-request'|'route-ready';id:number};
+function validAim(p:Input['aim']){
+  return [p?.x,p?.z].every(n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<=NET.aimLimit);
+}
 export function validInput(value:unknown):value is Input {
   if (!value || typeof value!=='object') return false;
   const i=value as Input;
   return [i.x,i.z].every(n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<=100)
-    &&[i.aim?.x,i.aim?.z].every(n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<=NET.aimLimit)
+    &&validAim(i.aim)
+    &&(i.skillAim===undefined||i.skill===true&&(i.skillAim==='auto'||validAim(i.skillAim)))
     &&(i.skill===undefined||typeof i.skill==='boolean')&&typeof i.fire==='boolean'&&typeof i.power==='boolean'
     &&(i.tactic===undefined||validChoice(i.tactic))
     &&(i.dash===undefined||typeof i.dash==='boolean')&&(i.firePressed===undefined||typeof i.firePressed==='boolean')

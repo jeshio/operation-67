@@ -14,12 +14,10 @@ export const TACTICS = {
 export type Tactic = keyof typeof TACTICS;
 export type Choice = {wave:number; slot:0|1; talent?:never; route?:true}|{wave:number; slot:0|1|2; talent:true; reroll?:true; route?:never};
 export const talentWave=(wave:number)=>wave>0&&wave%5===0;
-// The host counts down a single break. Each choice has a separate time budget,
-// even when a skill, a route vote and a tactic all follow the same wave.
-export const CHOICE_SECONDS={talent:15,route:20,tactic:5,allVoted:3} as const;
-export const voteEnd=(wave:number)=>offerAfter(wave)?CHOICE_SECONDS.tactic:0;
-export const routeStart=(wave:number)=>voteEnd(wave)+CHOICE_SECONDS.route;
-export const talentWindow=(wave:number,seconds:number)=>talentWave(wave)&&seconds>routeStart(wave);
+// Skills and tactics share the countdown. Only the finale has a team ballot.
+export const CHOICE_SECONDS={talent:15,victory:20,tactic:5,allVoted:3} as const;
+export const tacticSeconds=(wave:number)=>offerAfter(wave)?CHOICE_SECONDS.tactic:0;
+export const talentWindow=(wave:number,seconds:number)=>talentWave(wave)&&seconds>tacticSeconds(wave);
 const offers = [['tempo','mobility'],['guard','energy'],['salvage','sprint']] as const;
 export function offerAfter(wave:number) {
   return wave>0 && wave!==FINALE && wave%3===1 ? offers[((wave-1)/3)%offers.length] : undefined;
@@ -32,7 +30,7 @@ export function validChoice(value:unknown):value is Choice {
   const {wave,slot,talent,route}=value as Choice;
   if("reroll" in value&&(value.reroll!==true||talent!==true))return false;
   if(!Number.isSafeInteger(wave))return false;
-  if(route!==undefined)return route===true&&talent===undefined&&(talentWave(wave)||wave===FINALE)&&(slot===0||slot===1);
+  if(route!==undefined)return route===true&&talent===undefined&&wave===FINALE&&(slot===0||slot===1);
   return talent===true?talentWave(wave)&&(slot===0||slot===1||slot===2&&!paired(wave))
     :talent===undefined&&!!offerAfter(wave)&&(slot===0||slot===1);
 }

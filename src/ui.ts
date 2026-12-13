@@ -7,7 +7,7 @@ import { rolePicker,bindRoles,paintRole } from './role-picker';
 import { powerBonus,powerEffect,ROLES } from './roles';
 import { openCareer } from './career-view';
 import { DistrictMap } from './district-map';
-import { ARENAS, DISTRICTS, arenaId } from './arenas';
+import { ARENAS, DISTRICTS, arenaId, arrivalAt } from './arenas';
 import { bonusLabel, nearbyModule, phoneStatus, pickupCaption, rescueName } from './phone-hud';
 import { icon } from './ui-icons';
 import { TACTICS, vulnerability } from './tactics';
@@ -34,10 +34,10 @@ export const formatTime = (seconds: number) => `${Math.floor(seconds / 60).toStr
 const number = (n: number) => Math.floor(n).toLocaleString('ru-RU');
 import { responseHint,trialHint } from './encounters';
 import { ultimate } from './evolutions';
-import { jobs,branch } from './skills';
+import { jobs,branch,skillDescription } from './skills';
 export class GameUI {
   account?:AccountClient;
-  private districtMap=new DistrictMap();
+  private districtMap?:DistrictMap;
   private el: Record<string, HTMLElement> = {}; private toastTime = 0; private dialogueTime = 0; private waveTime = 0; private lastPhase = ''; private isRecord = false; private achievementTime = 0; private shieldFlash = 0;
   private settingsFocus?:HTMLElement;
   private stopPreview?:()=>void;
@@ -113,14 +113,13 @@ export class GameUI {
         <div id="pickup-note" hidden></div>
         <div id="move-stick" class="stick move-stick" data-touch-action="move" role="group" aria-label="Левый стик — движение"><span class="stick-thumb"></span><small>ДВИЖЕНИЕ</small></div>
         <div id="aim-stick" class="stick aim-stick" data-touch-action="aim" role="group" aria-label="Правый стик — башня и огонь"><span class="stick-thumb"></span><small>БАШНЯ · ОГОНЬ</small></div>
-        <div class="touch-abilities"><button id="touch-skill" hidden><b id="skill-time"></b>${icon('drone')}<small id="skill-name"></small></button><button id="touch-dash" data-touch-action="dash" aria-label="Рывок"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M7 5h12v12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></b><small id="touch-dash-value">РЫВОК</small></button><button id="touch-power" data-touch-action="power" aria-label="SIX SEVEN"><b id="touch-power-icon">67</b><small id="touch-power-value">0 / 67</small><span id="touch-power-name" class="ability-caption">УСИЛЕНИЕ</span></button></div>
+        <div class="touch-abilities"><button id="touch-skill" hidden><span id="skill-icon"></span><b id="skill-time"></b><small id="skill-name"></small></button><button id="touch-dash" data-touch-action="dash" aria-label="Рывок"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M7 5h12v12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></b><small id="touch-dash-value">РЫВОК</small></button><button id="touch-power" data-touch-action="power" aria-label="SIX SEVEN"><b id="touch-power-icon">67</b><small id="touch-power-value">0 / 67</small><span id="touch-power-name" class="ability-caption">УСИЛЕНИЕ</span></button><span id="skill-tip" role="status" hidden></span></div>
       </div>
       <div id="last-stand" role="status" hidden></div><div id="support-status" class="support-status" hidden></div><div id="adrenaline-status" hidden>АДРЕНАЛИН <span>УРОН +30% · СКОРОСТЬ +25%</span></div><div id="supply-marker" class="edge-marker supply-marker" hidden><i>↑</i><b>+</b></div>
       <div id="edge-markers" aria-hidden="true"></div><div id="second-marker" class="edge-marker point-marker" hidden><i>↑</i><b>Б</b></div><div id="relay-marker" class="edge-marker point-marker" hidden><i>↑</i><b>ϟ</b></div><div id="point-marker" class="edge-marker point-marker" hidden><i>↑</i><b>⚑</b></div>
 
     `);
     root.insertAdjacentHTML('beforeend', `<div id="battle-stack" hidden><div id="squad-slot"></div><div id="context-slot"><div id="crew-rescue" role="status" hidden></div></div><div id="skill-state" hidden></div><div id="world-hint" hidden></div><div id="notice-slot"><aside id="upgrade-notice" role="status" hidden><div id="upgrade-icon"></div><div class="upgrade-copy"><small>УСТАНОВЛЕНО · ДО КОНЦА БОЯ</small><b id="upgrade-title"></b><p id="upgrade-detail"></p></div><i id="upgrade-progress"></i></aside></div><div id="guide-slot"></div><div id="feed-slot"></div></div>`);
-    root.append(this.districtMap.canvas);
     for (const e of root.querySelectorAll<HTMLElement>('[id]')) this.el[e.id] = e;
     for(const id of ['boss-bars','objective','break-note','support-status','adrenaline-status','world-hint','skill-state'])this.el['context-slot'].append(this.el[id]);
     for(const id of ['last-stand','achievement','wave-banner','dialogue'])this.el['notice-slot'].append(this.el[id]);
@@ -202,7 +201,7 @@ export class GameUI {
         const wave=Number(e.text),arena=sim?.expedition?.arena,plan=planWave(wave,arena);
         this.el['wave-title'].textContent = 'ВОЛНА '+e.text!.padStart(2,'0');
         this.el['wave-kicker'].textContent=plan.bosses.length?bossCaption(plan.bosses):plan.captureIndex!==null?'ЗАХВАТ И УДЕРЖАНИЕ':'ДЕРЖИ ОБОРОНУ';
-        if(arena!==undefined&&wave%5===1)
+        if(arena!==undefined&&arrivalAt(wave))
           this.el['wave-kicker'].textContent=ARENAS[arena]+' · '+DISTRICTS[arena].effect;
         else if(sim?.player.tactic&&!sim.pvp&&sim.wave%3===2){
           const tactic=TACTICS[sim.player.tactic];
@@ -335,7 +334,6 @@ export class GameUI {
     this.el['point-arrow'].style.transform=`rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
   }
   update(sim: Simulation, dt: number, renderer: GameRenderer) {
-    this.districtMap.update(sim);
     if(sim.phase==='menu'&&this.lastPhase!=='menu'){this.refreshRecords();this.paintProfile();}
     if(sim.phase==='playing')for(const [id,time] of this.shots){if(time<=dt)this.shots.delete(id);else this.shots.set(id,time-dt);}
 
@@ -355,6 +353,14 @@ export class GameUI {
     const lastStand=playing&&this.lastStandUntil>0&&!!survivor;
     if(survivor){const p=renderer.screen(survivor);this.el['last-stand'].style.left=`${Math.max(140,Math.min(renderer.layout.width-140,p.x))}px`;this.el['last-stand'].style.top=`${Math.max(renderer.layout.free.top+12,Math.min(renderer.layout.free.bottom-50,p.y-78))}px`;}
     const touch = document.body.classList.contains('touch-mode'),race=sim.race;
+    if(touch&&this.districtMap){
+      this.districtMap.canvas.remove();
+      this.districtMap=undefined;
+    }else if(!touch&&!this.districtMap&&playing&&sim.expedition){
+      this.districtMap=new DistrictMap();
+      this.root.append(this.districtMap.canvas);
+    }
+    this.districtMap?.update(sim);
     if(this.pickupTime>0)this.pickupTime=Math.max(0,this.pickupTime-dt);
     const collected=touch&&playing&&alive&&this.pickupTime>0&&playerScreen.y-70>renderer.layout.free.top;
     this.show('pickup-note',collected);
@@ -483,9 +489,13 @@ export class GameUI {
     }).join('');
     if (bossMarkup!==this.bossMarkup) { this.el['boss-bars'].innerHTML=bossMarkup;this.bossMarkup=bossMarkup; }
     const nearby=compactCrew?nearbyModule(sim):'';
-    const tip=nearby||worldHint(sim)||responseHint(sim)||'';
+    const arrivalName=compactCrew&&this.waveTime>0&&sim.wave>1&&arrivalAt(sim.wave)&&sim.expedition
+      ?ARENAS[sim.expedition.arena]:'';
+    const tip=nearby||arrivalName||worldHint(sim)||responseHint(sim)||'';
     const status=compactCrew?phoneStatus(sim,{boss,warning:bossWarning,upgrade:this.upgrades.waiting,lastStand,hint:tip}):null;
-    this.crewBusy=compactCrew?!!status:undefined;
+    // Wave 2 has a permanent capture objective and wave 3 a mini-boss.
+    // Button-local hints fit alongside both, but yield to attack warnings and rescues.
+    this.crewBusy=compactCrew?!!status&&status!=='objective'&&(status!=='boss-bars'||bossWarning):undefined;
     this.show('crew-rescue',status==='crew-rescue');
     if(status==='crew-rescue')this.text('crew-rescue','✚  '+rescueName(sim)+' зовёт на помощь');
     this.show('boss-bars',compactCrew?status==='boss-bars':boss&&playing);
@@ -552,12 +562,26 @@ export class GameUI {
         sim.elapsed-(t.kit?.last??-10)<=4&&Math.hypot(t.x-sim.player.x,t.z-sim.player.z)<14);
       this.el['touch-skill'].classList.toggle('chain',!!combo);
       this.el['skill-state'].classList.toggle('chain',!!combo);
-      this.el['touch-skill'].classList.toggle('drone',compactCrew&&ability==='engineer'&&seconds<=0&&!combo);
-      this.text('skill-time',seconds>0?String(seconds):combo?'×2':'◆');
-      this.text('skill-name',name);
-      this.el['touch-skill'].setAttribute('aria-label',jobs[ability][1]);
-      this.el['touch-skill'].setAttribute('aria-disabled',String(seconds>0));
-      this.el['touch-skill'].classList.toggle('ready',seconds<=0);
+      const button=this.el['touch-skill'],field=loadout.field;
+      if(button.dataset.role!==ability){
+        button.dataset.role=ability;
+        button.style.setProperty('--skill-color',ROLES[ability].color);
+        this.el['skill-icon'].innerHTML=icon(ability);
+        this.text('skill-name',name);
+      }
+      const active=field&&field.until>sim.elapsed&&!sim.breakTime&&seconds>0;
+      const state=seconds<=0?'ready':active?'active':'cooling';
+      if(button.dataset.state!==state)button.dataset.state=state;
+      const fraction=active?(field.until-sim.elapsed)/Math.max(.01,field.until-loadout.last)
+        :sim.breakTime?0:(loadout.next-sim.elapsed)/Math.max(.01,loadout.next-loadout.last);
+      const arc=Math.round(Math.max(0,Math.min(1,fraction))*100)+'%';
+      if(button.style.getPropertyValue('--arc')!==arc)button.style.setProperty('--arc',arc);
+      this.text('skill-time',seconds>0?String(seconds):'');
+      const status=combo?'Комбо':active?'Действует':seconds>0?'Через '+seconds+' с':'Готово';
+      const label=name+'. '+skillDescription(sim.player,sim.wave)+'. '+status;
+      if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label);
+      button.setAttribute('aria-disabled',String(seconds>0));
+      button.classList.toggle('ready',seconds<=0);
       this.text('skill-state',[combo?'КОМБО':sim.wave>60?'Финальная форма':branch(sim.player),name,seconds>0?seconds+' с':'ПКМ / E'].filter(Boolean).join(' · '));
     }
     if(race)this.raceObjective(sim,renderer,touch);
@@ -650,7 +674,10 @@ export class GameUI {
     renderer.hudExclusions.length=0;
     let bottom=renderer.layout.height-(touch?160:150);
     if(touch&&sim.player.hp>0){
-      const rects=[...this.root.querySelectorAll<HTMLElement>('.touch-abilities,.touch-controls .stick')]
+      // In landscape the arc sits beside the battlefield, outside the centre lane.
+      const sideArc=!renderer.layout.portrait&&document.body.classList.contains('crew-hud');
+      const selector=sideArc?'.touch-controls .stick':'.touch-abilities,.touch-controls .stick';
+      const rects=[...this.root.querySelectorAll<HTMLElement>(selector)]
         .map(control=>control.getBoundingClientRect()).filter(rect=>rect.height>0);
       if(rects.length)bottom=Math.min(...rects.map(rect=>rect.top))-(compactRace?14:22);
     }

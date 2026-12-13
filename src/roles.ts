@@ -10,7 +10,7 @@ export const isRole=(value:unknown):value is Role=>typeof value==='string'&&Obje
 export const TALENTS = {
   eye:{name:'Око бури',effect:'Радиус удара +25%',role:'artillery'},
   rain:{name:'Ливень',effect:'Повторный импульс после удара',role:'artillery'},
-  spark:{name:'Искра',effect:'Гроза заряжается на 1 быстрее за попадание',role:'artillery'},
+  spark:{name:'Искра',effect:'Основной удар даёт ещё 1 заряда 67 при попадании',role:'artillery'},
   demolition:{name:'Подрыв',effect:'Ярость +1 с',role:'assault'},
   precision:{name:'Прицел',effect:'Снаряды +30% скорости',role:'assault'},
   momentum:{name:'Разгон',effect:'+2 заряда за врага',role:'assault'},

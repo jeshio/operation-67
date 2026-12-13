@@ -1,4 +1,3 @@
-import { ARENAS } from './arenas';
 import { FINALE } from './config';
 import type { Simulation } from './simulation';
 import { planWave } from './waves';
@@ -6,7 +5,7 @@ import { planWave } from './waves';
 export function breakHint(sim:Simulation) {
   const fork=sim.expedition?.fork;
   if(fork&&fork.locked!==undefined)
-    return fork.maps?'Едем в район «'+ARENAS[fork.maps[fork.locked]]+'»':fork.locked?'Дальше — бесконечный бой':'Возвращаемся на базу';
+    return fork.locked?'Дальше — бесконечный бой':'Возвращаемся на базу';
   if(sim.wave===FINALE)return 'Решите, продолжать ли бой';
   if(sim.wave===FINALE-1)return 'Финал · Цитадель 67';
   const available=sim.pickups.filter(p=>p.kind==='module' && p.module && !sim.moduleBlock(p,sim.player));

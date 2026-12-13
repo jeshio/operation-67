@@ -83,13 +83,18 @@ function buildBarrier(kind:Barrier){
 const material=new THREE.MeshStandardMaterial({roughness:.83,vertexColors:true,side:THREE.DoubleSide});
 const matte=new THREE.MeshStandardMaterial({roughness:.85});
 const lit=new THREE.MeshBasicMaterial({toneMapped:false});
+// Two small shared batches for skill silhouettes. They never mask warnings or pickups.
+const ghost=new THREE.MeshBasicMaterial({transparent:true,opacity:.54,depthWrite:false,toneMapped:false});
+const veil=new THREE.MeshBasicMaterial({transparent:true,opacity:.12,depthWrite:false,toneMapped:false});
+const dome=new THREE.SphereGeometry(1,16,6,0,Math.PI*2,0,Math.PI/2);
 const box=new THREE.BoxGeometry(),stone=new THREE.IcosahedronGeometry(1,0);
 const pad=new THREE.CylinderGeometry(1,1,1,28);
 const ring=new THREE.RingGeometry(.93,1,48).rotateX(-Math.PI/2);
-type Shape=PropKind|Barrier|'box'|'lit'|'stone'|'pad'|'ring';
+type Shape=PropKind|Barrier|'box'|'lit'|'stone'|'pad'|'ring'|'dome'|'holo';
 const pool=new Map<Shape,THREE.BufferGeometry>();
 function geometry(kind:Shape){
-  if(kind==='box'||kind==='lit')return box;
+  if(kind==='dome')return dome;
+  if(kind==='box'||kind==='lit'||kind==='holo')return box;
   if(kind==='stone')return stone;
   if(kind==='pad')return pad;
   if(kind==='ring')return ring;
@@ -112,9 +117,9 @@ export class StreetMeshes{
     let mesh=this.pool.get(kind);
     if(!mesh){
       const size=kind==='lit'||kind==='box'?480:kind==='stone'?180:kind==='ring'?40:64;
-      const paint=kind==='lit'||kind==='ring'?lit:kind==='box'||kind==='stone'||kind==='pad'?matte:material;
+      const paint=kind==='holo'?ghost:kind==='dome'?veil:kind==='lit'||kind==='ring'?lit:kind==='box'||kind==='stone'||kind==='pad'?matte:material;
       mesh=new THREE.InstancedMesh(geometry(kind),paint,size);
-      mesh.castShadow=paint===material;mesh.receiveShadow=paint!==lit;
+      mesh.castShadow=paint===material;mesh.receiveShadow=paint===material||paint===matte;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled=false;mesh.count=0;
       this.pool.set(kind,mesh);this.root.add(mesh);

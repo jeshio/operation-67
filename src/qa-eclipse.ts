@@ -75,8 +75,8 @@ function choose(value:Role){
   }
   const loadout=practiceLoadout(role),stats=tankStats(loadout);
   picker.querySelector('.role-info strong + span')!.textContent=
-    stats.maxHp+' брони · '+Math.round(100*stats.speed/CONFIG.player.speed)+'% скорости · '+({artillery:'Удар по области',guardian:'Усиленная броня',engineer:'Ремонтный дрон',scout:'Двойной рывок',assault:ROLES.assault.passive})[role]+' · '+jobs[role][1];
-  picker.querySelector('b + span')!.textContent=powerEffect(loadout,true);
+    stats.maxHp+' брони · '+Math.round(100*stats.speed/CONFIG.player.speed)+'% скорости · '+({artillery:'Удар по области',guardian:'Усиленная броня',engineer:'Ремонтный дрон',scout:'Двойной рывок',assault:ROLES.assault.passive})[role];
+  picker.querySelector('.role-power span')!.textContent=powerEffect(loadout,true);
 }
 choose(role);bindRoles(picker,choose);
 function toggleSound(){

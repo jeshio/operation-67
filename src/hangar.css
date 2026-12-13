@@ -252,7 +252,7 @@ body[data-phase=menu] #vignette {background:linear-gradient(#04142577,transparen
 .role-picker>div[role] {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
 :is(#hangar-role,#lobby-role) button {
   display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;min-height:64px;
-  min-width:0;padding:4px 0;color:#d4e5ef;background:#18384f;border:1px solid #89c8ee25;border-radius:10px;
+  min-width:0;padding:4px 0;-webkit-tap-highlight-color:transparent;color:#d4e5ef;background:#18384f;border:1px solid #89c8ee25;border-radius:10px;
   font:700 clamp(10px,3.2cqw,14px)/1.1 Arial,sans-serif;letter-spacing:0;text-transform:none;
 }
 .role-picker button svg {width:23px;height:23px;color:var(--role)}
@@ -261,7 +261,19 @@ body[data-phase=menu] #vignette {background:linear-gradient(#04142577,transparen
   background:color-mix(in srgb,var(--role) 23%,#102839)
 }
 .role-info {color:#dae9f1;font:13px/1.4 Arial,sans-serif;padding:9px 3px 1px;text-align:center;text-wrap:balance}
-.role-info b {color:var(--role);margin-right:4px;white-space:nowrap}
+.role-info b {color:var(--role);white-space:nowrap}
+.role-info>div:not(.role-stats) {
+  display:grid;grid-template-columns:5.7em 1fr;gap:.45em;align-items:baseline;
+  text-align:left;text-wrap:pretty;margin-top:3px;
+}
+.role-info .role-stats {font-variant-numeric:tabular-nums;color:#c1d7e5}
+.role-info .role-passive b {color:#b4cad9}
+.role-info .role-power b {color:#ffd184}
+.role-info .role-skill b {display:flex;align-items:center;gap:3px}
+.role-picker .role-info .role-skill svg {width:1.2em;height:1.2em}
+@media (max-height:430px) {
+  .role-info>div:not(.role-stats){margin-top:1px}
+}
 .role-info strong {display:none;color:var(--role);margin-right:6px}
 #lobby-role {margin:10px 0;text-align:center}
 #lobby-role button {min-height:50px;gap:3px}
@@ -335,6 +347,8 @@ body[data-phase=menu] #vignette {background:linear-gradient(#04142577,transparen
   #quick-entry small {display:none}
   #quick-entry {min-height:44px}
   #hangar-role .role-info {text-wrap:pretty}
+  .hangar-rooms button {flex-direction:row;gap:4px;padding:4px}
+  .hangar-rooms button svg {width:16px;height:16px}
 }
 @container(max-width:490px){
   .role-picker button span{display:none}

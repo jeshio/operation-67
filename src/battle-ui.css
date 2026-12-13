@@ -326,7 +326,7 @@
 @media(max-width:1110px){
   body.network-mode:not(.touch-mode) #hint:not([hidden]){grid-template-columns:1fr}
 }
-/* Keep the map between the sticks and reserve a separate row for all three actions. */
+/* Shared stick geometry. Competitive modes keep their own action row. */
 .portrait-mode:not(.race-mode){
   --battle-stick-size:clamp(90px,28vw,112px);
   --battle-center:calc((100% + var(--safe-left) - var(--safe-right)) / 2);
@@ -366,22 +366,13 @@
   .touch-mode:not(.race-mode) .touch-abilities b {font-size:20px;line-height:22px}
   .touch-mode:not(.race-mode) .touch-abilities svg {width:21px;height:21px}
 }
-/* On low landscape phones a second row would push the tank under the objective. */
+/* Compact landscape controls leave room for the objective. */
 @media(min-width:540px) and (max-height:500px){
   .touch-mode:not(.pvp-mode){
     --battle-stick-size:clamp(86px,min(17vw,30dvh),112px);
   }
   .touch-mode:not(.pvp-mode) #battle-stack{
     grid-template-columns:minmax(0,1fr) minmax(190px,1.2fr) minmax(176px,1.1fr);
-  }
-  .touch-mode:not(.pvp-mode) .touch-abilities{
-    right:calc(var(--safe-right) + var(--battle-stick-size) + 12px);
-    bottom:calc(var(--safe-bottom) + var(--battle-stick-size) / 2 - 26px);
-  }
-  .touch-mode:not(.pvp-mode) #district-map{
-    left:calc(var(--safe-left) + var(--battle-stick-size) + 12px);
-    bottom:calc(var(--safe-bottom) + var(--battle-stick-size) / 2);
-    transform:translateY(50%);
   }
 }
 
@@ -547,20 +538,39 @@
   background:#0b1c2be3;border:1px solid #98d7e76b;border-radius:13px;
   box-shadow:0 3px 14px #06141b38;
 }
-.touch-mode #district-map{
-  width:clamp(86px,14vw,124px);bottom:var(--safe-bottom,14px);
-  left:50%;transform:translateX(-50%);border-radius:10px;
-}
-.portrait-mode:not(.race-mode) #district-map{
-  width:min(26vw,110px,calc(100% - var(--safe-left) - var(--safe-right) - 2 * var(--battle-stick-size) - 16px));
-  left:var(--battle-center);bottom:calc(var(--safe-bottom) + var(--battle-stick-size) / 2);
-  transform:translate(-50%,50%);
-}
 .settings-open #district-map,.battle-menu-open #district-map,.tank-dead #district-map{display:none}
 @media(max-height:540px){body:not(.touch-mode) #district-map{width:114px;bottom:122px}}
 #world-hint{width:fit-content;max-width:100%;margin:auto;border-radius:10px;padding:5px 12px;color:#ffdd91;background:#102633e8;box-shadow:inset 3px 0 #62e2d4;font:bold 13px/1.2 Arial,sans-serif;text-align:center}
 .touch-mode #world-hint{font-size:11px;padding:4px 8px}
 #skill-state{align-self:center;max-width:100%;padding:5px 12px;color:#dcfbff;background:#0a233ce6;border:1px solid #6cdbff70;border-radius:20px;font:bold 13px/1.3 Arial,sans-serif;text-align:center}
-.touch-abilities #touch-skill.ready{border-color:#68deff;color:#abf2ff;box-shadow:0 0 14px #41c6ff55}
+#touch-skill{-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;font-variant-numeric:tabular-nums}
+#skill-tip{
+  position:absolute;bottom:calc(100% + 10px);right:0;pointer-events:none;
+  width:max-content;max-width:170px;padding:6px 9px;border-radius:10px;
+  background:#102e41f5;color:#ffdf91;font:bold 12px/1.25 Arial;text-align:left;white-space:pre-line;
+}
+.touch-abilities:has(button:active,#touch-skill.casting) #skill-tip,
+#battle-stack #guide:not([data-lesson=power],[data-lesson=dash],[data-lesson=fire])>svg{display:none}
+#battle-stack #guide:not([data-lesson=power],[data-lesson=dash],[data-lesson=fire]){grid-template-columns:1fr}
+@media(prefers-reduced-motion:no-preference){
+  .touch-abilities button.teaching{outline-color:#98ffe8;animation:ready-pulse .8s ease-out 3}
+}
+#skill-icon .ui-icon{color:var(--skill-color);margin:0 auto 2px}
+#touch-skill:not([data-state=cooling]) #skill-time,#touch-skill[data-state=cooling] #skill-icon{display:none}
+.touch-abilities #touch-skill.ready{border-color:var(--skill-color);color:#effcff;box-shadow:0 0 12px #112c4580}
+#touch-skill[data-state=cooling]::before{
+  content:'';position:absolute;inset:0;z-index:-1;background:conic-gradient(#061523b8 var(--arc),transparent 0);
+}
+#touch-skill[data-state=active] {color:white;border-color:transparent;background:#0a233ce6}
+#touch-skill[data-state=active]::after{
+  content:'';position:absolute;inset:-1px;border-radius:inherit;padding:3px;
+  background:conic-gradient(var(--skill-color) var(--arc),#a1c0c438 0);
+  -webkit-mask:linear-gradient(white 0 0) content-box,linear-gradient(white 0 0);
+  -webkit-mask-composite:xor;mask-composite:exclude;
+}
+#touch-skill.cancel-cast::after{
+  content:'Отмена';display:grid;place-items:center;position:absolute;inset:0;border-radius:inherit;
+  background:#5a2635;color:white;font:bold 11px Arial;
+}
 #skill-state.chain,.touch-abilities #touch-skill.chain{color:#ffdf85;border-color:#ffc946;box-shadow:0 0 15px #ffc44f77}
 .award-row{font-weight:700;font-size:14px;color:#ffdf98;overflow-wrap:anywhere;margin:4px auto}

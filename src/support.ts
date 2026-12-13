@@ -1,13 +1,13 @@
 import { FINALE } from './config';
-import { CHOICE_SECONDS, offerAfter, routeStart, talentWave } from './tactics';
+import { CHOICE_SECONDS, offerAfter, tacticSeconds, talentWave } from './tactics';
 import type { Point } from './simulation';
 /** All times are authoritative game seconds, including the five-second boss delay. */
 export interface Delivery extends Point { id:number; source:'boss'|'emergency'|'intercept'; count:number; startAt:number; landed:boolean; batchId?:number; }
 export interface RepairZone extends Point { until:number; healed:Record<number,number>; pending:Record<number,number>; noticeAt:Record<number,number>; }
 export function breakDuration(wave:number,choices=true){
   if(choices){
-    if(wave===FINALE)return CHOICE_SECONDS.route;
-    if(talentWave(wave))return CHOICE_SECONDS.talent+routeStart(wave);
+    if(wave===FINALE)return CHOICE_SECONDS.victory;
+    if(talentWave(wave))return CHOICE_SECONDS.talent+tacticSeconds(wave);
     if(offerAfter(wave))return CHOICE_SECONDS.tactic;
   }
   return wave===FINALE?12:wave%5===0?20:wave%3===0?10:6;

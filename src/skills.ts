@@ -1,21 +1,21 @@
 import { aimsAtGround,milestone,type Build } from './evolutions';
 import type { CoopSimulation, Member } from './coop';
-import type { Point,Tank,Simulation } from './simulation';
+import type { Point,Tank,Simulation,Input } from './simulation';
 import type { ArtilleryOrigin } from './artillery';
 import { hasTalent,type Talent,type Role } from './roles';
 import { CONFIG as C,ENEMY_META } from './config';
 import { isHidden,echoWaiting } from './eclipse';
-import { markedUntil,supporting } from './squad-support';
+import { markedUntil,supporting,SUPPORT } from './squad-support';
 
+export const cooldowns={guardian:13,engineer:12,assault:9,scout:8,artillery:12} as const;
 export const jobs={
-  assault:['Залп','Ракетный залп по области','Берсерк','В бою растёт темп огня','Ракетчик','Тройной залп'],
-  guardian:['Барьер','Подвижный щит для команды','Крепость','Радиус щита увеличен','Джаггернаут','Барьер отталкивает врагов'],
-  engineer:['Дрон','Ремонтная станция с дроном','Механик','Двойной ремонт станции','Роботовод','Дрон атакует врагов'],
-  scout:['Мираж','Копия отвлекает противников','Диверсант','Мираж замедляет врагов','Иллюзионист','Копия действует дольше'],
-  artillery:['Буря','Стихийное поле на земле','Гром','Молнии по отмеченным целям','Хозяин зимы','Лёд сковывает врагов'],
+  assault:['Залп','Удар по группе врагов','Берсерк','В бою растёт темп огня','Ракетчик','Тройной залп'],
+  guardian:['Щит','Блокирует урон в круге на 3 с','Крепость','Радиус щита увеличен','Джаггернаут','Щит отталкивает врагов'],
+  engineer:['Ремонт','Чинит сразу и ещё 6 с в круге','Механик','Двойной ремонт станции','Роботовод','Дрон атакует врагов'],
+  scout:['Копия','Голограмма отвлекает на 4 с и отмечает врагов','Диверсант','Копия замедляет врагов','Иллюзионист','Копия действует дольше'],
+  artillery:['Гроза','Бьёт по области 4 с, урон растёт','Гром','Молнии по отмеченным целям','Хозяин зимы','Лёд сковывает врагов'],
 } as const;
 export const rarity=['Обычный','Редкий','Эпический','Легендарный'];
-export const rewards=['Броня +15','Навык быстрее','Опытный враг · редкий навык','Элита · эпический навык','Броня +15','Заряд +12','Броня +15','Элита · эпический навык','Заряд +12'];
 export type Zone=Point&{until:number;r:number};
 export type GroundCast=Zone&{damage:number}&({from:ArtilleryOrigin;echo?:never}|{echo:true;from?:never});
 export type Kit={
@@ -52,6 +52,31 @@ export function limitTarget(t:Point,p:Point){
   return {x:t.x+(p.x-t.x)*f,z:t.z+(p.z-t.z)*f};
 }
 const enemies=(s:Simulation,p:Point,r:number)=>s.enemies.filter(e=>e.hp>0&&!isHidden(e)&&!echoWaiting(e)&&dist(p,e)<=r);
+export function skillRadius(t:Tank,wave:number){
+  const k=t.kit!;
+  const radius=t.role==='guardian'&&unlocked(k,wave,0)?5.5:t.role==='assault'?3:4;
+  return Math.min(10,radius*(wave>50?1.2:1)*(1+k.mastery[0]*.05));
+}
+export function skillDescription(t:Tank,wave:number){
+  if(t.role==='scout'&&t.kit&&unlocked(t.kit,wave,1))return 'Голограмма отвлекает на 7 с и отмечает врагов';
+  return jobs[t.role!][1];
+}
+
+// Evaluate only on an actual tap, against the host's current, targetable enemies.
+// Salvo favours close packs, while Storm can reach across the arena for a larger one.
+function quickTarget(s:Simulation,t:Tank){
+  if(t.role!=='assault'&&t.role!=='artillery')return t;
+  const r=skillRadius(t,s.wave),targets=enemies(s,t,17+r);
+  let best:Point|undefined,score=-Infinity;
+  for(const enemy of targets){
+    const p=limitTarget(t,enemy);
+    let count=0;
+    for(const q of targets)if((p.x-q.x)**2+(p.z-q.z)**2<=r*r)count++;
+    const value=count-dist(t,p)/(t.role==='assault'?9:20);
+    if(value>score){best=p;score=value;}
+  }
+  return best??{x:t.x+Math.sin(t.angle)*6,z:t.z+Math.cos(t.angle)*6};
+}
 function strike(s:Simulation,t:Tank,p:Point,r:number,value:number,primary=false){
   let hits=0,opening=false;
   for(const e of enemies(s,p,r)){
@@ -102,11 +127,11 @@ function allies(s:CoopSimulation,m:Member){
 // Both crews build the same fields. The mirror AI decides when and where to cast.
 export function beginSkill(t:Tank,aim:Point,now:number,wave:number){
   const k=t.kit!,role=t.role!;
-  k.next=now+({guardian:13,engineer:12,assault:9,scout:8,artillery:12}[role])/(1+Math.min(.24,k.bonus*.007)+k.mastery[1]*.05);
+  k.next=now+cooldowns[role]/(1+Math.min(.24,k.bonus*.007)+k.mastery[1]*.05);
   const pos=limitTarget(t,aim);
   const centered=!aimsAtGround(t);
   k.field={x:centered?t.x:pos.x,z:centered?t.z:pos.z,
-    r:Math.min(10,(role==='guardian'&&unlocked(k,wave,0)?5.5:role==='assault'?3:4)*(wave>50?1.2:1)*(1+k.mastery[0]*.05)),
+    r:skillRadius(t,wave),
     until:now+({guardian:3,scout:unlocked(k,wave,1)?7:4,engineer:6,artillery:4,assault:1.4}[role])};
 }
 function cast(s:CoopSimulation,m:Member,aim:Point){
@@ -130,8 +155,11 @@ function cast(s:CoopSimulation,m:Member,aim:Point){
   }
   s.emit('scenery',t,undefined,'event',{actorId:m.id,weapon:role});
   if(role==='scout'){
-    const ids=enemies(s,t,8).slice(0,8).map(e=>e.id);
-    if(ids.length&&(!m.scan||m.scan.until<=now))m.scan={ids,until:now+3};
+    const center=k.field!;
+    const ids=enemies(s,center,8).sort((a,b)=>
+      Number(ENEMY_META[a.kind].tier==='regular')-Number(ENEMY_META[b.kind].tier==='regular')||
+      dist(a,center)-dist(b,center)).slice(0,SUPPORT.lureLimit).map(e=>e.id);
+    if(ids.length)m.lure={ids,until:now+SUPPORT.markSeconds};
   }
 }
 function chill(s:Simulation,p:Point,r:number,seconds:number){
@@ -224,7 +252,7 @@ function expire(s:CoopSimulation,m:Member,f:Zone){
   delete k.field;
 }
 
-export function abilities(s:CoopSimulation,m:Member,input?:{skill?:boolean;aim:Point}){
+export function abilities(s:CoopSimulation,m:Member,input?:Pick<Input,'skill'|'skillAim'|'aim'>){
   const t=m.tank,k=t.kit,role=t.role,now=s.elapsed;
   if(!k||!role||!supporting(m)||s.breakTime>0||s.opening){
     if(k){delete k.field;delete k.echo;delete k.phantom;}
@@ -235,7 +263,7 @@ export function abilities(s:CoopSimulation,m:Member,input?:{skill?:boolean;aim:P
     strike(s,t,k.echo,k.echo.r,42*strength(k));
     delete k.echo;
   }
-  if(input?.skill&&now>=k.next)cast(s,m,input.aim);
+  if(input?.skill&&now>=k.next)cast(s,m,input.skillAim==='auto'?quickTarget(s,t):input.skillAim??input.aim);
   const active=m.powerTime>0;
   if(!active)delete k.phantom;
   else if(now>=k.power)powerPulse(s,m);
@@ -278,7 +306,8 @@ export function abilities(s:CoopSimulation,m:Member,input?:{skill?:boolean;aim:P
           const zone=a.tank.kit?.field;
           return supporting(a)&&a.tank.role==='engineer'&&zone&&zone.until>now&&dist(q,zone)<zone.r;
         });
-        if(owner===m)heal(k,q,(left?6:3)*power);
+        // Front-load 12 of the base 30 armour. Nine subsequent pulses restore 2 each.
+        if(owner===m)heal(k,q,(now===k.last?12:2)*(left?2:1)*power);
       }
       if(second===0)intercept(s,t,f,f.r,2);
       if(second===1)chill(s,f,f.r+1,.85);
@@ -306,7 +335,9 @@ export function abilities(s:CoopSimulation,m:Member,input?:{skill?:boolean;aim:P
       if(second===0)areaSupport(s,m,f,'heal');
       if(second===1)arcs(s,t,f,f.r,f.r+5,1,13*power);
       if(right)chill(s,f,f.r,1.4);
-      strike(s,t,f,f.r,(right&&!left?10:17)*power);
+      // Reward holding the area through the last two pulses.
+      const ramp=now-k.last<1.2 ? .8 : now-k.last<3 ? 1 : 1.3;
+      strike(s,t,f,f.r,(right&&!left?10:17)*power*ramp);
       if(left){
         const marked=enemies(s,f,10).find(e=>allies(s,m).some(q=>markedUntil(q,e.id)>now));
         const bolt=marked??enemies(s,f,f.r)[0];

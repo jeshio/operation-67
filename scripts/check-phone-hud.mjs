@@ -42,7 +42,9 @@ try{
           if(document.querySelector('#battle-stack').getBoundingClientRect().height>0)issues.push('unexpected persistent notice');
           if(!visible('#net-names .self svg')||visible('#net-names b'))issues.push('tank markers');
         }
-        const controls=['move-stick','aim-stick','touch-skill','touch-dash','touch-power','district-map','crew-strip','pause'];
+        if(document.querySelector('#district-map'))issues.push('touch mode created a minimap');
+        const controls=['move-stick','aim-stick','touch-skill','touch-dash','touch-power','crew-strip','pause'];
+        if(visible('#skill-tip'))controls.push('skill-tip');
         if(scene!=='roles')controls.push('holiday-banner');
         for(const id of controls){
           const el=document.getElementById(id),r=el.getBoundingClientRect();
@@ -53,9 +55,19 @@ try{
           }
           boxes.push([id,r]);
           if(id==='crew-strip'&&r.height>44)issues.push('header too tall');
-          if(id==='district-map'||id==='crew-strip'||id==='holiday-banner')continue;
+          if(id==='skill-tip'||id==='crew-strip'||id==='holiday-banner')continue;
           if(Math.min(r.width,r.height)<44||!el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)))
             issues.push(id+' touch target');
+        }
+        const center=id=>{
+          const {x,y,width,height}=document.getElementById(id).getBoundingClientRect();
+          return {x:x+width/2,y:y+height/2};
+        };
+        const aim=center('aim-stick'),dash=center('touch-dash'),skill=center('touch-skill'),power=center('touch-power');
+        if(!(dash.x<skill.x&&skill.x<aim.x&&power.y<skill.y&&skill.y<aim.y&&
+          Math.abs(power.x-aim.x)<16&&Math.abs(dash.y-aim.y)<16))issues.push('right thumb arc');
+        for(const target of [dash,skill,power]){
+          if(Math.hypot(target.x-aim.x,target.y-aim.y)>112)issues.push('action too far from aim');
         }
         const {player,free}=JSON.parse(document.querySelector('#layout-report').textContent);
         if(player.y<free.top||player.y>free.bottom)issues.push('player outside battlefield');
@@ -103,6 +115,9 @@ try{
   await fixture('clutter&desktop=1');
   assert.ok(await page.locator('#crew-strip').isHidden());
   assert.ok(await page.locator('#run-stats').isVisible());
+  assert.ok(await page.locator('#district-map').isVisible());
+  await page.touchscreen.tap(200,300);
+  await page.locator('#district-map').waitFor({state:'detached'});
   console.log(engine.name(),'rescue, power, menu, onboarding, bosses and desktop OK');
   await page.goto(url+'phone&live');
   await page.locator('#break-note').waitFor();

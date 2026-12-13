@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {arenaId,arenaObstacles,roundArena} from '../src/arenas';
+import {arenaId,arenaObstacles} from '../src/arenas';
 import {Career} from '../src/career';
 import {POINTS} from '../src/config';
 import {HostSimulation} from '../src/net/host';
@@ -10,14 +10,14 @@ import {MobileQuality} from '../src/mobile-quality';
 import {batchRigid,ParticleBatches} from '../src/render-batches';
 import type {Commit} from '../src/protocol';
 
-test('rotation keeps spawn and objective paths clear and survives a host switch with destroyed crates',()=>{
+test('fixed start keeps spawn and objective paths clear and survives a host switch with destroyed crates',()=>{
   const matchId='winter';
   const maps=new Set<number>();
   for(let round=1;round<=3;round++){
     const assignment={matchId,round,host:-1,hostEpoch:1,nonce:'n',checkpoint:null,
       players:[-1,-2,-3,-4].map(id=>({id,name:'Player',skin:0,connected:true,present:true,foreground:true}))};
     const h=new HostSimulation();h.load(assignment);
-    const id=roundArena(matchId,round);
+    const id=0;
     maps.add(id);
     assert.deepEqual(h.sim.obstacles,arenaObstacles(id));
     for(const {tank:t} of h.sim.members.values())assert(h.sim.walkable(t.x,t.z,.64));
@@ -37,7 +37,7 @@ test('rotation keeps spawn and objective paths clear and survives a host switch 
     assert.equal(arenaId(other.sim.obstacles),id);
     assert(validSnapshot(other.snapshot(),other.context));
   }
-  assert.equal(maps.size,3);
+  assert.deepEqual([...maps],[0]);
 });
 
 const commit=(elapsed:number,score=0,wave=1,round=1):Commit=>({

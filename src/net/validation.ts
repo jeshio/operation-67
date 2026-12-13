@@ -265,11 +265,8 @@ function validRun(v:Data,context:BattleContext){
     &&validEclipse(r.eclipse)&&Array.isArray(v.enemies)&&Array.isArray(v.portals)&&v.enemies.length+v.portals.length<=12;
  if(v.wave>FINALE)return false;
  const f=r.fork;
- if(f===undefined)return !(v.breakTime>0&&(talentWave(v.wave)||v.wave===FINALE));
- if(!obj(f)||v.breakTime<=0||f.wave!==v.wave||(f.tie!==0&&f.tie!==1)||!optional(f.locked,i=>i===0||i===1))return false;
- if(f.wave===FINALE)return f.maps===null&&f.tie===0;
- return talentWave(f.wave)&&list(f.maps,isArena,2)&&f.maps.length===2&&f.maps[0]!==f.maps[1]
-   &&f.maps.every((id:number)=>!r.recent.includes(id));
+ if(v.wave!==FINALE||v.breakTime<=0)return f===undefined;
+ return obj(f)&&f.wave===FINALE&&f.maps===null&&f.tie===0&&optional(f.locked,i=>i===0||i===1);
 }
 function validSupport(m:Data,elapsed:number,coop:boolean){
  const scout=coop&&m.tank.role==='scout';
@@ -279,6 +276,8 @@ function validSupport(m:Data,elapsed:number,coop:boolean){
   &&optional(m.repairingUntil,n=>coop&&duration(n,.6))
   &&optional(m.reserve,r=>coop&&obj(r)&&finite(r.hp)&&r.hp>0&&r.hp<=SUPPORT.reserve&&duration(r.until,SUPPORT.reserveSeconds))
   &&optional(m.focusMark,f=>scout&&obj(f)&&enemyId(f.id)&&duration(f.until,SUPPORT.markSeconds))
+  &&optional(m.lure,s=>scout&&obj(s)&&duration(s.until,SUPPORT.markSeconds)&&list(s.ids,enemyId,SUPPORT.lureLimit)
+     &&s.ids.length>0&&new Set(s.ids).size===s.ids.length)
   &&optional(m.scan,s=>scout&&obj(s)&&duration(s.until,SUPPORT.markSeconds)&&list(s.ids,enemyId,SUPPORT.scanLimit)
      &&s.ids.length>0&&new Set(s.ids).size===s.ids.length);
 }

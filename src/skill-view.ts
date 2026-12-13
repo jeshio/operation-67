@@ -1,17 +1,17 @@
 import type { Simulation,Point,Enemy } from './simulation';
 import type { StreetMeshes } from './street-models';
 import { playerFlightTime } from './artillery';
-import { limitTarget } from './skills';
+import { limitTarget,skillRadius } from './skills';
 import { hasTalent,shieldRadius } from './roles';
 
-const colors={guardian:0x58ddff,engineer:0x46ffaf,scout:0xd19aff,assault:0xff963a,artillery:0xff7c92};
-export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:Point){
+const colors={guardian:0x58ddff,engineer:0x46ffaf,scout:0xd19aff,assault:0xff963a,artillery:0x826bff};
+export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:Point,preview=false){
   const time=still?0:s.elapsed;
   function circle(p:Point,r:number,c:number,h=.16){b.put('ring',c,p.x,h,p.z,r,1,r);}
   if(aim&&!s.breakTime){
     const p=limitTarget(s.player,aim);
     const role=s.player.role;
-    if(role&&role!=='artillery')circle(p,1.35,colors[role]);
+    if(role&&s.player.kit&&(role!=='artillery'||preview))circle(p,skillRadius(s.player,s.wave),colors[role]);
     else circle(p,hasTalent(s.player,'eye')?3.25:2.6,0xffdc68);
     for(const a of [0,Math.PI/2])b.put('lit',0xffffff,p.x,.24,p.z,.12,.08,1.3,a);
   }
@@ -59,31 +59,62 @@ export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:Point
     const f=k.field;
     if(!f||f.until<=s.elapsed)continue;
     if(echo&&role==='assault')continue; // Actual incoming rockets own the warning circles.
-    circle(f,f.r,color);
+    const age=s.elapsed-k.last,left=f.until-s.elapsed;
+    const edge=role==='guardian'&&left<.6&&!echo?0xffffff:color;
+    circle(f,f.r,edge);
     if(role==='assault'){
-      for(let j=0;j<5;j++){
-        const u=Math.max(0,1-(k.pulse-s.elapsed)/.34-j*.05);
-        b.put('lit',j?color:0xffffff,t.x+(f.x-t.x)*u,1+Math.sin(u*Math.PI)*4,t.z+(f.z-t.z)*u,.23,.26,.23);
+      const u=still ? .55 : Math.max(0,1-(k.pulse-s.elapsed)/.34);
+      const yaw=Math.atan2(f.x-t.x,f.z-t.z);
+      for(let lane=-1;lane<=1;lane++){
+        for(let j=0;j<4;j++){
+          const v=Math.max(0,u-.045*j),arc=Math.sin(v*Math.PI),spread=lane*arc*1.6;
+          const x=t.x+(f.x-t.x)*v+Math.cos(yaw)*spread,z=t.z+(f.z-t.z)*v-Math.sin(yaw)*spread;
+          b.put('lit',j?color:0xffffff,x,1+arc*3,z,.21-j*.04,.17,.48-j*.06,yaw);
+        }
       }
       continue;
     }
     if(role==='scout'){
-      for(const dx of [-.68,.68])b.put('lit',color,f.x+dx,.54,f.z,.22,.52,1.9);
-      b.put('lit',color,f.x,1.08,f.z,1.05,.48,1);
-      b.put('lit',echo?0xffbc8c:0xffffff,f.x,1.16,f.z+1,.16,.15,1.35);
+      // An outlined, translucent miniature with a horizontal scan line.
+      const y=.55+.07*Math.sin(time*4);
+      for(const side of [-1,1])b.put('holo',color,f.x+side*.76,y,f.z,.32,.6,1.98);
+      b.put('holo',color,f.x,y+.12,f.z,1.25,.5,1.82);
+      b.put('holo',color,f.x,y+.68,f.z,1.06,.56,1.14);
+      b.put('holo',color,f.x,y+.72,f.z+1,.18,.2,1.32);
+      b.put('lit',echo?0xffbc8c:0xeddaff,f.x,y+.38+.5*Math.sin(time*5),f.z+.95,1.6,.06,.09);
+      continue;
     }
-    const n=role==='engineer'?2:16;
-    for(let i=0;i<n;i++){
-      const angle=i*2*Math.PI/n+time*(role==='engineer'?1.8:.35);
-      const r=f.r*(role==='engineer' ? .56 : 1),x=f.x+Math.sin(angle)*r,z=f.z+Math.cos(angle)*r;
-      const h=1.6+.32*Math.sin(time*5+i);
-      if(role==='engineer'){
-        b.put('box',0x284552,x,h,z,.85,.58,.76);
-        for(const a of [0,Math.PI/2])b.put('lit',color,x,h+.34,z,.15,.1,.76,a);
-      }else if(role==='guardian'){
-        b.put('lit',color,x,.78,z,.09,1.45,.09);
-        b.put('lit',color,x,1.5,z,r*.32,.12,.12,angle);
-      }else b.put('lit',color,x,h*.55,z,.12,role==='artillery'?h:.28,.14,angle,.24);
+    if(role==='guardian'){
+      const lift=still?1:Math.max(.05,Math.min(1,age*5,left*4));
+      b.put('dome',color,f.x,.12,f.z,f.r,2.4*lift,f.r);
+      for(let i=0;i<12;i++){
+        const a=i*Math.PI/6,x=f.x+Math.sin(a)*f.r,z=f.z+Math.cos(a)*f.r;
+        b.put('lit',edge,x,.12+lift*.48,z,.08,lift*.96,.08);
+        b.put('lit',color,x,.12+lift,z,f.r*.32,.09,.09,a);
+      }
+      continue;
+    }
+    if(role==='engineer'){
+      const pulse=(age%1.3)/1.3;
+      if(!still)circle(f,f.r*(.1+.9*pulse),0x92ffce,.19);
+      const x=f.x+Math.sin(time*1.8)*1.6,z=f.z+Math.cos(time*1.8)*1.6,h=1.86+.15*Math.sin(time*4);
+      b.put('box',0x15344a,x,h,z,.94,.52,.86);
+      for(const side of [-1,1])b.put('lit',color,x+side*.58,h,z,.16,.13,.69);
+      for(const a of [0,Math.PI/2])b.put('lit',0xcaffdc,x,h+.3,z,.2,.08,.72,a);
+      continue;
+    }
+    // Short, staggered lightning forks. Reuse the lit batch instead of spawning particles.
+    const beat=still?0:Math.floor(age/.32);
+    for(let i=0;i<2;i++){
+      const angle=beat*2.39+i*Math.PI,r=f.r*(i ? .64 : .42);
+      const x=f.x+Math.sin(angle)*r,z=f.z+Math.cos(angle)*r;
+      const h=still?1:1-.32*((age%.32)/.32);
+      for(let j=0;j<3;j++){
+        const sign=j%2?1:-1;
+        const y=.2+(.5+j)*h;
+        b.put('lit',echo?color:0x5441c7,x,y,z,.27,h*1.2,.27,angle,0,sign*.46);
+        b.put('lit',0xf3fcff,x+.09,y+.09,z+.09,.12,h*1.18,.12,angle,0,sign*.46);
+      }
     }
   }
 }

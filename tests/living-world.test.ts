@@ -206,13 +206,13 @@ test('direct impacts knock loose props down once and stop at solid cover',()=>{
   assert(s.bullets.some(b=>b.x>p.x));
 });
 
-test('travel resets damage on arrival and keeps the selected route',()=>{
-  const s=crew(1);
+test('travel resets damage on arrival and follows the fixed route',()=>{
+  const s=crew(0);
   s.emit('explode',s.obstacles[1],undefined,'enemy',{target:9,tier:'regular'});
   const l=s.life!;assert(l.traces.length&&l.damaged.length);
   s.wave=5;s.finishWave();
-  const next=s.expedition!.fork!.maps![0];
-  s.members.get(-1)!.vote=0;s.advanceBreak(s.breakTime);
+  const next=1;
+  s.advanceBreak(s.breakTime);
   assert.equal(s.life!.key,next);assert.notEqual(s.life,l);
   assert(!s.life!.traces.length&&!s.life!.damaged.length&&!s.life!.fallen.length);
 });

@@ -5,6 +5,7 @@ import { CHOICE_SECONDS, talentWindow } from './tactics';
 import { voting } from './expedition';
 import './style.css';import './hangar.css';import './battle-ui.css';
 import './phone-hud.css';
+import { isRole } from './roles';
 import { GuideView } from './guide-view';
 import { emptyInput } from './simulation';
 import { CoopSimulation } from './coop';import { GameRenderer } from './render';import { GameUI } from './ui';import { OnlineUI } from './online-ui';import type { NetworkGame } from './network';import { GameStorage } from './storage';import { BattleRecords } from './records';import { GameProfile } from './profile';import { MODULES,type ModuleId } from './modules';import { Controls } from './input';
@@ -18,7 +19,7 @@ let online:OnlineUI;const noop=()=>{};
 const ui=new GameUI(app,storage,{pause:()=>online.toggle(),resume:noop,restart:noop,skip:noop,mute:noop,music:noop,narrator:noop,settings:()=>ui.settings(),repeat:noop,menu:noop},profile,records,records);
 online=new OnlineUI(game,app,profile,records,{gesture:noop,settings:()=>ui.settings()});
 const mode=params.get('case')??'break',module=(params.get('module')??'turbo') as ModuleId;
-const livePhone=mode==='phone'&&params.has('live');
+const livePhone=mode==='phone'&&params.has('live')||mode==='skill';
 const controls=new Controls(r.renderer.domElement,r,()=>livePhone&&!online.controlsBlocked,()=>online.toggle(),()=>r.resize());controls.setTouchMode(params.get('desktop')!=='1');document.body.classList.add('network-mode');document.body.dataset.controls='active';
 if(mode==='boss'||mode==='upgrade'){s.breakTime=0;s.wave=45;s.enemies=['factory','factory','barrier','barrier'].map((kind,i)=>s.createEnemy(kind as 'factory'|'barrier',{x:-8+i*5,z:-8}));}
 if(mode==='entry'){s.breakTime=0;s.wave=5;s.portals=[{id:7,x:9,z:5,remaining:.85,kind:'drill'}];}
@@ -33,13 +34,9 @@ if(isArena(district)){
     if(!s.walkable(p.x,p.z,1.3))Object.assign(p,{x:14,z:0});
   }
 }
-const liveVote=(mode==='route'||mode==='victory')&&params.has('live');
-if(mode==='route'||mode==='victory'){
-  s.wave=mode==='route'?5:67;s.breakTime=0;s.finishWave();s.breakTime=CHOICE_SECONDS.route;
-  if(mode==='route'){
-    const [a,b]=(params.get('maps')??'4,5').split(',').map(Number);
-    if(isArena(a)&&isArena(b)&&a!==b)s.expedition!.fork!.maps=[a,b];
-  }
+const liveVote=mode==='victory'&&params.has('live');
+if(mode==='victory'){
+  s.wave=67;s.breakTime=0;s.finishWave();
   s.members.get(-2)!.vote=0;s.members.get(-3)!.vote=1;
   game.chooseTactic=slot=>{if(slot!==2)s.members.get(-1)!.vote=slot;};
 }
@@ -131,8 +128,8 @@ if(mode==='shades'||mode==='roles'){
   }
 }
 // The busy four-player phone scene with loot, a streak, Santa and optional rescue.
-const guide=mode==='clutter'?new GuideView(app,null,'phone-preview'):null;
-if(guide){
+const guide=mode==='clutter'||mode==='skill'?new GuideView(app,null,'phone-preview'):null;
+if(guide&&mode==='clutter'){
   s.capture=null;s.breakTime=0;s.wave=6;s.elapsed=30;s.score=10250;s.streak=4;
   for(const [i,t] of s.allies.entries()){
     const m=s.members.get(t.id)!;
@@ -175,6 +172,18 @@ if(mode==='rescue'){
 if(mode==='opening'){
  s.breakTime=0;s.wave=5;s.enemies=[s.createEnemy('drill',{x:2,z:-4})];
  s.enemies[0].state='recover';s.enemies[0].stateTime=1.6;
+}
+if(mode==='skill'){
+  const own=s.members.get(s.localId)!,role=params.get('role');
+  for(const m of s.members.values())m.present=m===own;
+  s.allies=[own.tank];s.peak=1;s.assignRole(own,isRole(role)?role:'assault');
+  s.wave=2;s.breakTime=0;s.obstacles=[];s.spawnTimer=999;s.remainingToSpawn=1;
+  s.capture={name:'Радиовышка',x:-8,z:-4,progress:0,hold:0,duration:5,status:'away'};
+  s.enemies=[s.createEnemy('light',{x:5,z:-2})];
+  s.player.hp=50;
+  if(params.has('remote'))s.player.kit!.mods={15:1,30:0,50:0};
+  if(params.has('bonus'))s.holiday.event={effect:'tailwind',from:s.elapsed-1,until:s.elapsed+9};
+  guide!.handle([{type:'shot',actorId:s.localId,x:0,z:0}],s);
 }
 if(mode==='capture'||mode==='phone'){s.wave=1;s.beginWave();s.breakTime=0;s.enemies=[];s.portals=[];}
 if(mode==='phone'){
@@ -232,10 +241,18 @@ if(marksman){
     for(let i=0;i<frames;i++)advance(1/60);
   }else previewShot=advance;
 }
-const nav=document.createElement('details');nav.style.cssText='position:fixed;z-index:60;bottom:0;left:0;background:#123849;color:white;font:10px Arial';nav.innerHTML='<summary>QA</summary>'+['choices','talent','sniper','watcher','break','tactic','route','victory','final','drone','night','shades','echoes','lost','rescue','opening','boss','upgrade','capture','gallery','detail'].map(c=>`<a style="color:white;padding:5px" href="?case=${c}">${c}</a>`).join('')+Object.keys(MODULES).map(id=>`<a style="color:white;padding:5px" href="?case=detail&module=${id}">${id}</a>`).join('')+'<button id="qa-menu">Меню отряда</button><pre id="layout-report"></pre>';app.append(nav);document.getElementById('qa-menu')!.onclick=()=>online.toggle();
+const nav=document.createElement('details');nav.style.cssText='position:fixed;z-index:60;bottom:0;left:0;background:#123849;color:white;font:10px Arial';nav.innerHTML='<summary>QA</summary>'+['choices','talent','sniper','watcher','break','tactic','victory','final','drone','night','shades','echoes','lost','rescue','opening','boss','upgrade','capture','gallery','detail'].map(c=>`<a style="color:white;padding:5px" href="?case=${c}">${c}</a>`).join('')+Object.keys(MODULES).map(id=>`<a style="color:white;padding:5px" href="?case=detail&module=${id}">${id}</a>`).join('')+'<button id="qa-menu">Меню отряда</button><pre id="layout-report"></pre>';app.append(nav);document.getElementById('qa-menu')!.onclick=()=>online.toggle();
 window.addEventListener('resize',()=>r.resize());let last=performance.now();
 function frame(now:number){const dt=Math.min(.05,(now-last)/1000);last=now;previewShot?.(dt);
- if(livePhone)s.updateAll(dt,new Map([[s.localId,controls.read(s.player)]]));
+ const input=livePhone?controls.read(s.player):undefined;
+ if(input){
+   r.aimAllowed=true;r.skillAim=input.aim;
+   if(mode!=='skill'||input.skill||s.player.kit?.field&&!params.has('freeze'))s.updateAll(dt,new Map([[s.localId,input]]));
+   if(mode==='skill'&&input.skill&&params.has('freeze')){
+     for(let i=0;i<12;i++)s.updateAll(1/60,new Map());
+   }
+   guide?.handle(s.drainEvents(),s);
+ }
  if((mode==='choices'||liveVote)&&s.breakTime>0){
    if(s.expedition?.fork&&voting(s.wave,s.breakTime)){
      s.members.get(-2)!.vote=0;s.members.get(-3)!.vote=1;s.members.get(-4)!.vote=0;
@@ -245,5 +262,5 @@ function frame(now:number){const dt=Math.min(.05,(now-last)/1000);last=now;previ
  if(params.has('gift')&&s.expedition?.won)records.awardEclipse(game.room!.matchId+':'+game.room!.round,s.phase);
  game.state=s.state();r.render(s,dt,1,game.state.players);ui.update(s,mode==='upgrade'||guide?0:dt,r);online.update([],r);
  guide?.update(s,dt,r,!ui.noticeBusy&&!online.controlsBlocked);ui.arrange(s,r);
- document.getElementById('layout-report')!.textContent=JSON.stringify({free:r.layout.free,player:r.screen(s.player),stats:r.stats()});requestAnimationFrame(frame);}
+ document.getElementById('layout-report')!.textContent=JSON.stringify({input,free:r.layout.free,player:r.screen(s.player),stats:r.stats(),preview:r.skillPreview,cursor:r.skillPreview&&r.screen(r.skillPreview),field:s.player.kit?.field});requestAnimationFrame(frame);}
 requestAnimationFrame(frame);
