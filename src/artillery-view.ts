@@ -1,20 +1,22 @@
 import * as THREE from 'three';
-import { artilleryImpacts, artilleryPosition } from './artillery';
+import { artilleryImpacts, artilleryPosition, playerFlightTime, type ArtilleryFlight } from './artillery';
 import { BALANCE } from './config';
+import { NET } from './net/config';
 import type { EclipseShots } from './eclipse-shots';
-import type { Hazard } from './simulation';
+import type { Hazard, Simulation } from './simulation';
 
-const samples=12, maxFlights=BALANCE.hazards*4;
+const samples=12, maxFlights=BALANCE.hazards*4+NET.players;
 const puff=new THREE.IcosahedronGeometry(1,1);
 const white=new THREE.Color(0xe4e0d5), grey=new THREE.Color(0x47535d);
 const ember=new THREE.Color(0xff1837),ink=new THREE.Color(0x1f011b);
 const shellColor=new THREE.Color(0xffc662), rocketColor=new THREE.Color(0xff7940);
+const hot=new THREE.Color(0xff591e),flare=new THREE.Color(0xfffcca),trail=new THREE.Color(0xffa11d);
 const up=new THREE.Vector3(0,0,1);
 
 export class ArtilleryView {
   readonly root=new THREE.Group();
-  private smoke=new THREE.InstancedMesh(puff,new THREE.MeshBasicMaterial({transparent:true,opacity:.43,depthWrite:false,toneMapped:false}),maxFlights*samples);
-  private rounds=new THREE.InstancedMesh(puff,new THREE.MeshBasicMaterial({toneMapped:false}),maxFlights);
+  private smoke=new THREE.InstancedMesh(puff,new THREE.MeshBasicMaterial({transparent:true,opacity:.43,depthWrite:false,toneMapped:false}),maxFlights*samples+NET.players);
+  private rounds=new THREE.InstancedMesh(puff,new THREE.MeshBasicMaterial({toneMapped:false}),maxFlights+NET.players*samples);
   private flames=new THREE.InstancedMesh(puff,new THREE.MeshBasicMaterial({color:0xffe6a3,toneMapped:false}),maxFlights);
   private phase=new Map<number,{delay:number;drawnFor:number}>();
   private scratch=new THREE.Object3D();
@@ -36,20 +38,24 @@ export class ArtilleryView {
     this.smoke.count=this.rounds.count=this.flames.count=0;
   }
 
-  update(hazards:Hazard[],dt:number,reducedMotion:boolean,eclipse?:EclipseShots){
+  private remaining(id:number,delay:number,dt:number){
+    let phase=this.phase.get(id);
+    if(!phase||phase.delay!==delay){
+      phase={delay,drawnFor:0};
+      this.phase.set(id,phase);
+    }else phase.drawnFor=Math.min(.05,phase.drawnFor+dt);
+    return Math.max(0,delay-phase.drawnFor);
+  }
+
+  update(hazards:Hazard[],dt:number,reducedMotion:boolean,eclipse?:EclipseShots,world?:Pick<Simulation,'elapsed'|'pvp'|'player'|'allies'>){
     let smokes=0, rounds=0, flames=0;
     const present=new Set<number>();
     for(const hazard of hazards){
       const flight=hazard.artillery;
       if(!flight||hazard.delay<-.25)continue;
       present.add(hazard.id);
-      let phase=this.phase.get(hazard.id);
-      if(!phase||phase.delay!==hazard.delay){
-        phase={delay:hazard.delay,drawnFor:0};
-        this.phase.set(hazard.id,phase);
-      }else phase.drawnFor=Math.min(.05,phase.drawnFor+dt);
       const rocket=flight.style==='rocket', impacted=hazard.delay<=0;
-      const progress=impacted?1:Math.min(.997,1-Math.max(0,hazard.delay-phase.drawnFor)/flight.duration);
+      const progress=impacted?1:Math.min(.997,1-this.remaining(hazard.id,hazard.delay,dt)/flight.duration);
       const fade=THREE.MathUtils.clamp(1+hazard.delay/.25,0,1);
       const trailCount=reducedMotion?6:samples;
       for(const target of artilleryImpacts(hazard)){
@@ -85,6 +91,61 @@ export class ArtilleryView {
           this.smoke.setColorAt(smokes++,cursed?this.shade.copy(ember).lerp(ink,Math.min(1,age*1.6))
             :this.shade.copy(white).lerp(grey,age*.82));
         }
+      }
+    }
+    // Crew IDs are negative. Each tank can have only one shell in flight.
+    // Use the frozen origin even if the driver has moved since launch.
+    let active=0;
+    if(world)for(const t of world.allies??[world.player]){
+      if(active>=NET.players)break;
+      const a=t.cast;
+      if(!a||a.echo||t.hp<=0||a.until<=world.elapsed)continue;
+      active++;
+      present.add(t.id);
+      const flight:ArtilleryFlight={from:a.from,duration:playerFlightTime(world.pvp),style:'shell'};
+      const progress=THREE.MathUtils.clamp(1-this.remaining(t.id,a.until-world.elapsed,dt)/flight.duration,0,.997);
+      const tip=artilleryPosition(flight,a,progress),ahead=artilleryPosition(flight,a,progress+.002);
+      this.along.set(ahead.x-tip.x,ahead.y-tip.y,ahead.z-tip.z).normalize();
+      this.scratch.quaternion.setFromUnitVectors(up,this.along);
+      this.scratch.position.set(tip.x,tip.y,tip.z);
+      this.scratch.scale.set(.28,.28,.54);
+      this.scratch.updateMatrix();
+      this.rounds.setMatrixAt(rounds,this.scratch.matrix);
+      this.rounds.setColorAt(rounds++,hot);
+      this.scratch.position.addScaledVector(this.along,-.29);
+      this.scratch.scale.set(.19,.19,.54);
+      this.scratch.updateMatrix();
+      this.flames.setMatrixAt(flames++,this.scratch.matrix);
+
+      this.scratch.position.set(tip.x,.075,tip.z);
+      this.scratch.quaternion.identity();
+      this.scratch.scale.set(.33,.018,.33);
+      this.scratch.updateMatrix();
+      this.smoke.setMatrixAt(smokes,this.scratch.matrix);
+      this.smoke.setColorAt(smokes++,grey);
+
+      // Join samples along the actual curve so the wake bends over the apex.
+      const n=reducedMotion?5:samples;
+      let end=tip;
+      for(let i=1;i<=n;i++){
+        const age=i/n,past=Math.max(0,progress-age*(reducedMotion ? .19 : .46));
+        const start=artilleryPosition(flight,a,past);
+        this.along.set(end.x-start.x,end.y-start.y,end.z-start.z);
+        const length=this.along.length();
+        if(length<1e-6)break;
+        this.scratch.quaternion.setFromUnitVectors(up,this.along.normalize());
+        this.scratch.position.set((end.x+start.x)/2,(end.y+start.y)/2,(end.z+start.z)/2);
+        const radius=.32-.23*age;
+        this.scratch.scale.set(radius,radius,length*.72);
+        this.scratch.updateMatrix();
+        this.smoke.setMatrixAt(smokes,this.scratch.matrix);
+        this.smoke.setColorAt(smokes++,this.shade.copy(trail).lerp(hot,age));
+        this.scratch.scale.set(radius*.47,radius*.47,length*.66);
+        this.scratch.updateMatrix();
+        this.rounds.setMatrixAt(rounds,this.scratch.matrix);
+        this.rounds.setColorAt(rounds++,this.shade.copy(flare).lerp(trail,age));
+        if(past===0)break;
+        end=start;
       }
     }
     for(const id of this.phase.keys())if(!present.has(id))this.phase.delete(id);

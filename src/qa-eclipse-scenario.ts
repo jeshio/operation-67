@@ -4,6 +4,7 @@ import { CONFIG, FINALE } from './config';
 import { COUNTDOWN, INTRO, MIRRORS, PULSE, shadeKind } from './eclipse';
 import { NET } from './net/config';
 import { tankStats, type Equipped } from './modules';
+import type { Build,Side } from './evolutions';
 import type { Role } from './roles';
 
 export const practiceStarts={
@@ -34,16 +35,26 @@ function practiceCrew(role:Role,arena:ArenaId){
   return {sim,driver};
 }
 
-export function practiceDistrict(role:Role,arena:ArenaId){
+export type PracticeBuild={spec:Side;mods:Build};
+function equip(driver:ReturnType<typeof practiceCrew>['driver'],wave:number,build:PracticeBuild){
+  const k=driver.tank.kit!;
+  k.learned=['drive','haste'];k.bonus=Math.min(20,Math.floor(wave/5)*2);
+  if(wave>10)k.spec=build.spec;
+  for(const w of [15,30,50] as const)if(wave>w)k.mods[w]=build.mods[w]??0;
+}
+const defaultBuild:PracticeBuild={spec:0,mods:{}};
+export function practiceDistrict(role:Role,arena:ArenaId,wave=6,build=defaultBuild){
   const {sim,driver}=practiceCrew(role,arena);
-  sim.wave=5;
+  equip(driver,wave,build);
+  sim.wave=wave-1;
   sim.beginWave();
   sim.drainEvents();
   return {sim,driver,run:undefined,offset:0};
 }
 
-export function practiceBattle(role:Role,start:keyof typeof practiceStarts,arena:ArenaId=0){
+export function practiceBattle(role:Role,start:keyof typeof practiceStarts,arena:ArenaId=0,build=defaultBuild){
   const {sim,driver}=practiceCrew(role,arena);
+  equip(driver,68,build);
   sim.wave=FINALE;
   sim.finishWave();
   driver.vote=1;

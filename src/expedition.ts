@@ -24,6 +24,7 @@ export interface Expedition {
   started:number;
   downs:number;
   won:boolean;
+  standalone?:true;
   eclipse?:Eclipse;
 }
 export function expedition(arena:ArenaId):Expedition{

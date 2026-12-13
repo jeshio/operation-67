@@ -48,6 +48,15 @@ test('reticle stays on the locked point after a dodge and the real shot expires 
   assert(!mesh.visible);assert.equal(mesh.geometry.instanceCount,0);assert.equal(view.count,0);
 });
 
+test('arena circles attributed to a sniper still use the area warning',()=>{
+  const {s,e,tank}=encounter();
+  s.addHazard(e,tank,2.1,1.3,18);
+  const area=s.hazards.at(-1)!;
+  assert.equal(area.kind,'circle');
+  assert.equal(area.sniper,undefined);
+  assert(!isSniperLine(area));
+});
+
 test('open water, rotating cover and a disappearing crate use the same sight line as the host',()=>{
   const {s,h,tank,view,mesh}=encounter();
   assert(!s.canDrive(h,tank,.64)&&s.lineOfSight(h,tank));

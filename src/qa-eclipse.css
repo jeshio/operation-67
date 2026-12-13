@@ -48,3 +48,11 @@
   #practice #lobby-role{grid-row:1/6}
   #practice .practice-field select{padding:5px 8px}
 }
+#practice-build{margin:0 0 10px;text-align:left;border:1px solid #944255;border-radius:12px;padding:8px 10px;font:600 14px Arial}
+#practice-build summary{cursor:pointer;color:#ffcc87}
+#practice-build label{display:grid;grid-template-columns:74px 1fr;align-items:center;margin-top:8px}
+#practice-build select{border:1px solid #ac6560;background:#231622;color:#ffe9db;padding:6px;border-radius:8px}
+#practice-build small{grid-column:1/3;color:#f2d6cf;font-weight:400;margin:4px 0}
+#practice .practice-field{gap:6px}
+#practice .practice-field #practice-wave{flex:0 0 auto}
+@media(max-height:480px) and (min-width:550px){#practice-build{grid-column:2;margin:0}}

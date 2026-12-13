@@ -67,19 +67,20 @@ export function securityHeaders(res: ServerResponse, origins: string[]) {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
 }
 
-export function readJoinBody(req: IncomingMessage): Promise<unknown> {
+export const readJoinBody = (req: IncomingMessage) => readJsonBody(req, NET.maxInputBytes);
+export function readJsonBody(req: IncomingMessage, limit: number): Promise<unknown> {
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '') ||
       (req.headers['content-encoding'] && req.headers['content-encoding'] !== 'identity')) {
     return Promise.reject(new RequestError(415, 'INVALID'));
   }
-  if (Number(req.headers['content-length']) > NET.maxInputBytes) return Promise.reject(new RequestError(413, 'INVALID'));
+  if (Number(req.headers['content-length']) > limit) return Promise.reject(new RequestError(413, 'INVALID'));
   return new Promise((resolve, reject) => {
     let size = 0; const chunks: Buffer[] = [];
     const finish = (error?: RequestError, body?: unknown) => {
       clearTimeout(timer); req.off('data', data); req.off('end', end); req.off('aborted', aborted); req.off('error', aborted);
       if (error) { req.resume(); reject(error); } else resolve(body);
     };
-    const data = (chunk: Buffer) => { size += chunk.length; if (size > NET.maxInputBytes) finish(new RequestError(413, 'INVALID')); else chunks.push(chunk); };
+    const data = (chunk: Buffer) => { size += chunk.length; if (size > limit) finish(new RequestError(413, 'INVALID')); else chunks.push(chunk); };
     const end = () => { try { finish(undefined, JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { finish(new RequestError(400, 'INVALID')); } };
     const aborted = () => finish(new RequestError(400, 'INVALID'));
     const timer = setTimeout(() => finish(new RequestError(408, 'INVALID')), 5000);

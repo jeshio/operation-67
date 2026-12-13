@@ -11,7 +11,7 @@ const archive=resolve(process.argv.slice(2).find(s=>!s.startsWith('--'))??join(r
 mkdirSync(join(root,'test-artifacts/security'),{recursive:true});
 const stage=mkdtempSync(join(root,'test-artifacts/security/package-'));
 const manifest=JSON.parse(readFileSync(join(root,'package.json'),'utf8'));
-const runtimeNames=['@colyseus/core','@colyseus/schema','@colyseus/ws-transport','@msgpack/msgpack','express'];
+const runtimeNames=['@colyseus/core','@colyseus/schema','@colyseus/ws-transport','@msgpack/msgpack','express','postgres'];
 const runtimeDependencies=Object.fromEntries(runtimeNames.map(name=>[name,manifest.dependencies[name]]));
 const copied=new Set();
 const excluded=/(?:^|\/)(?:\.git|\.github|\.codex|\.claude|\.npmrc|\.pypirc|\.env(?:\..*)?|credentials[^/]*|secrets[^/]*|[^/]+\.(?:pem|key|p12|pfx|sql|dump))$/i;

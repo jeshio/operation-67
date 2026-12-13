@@ -1,3 +1,5 @@
+import { milestones,upgrades,ultimate } from './evolutions';
+import { branch,jobs } from './skills';
 import { ARENAS, DISTRICTS } from './arenas';
 import { ChoiceDialog } from './choice-dialog';
 import { powerEffect, talentEffect, ROLES, TALENTS } from './roles';
@@ -24,13 +26,24 @@ export class SquadActions {
     this.choice.update(s,me,visible);
     const note=this.note;
     const active=me?.tank.tactic;
-    const build=me?.tank.talents;
+    const build=me?.tank.kit?.learned??me?.tank.talents;
     const role=me?.tank.role;
     note.hidden=(!role&&!active&&!build?.length)||s.phase!=='playing'||!!s.intercept||!!s.race||!!s.sector;
     if(!note.hidden&&!visible){
       const endless=!!s.expedition?.eclipse;
-      const last=Math.ceil(s.wave/5)*5;
-      const lines=build?.map((id,i)=>TALENTS[id].name+' · '+talentEffect(id,s.peak===1)+(endless?'':' · до волны '+(last+(i===build.length-1?5:0))))??[];
+      const levels=me?.tank.kit?.mastery;
+      const lines=build?.map(id=>TALENTS[id].name+' · '+talentEffect(id,s.peak===1))??[];
+      if(role&&me){
+        for(const wave of milestones){
+          const pick=me.tank.kit?.mods[wave];
+          if(pick!==undefined)lines.unshift(upgrades[role][wave][pick].join(' · '));
+        }
+        const skill=ultimate(me.tank,s.wave);
+        if(skill)lines.unshift(skill.join(' · '));
+      }
+      if(levels?.some(Boolean))lines.unshift('Радиус +'+levels[0]*5+'% · восстановление +'+levels[1]*5+'% · заряд +'+levels[2]);
+      if(role&&me&&s.peak>1)lines.unshift('Комбо · активируй навык рядом с другой ролью в течение 4 с');
+      if(role&&me)lines.unshift([s.wave>60?'Обе специализации':branch(me.tank),'Мощь +'+(me.tank.kit?.bonus??0),jobs[role][1],'ПКМ / E'].filter(Boolean).join(' · '));
       if(active)lines.unshift(TACTICS[active].name+' · '+TACTICS[active].effect+(endless?'':' · волны '+(lastTacticWave(s.wave)-2)+'–'+lastTacticWave(s.wave)));
       if(role&&me)lines.unshift('67 / '+ROLES[role].power+' · '+powerEffect(me.tank,s.peak===1));
       if(s.peak>1&&role)lines.unshift(ROLES[role].name+' · '+ROLES[role].passive);

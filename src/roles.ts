@@ -1,4 +1,5 @@
 export const ROLES = {
+  artillery:{name:'Артиллерист',hp:85,speed:90,passive:'Удар по области · удерживай прицел',power:'Небесный гром',effect:'Серия грозовых ударов по врагам',color:'#ff827b'},
   assault: { name:'Штурмовик', hp:100, speed:100, passive:'Урон +20%', power:'Ярость', effect:'Двойной темп и взрывные попадания', color:'#ffae68' },
   guardian: { name:'Защитник', hp:160, speed:85, passive:'Союзники рядом получают на 15% меньше урона', power:'Бастион', color:'#78cdff' },
   engineer: { name:'Инженер', hp:90, speed:100, passive:'Чинит союзников и спасает за 1,6 с', power:'Реанимация', color:'#74e6bd' },
@@ -7,6 +8,9 @@ export const ROLES = {
 export type Role=keyof typeof ROLES;
 export const isRole=(value:unknown):value is Role=>typeof value==='string'&&Object.hasOwn(ROLES,value);
 export const TALENTS = {
+  eye:{name:'Око бури',effect:'Радиус удара +25%',role:'artillery'},
+  rain:{name:'Ливень',effect:'Повторный импульс после удара',role:'artillery'},
+  spark:{name:'Искра',effect:'Гроза заряжается на 1 быстрее за попадание',role:'artillery'},
   demolition:{name:'Подрыв',effect:'Ярость +1 с',role:'assault'},
   precision:{name:'Прицел',effect:'Снаряды +30% скорости',role:'assault'},
   momentum:{name:'Разгон',effect:'+2 заряда за врага',role:'assault'},
@@ -25,8 +29,8 @@ export const TALENTS = {
 } as const;
 export type Talent=keyof typeof TALENTS;
 export type Offer=[Talent,Talent,Talent];
-export interface Loadout {role?:Role; talents?:Talent[]}
-export const hasTalent=(t:Loadout,id:Talent)=>!!t.talents?.includes(id);
+export interface Loadout {role?:Role; talents?:Talent[]; kit?:import('./skills').Kit}
+export const hasTalent=(t:Loadout,id:Talent)=>!!t.talents?.includes(id)||!!t.kit?.learned.includes(id);
 export const shieldRadius=(t:Loadout)=>hasTalent(t,'canopy')?7:5;
 export const burstArmor=(t:Loadout)=>hasTalent(t,'reboot')?45:25;
 export const repairRadius=(t:Loadout)=>hasTalent(t,'field')?6.5:4.5;

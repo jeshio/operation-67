@@ -125,6 +125,7 @@ function frontLights(batch:SceneryBatch,x:number,z:number,width:number,height:nu
 }
 
 export function buildHolidayScenery(root:THREE.Group,mode:BattleMode,map:Yard=0){
+  if(mode==='eclipse')mode='coop';
   const batch=new SceneryBatch(), glow=warmPool();
   if(mode==='race'){
     railLights(batch,glow,map);

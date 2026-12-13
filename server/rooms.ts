@@ -47,6 +47,7 @@ export class BattleRoom extends Room<{state:RoomState}> {
     this.onMessage('ping',(client,data)=>{if(this.limit(client,32)&&Number.isFinite(data?.at))client.send('pong',{at:data.at});});
     this.onMessage('start',client=>{if(this.limit(client,32)){const id=this.id(client);if(id!==undefined)this.coordinator.start(id);}});
     this.onMessage('yard-choice',(client,data)=>{if(this.limit(client,96)){const id=this.id(client);if(id!==undefined)this.coordinator.chooseYard(id,data);}});
+    this.onMessage('eclipse-plan',(client,data)=>{if(this.limit(client,96)){const id=this.id(client);if(id!==undefined)this.coordinator.selectPlan(id,data);}});
     this.onMessage('squad-role',(client,data)=>{if(this.limit(client,96)){const id=this.id(client);if(id!==undefined)this.coordinator.selectRole(id,data);}});
     this.onMessage('battle-mode',(client,data)=>{if(this.limit(client,96)){const id=this.id(client);if(id!==undefined)this.coordinator.selectMode(id,data);}});
     this.onMessage('leave',client=>{const id=this.id(client);if(id!==undefined){this.coordinator.disconnect(id,true);this.peers.delete(id);}void client.leave();});
@@ -142,6 +143,8 @@ export class RoomRegistry {
     if(body.version!==NET.version)throw Error('VERSION');const r=body.request;
     if(!object(r)||!['quick','private','public','code','resume','rejoin'].includes(r.mode))throw Error('INVALID');
     if(r.battleMode!==undefined&&(!isBattleMode(r.battleMode)||r.mode!=='private'&&r.mode!=='public'))throw Error('INVALID');
+    // Device progress is self-reported until guest profiles move to accounts.
+    if(r.battleMode==='eclipse'&&r.eclipsePass!==true)throw Error('INVALID');
     if(body.token!==undefined&&body.token!==''&&(typeof body.token!=='string'||!/^[a-f0-9]{48}$/.test(body.token)))throw Error('INVALID');
     if(body.foreground!==undefined&&typeof body.foreground!=='boolean')throw Error('INVALID');
     const code=r.mode==='code'?normalizeRoomCode(r.code):undefined;
@@ -165,7 +168,7 @@ export class RoomRegistry {
     }else if(r.mode==='quick'){
       // The joining player's coordinator RTT is a common additive cost for every room.
       candidates=rankRooms([...this.rooms.values()].filter(room=>{
-        const c=room.coordinator,phase=c.checkpoints.at(-1)?.simulation.core.phase;return c.info.public&&c.info.stage!=='closed'&&c.presentCount<NET.players&&!['over','dying'].includes(phase??'');
+        const c=room.coordinator,phase=c.checkpoints.at(-1)?.simulation.core.phase;return c.info.battleMode!=='eclipse'&&c.info.public&&c.info.stage!=='closed'&&c.presentCount<NET.players&&!['over','dying'].includes(phase??'');
       }).map(room=>({room,hostRtt:room.coordinator.hostLatency(),wave:room.coordinator.checkpoints.at(-1)?.simulation.core.wave??0,players:room.coordinator.presentCount}))).map(r=>r.room);
     }
     const token=existing??randomBytes(24).toString('hex');
@@ -190,6 +193,6 @@ export class RoomRegistry {
     if(this.draining||Date.now()>=deadline||this.rooms.size>=this.maxRooms)throw Error('BUSY');
     return{token,reservation:await matchMaker.create('battle',{...options,battleMode:r.battleMode})};
   }
-  directory(){return [...this.rooms.values()].filter(r=>r.coordinator.info.public).map(r=>({roomId:r.roomId,players:r.coordinator.presentCount,wave:r.coordinator.checkpoints.at(-1)?.simulation.core.wave??0,hostRtt:r.coordinator.hostLatency()}));}
+  directory(){return [...this.rooms.values()].filter(r=>r.coordinator.info.public).map(r=>({roomId:r.roomId,...(r.coordinator.info.battleMode==='eclipse'?{eclipseCode:r.coordinator.info.code}:{}),players:r.coordinator.presentCount,wave:r.coordinator.checkpoints.at(-1)?.simulation.core.wave??0,hostRtt:r.coordinator.hostLatency()}));}
   debug(){return{process:{uptime:process.uptime(),cpu:process.cpuUsage(),memory:process.memoryUsage()},rooms:[...this.rooms.values()].map(r=>r.coordinator.debug()),metrics:this.metrics,events:this.events};}
 }

@@ -256,3 +256,10 @@
   .decision-bottom{min-height:36px}
   .victory .decision-text{padding-block:8px}
 }
+#tactic-offer footer button[hidden]{display:none}
+@media(max-width:600px){
+  #tactic-offer footer:has(button:last-child:not([hidden])){flex-wrap:wrap;gap:6px}
+  #tactic-offer footer:has(button:last-child:not([hidden])) #decision-hint{flex:1 0 100%}
+}
+#decision-reopen[title]{white-space:normal;line-height:1.2;padding:8px 12px;max-width:100%}
+.touch-mode #decision-reopen[title]{font-size:14px}

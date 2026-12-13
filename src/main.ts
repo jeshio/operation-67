@@ -1,3 +1,7 @@
+import {AccountClient} from './account-client';
+import {snapshot} from './account';
+import {mountAccount} from './account-view';
+import { presentEclipseGift } from './eclipse-gift';
 import { GuideView } from './guide-view';
 import './style.css';
 import './hangar.css';
@@ -22,12 +26,17 @@ app.innerHTML = '<div id="arena"></div>';
 let backend: Storage | null = null;
 try { backend = window.localStorage; } catch { /* Optional storage. */ }
 const qaMode = import.meta.env.DEV && new URLSearchParams(location.search).has('qa');
-const storage = new GameStorage(backend, qaMode ? 'roma-operation-67-qa' : undefined), audio = new GameAudio(storage);
+const client=new AccountClient();
+if(qaMode)boot();
+else void client.restore().then(boot);
+function boot(){
+const playerStorage=client.storage(backend);
+const storage = new GameStorage(playerStorage, qaMode ? 'roma-operation-67-qa' : undefined), audio = new GameAudio(storage);
 primeNetwork();
 setInterval(()=>{if(!document.hidden&&!document.body.classList.contains('network-mode'))primeNetwork();},5000);
-const profile=new GameProfile(backend,qaMode?'roma-online-profile-qa':'roma-online-profile');
+const profile=new GameProfile(playerStorage,qaMode?'roma-online-profile-qa':'roma-online-profile');
 const solo=new Simulation();let simulation=solo;
-const onlineStorage=new GameStorage(backend,qaMode?'roma-online-qa':'roma-online-v1');
+const onlineStorage=new GameStorage(playerStorage,qaMode?'roma-online-qa':'roma-online-v1');
 const soloRecords = new BattleRecords(storage), onlineRecords = new BattleRecords(onlineStorage);
 let soloBattle = '';
 const recordSolo = () => soloRecords.observe({score:solo.score,wave:solo.wave,time:solo.elapsed,battleId:soloBattle},solo.phase);
@@ -37,9 +46,9 @@ try {
   let controls: Controls;
   let network:NetworkGame|undefined,onlineUI:OnlineUI|undefined;
   let qaInput:(()=>ReturnType<typeof controls.read>|undefined)|undefined;
-  let queuedPower = false, queuedDash = false, queuedFire = false;
+  let queuedSkill=false,queuedPower = false, queuedDash = false, queuedFire = false;
   let guide: GuideView; let wasAlive = true;let frameReset=true,backgrounded=false,graphicsLost=false;
-  const clearInput = () => { controls?.clear(); queuedPower = queuedDash = queuedFire = false; network?.releaseInput(); };
+  const clearInput = () => { controls?.clear(); queuedSkill = queuedPower = queuedDash = queuedFire = false; network?.releaseInput(); };
   const saveProgress=()=>{if(network)onlineRecords.flush();else{recordSolo();soloRecords.flush();}};
   const gesture=()=>{clearInput();void audio.unlock();};
   const resume = () => { gesture();simulation.resume();frameReset=true; };
@@ -56,9 +65,11 @@ try {
     narrator: () => { storage.narratorMuted = !storage.narratorMuted; storage.save(); audio.setOptions(storage); ui.sound(); },
     mute: () => { storage.muted = !storage.muted; storage.save(); audio.setOptions(storage); ui.sound(); },
   },profile,soloRecords,onlineRecords);
+  ui.account=client;
+  mountAccount(client,profile,backend,()=>snapshot(profile,storage,onlineStorage));
   guide = new GuideView(app,backend,qaMode?'roma-guide-qa-v2':'roma-guide-v2');
   const suspend = () => { saveProgress();if(network)onlineUI?.toggle(true);else simulation.pause(); clearInput(); audio.pause();frameReset=true; };
-  const hide=()=>{if(backgrounded)return;backgrounded=true;suspend();network?.sleep();};
+  const hide=()=>{if(backgrounded)return;backgrounded=true;suspend();void client.flush();network?.sleep();};
   const wake=()=>{if(!backgrounded)return;backgrounded=false;frameReset=true;network?.wake();layoutPending=true;};
   let viewport = measureViewport(document.documentElement.clientWidth,window.innerHeight,window.visualViewport);
   let layoutPending = true;
@@ -100,10 +111,10 @@ try {
     if(frameReset){previous=now;accumulator=0;sampleTime=now;frameCount=0;frameReset=false;}
     network?.recordFrame(now-previous);
     const dt = Math.min((now - previous) / 1000, 0.1); previous = now;
-    const input = qaInput?.() ?? controls.read(simulation.player); queuedPower ||= input.power; queuedDash ||= !!input.dash; queuedFire ||= !!input.firePressed;
+    const input = qaInput?.() ?? controls.read(simulation.player); renderer.skillAim=input.aim;queuedSkill ||= !!input.skill;queuedPower ||= input.power; queuedDash ||= !!input.dash; queuedFire ||= !!input.firePressed;
     accumulator += dt;
     while (accumulator >= 1 / 60) {
-      if(network){network.step(simulation.opening||ui.settingsOpen||onlineUI?.controlsBlocked||simulation.player.hp<=0?{...emptyInput(),aim:input.aim}:{...input,power:queuedPower,dash:queuedDash,firePressed:queuedFire});queuedPower=queuedDash=queuedFire=false;accumulator-=1/60;continue;}
+      if(network){network.step(simulation.opening||ui.settingsOpen||onlineUI?.controlsBlocked||simulation.player.hp<=0?{...emptyInput(),aim:input.aim}:{...input,skill:queuedSkill,power:queuedPower,dash:queuedDash,firePressed:queuedFire});queuedSkill=queuedPower=queuedDash=queuedFire=false;accumulator-=1/60;continue;}
       if (simulation.phase!=='paused' && simulation.phase!=='over') renderer.captureMotion(simulation);
       simulation.update(1 / 60, { ...input, power: queuedPower, dash: queuedDash, firePressed: queuedFire }); queuedPower = false; queuedDash = false; queuedFire = false; accumulator -= 1 / 60;
     }
@@ -125,6 +136,7 @@ try {
     frameCount++; if (now - sampleTime > 1000) { fps = frameCount * 1000 / (now - sampleTime); frameCount = 0; sampleTime = now; }
   });
   const onlineButton=document.querySelector<HTMLButtonElement>('#online-entry')!;
+  const eclipseButton=document.querySelector<HTMLButtonElement>('#eclipse-entry')!;
   const resumeButton=document.querySelector<HTMLButtonElement>('#resume-entry')!;
   const query=new URLSearchParams(location.search);
   const guestKey=`roma-online-token${qaMode?query.get('guest')??'qa':''}`;
@@ -134,13 +146,18 @@ try {
     if(!url.searchParams.has('room'))return;
     url.searchParams.delete('room');url.searchParams.delete('match');history.replaceState(null,'',url);
   };
-  const enterOnline=(intent?:JoinIntent,entry:'create'|'code'='create')=>{
+  const enterOnline=(intent?:JoinIntent,entry:'create'|'code'|'eclipse'='create')=>{
     const trigger=document.activeElement;
     if(network)return;saveProgress();clearInput();audio.reset();audio.unlock();document.body.classList.add('network-mode');
     network=new NetworkGame(backend,guestKey);simulation=network.view;ui.reset();renderer.reset();renderer.resize();
     onlineUI=new OnlineUI(network,app,profile,onlineRecords,{gesture,clearInput,settings:()=>{clearInput();onlineUI?.toggle(true);audio.pause();ui.settings();}},entry);
     network.onCommit=commit=>{
       const mode=network?.room?.battleMode??'coop';
+      if(mode==='eclipse'){
+        if(commit.eclipse)onlineRecords.survival(commit.matchId+':'+commit.round,commit.eclipse,commit.state.phase,true);
+        return;
+      }
+      if(mode==='coop'&&network&&commit.victors?.includes(network.id))onlineRecords.awardEclipse(commit.matchId+':'+commit.round,commit.state.phase);
       profile.career.observe(commit,mode);
       if(mode==='race'&&network&&commit.state.phase==='over'&&commit.race?.winners.includes(network.id))
         onlineRecords.storage.saveRace(commit.race.category,commit.race.time);
@@ -158,10 +175,23 @@ try {
     network.onControlReset=clearInput;
     network.onJoined=clearInvite;
     network.onConnectionLoss=()=>{clearInput();audio.pause();onlineUI?.toggle(true);frameReset=true;};
-    network.onLeave=(reason)=>{if(!network)return;if(reason){const notice=document.createElement('p');notice.className='network-exit-notice';notice.setAttribute('role','status');notice.textContent=reason;app.append(notice);setTimeout(()=>notice.remove(),12000);}onlineRecords.flush();clearInvite();ui.settings(false);onlineUI?.destroy();onlineUI=undefined;network?.stop();network=undefined;simulation=solo;simulation.phase='menu';ui.reset();document.body.classList.remove('network-mode');renderer.reset();renderer.resize();clearInput();audio.reset();guide.reset();refreshResumeButton();
-      requestAnimationFrame(()=>{if(!network)(trigger instanceof HTMLButtonElement && !trigger.hidden ? trigger : onlineButton).focus({preventScroll:true});});
+    network.onLeave=(reason)=>{if(!network)return;if(reason){const notice=document.createElement('p');notice.className='network-exit-notice';notice.setAttribute('role','status');notice.textContent=reason;app.append(notice);setTimeout(()=>notice.remove(),12000);}onlineRecords.flush();void client.flush();clearInvite();ui.settings(false);onlineUI?.destroy();onlineUI=undefined;network?.stop();network=undefined;simulation=solo;simulation.phase='menu';ui.reset();document.body.classList.remove('network-mode');renderer.reset();renderer.resize();clearInput();audio.reset();guide.reset();refreshResumeButton();
+      requestAnimationFrame(()=>{
+        if(network)return;
+        (trigger instanceof HTMLButtonElement && !trigger.hidden ? trigger : onlineButton).focus({preventScroll:true});
+        showReward();
+      });
     };
     if(intent)onlineUI.requestJoin(intent);
+  };
+  const showReward=()=>{
+    eclipseButton.hidden=!onlineStorage.eclipseUnlocked;
+    if(resumeButton.hidden)presentEclipseGift(app,onlineStorage,eclipseButton);
+  };
+  eclipseButton.onclick=()=>{
+    if(!onlineStorage.eclipseUnlocked)return;
+    if(onlineStorage.eclipseGiftPending){presentEclipseGift(app,onlineStorage,eclipseButton);return;}
+    enterOnline(undefined,'eclipse');
   };
   onlineButton.onclick=()=>enterOnline();
   document.querySelector<HTMLButtonElement>('#code-entry')!.onclick=()=>enterOnline(undefined,'code');
@@ -173,7 +203,7 @@ try {
   window.addEventListener('storage',refreshResumeButton);
   window.addEventListener('pageshow',refreshResumeButton);
   refreshResumeButton();
-  if(query.has('room'))enterOnline();
+  if(query.has('room'))enterOnline();else if(!client.returned)showReward();
   // Only local development with an explicit query exposes controls for integration QA.
   if (import.meta.env.DEV && qaMode) {
     void import('./qa-multiplayer').then(({mountMultiplayerQA})=>{qaInput=mountMultiplayerQA(()=>enterOnline(),()=>network,()=>({fps}));});
@@ -183,4 +213,5 @@ try {
   console.error(error);
   app.innerHTML = '<section class="error-card"><span class="kicker">ОПЕРАЦИЯ 67</span><h1>Танку нужна 3D-графика</h1><p>Не удалось запустить WebGL 2. Открой игру в современном Safari или Chrome. На компьютере проверь, что аппаратное ускорение включено.</p><button class="primary-button">ПОПРОБОВАТЬ ЕЩЁ РАЗ</button></section>';
   app.querySelector('button')!.onclick=()=>location.reload();
+}
 }

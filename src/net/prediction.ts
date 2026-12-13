@@ -28,7 +28,7 @@ export class ClientPrediction {
     const m=this.member;if(!m||m.tank.hp<=0||this.sim.phase!=='playing'||this.sim.opening)return;
     this.sim.bullets=[];this.sim.events=[];
     if(this.sim.life&&!this.sim.breakTime)this.sim.life.age+=1/NET.tickRate;
-    this.sim.inPlayer(m,()=>this.sim.updateControlled(1/NET.tickRate,frame.input));
+    this.sim.inPlayer(m,()=>this.sim.updateControlled(1/NET.tickRate,frame.input,true));
     if(!replay){
       for(const b of this.sim.bullets)if(b.predictionId)this.ghosts.set(b.predictionId,{bullet:{...b,id:-100_000_000-frame.seq*4-(b.barrel??0)},at:now,seq:frame.seq});
       for(const e of this.sim.drainEvents())if(e.type==='shot'&&e.shotId&&!this.heard.has(e.shotId)){this.heard.add(e.shotId);this.events.push({...e,actorId:this.id});}

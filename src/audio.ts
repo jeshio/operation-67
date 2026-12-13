@@ -143,7 +143,8 @@ export class GameAudio {
           salvos.add(key);
           const boss=e.weapon==='citadel'||e.weapon==='factory';
           this.weaponReport('eclipse',(boss?1.12:.74)*volume,pan,boss?.68:e.weapon==='sniper'?1.21:1);
-        }else if(isHeavyShell(e))this.weaponReport('heavy',.31+.94*volume,pan);
+        }else if(e.artillery==='shell')this.weaponReport('mortar',.96*volume,pan,1.14);
+        else if(isHeavyShell(e))this.weaponReport('heavy',.31+.94*volume,pan);
         else if(e.powered)this.weaponReport('heavy',.99*volume,pan,1.26);
         else this.weaponReport('cannon',.88*volume,pan,e.owner==='lev'?1.24:e.owner==='enemy'?.9:1);
       } else if(e.type==='launch'){
@@ -182,6 +183,10 @@ export class GameAudio {
         salvos.add(key);
         this.tone(174,.84,'triangle',.23*volume,573,0,pan);
         this.tone(261,.74,'sine',.16*volume,882,.09,pan);
+      }
+      else if(night&&e.weapon==='echo-67'&&e.type==='warning'){
+        for(const [i,pitch] of [392,294,196].entries())
+          this.tone(pitch,.29,'triangle',.27,pitch*.75,i*.41,pan);
       }
       else if (e.type === 'warning') this.tone(500, 0.1, 'sine', 0.2 * volume, 900, 0, pan);
       else if (e.type === 'capture') this.tone(e.text === 'contested' ? 220 : 660, 0.2, 'triangle', 0.25, e.text === 'contested' ? 160 : 880);
