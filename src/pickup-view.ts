@@ -18,7 +18,7 @@ const metal = new THREE.MeshStandardMaterial({color:0x304551, roughness:.84});
 const cream = new THREE.MeshStandardMaterial({color:0xe5e8d9, roughness:.84});
 
 const leaderGeometry=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(0,1,0)]),leaderMaterial=new THREE.LineBasicMaterial({color:0xaac1c4,transparent:true,opacity:.6,depthTest:false,depthWrite:false});
-export function makePickup(p: Pickup, label: (text:string,color:string,bg:string,width:number,height:number)=>THREE.Sprite) {
+export function makePickup(p: Pickup, label?: (text:string,color:string,bg:string,width:number,height:number)=>THREE.Sprite) {
   const root = new THREE.Group(), body = new THREE.Group(); body.name = 'pickup-body'; root.add(body);
   const box = (w:number,h:number,d:number,x:number,y:number,z:number,m:THREE.Material=paint[p.kind]) => {
     const mesh = new THREE.Mesh(cube,m); mesh.scale.set(w,h,d); mesh.position.set(x,y,z); mesh.receiveShadow=true; body.add(mesh);
@@ -47,7 +47,7 @@ export function makePickup(p: Pickup, label: (text:string,color:string,bg:string
     vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader:'varying vec2 v;uniform float opacity;void main(){float d=length(v-.5)*2.;gl_FragColor=vec4(.06,.12,.15,pow(max(0.,1.-d),1.4)*opacity);}'});
   const shadow=new THREE.Mesh(ground,shadowMaterial);shadow.name='pickup-shadow';shadow.rotation.x=-Math.PI/2;shadow.position.y=.035;root.add(shadow);
-  if(p.kind!=='module'){
+  if(p.kind!=='module'&&label){
     const text=p.kind==='heal'?'+20 брони':p.kind==='charge'?'+15 заряда':'Огонь ×2 · 6 с';
     const tag=label(text,textColors[p.kind],'#263e4be6',3.6,.68);tag.name='pickup-label';tag.material.depthWrite=false;root.add(tag);
     const leader=new THREE.Line(leaderGeometry,leaderMaterial);leader.name='pickup-leader';leader.renderOrder=4;root.add(leader);

@@ -6,6 +6,7 @@ import { GuideView } from './guide-view';
 import './style.css';
 import './hangar.css';
 import './battle-ui.css';
+import './phone-hud.css';
 import { GameProfile } from './profile';
 import { Simulation } from './simulation';
 import { GameRenderer } from './render';

@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Sprite } from 'three';
+import { Simulation, type Pickup } from '../src/simulation.ts';
+import { nearbyModule, phoneStatus, pickupCaption, rescueName } from '../src/phone-hud.ts';
+import { makePickup, updatePickup } from '../src/pickup-view.ts';
+import { placeNames } from '../src/view.ts';
+
+const idle={boss:false,warning:false,upgrade:false,lastStand:false,hint:''};
+
+test('phone co-op prioritizes danger, nearest rescue, objective and then lower priority notices',()=>{
+  const s=new Simulation();
+  s.start(false);s.breakTime=0;
+  s.capture={x:5,z:5,name:'Точка',progress:0,hold:0,duration:5,status:'away'};
+  s.rescueSites=[8,2].map((d,i)=>({...s.player,hp:0,id:i+1,x:s.player.x+d,displayName:['Лев','Рома'][i]}));
+  const pending={...idle,boss:true,upgrade:true,hint:'Попутный ветер'};
+  assert.equal(phoneStatus(s,{...pending,warning:true}),'boss-bars');
+  assert.equal(phoneStatus(s,pending),'crew-rescue');
+  assert.equal(rescueName(s),'Рома');
+  s.player.hp=0;
+  assert.equal(phoneStatus(s,pending),'objective');
+  s.rescueSites=[];s.player.hp=70;s.capture.status='complete';
+  assert.equal(phoneStatus(s,pending),'upgrade-notice');
+  assert.equal(phoneStatus(s,{...pending,upgrade:false}),'boss-bars');
+  s.breakTime=8;
+  assert.equal(phoneStatus(s,idle),'break-note');
+  s.breakTime=0;
+  s.deliveries=[{id:1,x:0,z:0,source:'boss',count:3,startAt:0,landed:false}];
+  assert.equal(phoneStatus(s,idle),'support-status');
+  s.deliveries[0].landed=true;
+  assert.equal(phoneStatus(s,idle),null);
+});
+
+test('only the nearest landed module is described, with the actual eligibility reason',()=>{
+  const s=new Simulation();s.start(false);
+  const {x,z,id}=s.player;
+  s.lootBatch={id:1,eligible:[id],claimed:[]};
+  const item:Pickup={id:1,x:x+2,z,kind:'module',module:'armor',life:10,batchId:1};
+  s.pickups=[{...item,id:2,x:x+3,module:'tracks'},item];
+  assert.equal(nearbyModule(s),'Бронекомплект');
+  s.player.modules=['armor'];
+  assert.equal(nearbyModule(s),'Бронекомплект · Уже установлен');
+  item.flight={from:{x,z},remaining:.3,delay:0};
+  assert.equal(nearbyModule(s),'Усиленная ходовая');
+  s.player.x=x-8;
+  assert.equal(nearbyModule(s),'');
+});
+
+test('phone crates need no text sprites or leaders, while desktop labels remain available',()=>{
+  for(const kind of ['heal','rapid','charge'] as const){
+    const p={kind,id:1,x:3,z:4,life:5};
+    const phone=makePickup(p);
+    updatePickup(phone,p,1,.04,true,false);
+    assert.ok(phone.getObjectByName('pickup-body')?.visible);
+    assert.equal(phone.getObjectByName('pickup-label'),undefined);
+    assert.equal(phone.getObjectByName('pickup-leader'),undefined);
+    const desktop=makePickup(p,()=>new Sprite());
+    assert.ok(desktop.getObjectByName('pickup-label'));
+    assert.ok(desktop.getObjectByName('pickup-leader'));
+  }
+});
+
+test('brief collection feedback uses the actual credited amount',()=>{
+  const event={type:'pickup',x:0,z:0} as const;
+  assert.equal(pickupCaption({...event,pickupKind:'heal',amount:3}),'+3 брони');
+  assert.equal(pickupCaption({...event,pickupKind:'charge',amount:2}),'+2 заряда');
+  assert.equal(pickupCaption({...event,pickupKind:'charge',amount:0}),'');
+  assert.equal(pickupCaption({...event,pickupKind:'rapid',amount:6}),'Огонь ×2');
+  assert.equal(pickupCaption({...event,actorId:-2,pickupKind:'heal',amount:20},-1),'');
+  assert.equal(pickupCaption({...event,type:'zoneRepair',actorId:-1,amount:2.5},-1),'+2.5 брони');
+  assert.equal(pickupCaption({...event,type:'rescue',actorId:-2,target:0},-1),'Снова в бою!');
+  assert.equal(pickupCaption({...event,type:'rescue',actorId:-1,target:-2},-1),'');
+});
+
+test('the mobile self pointer stays centered above the player when allies surround them',()=>{
+  const tags=[180,146,210].map((y,id)=>({id,x:270,y,width:18,height:14,status:true,self:id===0}));
+  const marks=placeNames(tags,{left:0,right:540,top:80,bottom:299},true);
+  const self=marks.find(tag=>tag.id===0)!;
+  assert.equal(self.x+self.width/2,270);
+  assert.ok(self.y+self.height<180);
+});

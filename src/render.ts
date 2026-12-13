@@ -464,6 +464,8 @@ export class GameRenderer {
     return mat(0xffffff, { map: texture, side: THREE.DoubleSide, roughness: 0.9, emissive: 0x164a60, emissiveIntensity: 0.2 });
   }
   private pickupNotice(e: GameEvent) {
+    // GameUI reuses a single DOM caption on phones, without a new WebGL texture.
+    if(this.mobile){this.particle(e,'ring',.75,.5,e.pickupKind==='heal');return;}
     if (this.pickupNotices.length >= 5) this.disposeGroup(this.pickupNotices.shift()!.sprite);
     // Stack simultaneous drops so each effect stays readable.
     for (const n of this.pickupNotices) n.baseY += 1.6;
@@ -617,12 +619,14 @@ export class GameRenderer {
     for (const p of sim.pickups) {
       let g = this.pickupViews.get(p.id);
       const block=p.kind==='module'&&Math.hypot(p.x-sim.player.x,p.z-sim.player.z)<3?sim.moduleBlock(p,sim.player):'';
-      const key=`${p.kind}:${p.module}`;
+      const key=`${p.kind}:${p.module}:${this.mobile}`;
       if(g&&g.userData.displayKey!==key){this.disposeGroup(g);this.pickupViews.delete(p.id);g=undefined;}
-      if(!g){g=makePickup(p,label);g.userData.displayKey=key;this.scene.add(g);this.pickupViews.set(p.id,g);}
+      if(!g){g=makePickup(p,this.mobile?undefined:label);g.userData.displayKey=key;this.scene.add(g);this.pickupViews.set(p.id,g);}
       const lock=g.getObjectByName('pickup-lock');if(lock)lock.visible=!!block;
       updatePickup(g,p,this.clock,(this.camera.right-this.camera.left)/this.layout.width,this.mobile,this.reducedMotion,sim.elapsed);
     }
+    // On touch the crate itself is the legend. Skip all texture, projection and packing work.
+    if(this.mobile||!sim.pickups.length)return;
     const upp=(this.camera.right-this.camera.left)/this.layout.width, labels:LootLabel[]=[];
     for(const p of sim.pickups){
       const g=this.pickupViews.get(p.id)!,tag=g.getObjectByName('pickup-label');if(!tag)continue;g.updateMatrixWorld(true);
@@ -633,7 +637,7 @@ export class GameRenderer {
     }
     const own=this.screen(sim.player);
     const labelTop=this.layout.free.top;
-    const labelBottom=this.mobile?this.layout.free.bottom:this.layout.height-70;
+    const labelBottom=this.layout.height-70;
     const reserved=sim.player.hp>0?[{left:own.x-32,top:own.y-55,width:64,height:80}]:[];
     if(labels.length)reserved.push(...this.hudExclusions);
     for(const p of sim.pickups)if(p.kind==='module'){

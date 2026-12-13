@@ -4,6 +4,8 @@ import {isArena,arenaObstacles} from './arenas';
 import { CHOICE_SECONDS, talentWindow } from './tactics';
 import { voting } from './expedition';
 import './style.css';import './hangar.css';import './battle-ui.css';
+import './phone-hud.css';
+import { GuideView } from './guide-view';
 import { emptyInput } from './simulation';
 import { CoopSimulation } from './coop';import { GameRenderer } from './render';import { GameUI } from './ui';import { OnlineUI } from './online-ui';import type { NetworkGame } from './network';import { GameStorage } from './storage';import { BattleRecords } from './records';import { GameProfile } from './profile';import { MODULES,type ModuleId } from './modules';import { Controls } from './input';
 const app=document.getElementById('app')!,s=new CoopSimulation(),r=new GameRenderer(document.getElementById('arena')!);
@@ -128,6 +130,43 @@ if(mode==='shades'||mode==='roles'){
     }
   }
 }
+// The busy four-player phone scene with loot, a streak, Santa and optional rescue.
+const guide=mode==='clutter'?new GuideView(app,null,'phone-preview'):null;
+if(guide){
+  s.capture=null;s.breakTime=0;s.wave=6;s.elapsed=30;s.score=10250;s.streak=4;
+  for(const [i,t] of s.allies.entries()){
+    const m=s.members.get(t.id)!;
+    s.assignRole(m,(['engineer','assault','guardian','scout'] as const)[i]);
+    const [x,z,hp,angle]=[[0,5,88,-2.5],[3.4,9,44,-.38],[-4,-3,130,.4],[8,2,80,-1.7]][i];
+    Object.assign(t,{x,z,hp,angle,bodyAngle:angle,skin:[0,1,3,5][i]});m.shield=0;
+    m.name=t.displayName=['Гоша','Рома','Лев','Скай'][i];
+  }
+  s.repairZone={x:0,z:5,until:40,healed:{},pending:{},noticeAt:{}};
+  s.enemies=[[-4.5,8],[1,-3],[9,9],[-9,4]].map(([x,z])=>{
+    const e=s.createEnemy('light',{x,z});
+    e.angle=e.bodyAngle=Math.atan2(-x,5-z);return e;
+  });
+  s.members.get(-1)!.charge=s.charge=67;
+  s.holiday.event={effect:'rapid',from:21,until:33};
+  s.pickups=[[-2.35,4.45],[2.25,4.25],[0,7.9],[1.3,12],[-2.6,11.8],[3.5,1.3]]
+    .map(([x,z],i)=>({id:9201+i,kind:i===4?'charge':i===5?'rapid':'heal',x,z,life:30}));
+  const at={actorId:s.localId,x:0,z:5};
+  if(!params.has('new'))guide.handle([{type:'shot',...at},{type:'dash',...at},{type:'power',...at}],s);
+  ui.handle([{type:'achievement',callout:'steel',text:'Стальная серия!',...at}],s);
+  if(params.has('pickup')){
+    const events=[{type:'pickup',pickupKind:'heal',amount:3,...at},{type:'pickup',pickupKind:'charge',amount:15,...at,actorId:-2}] as const;
+    ui.handle([...events],s);r.handle([...events],s);
+  }
+  if(params.has('power')){
+    s.charge=0;s.powerTime=5;
+    ui.handle([{type:'power',...at}],s);
+  }
+  if(params.has('help')){
+    const fallen=s.members.get(-2)!;
+    fallen.tank.hp=0;fallen.rescueProgress=1.2;
+    s.rescueSites=[fallen.tank];
+  }
+}
 if(mode==='rescue'){
  const fallen=s.members.get(-2)!;fallen.shield=0;s.breakTime=0;
  Object.assign(fallen.tank,{x:-4,z:4});s.damageTank(fallen.tank,200);fallen.rescueProgress=1.2;
@@ -204,6 +243,7 @@ function frame(now:number){const dt=Math.min(.05,(now-last)/1000);last=now;previ
    s.advanceBreak(dt);
  }
  if(params.has('gift')&&s.expedition?.won)records.awardEclipse(game.room!.matchId+':'+game.room!.round,s.phase);
- game.state=s.state();r.render(s,dt,1,game.state.players);ui.update(s,mode==='upgrade'?0:dt,r);online.update([],r);ui.arrange(s,r);
+ game.state=s.state();r.render(s,dt,1,game.state.players);ui.update(s,mode==='upgrade'||guide?0:dt,r);online.update([],r);
+ guide?.update(s,dt,r,!ui.noticeBusy&&!online.controlsBlocked);ui.arrange(s,r);
  document.getElementById('layout-report')!.textContent=JSON.stringify({free:r.layout.free,player:r.screen(s.player),stats:r.stats()});requestAnimationFrame(frame);}
 requestAnimationFrame(frame);

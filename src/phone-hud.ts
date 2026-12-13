@@ -1,0 +1,65 @@
+import type { GameEvent, Simulation } from './simulation';
+import { MODULES } from './modules';
+import type { HolidayEffect } from './holiday';
+
+export const bonusLabel:Record<HolidayEffect,string>={
+  rapid:'×2',repair:'Щит',blizzard:'−25%',tailwind:'+30%',express:'+65%',
+};
+
+export function rescueName(s:Simulation){
+  let nearest, distance=Infinity;
+  for(const t of s.rescueSites){
+    const d=Math.hypot(s.player.x-t.x,s.player.z-t.z);
+    if(d<distance){nearest=t;distance=d;}
+  }
+  return nearest?.displayName||'Напарник';
+}
+
+interface PhoneNotices {
+  boss:boolean;
+  warning:boolean;
+  upgrade:boolean;
+  lastStand:boolean;
+  hint:string;
+}
+
+/** An imminent attack takes the row even while a teammate needs help. */
+export function phoneStatus(s:Simulation,{boss,warning,upgrade,lastStand,hint}:PhoneNotices){
+  const me=s.player;
+  if(warning)return 'boss-bars';
+  if(me.hp>0&&s.rescueSites.length)return 'crew-rescue';
+  if(s.capture&&s.capture.status!=='complete')return 'objective';
+  if(lastStand)return 'last-stand';
+  if(upgrade)return 'upgrade-notice';
+  if(s.breakTime>0)return 'break-note';
+  if(boss)return 'boss-bars';
+  if(hint)return 'world-hint';
+  if(me.hp>0&&me.adrenaline)return 'adrenaline-status';
+  if(s.deliveries.some(d=>!d.landed))return 'support-status';
+  return null;
+}
+
+export function nearbyModule(s:Simulation){
+  if(s.player.hp<=0)return '';
+  let distance=3.5,nearest;
+  for(const p of s.pickups){
+    if(p.kind!=='module'||!p.module||p.flight||p.life<=0)continue;
+    const d=Math.hypot(s.player.x-p.x,s.player.z-p.z);
+    if(d<distance){nearest=p;distance=d;}
+  }
+  if(!nearest?.module)return '';
+  const item=MODULES[nearest.module];
+  const lock=s.moduleBlock(nearest,s.player);
+  return lock?item.name+' · '+lock:item.name;
+}
+
+export function pickupCaption(e:GameEvent,localId?:number){
+  // The network view remaps the local rescue target to zero.
+  if(e.type==='rescue')return e.target===0||e.target===localId?'Снова в бою!':'';
+  if(localId!==undefined&&e.actorId!==localId)return '';
+  if(e.type!=='pickup'&&e.type!=='zoneRepair'&&e.type!=='evade')return '';
+  if(e.type==='evade')return e.amount?'Рывок +'+e.amount:'Рывок!';
+  if(e.pickupKind==='rapid')return 'Огонь ×2';
+  if(!e.amount)return '';
+  return '+'+Math.round(e.amount*10)/10+(e.pickupKind==='charge'?' заряда':' брони');
+}
