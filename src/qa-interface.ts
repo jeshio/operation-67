@@ -15,8 +15,9 @@ const game={view:s,id:-1,state:s.state(),room:{code:'0001',public:false,owner:-1
 let online:OnlineUI;const noop=()=>{};
 const ui=new GameUI(app,storage,{pause:()=>online.toggle(),resume:noop,restart:noop,skip:noop,mute:noop,music:noop,narrator:noop,settings:()=>ui.settings(),repeat:noop,menu:noop},profile,records,records);
 online=new OnlineUI(game,app,profile,records,{gesture:noop,settings:()=>ui.settings()});
-const controls=new Controls(r.renderer.domElement,r,()=>false,()=>online.toggle(),()=>r.resize());controls.setTouchMode(params.get('desktop')!=='1');document.body.classList.add('network-mode');document.body.dataset.controls='active';
 const mode=params.get('case')??'break',module=(params.get('module')??'turbo') as ModuleId;
+const livePhone=mode==='phone'&&params.has('live');
+const controls=new Controls(r.renderer.domElement,r,()=>livePhone&&!online.controlsBlocked,()=>online.toggle(),()=>r.resize());controls.setTouchMode(params.get('desktop')!=='1');document.body.classList.add('network-mode');document.body.dataset.controls='active';
 if(mode==='boss'||mode==='upgrade'){s.breakTime=0;s.wave=45;s.enemies=['factory','factory','barrier','barrier'].map((kind,i)=>s.createEnemy(kind as 'factory'|'barrier',{x:-8+i*5,z:-8}));}
 if(mode==='entry'){s.breakTime=0;s.wave=5;s.portals=[{id:7,x:9,z:5,remaining:.85,kind:'drill'}];}
 if(params.has('enraged'))for(const enemy of s.enemies)if(enemy.kind==='factory'){enemy.enraged=true;enemy.hp=enemy.maxHp*.42;}
@@ -136,7 +137,24 @@ if(mode==='opening'){
  s.breakTime=0;s.wave=5;s.enemies=[s.createEnemy('drill',{x:2,z:-4})];
  s.enemies[0].state='recover';s.enemies[0].stateTime=1.6;
 }
-if(mode==='capture'){s.wave=1;s.beginWave();s.breakTime=0;s.enemies=[];s.portals=[];}
+if(mode==='capture'||mode==='phone'){s.wave=1;s.beginWave();s.breakTime=0;s.enemies=[];s.portals=[];}
+if(mode==='phone'){
+  const own=s.members.get(s.localId)!;
+  for(const m of s.members.values())m.present=m===own;
+  s.allies=[s.player];s.assignRole(own,'assault');
+  Object.assign(s.player,{x:-9,z:8.5,hp:64});
+  s.elapsed=30;s.score=650;s.streak=0;own.charge=s.charge=44;
+  s.player.kit!.next=s.elapsed+4;
+  s.holiday.event={effect:'rapid',from:21,until:39};
+  s.pickups=[{id:9201,kind:'heal',x:1,z:4,life:30}];
+  s.portals=[{id:7,x:12,z:-5,remaining:.85,kind:'light'}];
+  s.enemies=[s.createEnemy('light',{x:-11.5,z:11})];
+  if(livePhone){
+    // Santa arrives as wave 2 ends, then the skill cooldown expires during the break.
+    s.holiday={event:null,nextAt:s.elapsed};
+    s.capture=null;s.enemies=[];s.portals=[];s.remainingToSpawn=0;
+  }
+}
 if(mode==='upgrade') {s.player.modules=[module];ui.handle([{type:'upgrade',module,actorId:-1,x:s.player.x,z:s.player.z}],s);}
 if(mode==='gallery'){s.breakTime=0;s.obstacles=[];s.player.z=9;s.pickups=[];Object.keys(MODULES).forEach((id,i)=>s.pickups.push({id:9100+i,kind:'module',module:id as ModuleId,x:(i%4-1.5)*4,z:Math.floor(i/4)*4-7,life:999}));}
 if(mode==='detail'){s.breakTime=0;s.obstacles=[];s.player.z=8;s.pickups=[{id:9200,x:0,z:2,kind:'module',module,life:999}];}
@@ -178,6 +196,7 @@ if(marksman){
 const nav=document.createElement('details');nav.style.cssText='position:fixed;z-index:60;bottom:0;left:0;background:#123849;color:white;font:10px Arial';nav.innerHTML='<summary>QA</summary>'+['choices','talent','sniper','watcher','break','tactic','route','victory','final','drone','night','shades','echoes','lost','rescue','opening','boss','upgrade','capture','gallery','detail'].map(c=>`<a style="color:white;padding:5px" href="?case=${c}">${c}</a>`).join('')+Object.keys(MODULES).map(id=>`<a style="color:white;padding:5px" href="?case=detail&module=${id}">${id}</a>`).join('')+'<button id="qa-menu">Меню отряда</button><pre id="layout-report"></pre>';app.append(nav);document.getElementById('qa-menu')!.onclick=()=>online.toggle();
 window.addEventListener('resize',()=>r.resize());let last=performance.now();
 function frame(now:number){const dt=Math.min(.05,(now-last)/1000);last=now;previewShot?.(dt);
+ if(livePhone)s.updateAll(dt,new Map([[s.localId,controls.read(s.player)]]));
  if((mode==='choices'||liveVote)&&s.breakTime>0){
    if(s.expedition?.fork&&voting(s.wave,s.breakTime)){
      s.members.get(-2)!.vote=0;s.members.get(-3)!.vote=1;s.members.get(-4)!.vote=0;

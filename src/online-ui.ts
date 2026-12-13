@@ -172,37 +172,44 @@ export class OnlineUI {
     }catch{list.textContent='Не удалось загрузить список комнат';}
   }
   private paintEntry(){
-    const room=!!this.game.room,stage=this.flow.stage,entry=!room&&stage==='friends';
-    const screen=room?'room':entry?this.entryPage:stage;
+    const g=this.game,room=!!g.room,stage=this.flow.stage,entry=!room&&stage==='friends';
+    // Room metadata arrives before the first game snapshot. The lobby can also
+    // outlive its countdown for a few frames while the host starts the round.
+    const loading=room&&(!g.state||(g.state.phase==='menu'&&g.recovering&&!g.needsResume));
+    const screen=loading?'loading':room?'room':entry?this.entryPage:stage;
     if(screen===this.entryStage && (room||entry||stage==='connecting'))return;
-    const canRejoin=stage==='error'&&!!this.game.rejoinMatchId;
+    const joining=loading||(!room&&stage==='connecting');
+    const canRejoin=stage==='error'&&!!g.rejoinMatchId;
+    this.get('net-room').hidden=screen!=='room';
     this.get('net-create-options').hidden=!entry||this.entryPage==='code';
     this.get('net-code-box').hidden=!entry||this.entryPage!=='code';
     this.get('open-nights').hidden=screen!=='code';
     if(screen==='code')void this.listNights();
     this.get('net-name-form').hidden=room||stage!=='name';
-    this.get('net-joining').hidden=room||stage!=='connecting';
+    this.get('net-joining').hidden=!joining;
     this.get('net-entry-error').hidden=room||stage!=='error';
     this.text('net-entry-message',this.flow.error);
     this.text('net-name-error',stage==='name'?this.flow.error:'');
     this.get('net-status').hidden=!room;
-    this.get('net-settings').hidden=!room&&stage==='connecting';
-    this.get('net-entry-back').hidden=room||stage==='connecting';
-    this.get('net-leave').hidden=!room&&stage!=='connecting';
-    this.text('net-leave',!room&&stage==='connecting'?'Отмена':'Выйти в главное меню');
+    this.get('net-settings').hidden=joining;
+    this.get('net-entry-back').hidden=room||joining;
+    this.get('net-leave').hidden=!room&&!joining;
+    this.text('net-leave',joining?'Отмена':'Выйти в главное меню');
+    if(loading)this.text('net-heading',g.state?'Начинаем бой…':'Подключаемся к комнате…');
     if(!room&&screen!==this.entryStage)this.get('net-heading').textContent=stage==='name'?'Как тебя зовут?':stage==='connecting'?(this.flow.intent?.mode==='quick'?'Ищем отряд…':'Подключаемся…'):canRejoin?'Вернуться в комнату':stage==='error'?'Не удалось войти':entryTitles[this.entryPage];
     if(screen!==this.entryStage){
       this.entryStage=screen;
       this.card.dataset.screen=screen;
       this.card.scrollTop=0;
       if(screen==='room')return;
+      this.card.classList.remove('auto-start','yard-lobby','night-lobby');
       if(stage==='name'){
         const name=this.get<HTMLInputElement>('net-name'),mode=this.flow.intent?.mode;
         this.get('net-name-form').querySelector('button')!.textContent=mode==='private'||mode==='public'?'Создать комнату':mode==='code'?'Войти':'В бой';
         if(this.profile.nameConfirmed)name.value=this.profile.name;
         name.focus();
       }
-      else if(stage==='connecting'){this.get<HTMLInputElement>('net-name').blur();this.get('net-leave').focus();}
+      else if(joining){this.get<HTMLInputElement>('net-name').blur();this.get('net-leave').focus();}
       else if(stage==='error'){
         const retry=this.get('net-retry'),mode=this.flow.intent?.mode;
         retry.textContent=canRejoin?'Присоединиться снова':'Попробовать ещё раз';
@@ -292,10 +299,11 @@ export class OnlineUI {
     if(format.textContent!==scoreboard)format.textContent=scoreboard;
     if(objective.textContent!==instructions)objective.textContent=instructions;
     this.get('net-cargo-guide').hidden=!intercept||!playing||overlayOpen;
-    this.get('net-room').hidden=!room;
     this.get('net-team').hidden=!room||(!overlayOpen&&s?.players.length===1);
     const connection=this.get('net-connection');this.text('net-connection',g.connectionNotice);connection.hidden=!room||!playing||!g.connected||!g.connectionNotice;
-    const status=g.error||(g.recovering?'Восстанавливаем бой…':!g.connected?g.status:performance.now()<this.copiedUntil?this.copied:'');if(this.get('net-status').textContent!==status)this.get('net-status').textContent=status;
+    const loading=this.entryStage==='loading';
+    const status=g.error||(!g.connected?g.status:loading?'':g.recovering?'Восстанавливаем бой…':performance.now()<this.copiedUntil?this.copied:'');
+    this.text('net-status',status);
     const now=performance.now();
     const words={joined:'вошёл в отряд',left:'вышел',lost:'потерял связь',returned:'снова на связи'};
     for(const e of g.presence.splice(0))if(e.playerId!==g.id)this.feed.push({text:`${e.name} ${words[e.kind]}`,until:now+5000});
@@ -312,6 +320,7 @@ export class OnlineUI {
     const tip=this.signals.update(s,g.view.enemies,g.id,this.savedRound,renderer,!pvp&&!overlayOpen,feed,!this.feed.length&&connection.hidden,field);
     feed.classList.toggle('team-cue',!!tip);
     this.text('net-feed',tip??this.feed.map(e=>e.text).join('\n'));
+    if(loading)return;
     if(!s||!room){if(g.error&&this.flow.stage==='friends')this.get('net-heading').textContent='Комната закрыта';return;}
     const color=(member:Member)=>{
       const lane=race?.lanes[member.id];
@@ -365,10 +374,11 @@ export class OnlineUI {
     this.text('room-digits',room.code);
     const ready=room.players.filter(p=>p.present&&p.connected&&p.foreground).length;
     const owner=room.owner===g.id;
+    this.card.classList.toggle('auto-start',mode==='coop'&&room.round===0&&room.countdown!==null);
     let hint=owner?'':'Ждём, когда создатель начнёт бой.';
     if(playing)hint='Твой танк остаётся на арене.';
     else if(minPlayers(mode)===2&&ready<2)hint=s.phase==='over'?'Для реванша нужны два игрока.':sector?'Для старта нужны два игрока.':'Для старта «Перехвата» нужны два игрока.';
-    if(room.countdown!==null)hint=`Начинаем через ${Math.ceil(room.countdown)}…`;
+    if(room.countdown!==null)hint=room.countdown>0?`Начинаем через ${Math.ceil(room.countdown)} с`:'Начинаем бой…';
     const xp=s.phase==='over'?this.profile.career.earned(room.matchId,room.round):0;
     this.get('net-xp').hidden=xp===0;
     if(xp)this.text('net-xp','+'+xp+' опыта за бой · Уровень '+this.profile.career.level);

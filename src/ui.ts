@@ -191,13 +191,13 @@ export class GameUI {
   }
   private markers(sim: Simulation, renderer: GameRenderer, dt: number) {
     if(sim.phase!=='paused' && sim.phase!=='over')for(const [id,time] of this.shots) { if(time<=dt)this.shots.delete(id);else this.shots.set(id,time-dt); }
-    const layout=renderer.layout, playing=sim.phase==='playing';
+    const layout=renderer.layout, playing=sim.phase==='playing',touch=document.body.classList.contains('touch-mode');
     for(const marker of this.markerEls)marker.hidden=true;
     this.show('point-marker',false);this.show('supply-marker',false);
     this.show('second-marker',false);this.show('relay-marker',false);
     const destination=sim.intercept?undefined:(sim.deliveries.find(d=>!d.landed)??sim.deliveries[0]);
     if(playing&&destination){
-      const target=renderer.screen(destination),r=layout.free,touch=document.body.classList.contains('touch-mode');
+      const target=renderer.screen(destination),r=layout.free;
       const panelsBottom=Math.max(0,...['boss-bars','objective','support-status','adrenaline-status','break-note'].filter(id=>!this.el[id].hidden).map(id=>this.el[id].getBoundingClientRect().bottom));
       const rect={left:layout.portrait?r.left+14:touch?150:40,right:layout.portrait?r.right-14:layout.width-(touch?180:40),top:Math.max(r.top+14,panelsBottom+20,70),bottom:layout.portrait?r.bottom-14:layout.height-(touch?100:160)};
       rect.top=Math.min(rect.top,rect.bottom-40);
@@ -211,6 +211,8 @@ export class GameUI {
     if(layout.portrait){
       const threats=[...sim.enemies.map(e=>({...renderer.screen(e),id:e.id,boss:ENEMY_META[e.kind].tier!=='regular',attacking:e.state==='windup'||e.state==='execute'||this.shots.has(e.id)||sim.hazards.some(h=>h.source===e.id&&h.delay>0),portal:false})),...sim.portals.map(p=>({...renderer.screen(p),id:p.id,boss:ENEMY_META[p.kind].tier!=='regular',attacking:false,portal:true}))];
       for(const marker of groupThreats(threats,origin,layout.free)) {
+        // The 28px marker and its count badge must stay clear of pickup labels.
+        if(sim.pickups.length)renderer.hudExclusions.push({left:marker.x-14,top:marker.y-14,width:32,height:32});
         const el=this.markerEls[marker.sector];el.hidden=false;el.style.left=`${marker.x}px`;el.style.top=`${marker.y}px`;
         el.classList.toggle('attacking',marker.attacking);el.classList.toggle('boss',marker.boss);el.classList.toggle('portal',marker.portal);
         el.querySelector('i')!.style.transform=`rotate(${marker.angle+Math.PI/2}rad)`;
@@ -227,7 +229,7 @@ export class GameUI {
     const label=second?'А':'⚑';
     if(flag.textContent!==label)flag.textContent=label;
     // The sticks leave a corridor between them below the usual safe rectangle.
-    const short=sim.sector&&!layout.portrait&&document.body.classList.contains('touch-mode');
+    const short=sim.sector&&!layout.portrait&&touch;
     let first:{x:number;y:number}|undefined;
     for(const [id,point] of [['point-marker',marker],['second-marker',second],['relay-marker',relay&&SECTOR.relay]] as const) {
       if(!point)continue;
@@ -244,7 +246,7 @@ export class GameUI {
           if(inside(target,inner))continue;
         }
         const p=edgePoint(target,origin,inner), el=this.el[id];
-        if(sim.sector&&Math.hypot(origin.x-p.x,origin.y-p.y)<70){
+        if((sim.sector||(sim.expedition&&touch))&&Math.hypot(origin.x-p.x,origin.y-p.y)<70){
           p.x=Math.min(inner.right,Math.max(inner.left,origin.x+(target.x>origin.x?78:-78)));
         }
         if(first&&Math.hypot(first.x-p.x,first.y-p.y)<38){
@@ -252,6 +254,7 @@ export class GameUI {
           p.x=first.x+(first.x>layout.width/2?-42:42);
         }
         first=p;
+        if(touch&&sim.pickups.length)renderer.hudExclusions.push({left:p.x-13,top:p.y-13,width:26,height:26});
         el.hidden=false;el.style.left=`${p.x}px`;el.style.top=`${p.y}px`;
         el.querySelector('i')!.style.transform=`rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
       }
@@ -348,6 +351,9 @@ export class GameUI {
       const age=sim.elapsed-holiday.from;
       const level=holidayStrength(holiday,sim.elapsed);
       const banner=this.el['holiday-banner'], glow=this.el['holiday-glow'];
+      // Include the compact mobile bonus in the measured space above the player.
+      const parent=touch&&!race?this.el['battle-stack']:this.root;
+      if(banner.parentElement!==parent)parent.append(banner);
       banner.style.setProperty('--holiday-color',effect.color);
       glow.style.setProperty('--holiday-color',effect.color);
       glow.style.opacity=String(level*(.37+.53*Math.max(0,1-age/1.6)));
@@ -468,11 +474,12 @@ export class GameUI {
       this.el['point-arrow'].style.transform = `rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
     }
     const ability=sim.player.role,loadout=sim.player.kit;
-    const availableSkill=!!ability&&!!loadout&&sim.phase==='playing'&&sim.player.hp>0&&!sim.opening&&!sim.breakTime;
-    this.show('touch-skill',availableSkill);
-    this.show('skill-state',availableSkill&&!touch);
-    if(availableSkill&&ability&&loadout){
-      const seconds=Math.ceil(loadout.next-sim.elapsed),name=jobs[ability][0];
+    const hasSkill=!!ability&&!!loadout&&playing&&alive&&!sim.opening;
+    this.show('touch-skill',hasSkill);
+    this.show('skill-state',hasSkill&&!touch&&!sim.breakTime);
+    if(hasSkill){
+      // Keep all three touch targets stationary while the wave and cooldown timers run together.
+      const seconds=Math.ceil(Math.max(sim.breakTime,loadout.next-sim.elapsed)),name=jobs[ability][0];
       const combo=seconds<=0&&sim.allies?.some(t=>t.id!==sim.player.id&&t.role!==ability&&!t.netInactive&&t.hp>0&&
         sim.elapsed-(t.kit?.last??-10)<=4&&Math.hypot(t.x-sim.player.x,t.z-sim.player.z)<14);
       this.el['touch-skill'].classList.toggle('chain',!!combo);
@@ -480,6 +487,7 @@ export class GameUI {
       this.text('skill-time',seconds>0?String(seconds):combo?'×2':'◆');
       this.text('skill-name',name);
       this.el['touch-skill'].setAttribute('aria-label',jobs[ability][1]);
+      this.el['touch-skill'].setAttribute('aria-disabled',String(seconds>0));
       this.el['touch-skill'].classList.toggle('ready',seconds<=0);
       this.text('skill-state',[combo?'КОМБО':sim.wave>60?'Финальная форма':branch(sim.player),name,seconds>0?seconds+' с':'ПКМ / E'].filter(Boolean).join(' · '));
     }
@@ -565,6 +573,7 @@ export class GameUI {
     }
     stack.style.top=`${Math.round(stackTop)}px`;
     const guide=this.root.querySelector<HTMLElement>('#guide');if(guide&&guide.parentElement!==this.el['guide-slot'])this.el['guide-slot'].append(guide);
+    renderer.hudExclusions.length=0;
     let bottom=renderer.layout.height-(touch?160:150);
     if(touch&&sim.player.hp>0){
       const rects=[...this.root.querySelectorAll<HTMLElement>('.touch-abilities,.touch-controls .stick')]
