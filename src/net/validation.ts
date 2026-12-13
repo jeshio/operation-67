@@ -1,3 +1,4 @@
+import { paired } from '../evolutions';
 import { PANEL_TIME, streetPlan } from '../world-layout';
 import { FIRST_DARK, INTRO, nightWindow, SHADES, shadeKind, type Shade } from '../eclipse';
 import { SUPPORT } from '../squad-support';
@@ -184,8 +185,19 @@ function race(v:unknown,context:BattleContext,world:Data,players:Data[],checkpoi
    &&time(stop.hold)&&stop.hold<=RACE.holdTime&&typeof stop.contested==='boolean'
    &&(stop.clamp===null||index===1&&stop.bossId!==null&&obj(stop.clamp)&&slot(stop.clamp.slot)&&time(stop.clamp.until)));
 }
+const zone=(p:unknown)=>point(p)&&time(p.until)&&time(p.r)&&p.r>0&&p.r<=10;
 function tank(v:unknown):boolean {
  return point(v)&&nums(v,'id angle bodyAngle hp maxHp cooldown recoil')&&integer(v.id)
+  &&optional(v.cast,z=>zone(z)&&time(z.damage)&&z.damage<=10000
+    &&(z.echo===true?z.from===undefined:z.echo===undefined&&artilleryOrigin(z.from)))
+  &&optional(v.trialUntil,time)&&optional(v.chilled,time)&&optional(v.trial,x=>x===1||x===2)
+  &&optional(v.kit,k=>isRole(v.role)&&obj(k)&&nums(k,'next pulse power last combo count saved repaired assists bonus rolled rerolls')
+    &&obj(k.mods)&&Object.entries(k.mods).every(([wave,side])=>['15','30','50'].includes(wave)&&(side===0||side===1))
+    &&optional(k.phantom,z=>v.role==='scout'&&zone(z))&&optional(k.echo,z=>v.role==='assault'&&zone(z))
+    &&list(k.mastery,x=>integer(x)&&x>=0&&x<=13,3)&&k.mastery.length===3
+    &&optional(k.spec,x=>x===0||x===1)&&optional(k.field,zone)&&integer(k.rerolls)&&k.rerolls>=0&&k.rerolls<=2
+    &&list(k.ranks,x=>integer(x)&&x>=0&&x<=3,3)&&k.combo>=0&&k.combo<=4&&k.bonus>=0&&k.bonus<=60
+    &&list(k.learned,id=>isTalent(id)&&(!TALENTS[id].role||TALENTS[id].role===v.role),6)&&new Set(k.learned).size===k.learned.length)
   &&optional(v.role,isRole)&&optional(v.extraDash,b=>v.role==='scout'&&typeof b==='boolean')
   &&optional(v.talents,ids=>list(ids,id=>isTalent(id)&&(!TALENTS[id].role||TALENTS[id].role===v.role),2)&&new Set(ids).size===ids.length)
   &&optional(v.tactic,k=>typeof k==='string'&&Object.hasOwn(TACTICS,k))
@@ -210,17 +222,24 @@ function validEclipse(n:unknown){
   &&optional(n.blackout,b=>n.ticks>=FIRST_DARK*NET.tickRate&&obj(b)&&integer(b.at)&&integer(b.duration)&&typeof b.whisper==='boolean'
     &&b.duration>=(b.at>=600?7:5)&&b.duration<=(b.at>=600?9:7)&&nightWindow(b.at,b.duration)
     &&b.at<=n.ticks/NET.tickRate+100&&b.at+b.duration+2>=n.ticks/NET.tickRate)
-  &&time(n.supplyAt)&&optional(n.marked,m=>obj(m)&&playerId(m.id)&&time(m.until));
+  &&time(n.supplyAt)&&optional(n.marked,m=>obj(m)&&playerId(m.id)&&time(m.until)&&optional(m.echo,x=>x===true));
 }
 function shadeType(k:unknown,base:EnemyKind):k is Shade{
  return typeof k==='string'&&Object.hasOwn(SHADES,k)
    &&(shadeKind(k as Shade)===base||shadeKind(k as Shade,true)===base);
 }
-function mutation(e:Data,night:boolean,arena:ArenaId){
+function mutation(e:Data,night:boolean,arena:ArenaId,now:number){
  const m=e.shade;
+ if(e.kit&&m?.type!=='echo')return false;
  if(!m)return m===undefined&&(!night||ENEMY_META[e.kind as EnemyKind].tier==='regular');
  if(!night||!obj(m)||!shadeType(m.type,e.kind)||!finite(m.special))return false;
- if(m.type==='echo'&&(!playerId(m.original)||!isRole(e.role)||!integer(e.skin)||e.skin<0||e.skin>=6
+ if(m.type!=='echo'&&(m.charge!==undefined||m.primeUntil!==undefined||m.shieldUntil!==undefined||m.rescued!==undefined))return false;
+ if(m.type==='echo'&&(!e.kit||e.kit.next>now+14||e.kit.last>now||e.kit.field?.until>now+8
+     ||!time(m.charge)||m.charge>CONFIG.power.max||m.power>5
+     ||!optional(m.primeUntil,n=>time(n)&&n<=now+1.61&&m.charge===CONFIG.power.max&&!m.power)
+     ||!optional(m.rescued,x=>x===true)
+     ||!optional(m.shieldUntil,n=>time(n)&&n<=now+1.01)
+     ||!playerId(m.original)||!isRole(e.role)||!integer(e.skin)||e.skin<0||e.skin>=6
      ||typeof e.displayName!=='string'||e.displayName.length>24))return false;
  return optional(m.power,time)&&optional(m.growth,n=>m.type==='maw'&&integer(n)&&n>=0&&n<=5)
   &&optional(m.vanish,n=>m.type==='phantom'&&time(n)&&n<=1.35)
@@ -288,9 +307,13 @@ function world(v:unknown,players:unknown,context:BattleContext):boolean {
  if(new Set((players as Data[]).map(p=>p.id)).size!==(players as Data[]).length)return false;
  for(const m of players as Data[]){
    const t=m.tank;
+   if(t.chilled!==undefined&&(!v.expedition?.eclipse||t.chilled>v.elapsed+1.31))return false;
+   if(t.cast&&(t.role??(v.intercept??v.sector??v.race)?.roles?.[m.id])!=='artillery')return false;
+   if(t.kit&&(t.kit.last>v.elapsed||t.kit.next>v.elapsed+14||t.kit.field?.until>v.elapsed+8))return false;
    if(!validSupport(m,v.elapsed,!!v.expedition&&(!context.battleMode||context.battleMode==='coop')))return false;
    if(m.vote!==undefined&&!v.expedition?.fork||m.droneUsed!==undefined&&!v.expedition)return false;
    if(context.battleMode&&context.battleMode!=='coop'&&(t.role||t.talents||m.offer))return false;
+   if(m.nextTalent===2&&paired(v.wave))return false;
    if(m.offer&&(!talentWave(v.wave)||v.breakTime<=0||m.offer.includes(t.talents?.at(-1))))return false;
    if(context.battleMode==='coop'&&v.phase==='playing'&&m.present){
      const seat=context.players?.find(player=>player.id===m.id);
@@ -300,7 +323,7 @@ function world(v:unknown,players:unknown,context:BattleContext):boolean {
  const lane=(slot:unknown)=>integer(slot)&&Number(slot)>=0&&Number(slot)<RACE.lanes.length;
  const night=!!v.expedition?.eclipse;
  const allowedKind=(k:unknown)=>kind(k)&&(k!=='citadel'||night||v.wave===FINALE&&!!v.expedition);
- return list(v.enemies,e=>tank(e)&&allowedKind(e.kind)&&mutation(e,night,v.expedition?.arena)
+ return list(v.enemies,e=>tank(e)&&allowedKind(e.kind)&&mutation(e,night,v.expedition?.arena,v.elapsed)
   &&optional(e.elite,k=>!!v.expedition&&v.wave>=6&&ENEMY_META[e.kind as EnemyKind].tier==='regular'&&typeof k==='string'&&Object.hasOwn(ELITES,k))
   &&bossCombat(e)&&optional(e.lane,lane)&&typeof e.attackHit==='boolean'&&point(e.target)&&list(e.path,point,1024)&&nums(e,'shotDelay pathTimer stateTime attack burst')&&['move','windup','execute','recover'].includes(e.state))
   &&list(v.bullets,b=>point(b)&&nums(b,'id vx vz damage life')&&['roma','lev','enemy'].includes(b.owner)&&typeof b.power==='boolean')
@@ -308,6 +331,8 @@ function world(v:unknown,players:unknown,context:BattleContext):boolean {
     &&optional(p.shade,k=>night&&k!=='echo'&&shadeType(k,p.kind)))
   &&list(v.obstacles,o=>point(o)&&nums(o,'id w d')&&optional(o.yaw,finite)&&(finite(o.hp)||o.hp===Infinity)&&['cover','crate'].includes(o.kind))
   &&list(v.hazards,h=>point(h)&&nums(h,'id source angle radius length delay life damage')&&['circle','line'].includes(h.kind)&&optional(h.hitPlayers,ids)
+   &&optional(h.echo,k=>night&&h.kind==='circle'&&['ice','storm','salvo','drain'].includes(k))
+   &&optional(h.sniper,k=>k===true&&h.kind==='line'&&h.blockedByCover===true&&!h.artillery)
    &&optional(h.ring,k=>night&&k===true&&h.kind==='circle'&&h.radius>0&&h.radius<=52&&h.life<=6)
    &&optional(h.artillery,a=>obj(a)&&artilleryOrigin(a.from)&&artilleryKind(a.style)&&time(a.duration)&&a.duration>0&&a.duration<=5
     &&h.radius>0&&h.radius<=16&&h.length>=0&&h.length<=64&&h.delay<=a.duration))
@@ -324,7 +349,8 @@ const events=(v:unknown)=>list(v,e=>point(e)&&typeof e.type==='string'&&optional
 export function validCheckpoint(cp:unknown,context:BattleContext):cp is BattleCheckpoint {
  if(!obj(cp)||cp.version!==1||!matches(cp as BattleCheckpoint,context)||!integer(cp.tick)||cp.tick<0||!integer(cp.eventCursor)||!record(cp.ack,integer)||!record(cp.actions,a=>list(a,integer,128)))return false;
  const c=cp.simulation?.core,p=cp.simulation?.coop;
- if(cp.simulation?.version!==1||!obj(c)||!obj(p)||!world(c,p.members,context)||!holiday(c.holiday,c.elapsed,!!cp.simulation.race)||!integer(c.holidaySeed)||!intercept(cp.simulation.intercept,context,c,p.members)||!sector(cp.simulation.sector,context,c,p.members)||!race(cp.simulation.race,context,c,p.members,true)||!districtState({...c,race:cp.simulation.race,intercept:cp.simulation.intercept,sector:cp.simulation.sector})||!tank(c.player)||!tank(c.lev)||!events(c.events))return false;
+ const state={...c,race:cp.simulation?.race,intercept:cp.simulation?.intercept,sector:cp.simulation?.sector};
+ if(cp.simulation?.version!==1||!obj(c)||!obj(p)||!world(state,p.members,context)||!holiday(c.holiday,c.elapsed,!!cp.simulation.race)||!integer(c.holidaySeed)||!intercept(cp.simulation.intercept,context,c,p.members)||!sector(cp.simulation.sector,context,c,p.members)||!race(cp.simulation.race,context,c,p.members,true)||!districtState(state)||!tank(c.player)||!tank(c.lev)||!events(c.events))return false;
  if(!nums(c,'charge powerTime healTimer spawnTimer remainingToSpawn spawnIndex introTime dashTime dashCooldown rapidTime deathTime streak powerKills regularKills dropIndex moved fired kills nextId seed levPathTimer emergencyReadyAt')||!point(c.dashDirection)||!list(c.levPath,point,1024)||typeof c.bossWarned!=='boolean'||!['intro','playing','dying'].includes(c.previousPhase))return false;
  const w=c.wavePlan;
  return obj(w)&&nums(w,'wave cycle count')&&(w.captureIndex===null||integer(w.captureIndex))&&list(w.bosses,kind,64)&&list(w.roster,kind,64)

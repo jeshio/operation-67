@@ -16,7 +16,8 @@ import { RACE_DISTRICT_BOUNDS } from './race-map';
 import { YardView } from './yard-view';
 import { INTERCEPT } from './intercept';
 import { fitHud } from './view';
-import { buildTankModel, ventWarm, ventHot } from './tank-model';
+import { aimsAtGround } from './evolutions';
+import { buildTankModel,specializationModel, ventWarm, ventHot } from './tank-model';
 import { PROJECTILE, enemyModelScale } from './tank-shape';
 import { ShotTrails, type TrailShot } from './shot-trails';
 import { SupportView } from './support-view';
@@ -40,7 +41,7 @@ import { placeLootLabels, type LootLabel } from './loot-labels';
 import { addModuleParts } from './module-view';
 import { hitFeedback } from './feedback';
 import { makePickup, updatePickup } from './pickup-view';
-import { GUN, HEAVY_SHELL, isHeavyShell, isSniperLine, SNIPER } from './weapons';
+import { ARTILLERY_GUN, GUN, HEAVY_SHELL, isHeavyShell, isSniperLine, SNIPER } from './weapons';
 import { SniperEffects } from './sniper-effects';
 import { AimSector } from './aim-sector';
 import * as THREE from 'three';
@@ -75,6 +76,7 @@ const heavyShellMaterial=new THREE.MeshBasicMaterial({vertexColors:true,toneMapp
 const ringGeometry = new THREE.RingGeometry(0.9, 1, 40);
 const flagGeometry = new THREE.PlaneGeometry(1.9, 1.2, 10, 2);
 const discGeometry = new THREE.CircleGeometry(1, 40);
+const echoShield = new THREE.MeshBasicMaterial({color:0xff174a,wireframe:true,transparent:true,opacity:.32,depthWrite:false});
 const shieldGeometry = new THREE.SphereGeometry(1.55, 16, 10);
 const shieldMaterial = new THREE.MeshBasicMaterial({ color: 0x79ffe9, wireframe: true, transparent: true, opacity: 0.19, depthWrite: false });
 const materials = {
@@ -114,7 +116,7 @@ function decal(text: string, w: number, d: number, color = '#728e96') {
   const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false })); mesh.rotation.x = -Math.PI / 2; mesh.position.y = 0.018; return mesh;
 }
-interface TankView { animateShade?:ReturnType<typeof shadeModel>;kind:EnemyKind; kit:number; vents?:THREE.Mesh; condition:TankCondition; root: THREE.Group; body: THREE.Group; turret: THREE.Group; gun: THREE.Group; powerGuns: THREE.Group; shield: THREE.Mesh; health: THREE.Mesh; warning: THREE.Mesh; label?: THREE.Sprite; appearance?:string; }
+interface TankView { form?:number; animateShade?:ReturnType<typeof shadeModel>;kind:EnemyKind; kit:number; vents?:THREE.Mesh; condition:TankCondition; root: THREE.Group; body: THREE.Group; turret: THREE.Group; gun: THREE.Group; powerGuns: THREE.Group; shield: THREE.Mesh; health: THREE.Mesh; warning: THREE.Mesh; label?: THREE.Sprite; appearance?:string; }
 interface PickupNotice { sprite: THREE.Sprite; life: number; baseY: number; }
 interface Particle { mesh: THREE.Mesh; vx: number; vy: number; vz: number; life: number; max: number; size: number; mode: 'spark' | 'smoke' | 'fire' | 'ring' | 'debris'; }
 
@@ -122,6 +124,7 @@ export class GameRenderer {
   renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); camera: THREE.OrthographicCamera;
   private tanks = new Map<number, TankView>(); private bulletViews = new Map<number, THREE.Mesh>(); private portalViews = new Map<number, THREE.Group>();
   private supportView=new SupportView();private installFlash=new Map<number,number>();
+  skillAim?:{x:number;z:number};
   private aimSector = new AimSector(); private shotTrails=new ShotTrails(); aiming=false; aimAllowed=false;
   kit=0;
   private previewKit=-1;
@@ -348,13 +351,15 @@ export class GameRenderer {
     for (let i = 0; i < 3; i++) { const mesh = new THREE.Mesh(pineGeometry, mat(0x3b6468)); mesh.scale.set(1.4-i*.3,2.2-i*.3,1.4-i*.3); mesh.position.y = 1.5 + i * 0.8; mesh.castShadow = true; g.add(mesh); const snow = new THREE.Mesh(pineGeometry, materials.snow); snow.scale.set(1.23-i*.3,1.8-i*.3,1.23-i*.3); snow.position.y = mesh.position.y + 0.3; g.add(snow); }
     this.coopWorld.add(g);
   }
-  private makeTank(id: number, kind: EnemyKind = 'light', info?:Tank,register=true,kit=0): TankView {
+  private makeTank(id: number, kind: EnemyKind = 'light', info?:Tank,register=true,kit=0,form=0): TankView {
     const root=new THREE.Group(),friendly=id<2;
     const paint=info?.skin!==undefined?skinPaint[info.skin]:id===0?materials.blue:id===1?materials.yellow:enemyPaint[kind];
     const shade=(info as Enemy|undefined)?.shade;
     const echo=shade?.type==='echo';
     const model=buildTankModel(kind,friendly||echo,paint,kit,!register,info?.role);
     const {body,turret,gun,powerGuns}=model,vents=shade?undefined:model.vents;
+    if(form&&info?.role&&info.kit?.spec!==undefined)
+      turret.add(specializationModel(info.role,info.kit.spec,form>4?3:form>2?2:1));
     const animateShade=shade&&shadeModel(shade.type,body,turret,gun);
     root.add(body,turret);
     const shield = new THREE.Mesh(shieldGeometry, shieldMaterial); shield.position.y = 0.7; shield.visible = false; root.add(shield);
@@ -374,7 +379,7 @@ export class GameRenderer {
     if(id===1)root.scale.setScalar(GUN.levScale);
     else if(!friendly)root.scale.setScalar(enemyModelScale(kind));
     if((friendly||echo)&&info?.modules?.length)addModuleParts(info.modules,body,turret,gun,powerGuns);
-    this.scene.add(root); const view = { animateShade,kind,kit,vents,condition:new TankCondition(root,body,turret), root, body, turret, gun, powerGuns, shield, health, warning, label: tag,appearance:`${info?.skin}:${info?.displayName}:${info?.role??''}:${info?.modules?.join(',')??''}` }; if(register)this.tanks.set(id, view); return view;
+    this.scene.add(root); const view = { form,animateShade,kind,kit,vents,condition:new TankCondition(root,body,turret), root, body, turret, gun, powerGuns, shield, health, warning, label: tag,appearance:`${info?.skin}:${info?.displayName}:${info?.role??''}:${info?.modules?.join(',')??''}` }; if(register)this.tanks.set(id, view); return view;
   }
   hangar(skin:number,rect?:DOMRect,role?:Role){
     this.previewRect=rect;
@@ -495,6 +500,11 @@ export class GameRenderer {
     if(night&&events.length&&!this.reducedMotion)this.eclipseShots.handle(events,this.clock);
     for (const e of events) {
       if(e.type==='shot'&&e.owner==='roma'&&(!sim?.network||e.source===sim.localId))this.aimSector.pulse();
+      if(e.type==='shot'&&e.artillery==='shell'){
+        this.particle(e,'fire',this.reducedMotion ? .42 : .69,.14);
+        const puff=this.particle(e,'smoke',.49,.48);
+        puff.vy=2.6;
+      }
       if(e.type==='shot'&&!(night&&e.owner==='enemy'))for(const tip of e.muzzles??[]){
         if(isHeavyShell(e))this.heavyMuzzle(tip);
         else this.particle(tip,'fire',e.owner==='roma'&&(!sim?.network||e.source===sim.localId) ? 0.24 : .19,.075,e.muzzles!.length===2);
@@ -671,7 +681,8 @@ export class GameRenderer {
     const wide=night&&!this.reducedMotion
       ?Math.max(0,Math.min(1,echoTime+1,(COUNTDOWN-1-echoTime)/2)):0;
     const opening=night&&!this.reducedMotion&&intro<INTRO?Math.min(1,Math.max(0,(intro-5)/4)):0;
-    this.camera.zoom=1-(this.layout.portrait ? 0.65 : .27)*opening-(this.layout.portrait ? 0.44 : .21)*wide;
+    const tactical=(sim.player.role??(sim.intercept??sim.race??sim.sector)?.roles[sim.player.id])==='artillery'&&sim.phase==='playing'&&sim.player.hp>0;
+    this.camera.zoom=(tactical&&!opening ? .9:1)-(this.layout.portrait ? 0.65 : .27)*opening-(this.layout.portrait ? 0.44 : .21)*wide;
     const center=wide?{x:focus.x*(1-wide),z:focus.z*(1-wide)}:focus;
     const district=sim.expedition?.arena;
     if(district!==this.activeDistrict){
@@ -737,7 +748,7 @@ export class GameRenderer {
       this.eclipseShots.reset();this.eclipseHazards.reset();
       this.eclipseWorld.root.visible=false;this.sky.color.setHex(0xccefff);this.sky.intensity=2.4;
     }
-    this.streets.update(sim,delta,focus,this.reducedMotion,this.mobile);
+    this.streets.update(sim,delta,focus,this.reducedMotion,this.mobile,this.aimAllowed&&(tactical||aimsAtGround(sim.player)&&this.aiming&&sim.elapsed>=(sim.player.kit?.next??Infinity))?this.skillAim:undefined);
     const carrier=cargo?.carrier!=null?sim.allies?.find(tank=>tank.id===cargo.carrier):undefined;
     if(sim.intercept){
       this.yard??=new YardView(this.yardWorld,decal);
@@ -763,10 +774,11 @@ export class GameRenderer {
       const pose=this.motion.sample(t,alpha,!moving);
       const kit=t.id===sim.localId?this.kit:0;
       const cached=this.tanks.get(t.id);
-      if(cached&&(cached.kind!==kind||cached.kit!==kit||!!cached.animateShade!==!!(t as Enemy).shade||cached.appearance!==`${t.skin}:${t.displayName}:${t.role??''}:${t.modules?.join(',')??''}`)){
+      const form=(t.id<0||(t as Enemy).shade?.type==='echo')&&t.kit?.spec!==undefined?1+t.kit.spec+(sim.wave>60?4:sim.wave>50?2:0):0;
+      if(cached&&(cached.form!==form||cached.kind!==kind||cached.kit!==kit||!!cached.animateShade!==!!(t as Enemy).shade||cached.appearance!==`${t.skin}:${t.displayName}:${t.role??''}:${t.modules?.join(',')??''}`)){
         this.disposeGroup(cached.root);this.tanks.delete(t.id);
       }
-      const v = this.tanks.get(t.id) ?? this.makeTank(t.id,kind,t,true,kit); v.root.position.set(pose.x, GUN.rootY, pose.z);
+      const v = this.tanks.get(t.id) ?? this.makeTank(t.id,kind,t,true,kit,form); v.root.position.set(pose.x, GUN.rootY, pose.z);
       if(v.vents){
         const hot=(t as Enemy).enraged;
         v.vents.material=hot?ventHot:ventWarm;
@@ -775,7 +787,7 @@ export class GameRenderer {
       }
       v.condition.update(t,this.clock,this.reducedMotion,(this.installFlash.get(t.id)??0)>this.clock);
       v.body.rotation.y = t.id > 1 ? pose.bodyAngle! : this.angleLerp(v.body.rotation.y, pose.bodyAngle!, 1-Math.exp(-delta/.065)); v.turret.rotation.y = pose.angle!;
-      v.gun.position.z = -t.recoil * GUN.normalRecoil; v.powerGuns.position.z = -t.recoil * GUN.powerRecoil;
+      v.gun.position.z = -t.recoil * (t.role==='artillery'?ARTILLERY_GUN.recoil:GUN.normalRecoil); v.powerGuns.position.z = -t.recoil * GUN.powerRecoil;
       const powered = sim.network ? (t.netPower??0)>0 : t.id === 0 && sim.powerTime > 0; v.powerGuns.visible = powered&&fury(t); v.gun.visible = !v.powerGuns.visible; v.shield.visible = powered || (sim.network?(t.netShield??0)>0:t.id === 0 && sim.dashTime > 0); v.root.visible = t.hp > 0; v.warning.visible = t.id > 1 && kind!=='sniper' && (t as Enemy).state === 'windup'; v.warning.scale.setScalar(1.4 + Math.sin(this.clock*16)*0.08);
       if(kind==='sniper'&&!v.animateShade&&!this.reducedMotion){
         const shot=sim.hazards.find(h=>h.source===t.id&&h.delay<=0&&isSniperLine(h));
@@ -793,14 +805,16 @@ export class GameRenderer {
           v.label.scale.set(5.1*(1+.1*wide),1.25*(1+.4*wide),1);
         }
         v.root.visible=t.hp>0&&v.animateShade(e,this.clock,this.reducedMotion);
-        v.shield.visible=!!e.shade?.power&&e.role==='guardian';
+        v.shield.visible=!!e.shade?.power&&e.role==='guardian'||(e.shade?.shieldUntil??0)>sim.elapsed;
+        if(e.shade?.type==='echo')v.shield.material=echoShield;
         v.powerGuns.visible=!!e.shade?.power&&e.role==='assault';
         v.gun.visible=!v.powerGuns.visible;
         if(e.role==='scout'&&e.shade?.power)v.root.visible=this.reducedMotion||Math.cos(this.clock*4)>.15;
       }
       v.shield.rotation.y = this.clock * 0.5; v.health.visible = (t.id > 1 || sim.pvp && t.id!==sim.localId) && t.hp > 0 && t.hp < t.maxHp; v.health.scale.x = 1.3 * t.hp / t.maxHp;
     };
-    friends.forEach(t=>updateTank(t));
+    const mode=sim.intercept??sim.race??sim.sector;
+    friends.forEach(t=>updateTank(mode?.roles[t.id]==='artillery'?{...t,role:'artillery'}:t));
     this.roleEffects.update(friends,this.clock,this.reducedMotion,sim.soloCrew&&friends.length===1,t=>this.motion.point(t));
     const bossIds=new Set<number>();
     for(const enemy of sim.enemies){
@@ -821,8 +835,8 @@ export class GameRenderer {
       this.raceBossViews.delete(id);
     }
     if(night)this.eclipseShots.begin(this.clock,this.reducedMotion,!!dim);
-    this.artilleryView.update(sim.hazards,delta,this.reducedMotion,night?this.eclipseShots:undefined);
-    this.aimSector.update({ ...playerPose, recoil:sim.player.recoil, angle: playerPose.angle ?? sim.player.angle }, sim.obstacles, this.aimAllowed && sim.player.hp > 0 && sim.phase === 'playing', sim.powerTime > 0&&fury(sim.player),delta,this.reducedMotion,this.aiming);
+    this.artilleryView.update(sim.hazards,delta,this.reducedMotion,night?this.eclipseShots:undefined,sim);
+    this.aimSector.update({ ...playerPose, recoil:sim.player.recoil, angle: playerPose.angle ?? sim.player.angle }, sim.obstacles, !tactical && this.aimAllowed && sim.player.hp > 0 && sim.phase === 'playing', sim.powerTime > 0&&fury(sim.player),delta,this.reducedMotion,this.aiming);
     const open = sim.phase === 'menu' ? 0.85 : sim.phase === 'intro' || (sim.phase === 'paused' && sim.previousPhase === 'intro') ? Math.min(1, sim.introTime / 1.5) : 1;
     this.doorLeft.position.x = -1.48 - open * 2.4; this.doorRight.position.x = 1.48 + open * 2.4;
     const bulletIds = new Set<number>();

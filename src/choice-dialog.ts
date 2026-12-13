@@ -1,11 +1,13 @@
+import { paired,milestone,upgrades,ultimates,ultimate } from './evolutions';
 import { ARENAS, DISTRICTS, type ArenaId } from './arenas';
 import type { BattleState, Member } from './coop';
 import { result, voting, voteEnd, voterStatus, type Fork } from './expedition';
 import type { NetworkGame } from './network';
-import { TALENTS, ROLES, talentEffect, type Talent } from './roles';
+import { TALENTS, talentEffect, type Talent } from './roles';
 import { CHOICE_SECONDS, offerAfter, routeStart, TACTICS, talentWindow, type Tactic } from './tactics';
 import { icon } from './ui-icons';
 
+import { jobs,rarity,rewards,mastery } from './skills';
 import { art } from './location-art';
 
 const marks={
@@ -27,7 +29,7 @@ const marks={
 } as const;
 type Mark=keyof typeof marks;
 const symbols:Record<Talent|Tactic,Mark>={
-  demolition:'clock',precision:'aim',momentum:'charge',canopy:'shield',anchor:'clock',plating:'armor',
+  eye:'aim',rain:'reload',spark:'charge',demolition:'clock',precision:'aim',momentum:'charge',canopy:'shield',anchor:'clock',plating:'armor',
   field:'repair',patch:'repair',reboot:'reload',ghost:'ghost',drift:'reload',reflex:'charge',
   drive:'speed',haste:'reload',reach:'reach',mobility:'speed',tempo:'reload',guard:'armor',
   energy:'charge',salvage:'repair',sprint:'speed',
@@ -64,7 +66,7 @@ function card(slot:number,body:string,vote:boolean){
 
 function locationCard(id:ArenaId,slot:number){
   return card(slot,'<span class="decision-art"><img alt="" src="'+art[id]+'"></span>'+
-    '<span class="decision-text"><strong>'+ARENAS[id]+'</strong><span class="decision-effect">'+mark('charge')+DISTRICTS[id].effect+'</span></span>',true);
+    '<span class="decision-text"><strong>'+ARENAS[id]+'</strong><span class="decision-effect">'+mark('charge')+DISTRICTS[id].effect+' · '+rewards[id]+'</span></span>',true);
 }
 
 function bonusCard(slot:number,symbol:Mark,category:string,name:string,effect:string,final=false){
@@ -73,6 +75,7 @@ function bonusCard(slot:number,symbol:Mark,category:string,name:string,effect:st
 }
 
 export class ChoiceDialog {
+  private reroll=document.createElement('button');
   private panel=document.createElement('dialog');
   private reopen=document.createElement('button');
   private list:HTMLElement;
@@ -80,6 +83,7 @@ export class ChoiceDialog {
   private timer:HTMLElement;
   private hint:HTMLElement;
   private buttons:HTMLButtonElement[]=[];
+  private quick?:0|1;
   private key='';
   private collapsed=false;
   private preloadKey='';
@@ -102,6 +106,9 @@ export class ChoiceDialog {
     this.timer=d.querySelector('.decision-time span')!;
     this.hint=d.querySelector('#decision-hint')!;
     d.querySelector('footer button')!.addEventListener('click',()=>this.minimize());
+    this.reroll.type='button';
+    this.reroll.onclick=()=>this.game.chooseTactic(0,true);
+    d.querySelector('footer')!.append(this.reroll);
     d.oncancel=e=>{e.preventDefault();this.minimize();};
     d.onkeydown=e=>{
       if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
@@ -111,7 +118,10 @@ export class ChoiceDialog {
     this.reopen.id='decision-reopen';
     this.reopen.type='button';
     this.reopen.hidden=true;
-    this.reopen.onclick=()=>{this.collapsed=false;this.show();};
+    this.reopen.onclick=()=>{
+      if(this.quick!==undefined){this.game.chooseTactic(this.quick);return;}
+      this.collapsed=false;this.show();
+    };
     root.append(d);
     document.getElementById('context-slot')!.append(this.reopen);
   }
@@ -130,6 +140,8 @@ export class ChoiceDialog {
   }
   hide(){
     if(!this.key)return;
+    this.quick=undefined;
+    this.reopen.removeAttribute('title');
     if(this.open)this.panel.close();
     this.reopen.hidden=true;
     this.key='';
@@ -139,11 +151,16 @@ export class ChoiceDialog {
 
   private build(stage:Stage,s:BattleState,me:Member,fork?:Fork){
     const victory=stage==='victory',route=stage==='route',talent=stage==='talent';
-    const titles={route:'Куда едем?',victory:'Цитадель пала!',talent:'Выбери навык',tactic:'Выбери усиление'};
-    const label=route?'Маршрут':'Волны '+(s.wave+1)+'–'+(s.wave+(talent?10:3));
+    const k=me.tank.kit,spec=talent&&s.wave===10&&!!me.tank.role;
+    this.reroll.hidden=!talent||spec||!k?.rerolls||k.rolled===s.wave;
+    this.reroll.textContent='Обновить ×'+(k?.rerolls??0);
+    this.quick=undefined;
+    const pair=talent&&paired(s.wave);
+    const titles={route:'Куда едем?',victory:'Цитадель пала!',talent:spec?'Специализация':pair?(s.wave===50?'Легендарный навык':'Измени способность'):'Выбери навык',tactic:'Выбери усиление'};
+    const label=route?'Маршрут':talent?'До конца забега':'Волны '+(s.wave+1)+'–'+(s.wave+3);
     const step=talent?1:route?2:3;
     const d=this.panel;
-    d.className=stage;
+    d.className=pair?'tactic':stage;
     d.querySelector('.decision-kicker')!.textContent=fork?.maps
       ?label+' · Шаг '+step+' из '+(offerAfter(s.wave)?3:2)
       :'Волна '+s.wave+' пройдена'+(victory?' · Голосование отряда':'');
@@ -152,15 +169,22 @@ export class ChoiceDialog {
     if(route)this.list.innerHTML=fork!.maps!.map(locationCard).join('');
     if(victory)this.list.innerHTML=bonusCard(0,'flag','Победа','На базу','Завершить операцию',true)+
       bonusCard(1,'moon','Бесконечная волна','Затмение','Держаться до последнего',true);
-    if(talent)this.list.innerHTML=me.offer!.map((id,i)=>{
+    if(talent)this.list.innerHTML=me.offer!.slice(0,pair?2:3).map((id,i)=>{
       const {role,name}=TALENTS[id];
-      return bonusCard(i,symbols[id],role?ROLES[role].name:'Для всех ролей',name,talentEffect(id,s.peak===1));
+      const rank=k?.ranks[i]??0;
+      const title=rarity[rank]+' · мощь +'+(1+rank);
+      const effect=k?.learned.includes(id)?mastery[i]:talentEffect(id,s.peak===1);
+      if(pair&&role){
+        const [heading,text]=milestone(s.wave)?upgrades[role][s.wave][i]:[jobs[role][2+i*2],jobs[role][3+i*2]];
+        const detail=spec?'<br>67 · '+ultimates[role][i][0]+' · '+ultimates[role][i][1]:'';
+        return bonusCard(i,symbols[id],title,heading,text+detail+'<br>+ '+name+' · '+effect);
+      }
+      return bonusCard(i,symbols[id],title,(k?.learned.includes(id)?'Усиление · ':'')+name,effect);
     }).join('');
-    if(stage==='tactic')this.list.innerHTML=offerAfter(s.wave)!.map((id,i)=>
-      bonusCard(i,symbols[id],'На 3 волны',TACTICS[id].name,TACTICS[id].effect)).join('');
     this.buttons=Array.from(this.list.querySelectorAll('button'));
     for(const slot of [0,1,2] as const){
       const b=this.buttons[slot];
+      if(b&&talent)b.querySelector<HTMLElement>('.decision-category')!.style.color=['#bbd7e2','#66ceff','#dda0ff','#ffc159'][k?.ranks[slot]??0];
       if(b)b.onclick=()=>{if(this.open)this.game.chooseTactic(slot);};
     }
     this.lastTick=-1;this.selection='';this.collapsed=false;
@@ -181,7 +205,21 @@ export class ChoiceDialog {
       stage=fork.maps?'route':'victory';remaining-=voteEnd(s.wave);
     }else if(offerAfter(s.wave)&&s.breakTime<=CHOICE_SECONDS.tactic)stage='tactic';
     else{this.hide();return;}
-    const key=[s.wave,stage,me.offer,fork?.maps,s.peak===1].join('/');
+    if(stage==='tactic'){
+      const id='quick/'+s.wave;
+      if(this.key!==id){this.hide();this.key=id;}
+      const options=offerAfter(s.wave)!,slot=me.nextTactic??0;
+      this.quick=slot===0?1:0;
+      const active=TACTICS[options[slot]],other=TACTICS[options[this.quick]];
+      const text=active.name+' · '+active.effect+'  ⇄  '+other.name+' · '+Math.ceil(remaining)+' с';
+      if(this.reopen.textContent!==text){
+        this.reopen.textContent=text;
+        this.reopen.title='Сменить на «'+other.name+'» · '+other.effect;
+      }
+      this.reopen.hidden=false;
+      return;
+    }
+    const key=[s.wave,stage,me.offer,me.tank.kit?.rolled,fork?.maps,s.peak===1].join('/');
     if(this.key!==key){this.key=key;this.build(stage,s,me,fork);}
     const tick=Math.ceil(remaining*10);
     if(this.lastTick!==tick){
@@ -219,7 +257,7 @@ export class ChoiceDialog {
         const ready=tally.allVoted?(tally.eligible===1?'Голос учтён · ':'Все проголосовали · '):
           voters.length>1?'Голоса '+(tally.counts[0]+tally.counts[1])+'/'+tally.eligible+' · ':'';
         this.hint.textContent=ready+(tally.counts[0]===tally.counts[1]?'При ничьей — ':'Лидирует ')+winner;
-      }else this.hint.textContent='Выбор можно изменить до конца отсчёта';
+      }else this.hint.textContent=stage==='talent'?({20:'67 · '+(ultimate(me.tank,21)?.join(' · ')??'Возвращает способность'),50:'Легенда · радиус способностей +20%',60:'Финальная форма · обе специализации'}[s.wave]??'Мощь ускоряет откат и усиливает навык'):'Выбор можно изменить до конца отсчёта';
     }
     this.show();
   }

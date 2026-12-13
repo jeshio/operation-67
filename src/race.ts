@@ -37,6 +37,7 @@ export const RACE_ROLES:Record<Role,string>={
   assault:'У босса перезарядка на 10% короче',
   guardian:'Рядом со своей тележкой получаешь на 15% меньше урона',
   engineer:'У тележки восстанавливаешь 3 брони в секунду после 5 с без урона',
+  artillery:'Удар по области с задержкой · удерживай прицел',
   scout:'Скорость выше на 12%. Удобно захватывать стрелки',
 };
 export const SUPPLY={offset:3.1,radius:1.75,boost:12,shield:5,repair:40};

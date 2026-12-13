@@ -3,10 +3,11 @@ import type { Hazard, Point, Tank } from './simulation';
 /** Shared model dimensions. Root elevation is not affected by the companion's scale. */
 export const GUN = { rootY: .04, turretY: .94, y: .15, normalTip: 1.765, powerTip: 1.725, spread: .7, muzzleDepth: .25, normalRecoil: .16, powerRecoil: .22, levScale: .78 } as const;
 export const MORTAR_GUN = { pitch: -.65, thickness: 1.7, length: .75 } as const;
+export const ARTILLERY_GUN = { pitch: -.62, thickness: 1.32, length: 1.12, recoil: .29 } as const;
 export const SNIPER = { charge: .9, duration: .24, length: 30, radius: .32, tip: GUN.normalTip*1.8 } as const;
-// Chargers and artillery stripes use different telegraphs, even behind cover.
+// Boss trials also stop at cover, but need a warning as wide as the danger zone.
 export function isSniperLine(h:Hazard){
-  return h.kind==='line'&&h.blockedByCover&&!h.artillery;
+  return h.sniper===true&&h.kind==='line'&&h.blockedByCover&&!h.artillery;
 }
 export const BULLET_LIFETIME = 4;
 export const HEAVY_SHELL = { speed:27, radius:.29, length:1.16, damageMultiplier:2, blastRadius:1.65, splashFraction:.25 } as const;

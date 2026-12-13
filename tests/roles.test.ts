@@ -103,7 +103,7 @@ test('scout has exactly two dashes per cooldown and cannot be newly targeted dur
   const e=s.createEnemy('shooter',{x:2,z:4});e.cooldown=0;
   s.updateEnemy(e,dt);assert.equal(e.targetId,a.id);
 });
-test('talents last ten waves, share a break with tactics and preserve choices across migration',()=>{
+test('last two picks rotate, permanent talents and choices persist across migration',()=>{
   const {host,assignment,s,members:[a]}=crew();
   const pick={...emptyInput(),tactic:{wave:5,slot:2,talent:true} as const};
   assert(validInput(pick));assert(!validInput({...pick,tactic:{wave:4,slot:2,talent:true}}));
@@ -126,7 +126,7 @@ test('talents last ten waves, share a break with tactics and preserve choices ac
   s.breakTime=5;s.updateAll(dt,new Map([[a.id,{...pick,tactic:{wave:10,slot:1}}]]));
   s.beginWave();assert.deepEqual(a.tank.talents,[offer[2],second]);assert.equal(a.tank.tactic,'mobility');
   s.wave=15;s.finishWave();const third=a.offer![0];s.beginWave();
-  assert.deepEqual(a.tank.talents,[second,third]);assert(validSnapshot(host.snapshot(),host.context));
+  assert.deepEqual(a.tank.talents,[second,third]);assert(a.tank.kit!.learned.includes(offer[2]));assert(validSnapshot(host.snapshot(),host.context));
   a.tank.talents=['canopy'];assert(!validSnapshot(host.snapshot(),host.context));
   s.start();assert.equal(a.tank.talents,undefined);
 });

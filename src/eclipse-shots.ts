@@ -11,6 +11,10 @@ interface Flash extends Point {
 }
 function style(weapon?:string){
   switch(weapon){
+    case 'echo-assault':return 4;
+    case 'echo-engineer':return 5;
+    case 'echo-guardian':return 6;
+    case 'echo-scout':return 7;
     case 'sniper':return 1;
     case 'light':case 'shooter':return 2;
     case 'factory':case 'citadel':case 'hail':case 'squall':return 3;
@@ -53,6 +57,10 @@ void main(){
   bool ghost=kind==2., watcher=kind==1., boss=kind==3.;
   vec3 red=ghost?vec3(1.,.04,.43):watcher?vec3(1.,.29,.0):vec3(1.,.012,.07);
   vec3 heat=ghost?vec3(1.,.79,.98):watcher?vec3(1.,1.,.61):vec3(1.,.76,.36);
+  if(kind==4.){red=vec3(1.,.08,.015);heat=vec3(1.,.85,.22);}
+  if(kind==5.){red=vec3(.98,.04,.47);heat=vec3(.52,1.,.76);}
+  if(kind==6.){red=vec3(.78,.02,.28);heat=vec3(.71,.95,1.);}
+  if(kind==7.){red=vec3(.67,.05,1.);heat=vec3(.99,.78,1.);}
   float r=length(p);
   float aa=clamp(length(fwidth(p))*.43,.01,.11);
   float a=atan(p.y,p.x+.00001);
@@ -120,7 +128,7 @@ void main(){
   float fade=(1.-u*u)*smoothstep(.0,.32,fx.w)*smoothstep(.0,.27,-p.x);
   float width=(.31+.04*sin(t+11.*u))*(1.-.84*u);
   float y=p.y-.105*sin(9.*u-t)*u;
-  float fork=(ghost?.32:.19)*sin(8.*u-t*.76)*sin(u*3.14);
+  float fork=(kind==6. ? .36 : kind==7. ? .09 : ghost ? .32 : .19)*sin(8.*u-t*.76)*sin(u*3.14);
   float side=abs(abs(y)-abs(fork));
   float smoke=soft(width+.09,.15,side);
   float ribbon=soft(width*.52,aa,side);
@@ -230,8 +238,8 @@ export class EclipseShots {
     const speed=Math.hypot(b.vx,b.vz);
     if(!speed)return false;
     const kind=style(b.weapon);
-    const size=kind===3?.94:kind===1?1.06:.72;
-    const length=reduced?.7:kind===3?3.55:kind===1?4.6:2.45;
+    const size=kind===6 ? 1.04 : kind===3 ? .94 : kind===1?1.06:.72;
+    const length=reduced ? .7 : kind===7?4.8:kind===6?1.6:kind===3?3.55:kind===1?4.6:2.45;
     // The host sweeps a straight segment through cover. Restrict the wake to
     // distance already flown, including when a peer first sees it mid-flight.
     const travel=Math.max(0,(BULLET_LIFETIME-b.life)*speed-Math.hypot(b.x-pose.x,b.z-pose.z));

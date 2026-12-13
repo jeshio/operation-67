@@ -36,7 +36,7 @@ export function validInput(value:unknown):value is Input {
   const i=value as Input;
   return [i.x,i.z].every(n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<=100)
     &&[i.aim?.x,i.aim?.z].every(n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<=NET.aimLimit)
-    &&typeof i.fire==='boolean'&&typeof i.power==='boolean'
+    &&(i.skill===undefined||typeof i.skill==='boolean')&&typeof i.fire==='boolean'&&typeof i.power==='boolean'
     &&(i.tactic===undefined||validChoice(i.tactic))
     &&(i.dash===undefined||typeof i.dash==='boolean')&&(i.firePressed===undefined||typeof i.firePressed==='boolean')
     &&(i.shotId===undefined||(typeof i.shotId==='string'&&i.shotId.length<=100));

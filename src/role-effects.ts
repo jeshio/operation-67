@@ -7,7 +7,7 @@ import { RoleParticles } from './role-particles';
 import type { GameEvent, Point, Tank } from './simulation';
 
 export const powerFields={
-  assault:personalField(0xff811b),guardian:personalField(0x33baff),
+  artillery:personalField(0xff5743),assault:personalField(0xff811b),guardian:personalField(0x33baff),
   engineer:personalField(0x2dff9d),scout:personalField(0xb275ff),
 };
 

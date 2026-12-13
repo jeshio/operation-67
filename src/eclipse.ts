@@ -2,7 +2,7 @@ import { CONFIG as C, ENEMY_META, type EnemyKind } from './config';
 import type { CoopSimulation } from './coop';
 import type { Enemy, Hazard, Point, Tank } from './simulation';
 import { advanceKnockback } from './knockback';
-import { tankStats } from './modules';
+import { equipEcho, updateEcho } from './echoes';
 import { NET } from './net/config';
 
 export const INTRO=12, PULSE=67, MIRRORS=367, COUNTDOWN=7;
@@ -27,7 +27,7 @@ export interface Eclipse {
   bosses:number;
   saves:number;
   supplyAt:number;
-  marked?:{id:number;until:number};
+  marked?:{id:number;until:number;echo?:true};
 }
 export function eclipse(size:number):Eclipse{
   return {ticks:-INTRO*hz,size,kills:0,bosses:0,saves:0,supplyAt:42};
@@ -91,6 +91,7 @@ export interface Mutation {
   vanish?:number;
   destination?:Point;
   original?:number;
+  charge?:number; primeUntil?:number; shieldUntil?:number; rescued?:true;
 }
 const infected:Shade[]=['hound','watcher','phantom','hive','maw','mourner'];
 const ordinary:EnemyKind[]=['light','shooter','flanker','sniper','mortar','medic'];
@@ -181,9 +182,8 @@ function mirrors(s:CoopSimulation){
     anchors.push(spot);
     const e=s.createEnemy('shooter',spot);
     infect(s,e,'echo');e.shade!.original=id;
-    e.skin=skin;e.modules=t.modules?.slice();e.role=t.role??'assault';
+    e.skin=skin;equipEcho(e,t,s.elapsed,COUNTDOWN,i,crew.length);
     e.displayName=Array.from(name.slice(0,18)).reverse().join('')+' / 67';
-    e.hp=e.maxHp=tankStats(e).maxHp*(3+crew.length*.5);
     e.state='windup';e.stateTime=COUNTDOWN;
     e.angle=e.bodyAngle=Math.atan2(-spot.x,-spot.z);
     s.enemies.push(e);
@@ -265,6 +265,9 @@ function borrow(s:CoopSimulation,e:Enemy,t:Tank,damage:number){
   if(m.type==='faceless')e.role=t.role??'assault';
   m.power=3;
   switch(e.role){
+    case 'artillery':
+      s.addHazard(e,t,3.1,1.55,damage);
+      break;
     case 'guardian':break;
     case 'scout':m.power=2.4;break;
     case 'engineer':
@@ -293,8 +296,9 @@ export function updateShade(s:CoopSimulation,e:Enemy,dt:number,targets:Tank[]){
       if(e.stateTime>COUNTDOWN-3&&distance(player,e)>5)s.steer(e,player,dt,.66);
     }
     if(e.stateTime>0)return;
-    e.state='move';e.cooldown=.35;
+    e.state='move';e.cooldown=.35+Math.max(0,e.kit!.next-s.elapsed-1)*.4;
   }
+  if(m.type==='echo'){updateEcho(s,e,dt,targets,damage,pace);return;}
   if(m.vanish&&m.destination){
     m.vanish=Math.max(0,m.vanish-dt);
     if(m.vanish>0)return;
@@ -304,12 +308,11 @@ export function updateShade(s:CoopSimulation,e:Enemy,dt:number,targets:Tank[]){
   if(targets.some(t=>t.hp<=0))targets=targets.filter(t=>t.hp>0);
   if(!targets.length)return;
   const priority=(t:Tank)=>m.type==='hound'?t.hp/t.maxHp:distance(e,t);
-  const t=targets.find(a=>a.id===run.marked?.id)??targets.sort((a,b)=>priority(a)-priority(b))[0];
+  const t=targets.find(a=>!run.marked?.echo&&a.id===run.marked?.id)??targets.sort((a,b)=>priority(a)-priority(b))[0];
   const d=distance(t,e),sight=s.lineOfSight(e,t);
   e.angle=Math.atan2(t.x-e.x,t.z-e.z);
   const close=m.type==='hound'||m.type==='maw'||m.type==='spawn';
-  const stats=tankStats(e);
-  const speed=m.type==='echo'?stats.speed*.68:cfg.speed;
+  const speed=cfg.speed;
   const goal=m.type==='hound'&&d>8?s.flank(e,t):t;
   if(d>(close?1.6:7)||!sight)s.steer(e,goal,dt,speed*Math.min(2,pace)*(m.power&&e.role==='scout'?2:1));
   if(m.special<=0){
@@ -329,7 +332,7 @@ export function updateShade(s:CoopSimulation,e:Enemy,dt:number,targets:Tank[]){
         for(let i=0;i<3;i++)queue(s,'hound');
         for(const target of targets)s.addHazard(e,target,1.9,1.65,damage);
         break;
-      case 'faceless':case 'echo':borrow(s,e,t,damage);break;
+      case 'faceless':borrow(s,e,t,damage);break;
       case 'crimson':
         for(const target of targets)s.addHazard(e,target,2.5,1.5,damage);
         for(let i=0;i<14;i++)s.shoot(e,'enemy',damage,false,e.kind,i*Math.PI/7+e.angle);
@@ -338,9 +341,8 @@ export function updateShade(s:CoopSimulation,e:Enemy,dt:number,targets:Tank[]){
     }
   }
   if(e.cooldown>0||!sight||d>(close?2.3:14))return;
-  e.cooldown=Math.max(.55,(m.type==='echo'?stats.cooldown*5:close?1.15:cfg.cooldown)/pace);
+  e.cooldown=Math.max(.55,(close?1.15:cfg.cooldown)/pace);
   if(close){s.damageTank(t,damage*(1+(m.growth??0)*.24),e.id,e.kind);return;}
   if(m.type==='mourner'||m.type==='bell'||m.type==='hive')return;
-  const boost=m.type==='echo'?stats.damage/18:1;
-  s.shoot(e,'enemy',damage*boost,false,e.kind);
+  s.shoot(e,'enemy',damage,false,e.kind);
 }

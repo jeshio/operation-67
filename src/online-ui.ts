@@ -26,6 +26,7 @@ import type { GameRenderer } from './render';
 const roomModes=Object.keys(BATTLE_MODES).filter(isBattleMode);
 const entryTitles={create:'Создать комнату',code:'Войти по коду'};
 
+import { honors } from './skills';
 export class OnlineUI {
   private yard:YardLobby;
   private squad:SquadActions;
@@ -488,6 +489,9 @@ export class OnlineUI {
         else if(this.records.isRecord){const badge=document.createElement('b');badge.className='net-record-badge';badge.textContent='Новый рекорд в отряде!';results.append(badge);}
         const total=document.createElement('h3');total.textContent=night?'Победа · Цитадель 67 уничтожена':`${s.score.toLocaleString('ru-RU')} очков · волна ${s.wave}`;results.append(total);
         const best=document.createElement('p');best.className='net-record-summary';best.textContent=`Рекорд в отряде: ${recordSummary(this.records.storage.record)}`;if(!night)results.append(best);
+        for(const award of honors(s.players)){
+          const item=document.createElement('p');item.className='award-row';item.textContent=award;results.append(item);
+        }
         const label=document.createElement('h4');label.textContent='Личный вклад';results.append(label);
         for(const p of s.players){const line=document.createElement('p');line.textContent=`${p.name}: ${p.kills} уничтожений · ${Math.round(p.damage)} урона · серия ${p.bestStreak} · спасений ${p.rescues??0}`;results.append(line);}
       }

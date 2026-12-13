@@ -4,6 +4,7 @@ import {isArena,arenaObstacles} from './arenas';
 import { CHOICE_SECONDS, talentWindow } from './tactics';
 import { voting } from './expedition';
 import './style.css';import './hangar.css';import './battle-ui.css';
+import { emptyInput } from './simulation';
 import { CoopSimulation } from './coop';import { GameRenderer } from './render';import { GameUI } from './ui';import { OnlineUI } from './online-ui';import type { NetworkGame } from './network';import { GameStorage } from './storage';import { BattleRecords } from './records';import { GameProfile } from './profile';import { MODULES,type ModuleId } from './modules';import { Controls } from './input';
 const app=document.getElementById('app')!,s=new CoopSimulation(),r=new GameRenderer(document.getElementById('arena')!);
 const storage=new GameStorage(null),records=new BattleRecords(storage),profile=new GameProfile(null),params=new URLSearchParams(location.search);
@@ -57,12 +58,17 @@ if(mode==='tactic'){s.wave=Number(params.get('wave')??1);s.breakTime=CHOICE_SECO
 if(mode==='talent'||mode==='roles'||mode==='choices'){
   const roles=['guardian','engineer','scout','assault'] as const;
   for(const [i,m] of [...s.members.values()].entries())s.assignRole(m,roles[i]);
-  s.wave=10;s.breakTime=0;
+  const sample=Number(params.get('wave'));
+  s.wave=mode==='talent'&&[5,15,20,30,50,60].includes(sample)?sample:mode==='talent'?5:10;
+  if(s.wave>10)for(const m of s.members.values())m.tank.kit!.spec=0;s.breakTime=0;
   if(mode==='talent'||mode==='choices'){
     s.finishWave();
-    game.chooseTactic=slot=>{
+    game.chooseTactic=(slot,reroll)=>{
       const me=s.members.get(-1)!;
-      if(talentWindow(s.wave,s.breakTime))me.nextTalent=slot;
+      if(talentWindow(s.wave,s.breakTime)){
+        if(reroll)s.updateAll(1/60,new Map([[me.id,{...emptyInput(),tactic:{wave:s.wave,slot,talent:true,reroll:true}}]]));
+        else me.nextTalent=slot;
+      }
       else if(slot!==2){
         if(voting(s.wave,s.breakTime))me.vote=slot;else me.nextTactic=slot;
       }

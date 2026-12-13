@@ -54,6 +54,7 @@ export const YARD_ROLES:Record<Role,string>={
   assault:'На 10% быстрее перезарядка без груза',
   guardian:'Для потери груза нужно ещё одно попадание',
   engineer:'Восстанавливает 3 брони в секунду после 5 с без урона',
+  artillery:'Удар по области с задержкой · удерживай прицел',
   scout:'На 12% быстрее без груза, на 5% быстрее с ящиком',
 };
 export interface InterceptState {

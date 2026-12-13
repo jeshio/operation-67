@@ -246,7 +246,7 @@ body[data-phase=menu] #vignette {background:linear-gradient(#04142577,transparen
 
 /* The role selector is shared by the hangar and the squad roster. */
 .role-picker {min-width:0;border-radius:17px;border:1px solid #93d2ee42;background:#0b2238ed;padding:9px;container-type:inline-size}
-.role-picker>div[role] {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.role-picker>div[role] {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
 :is(#hangar-role,#lobby-role) button {
   display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;min-height:64px;
   min-width:0;padding:4px 0;color:#d4e5ef;background:#18384f;border:1px solid #89c8ee25;border-radius:10px;
@@ -308,4 +308,12 @@ body[data-phase=menu] #vignette {background:linear-gradient(#04142577,transparen
   #quick-entry small {display:none}
   #quick-entry {min-height:44px}
   #hangar-role .role-info {text-wrap:pretty}
+}
+@container(max-width:490px){
+  .role-picker button span{display:none}
+  .role-info strong{display:inline}
+}
+@media(prefers-reduced-motion:no-preference){
+ .role-picker[data-job] button[aria-pressed=true] svg{animation:pilotPulse 2.4s ease-in-out infinite}
+ @keyframes pilotPulse{50%{filter:drop-shadow(0 0 5px currentColor);transform:translateY(-2px)}}
 }

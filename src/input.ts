@@ -2,9 +2,9 @@ import type { Input, Point } from './simulation';
 import type { GameRenderer } from './render';
 import { TouchState, type TouchAction } from './touch-state';
 
-const gameKeys = ['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight'];
+const gameKeys = ['KeyE','KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight'];
 export class Controls {
-  private keys = new Set<string>(); private firing = false; private power = false; private dash = false;
+  private skill=false; private keys = new Set<string>(); private firing = false; private power = false; private dash = false;
   private mouseId: number | null = null; private mouseAimUntil=0;
   private pointer = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.35 };
   private touch = new TouchState();
@@ -14,11 +14,15 @@ export class Controls {
   touchMode = false;
   constructor(canvas: HTMLCanvasElement, private renderer: GameRenderer, private active: () => boolean, pause: () => void, private modeChanged: () => void) {
     this.surfaces = [...document.querySelectorAll<HTMLElement>('[data-touch-action]')];
+    document.getElementById('touch-skill')?.addEventListener('pointerdown',e=>{
+      if(this.active()){e.preventDefault();this.skill=true;}
+    });
     window.addEventListener('keydown', e => {
       if(e.target instanceof Element&&e.target.closest('dialog[open]'))return;
       if (e.code === 'Escape') { e.preventDefault(); if (!e.repeat) pause(); return; }
       if (!this.active() || !gameKeys.includes(e.code)) return;
       this.setTouchMode(false); e.preventDefault(); this.keys.add(e.code);
+      if(e.code==='KeyE'&&!e.repeat)this.skill=true;
       if (e.code === 'Space' && !e.repeat) this.power = true;
       if (e.code.startsWith('Shift') && !e.repeat) this.dash = true;
     });
@@ -29,6 +33,7 @@ export class Controls {
       if (!this.touchMode) { if(this.active()&&e.target===canvas&&(Math.abs(e.clientX-this.pointer.x)+Math.abs(e.clientY-this.pointer.y)>.3))this.mouseAimUntil=performance.now()+250;this.pointer.x = e.clientX; this.pointer.y = e.clientY; }
     });
     canvas.addEventListener('pointerdown', e => {
+      if(e.button===2&&this.active()){this.skill=true;this.pointer={x:e.clientX,y:e.clientY};return;}
       if (e.button !== 0 || !this.active()) return;
       if (e.pointerType === 'touch') {
         e.preventDefault();
@@ -89,21 +94,23 @@ export class Controls {
     }
   }
   clear() {
-    this.keys.clear(); this.mouseAimUntil=0; this.firing = this.power = this.dash = false; this.mouseId = null; this.touch.clear(); this.aimDirection = undefined;
+    this.skill=false;this.keys.clear(); this.mouseAimUntil=0; this.firing = this.power = this.dash = false; this.mouseId = null; this.touch.clear(); this.aimDirection = undefined;
     for (const id of [...this.captures.keys()]) this.release(id);
     this.paintSticks();
   }
   read(player: Point & { angle: number }): Input {
+    const skill=this.skill;this.skill=false;
     const edges = this.touch.consume(), power = this.power || edges.power, dash = this.dash || edges.dash; this.power = this.dash = false;
     if (this.touchMode) {
       const { move, lastAim } = this.touch;
       const fire = this.touch.aiming;
       if (fire || edges.firePressed) this.aimDirection = this.renderer.stickDirection(lastAim);
-      const direction = this.aimDirection ?? { x: Math.sin(player.angle), z: Math.cos(player.angle) };
-      return { ...this.renderer.movement(move.x, -move.y), aim: { x: player.x + direction.x, z: player.z + direction.z }, fire, firePressed: edges.firePressed, power, dash };
+      const reach=Math.max(.12,Math.hypot(lastAim.x,lastAim.y))*.85;
+      const direction=this.aimDirection?{x:this.aimDirection.x*reach,z:this.aimDirection.z*reach}:{x:Math.sin(player.angle)*6,z:Math.cos(player.angle)*6};
+      return { ...this.renderer.movement(move.x, -move.y), aim: { x: player.x + direction.x, z: player.z + direction.z }, fire, firePressed: edges.firePressed, power, dash, skill };
     }
     const x = Number(this.keys.has('KeyD') || this.keys.has('ArrowRight')) - Number(this.keys.has('KeyA') || this.keys.has('ArrowLeft'));
     const y = Number(this.keys.has('KeyW') || this.keys.has('ArrowUp')) - Number(this.keys.has('KeyS') || this.keys.has('ArrowDown'));
-    return { ...this.renderer.movement(x, y), aim: this.renderer.aim(this.pointer.x, this.pointer.y), fire: this.firing, power, dash };
+    return { ...this.renderer.movement(x, y), aim: this.renderer.aim(this.pointer.x, this.pointer.y), fire: this.firing, power, dash, skill };
   }
 }

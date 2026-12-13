@@ -1,5 +1,5 @@
 import type { Hazard, Point, Tank } from './simulation';
-import { GUN, MORTAR_GUN } from './weapons';
+import { ARTILLERY_GUN, GUN, MORTAR_GUN } from './weapons';
 
 export type ArtilleryKind = 'shell' | 'rocket';
 export type ArtilleryOrigin = Point & { y: number };
@@ -26,9 +26,13 @@ export function artilleryPosition(flight: ArtilleryFlight, target: Point, fracti
   return {x:from.x+(target.x-from.x)*along,z:from.z+(target.z-from.z)*along,y:from.y*(1-t)+4*t*(1-t)*apex};
 }
 
-export function mortarMuzzle(enemy: Pick<Tank,'x'|'z'|'angle'>): ArtilleryOrigin {
-  const c=Math.cos(MORTAR_GUN.pitch),s=Math.sin(MORTAR_GUN.pitch);
-  const tip=GUN.normalTip*MORTAR_GUN.length,barrelY=GUN.y*MORTAR_GUN.thickness;
-  const forward=tip*c+barrelY*s;
-  return {x:enemy.x+Math.sin(enemy.angle)*forward,z:enemy.z+Math.cos(enemy.angle)*forward,y:GUN.rootY+GUN.turretY+barrelY*c-tip*s};
+type Pose=Pick<Tank,'x'|'z'|'angle'>;
+function elevatedTip(t:Pose,gun:typeof MORTAR_GUN|typeof ARTILLERY_GUN,recoil:number):ArtilleryOrigin {
+  const c=Math.cos(gun.pitch),s=Math.sin(gun.pitch);
+  const tip=GUN.normalTip*gun.length,barrelY=GUN.y*gun.thickness;
+  const forward=tip*c+barrelY*s-recoil;
+  return {x:t.x+Math.sin(t.angle)*forward,z:t.z+Math.cos(t.angle)*forward,y:GUN.rootY+GUN.turretY+barrelY*c-tip*s};
 }
+export const mortarMuzzle=(enemy:Pose)=>elevatedTip(enemy,MORTAR_GUN,0);
+export const playerMuzzle=(t:Pose)=>elevatedTip(t,ARTILLERY_GUN,ARTILLERY_GUN.recoil);
+export const playerFlightTime=(pvp:boolean)=>pvp ? .75 : .46;

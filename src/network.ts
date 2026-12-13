@@ -243,7 +243,7 @@ export class NetworkGame {
   private flush(force=false){
     if(!this.room||!this.outgoing.length||(!force&&this.now()-this.sentAt+.1<1000/NET.inputRate))return;
     const frames=this.outgoing.splice(0),batch:InputBatch={...this.envelope,kind:'input',frames};
-    const actions=frames.filter(f=>f.input.power||f.input.dash||f.input.firePressed||f.input.tactic);
+    const actions=frames.filter(f=>f.input.skill||f.input.power||f.input.dash||f.input.firePressed||f.input.tactic);
     if(this.room.host===this.id)this.host?.postMessage({type:'input',batch,sender:this.id});
     else if(this.mesh){this.mesh.send(this.room.host,batch);if(actions.length)this.mesh.send(this.room.host,{...batch,frames:actions},true);}
     else this.send('relay',{targets:[this.room.host],bytes:pack(batch)});
@@ -251,12 +251,12 @@ export class NetworkGame {
   }
   private get envelope(){const r=this.room!;return{matchId:r.matchId,round:r.round,hostEpoch:r.hostEpoch};}
   private choice?:{context:Envelope;order:NonNullable<Input['tactic']>;epoch:number};
-  chooseTactic(slot:0|1|2){
+  chooseTactic(slot:0|1|2,reroll=false){
     const s=this.state,own=s?.players.find(m=>m.id===this.id);
     if(!this.room||!s||!own||s.phase!=='playing'||s.breakTime<=0||this.view.pvp)return;
     const talent=own.offer&&talentWindow(s.wave,s.breakTime);
     const route=s.expedition?.fork&&voting(s.wave,s.breakTime);
-    const order=route?(slot===2?null:{wave:s.wave,slot,route:true as const}):talent?{wave:s.wave,slot,talent:true as const}:slot!==2&&offerAfter(s.wave)?{wave:s.wave,slot}:null;
+    const order=route?(slot===2?null:{wave:s.wave,slot,route:true as const}):talent?{wave:s.wave,slot,talent:true as const,...(reroll?{reroll:true as const}:{})}:slot!==2&&offerAfter(s.wave)?{wave:s.wave,slot}:null;
     if(order)this.choice={context:this.envelope,order,epoch:own.tank.controlEpoch??0};
   }
   step(input:Input){
@@ -321,7 +321,8 @@ export class NetworkGame {
     const enemyShots=blend(b.state.bullets,a.state.bullets).filter(b=>b.owner==='enemy'&&!isHeavyShell(b));
     v.portals=state.portals;v.hazards=state.hazards;v.pickups=state.pickups;v.lootBatch=state.lootBatch??null;v.capture=state.capture;v.deliveries=state.deliveries??[];v.repairZone=state.repairZone??null;v.emergencyReadyAt=state.emergencyReadyAt??0;
     const tanks=blend(b.state.players.map(p=>p.tank),a.state.players.map(p=>p.tank));
-    v.allies=state.players.map(m=>({...m.tank,...tanks.find(t=>t.id===m.id),netInactive:!m.connected||m.away,netRepairing:(m.repairingUntil??0)>state.elapsed,netPower:m.powerTime,netShield:m.shield+m.dashTime}));
+    // Interpolate remote poses, but keep launches in sync with the current impact clock.
+    v.allies=state.players.map(m=>({...m.tank,...tanks.find(t=>t.id===m.id),cast:m.tank.cast,netInactive:!m.connected||m.away,netRepairing:(m.repairingUntil??0)>state.elapsed,netPower:m.powerTime,netShield:m.shield+m.dashTime}));
     v.rescueSites=state.players.filter(m=>m.rescueProgress!==undefined&&m.tank.hp<=0&&m.connected&&!m.away).map(m=>m.tank);
     const own=state.players.find(p=>p.id===this.id);if(own){
       const predicted=this.predicted??own;this.offset.x*=Math.exp(-dt/.1);this.offset.z*=Math.exp(-dt/.1);

@@ -16,6 +16,8 @@ import { BattleRecords } from './records';
 import { GameRenderer } from './render';
 import { bindRoles, paintRole, rolePicker } from './role-picker';
 import { powerEffect, ROLES, type Role } from './roles';
+import { upgrades,ultimates,milestones,type Side } from './evolutions';
+import { jobs } from './skills';
 import { GameStorage } from './storage';
 import { GameUI } from './ui';
 import { guardGameGestures, measureViewport } from './viewport';
@@ -38,9 +40,11 @@ dialog.innerHTML=`
   <p id="practice-info">Один игрок · Полная броня и заряд · 11 модулей</p>
   <button id="practice-resume" hidden>Продолжить</button>
   ${rolePicker('lobby-role')}
+  <details id="practice-build"><summary>Специализация и навыки</summary><div></div></details>
   <div class="practice-field"><label for="practice-field">Карта</label>
     <select id="practice-field">${ARENAS.map((name,i)=>'<option value="'+i+'">'+name+'</option>').join('')}</select>
-    <button data-start="day" title="Обычный бой на выбранной карте с шестой волны">Волна 6</button>
+    <select id="practice-wave" aria-label="Волна">${[6,15,20,21,30,31,45,50,51,60,61,67].map(n=>'<option value="'+n+'">Волна '+n+'</option>').join('')}</select>
+    <button data-start="day">Старт</button>
   </div>
   <button data-start="intro">Затмение со вступлением</button>
   <div class="practice-jumps">
@@ -55,11 +59,22 @@ document.body.classList.add('network-mode','practice-home');
 const resume=document.querySelector<HTMLButtonElement>('#practice-resume')!;
 const sound=document.querySelector<HTMLButtonElement>('#practice-sound')!;
 const picker=document.querySelector<HTMLElement>('#lobby-role')!;
+const buildOptions=document.querySelector<HTMLElement>('#practice-build div')!;
 function choose(value:Role){
   role=value;paintRole(picker,value);
+  buildOptions.replaceChildren();
+  for(const w of [10,...milestones] as const){
+    const row=document.createElement('label');
+    row.textContent='После '+w;
+    const select=document.createElement('select'),help=document.createElement('small');
+    select.id='practice-'+w;
+    for(const i of [0,1] as const)select.add(new Option(w===10?jobs[role][2+i*2]:upgrades[role][w][i][0],String(i)));
+    const describe=()=>{help.textContent=w===10?('67 · '+ultimates[role][select.selectedIndex].join(' · ')):upgrades[role][w][select.selectedIndex][1];};
+    select.onchange=describe;describe();row.append(select,help);buildOptions.append(row);
+  }
   const loadout=practiceLoadout(role),stats=tankStats(loadout);
   picker.querySelector('.role-info strong + span')!.textContent=
-    stats.maxHp+' брони · '+Math.round(100*stats.speed/CONFIG.player.speed)+'% скорости · '+({guardian:'Усиленная броня',engineer:'Ремонтный дрон',scout:'Двойной рывок',assault:ROLES.assault.passive})[role];
+    stats.maxHp+' брони · '+Math.round(100*stats.speed/CONFIG.player.speed)+'% скорости · '+({artillery:'Удар по области',guardian:'Усиленная броня',engineer:'Ремонтный дрон',scout:'Двойной рывок',assault:ROLES.assault.passive})[role]+' · '+jobs[role][1];
   picker.querySelector('b + span')!.textContent=powerEffect(loadout,true);
 }
 choose(role);bindRoles(picker,choose);
@@ -96,7 +111,10 @@ dialog.oncancel=e=>{e.preventDefault();if(!resume.hidden)resume.click();};
 function start(mode:Start){
   const arena=Number(dialog.querySelector<HTMLSelectElement>('#practice-field')!.value);
   const id=isArena(arena)?arena:0;
-  battle=mode==='day'?practiceDistrict(role,id):practiceBattle(role,mode,id);
+  const selection=(w:number):Side=>dialog.querySelector<HTMLSelectElement>('#practice-'+w)?.value==='1'?1:0;
+  const build={spec:selection(10),mods:{15:selection(15),30:selection(30),50:selection(50)}};
+  const wave=Number(dialog.querySelector<HTMLSelectElement>('#practice-wave')!.value);
+  battle=mode==='day'?practiceDistrict(role,id,wave,build):practiceBattle(role,mode,id,build);
   renderer.reset();ui.reset();audio.reset();
   play();
 }
@@ -132,7 +150,7 @@ renderer.renderer.setAnimationLoop(now=>{
   previous=now;accumulator+=delta;
   while(accumulator>=dt){
     renderer.captureMotion(sim);
-    const input=controls.read(driver.tank);
+    const input=controls.read(driver.tank);renderer.skillAim=input.aim;
     sim.updateAll(dt,new Map([[driver.id,input]]));
     accumulator-=dt;
   }

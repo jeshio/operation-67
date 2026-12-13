@@ -37,9 +37,9 @@ try {
   let controls: Controls;
   let network:NetworkGame|undefined,onlineUI:OnlineUI|undefined;
   let qaInput:(()=>ReturnType<typeof controls.read>|undefined)|undefined;
-  let queuedPower = false, queuedDash = false, queuedFire = false;
+  let queuedSkill=false,queuedPower = false, queuedDash = false, queuedFire = false;
   let guide: GuideView; let wasAlive = true;let frameReset=true,backgrounded=false,graphicsLost=false;
-  const clearInput = () => { controls?.clear(); queuedPower = queuedDash = queuedFire = false; network?.releaseInput(); };
+  const clearInput = () => { controls?.clear(); queuedSkill = queuedPower = queuedDash = queuedFire = false; network?.releaseInput(); };
   const saveProgress=()=>{if(network)onlineRecords.flush();else{recordSolo();soloRecords.flush();}};
   const gesture=()=>{clearInput();void audio.unlock();};
   const resume = () => { gesture();simulation.resume();frameReset=true; };
@@ -100,10 +100,10 @@ try {
     if(frameReset){previous=now;accumulator=0;sampleTime=now;frameCount=0;frameReset=false;}
     network?.recordFrame(now-previous);
     const dt = Math.min((now - previous) / 1000, 0.1); previous = now;
-    const input = qaInput?.() ?? controls.read(simulation.player); queuedPower ||= input.power; queuedDash ||= !!input.dash; queuedFire ||= !!input.firePressed;
+    const input = qaInput?.() ?? controls.read(simulation.player); renderer.skillAim=input.aim;queuedSkill ||= !!input.skill;queuedPower ||= input.power; queuedDash ||= !!input.dash; queuedFire ||= !!input.firePressed;
     accumulator += dt;
     while (accumulator >= 1 / 60) {
-      if(network){network.step(simulation.opening||ui.settingsOpen||onlineUI?.controlsBlocked||simulation.player.hp<=0?{...emptyInput(),aim:input.aim}:{...input,power:queuedPower,dash:queuedDash,firePressed:queuedFire});queuedPower=queuedDash=queuedFire=false;accumulator-=1/60;continue;}
+      if(network){network.step(simulation.opening||ui.settingsOpen||onlineUI?.controlsBlocked||simulation.player.hp<=0?{...emptyInput(),aim:input.aim}:{...input,skill:queuedSkill,power:queuedPower,dash:queuedDash,firePressed:queuedFire});queuedSkill=queuedPower=queuedDash=queuedFire=false;accumulator-=1/60;continue;}
       if (simulation.phase!=='paused' && simulation.phase!=='over') renderer.captureMotion(simulation);
       simulation.update(1 / 60, { ...input, power: queuedPower, dash: queuedDash, firePressed: queuedFire }); queuedPower = false; queuedDash = false; queuedFire = false; accumulator -= 1 / 60;
     }

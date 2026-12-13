@@ -4,7 +4,7 @@ import { KITS } from './career';
 import { ENEMY_META, type EnemyKind } from './config';
 import { Miniature, circle, corners, miniature, type XY } from './miniature';
 import { HULL } from './tank-shape';
-import { GUN, MORTAR_GUN, SNIPER } from './weapons';
+import { ARTILLERY_GUN, GUN, MORTAR_GUN, SNIPER } from './weapons';
 
 const ink=0x152536, rubber=0x1d2c3d,steel=0x44576b,edge=0x8194a2;
 const white=0xfff8de,gold=0xffad21,ice=0x64ffef,red=0xff5739;
@@ -145,6 +145,11 @@ function playerTop(m:Miniature,paint:number,kit:number,showroom:boolean,role?:Ro
       m.block(ink,-.38,.94,-.39,.77,.23,.22,.07);
       m.block(0xc194ff,-.38,.94,-.274,.62,.107,.04);
       m.block(0xc194ff,-.38,1.056,-.39,.61,.02,.1);
+    }
+    if(role==='artillery')for(const s of sides){
+      m.drum(ink,s*.53,.54,-.48,.21,.53);
+      m.drum(0xff6376,s*.53,.86,-.48,.19,.12);
+      m.drum(white,s*.53,.95,-.48,.084,.08);
     }
     if(role==='assault')for(const s of sides){
       m.block(ink,s*.535,.422,.04,.235,.21,.76,.065);
@@ -317,9 +322,10 @@ export function buildTankModel(kind:EnemyKind,hero:boolean,paint:THREE.MeshStand
   if(hero)powerGuns.add(miniature('power',power));
   powerGuns.visible=false;
   if(!hero&&kind==='flanker')body.scale.z=HULL.flankerStretch;
-  if(!hero&&kind==='mortar'){
-    gun.rotation.x=MORTAR_GUN.pitch;
-    gun.scale.set(MORTAR_GUN.thickness,MORTAR_GUN.thickness,MORTAR_GUN.length);
+  const elevated=hero&&role==='artillery'?ARTILLERY_GUN:!hero&&kind==='mortar'?MORTAR_GUN:undefined;
+  if(elevated){
+    gun.rotation.x=elevated.pitch;
+    gun.scale.set(elevated.thickness,elevated.thickness,elevated.length);
   }
   let lights:THREE.Mesh|undefined;
   if(!hero&&ENEMY_META[kind].tier==='boss'){
@@ -329,4 +335,76 @@ export function buildTankModel(kind:EnemyKind,hero:boolean,paint:THREE.MeshStand
     body.add(lights);
   }
   return {body,turret,gun,powerGuns,vents:lights};
+}
+
+// One shared, vertex-coloured assembly per silhouette. Its key is independent of player colour and modules.
+export function specializationModel(role:Role,side:0|1,stage:1|2|3){
+  return miniature('specialty/'+role+'/'+side+'/'+stage,m=>{
+    const tint={assault:0xff6929,guardian:0x42caff,engineer:0x32edaa,scout:0xc585ff,artillery:side?0x86eeff:0xff608b}[role];
+    const trim=stage>1?gold:tint;
+    for(const s of sides){
+      const x=s*.86;
+      switch(role){
+        case 'assault':
+          if(!side){
+            // A pair of stepped, glowing heat sinks.
+            for(let i=0;i<3;i++){
+              m.block(ink,x,.4+i*.1,.24-i*.39,.42,.55,.31,.06);
+              m.block(i===2?white:tint,x,.69+i*.1,.24-i*.39,.31,.06,.22);
+            }
+          }else{
+            m.block(steel,x,.46,-.13,.53,.73,1.14,.12);
+            for(const z of [-.47,-.1,.27]){
+              m.drum(ink,x,.84,z,.206,.12);
+              m.drum(trim,x,.92,z,.136,.08);
+            }
+          }
+          break;
+        case 'guardian':
+          m.loft('y',x,0,side ? .22 : 0,ink,[[.04,corners(.49,1.55,.14)],[.62,corners(.53,1.42,.15)],[.76,corners(.4,1.27,.1),trim]]);
+          m.block(steel,x,.77,0,.26,.06,.83,.09);
+          if(side)m.loft('z',x,.47,0,trim,[[.65,corners(.54,.65,.1)],[1.38,corners(.17,.34,.06)]]);
+          else for(const z of [-.55,.55])m.drum(ice,x,.89,z,.14,.29,'y',6);
+          break;
+        case 'engineer':
+          m.block(ink,x,.34,-.16,.54,.42,1.12,.1);
+          if(!side){
+            m.block(tint,x,.6,-.16,.57,.18,.77,.1);
+            m.block(white,x,.718,-.16,.39,.066,.132);
+            m.block(white,x,.72,-.16,.13,.066,.45);
+          }else for(const z of [-.47,.24]){
+            m.drum(steel,x,.61,z,.35,.27);
+            m.drum(ink,x,.76,z,.27,.07);
+            m.drum(ice,x,.82,z,.126,.09);
+          }
+          break;
+        case 'scout':
+          m.loft('z',x,.42,-.22,ink,[[-.91,corners(.12,.13,.025)],[-.3,corners(.59,.43,.09)],[.41,corners(.33,.31,.07)]]);
+          if(!side)m.block(tint,x,.73,-.65,.135,.39,1.14,.05);
+          else{
+            m.drum(steel,x,.72,-.47,.19,.54);
+            m.drum(tint,x,1,-.47,.29,.19,'y',6);
+            m.drum(white,x,1.13,-.47,.14,.08);
+          }
+          break;
+        case 'artillery':
+          m.drum(ink,x,.35,-.18,.34,.47,'y',6);
+          if(side){
+            for(const z of [-.38,.06])m.loft('y',x,0,z,tint,[[.52,circle(.24,5)],[.91,circle(.22,5)],[1.42-z,circle(.035,5),white]]);
+          }else{
+            for(let i=0;i<4;i++)m.drum(i%2?trim:steel,x,.65+i*.18,-.18,.32-i*.032,.16);
+            m.drum(white,x,1.34,-.18,.1,.38);
+          }
+      }
+      if(stage>=2){
+        m.block(gold,s*.57,.28,-.85,.53,.23,.49,.09);
+        m.block(tint,s*.57,.42,-.85,.32,.07,.29);
+      }
+      if(stage===3){
+        // Raised fins leave the centre crest and team paint visible.
+        m.loft('y',s*1.08,0,-.8,ink,[[.23,corners(.32,.68,.09)],[.88,corners(.26,.64,.06)],[1.32,corners(.13,.41,.05),gold]]);
+        m.block(white,s*1.08,1.36,-.8,.12,.08,.28);
+      }
+    }
+  });
 }

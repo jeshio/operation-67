@@ -16,6 +16,14 @@ export function autopilot(sim: Simulation): Input {
     const candidates=Array.from({length:16},(_,i)=>({x:sim.player.x+Math.sin(i*Math.PI/8)*3,z:sim.player.z+Math.cos(i*Math.PI/8)*3})).filter(p=>sim.walkable(p.x,p.z,.7)&&sim.canDrive(sim.player,p,.7));
     candidates.sort((a,b)=>Math.hypot(b.x-target.x,b.z-target.z)-Math.hypot(a.x-target.x,a.z-target.z));
     if(candidates[0])goal=candidates[0];
+    else{
+      // The safety margin can overlap cover after a shove. Try a short step
+      // with the real hull, then let normal collision resolution slide along it.
+      const exits=Array.from({length:16},(_,i)=>({x:sim.player.x+Math.sin(i*Math.PI/8)*.9,z:sim.player.z+Math.cos(i*Math.PI/8)*.9}))
+        .filter(p=>sim.walkable(p.x,p.z,.64)&&sim.canDrive(sim.player,p,.63))
+        .sort((a,b)=>Math.hypot(b.x-target.x,b.z-target.z)-Math.hypot(a.x-target.x,a.z-target.z));
+      if(exits.length)return {x:exits[0].x-sim.player.x,z:exits[0].z-sim.player.z,aim:target,fire:true,power:sim.charge===67};
+    }
   }
   let x=0,z=0;
   if (goal) {

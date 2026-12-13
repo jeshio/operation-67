@@ -65,12 +65,12 @@ export class HostSimulation {
       d.commands.add(f.seq);while(d.commands.size>128)d.commands.delete(d.commands.values().next().value!);
       // A reliable action can arrive after newer fast frames; reject it once the input timeline has moved on.
       const recent=f.seq>=d.received-Math.ceil(NET.inputExpiryMs*NET.tickRate/1000);
-      if(recent&&(f.input.firePressed||f.input.power||f.input.dash||f.input.tactic)&&!d.seen.has(f.seq)&&!d.actions.has(f.seq)){
+      if(recent&&(f.input.skill||f.input.firePressed||f.input.power||f.input.dash||f.input.tactic)&&!d.seen.has(f.seq)&&!d.actions.has(f.seq)){
         if(d.actions.size<30)d.actions.set(f.seq,{input:{...f.input},at:now});
       }
       if(f.seq<=d.received)continue;d.received=f.seq;
       if(!f.input.x&&!f.input.z&&!f.input.fire&&!f.input.firePressed&&!f.input.dash&&!f.input.power)d.queue=[];
-      d.queue.push({frame:{...f,input:{...f.input,firePressed:false,power:false,dash:false,tactic:undefined}},at:now});
+      d.queue.push({frame:{...f,input:{...f.input,firePressed:false,skill:false,power:false,dash:false,tactic:undefined}},at:now});
       if(d.queue.length>NET.queueFrames)d.queue.splice(0,d.queue.length-NET.queueFrames);
     }
     return true;
@@ -92,7 +92,7 @@ export class HostSimulation {
           input.tactic=action.input.tactic;
           d.tacticSeq=seq;
         }
-        if(now-action.at<=NET.inputExpiryMs){if(action.input.firePressed)input.shotId=action.input.shotId;input.firePressed ||= action.input.firePressed;input.power ||= action.input.power;input.dash ||= action.input.dash;}
+        if(now-action.at<=NET.inputExpiryMs){if(action.input.firePressed)input.shotId=action.input.shotId;input.firePressed ||= action.input.firePressed;input.power ||= action.input.power;input.dash ||= action.input.dash;if(action.input.skill){input.skill=true;input.aim=action.input.aim;}}
       }
       while(d.seen.size>128)d.seen.delete(d.seen.values().next().value!);
       inputs.set(m.id,input);

@@ -13,6 +13,7 @@ const targetIcon='<svg aria-hidden="true" viewBox="0 0 40 40" fill="none" stroke
 export function signalGuide(){
   return `<details id="signal-guide" hidden><summary>Как читать значки отряда</summary>
     <p>Кольцо вокруг роли показывает заряд. Цифра 67 означает готовность. После активации видны оставшиеся секунды.</p>
+    <div style="--role:${ROLES.artillery.color}">${roleIcon('artillery')}<span><b>Буря</b> · «Гром» бьёт по меткам Разведчика. Залп Штурмовика разбивает лёд и наносит на 50% больше урона.</span></div>
     <div style="--role:${ROLES.assault.color}">${roleIcon('assault')}<span><b>Ярость</b> · Штурмовик ведёт двойной огонь. Пометь ему цель или накрой куполом.</span></div>
     <div style="--role:${ROLES.guardian.color}">${roleIcon('guardian')}<span><b>Щит</b> · рядом с Защитником урон по тебе −15%. В куполе урон не проходит, темп огня +15%.</span></div>
     <div style="--role:${ROLES.engineer.color}">${roleIcon('engineer')}<span><b>Ремонт</b> · держись в зелёном круге. Крест появится, когда танк чинят. Запас до 20 брони действует 8 с.</span></div>

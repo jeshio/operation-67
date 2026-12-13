@@ -1,3 +1,4 @@
+import { paired } from './evolutions';
 import { FINALE } from './config';
 import type { Enemy } from './simulation';
 
@@ -11,11 +12,11 @@ export const TACTICS = {
   sprint: { name: 'Спринт', effect: 'Откат рывка −25%' },
 } as const;
 export type Tactic = keyof typeof TACTICS;
-export type Choice = {wave:number; slot:0|1; talent?:never; route?:true}|{wave:number; slot:0|1|2; talent:true; route?:never};
+export type Choice = {wave:number; slot:0|1; talent?:never; route?:true}|{wave:number; slot:0|1|2; talent:true; reroll?:true; route?:never};
 export const talentWave=(wave:number)=>wave>0&&wave%5===0;
 // The host counts down a single break. Each choice has a separate time budget,
 // even when a skill, a route vote and a tactic all follow the same wave.
-export const CHOICE_SECONDS={talent:15,route:20,tactic:12,allVoted:3} as const;
+export const CHOICE_SECONDS={talent:15,route:20,tactic:5,allVoted:3} as const;
 export const voteEnd=(wave:number)=>offerAfter(wave)?CHOICE_SECONDS.tactic:0;
 export const routeStart=(wave:number)=>voteEnd(wave)+CHOICE_SECONDS.route;
 export const talentWindow=(wave:number,seconds:number)=>talentWave(wave)&&seconds>routeStart(wave);
@@ -29,9 +30,10 @@ export function lastTacticWave(wave:number) {
 export function validChoice(value:unknown):value is Choice {
   if(!value||typeof value!=='object'||Array.isArray(value))return false;
   const {wave,slot,talent,route}=value as Choice;
+  if("reroll" in value&&(value.reroll!==true||talent!==true))return false;
   if(!Number.isSafeInteger(wave))return false;
   if(route!==undefined)return route===true&&talent===undefined&&(talentWave(wave)||wave===FINALE)&&(slot===0||slot===1);
-  return talent===true?talentWave(wave)&&(slot===0||slot===1||slot===2)
+  return talent===true?talentWave(wave)&&(slot===0||slot===1||slot===2&&!paired(wave))
     :talent===undefined&&!!offerAfter(wave)&&(slot===0||slot===1);
 }
 export const RESCUE = { seconds:2.4, radius:2.45, hp:35, shield:1.5 } as const;
