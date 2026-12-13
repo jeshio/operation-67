@@ -32,7 +32,7 @@ export class TankCondition {
    if(fury&&!p.module){p.material.emissive.setHex(0xff630d);p.material.emissiveIntensity=reduced?.52:.52+.09*Math.sin(time*5);}
    if(flash&&p.module){p.material.emissive.copy(p.base);p.material.emissiveIntensity=.8;}
    if(impact>0&&!p.module){
-    const glow=impact*(reduced?.32:1);
+    const glow=impact * (reduced ? 0.32 : 1);
     p.material.emissive.lerp(impactColor,glow);
     p.material.emissiveIntensity=Math.max(p.material.emissiveIntensity,glow*.92);
    }

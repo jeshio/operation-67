@@ -164,7 +164,7 @@ export class GameRenderer {
   private delayedBlasts: { at: Point; delay: number }[] = [];
   private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   private damagePulse=new DamagePulse();
-  get damageOpacity(){return this.damagePulse.edge*(this.reducedMotion?.5:1);}
+  get damageOpacity(){return this.damagePulse.edge * (this.reducedMotion ? 0.5 : 1);}
   private mobile = window.matchMedia('(pointer: coarse)').matches;
   private marks=new BlastMarks();
   private streets=new StreetView();
