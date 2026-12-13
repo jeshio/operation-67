@@ -1,3 +1,5 @@
+import { aliveWorld, breakLightCover, clipScenery, damageGate, terrainSpeed, type WorldLife } from './living-world';
+import { worldKey } from './world-layout';
 import { SOUND_WAVE, isHidden, echoWaiting, type Mutation, type Shade } from './eclipse';
 import { citadelVolley, evolution, windup } from './boss-patterns';
 import { FIELDS,onLand,onPad } from './arenas';
@@ -31,7 +33,7 @@ export interface Hazard extends Point { ring?:boolean; id: number; source: numbe
 export interface Pickup extends Point { id: number; kind: 'heal' | 'charge' | 'rapid' | 'module'; life: number; module?: ModuleId; flight?: { from: Point; remaining: number; delay: number }; landedAt?: number; batchId?: number; deliveryId?:number; reward?:'mini'|'boss'|'emergency'; }
 export interface LootBatch { id:number; eligible:number[]; claimed:number[]; }
 export interface Capture extends Point { name: string; progress: number; hold: number; duration: number; status: 'capture' | 'hold' | 'contested' | 'away' | 'complete'; }
-export interface GameEvent extends Point { shotId?: string; type: 'shot' | 'launch' | 'hit' | 'explode' | 'heal' | 'power' | 'ready' | 'holiday' | 'wave' | 'over' | 'line' | 'crate' | 'shield' | 'dash' | 'pickup' | 'capture' | 'warning' | 'phase' | 'achievement' | 'lastStand' | 'landing' | 'upgrade' | 'supply' | 'supplyLand' | 'zoneRepair' | 'knockback' | 'rescue' | 'evade'; owner?: string; text?: string; source?: number; target?: number; weapon?: string; damage?: number; hpAfter?: number; maxHp?: number; tier?: 'regular' | 'mini' | 'boss'; module?: ModuleId; pickupKind?: Pickup['kind']; amount?: number; callout?: Callout; actorId?: number; eventId?: number; tick?: number; powered?: boolean; y?:number; artillery?:ArtilleryKind; holiday?:HolidayEffect; blastRadius?:number; impacts?:Point[]; muzzles?: (Muzzle & { bulletId: number; vx: number; vz: number })[]; }
+export interface GameEvent extends Point { shotId?: string; type: 'scenery' | 'shot' | 'launch' | 'hit' | 'explode' | 'heal' | 'power' | 'ready' | 'holiday' | 'wave' | 'over' | 'line' | 'crate' | 'shield' | 'dash' | 'pickup' | 'capture' | 'warning' | 'phase' | 'achievement' | 'lastStand' | 'landing' | 'upgrade' | 'supply' | 'supplyLand' | 'zoneRepair' | 'knockback' | 'rescue' | 'evade'; owner?: string; text?: string; source?: number; target?: number; weapon?: string; damage?: number; hpAfter?: number; maxHp?: number; tier?: 'regular' | 'mini' | 'boss'; module?: ModuleId; pickupKind?: Pickup['kind']; amount?: number; callout?: Callout; actorId?: number; eventId?: number; tick?: number; powered?: boolean; y?:number; artillery?:ArtilleryKind; holiday?:HolidayEffect; blastRadius?:number; impacts?:Point[]; muzzles?: (Muzzle & { bulletId: number; vx: number; vz: number })[]; }
 export const emptyInput = (): Input => ({ x: 0, z: 0, aim: { x: 0, z: -4 }, fire: false, power: false, dash: false });
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const tank = (id: number, x: number, z: number, hp: number): Tank => ({ id, x, z, hp, maxHp: hp, angle: Math.PI, bodyAngle: Math.PI, cooldown: 0, recoil: 0 });
@@ -41,6 +43,11 @@ export function circleBox(x: number, z: number, r: number, o: Obstacle) {
   return Math.hypot(x-Math.max(o.x-o.w/2,Math.min(x,o.x+o.w/2)),z-Math.max(o.z-o.d/2,Math.min(z,o.z+o.d/2)))<r;
 }
 export class Simulation {
+  life?:WorldLife;
+  protected resetWorld(){
+    const key=worldKey(this);
+    this.life=key===undefined?undefined:aliveWorld(key,this.holidaySeed^Math.imul(this.wave+key,0x9e3779b9));
+  }
   expedition?:Expedition;
   peak=1;
   get opening(){return (this.expedition?.eclipse?.ticks??0)<0;}
@@ -101,6 +108,7 @@ export class Simulation {
       score: this.score,
       elapsed: this.elapsed,
       holiday: this.holiday,
+      life:this.life,
       holidaySeed: this.holidaySeed,
       charge: this.charge,
       powerTime: this.powerTime,
@@ -155,6 +163,7 @@ export class Simulation {
     this.elapsed = data.elapsed;
     this.holiday = data.holiday;
     this.holidaySeed = data.holidaySeed;
+    this.life=data.life;
     this.charge = data.charge;
     this.powerTime = data.powerTime;
     this.healTimer = data.healTimer;
@@ -187,6 +196,7 @@ export class Simulation {
   start(intro = true) {
     this.player = tank(0, 0, intro ? 11.2 : 7, C.player.hp); this.lev = tank(1, 2.2, intro ? 13 : 9, 100);
     this.enemies = []; this.bullets = []; this.portals = []; this.hazards = []; this.pickups = []; this.lootBatch = null; this.deliveries=[]; this.repairZone=null; this.emergencyReadyAt=0; this.bossWarned=false; this.capture = null; this.obstacles = makeObstacles(); this.events = [];
+    this.life=undefined;
     this.wave = this.score = this.elapsed = this.charge = this.powerTime = this.healTimer = this.breakTime = this.spawnTimer = this.remainingToSpawn = this.spawnIndex = this.introTime = this.moved = this.fired = this.kills = 0;
     this.dashTime = this.dashCooldown = this.rapidTime = this.deathTime = this.streak = this.powerKills = this.regularKills = this.dropIndex = 0;
     this.nextId = 2; this.levPath = []; this.levPathTimer = 0; this.wavePlan = planWave(1); this.phase = intro ? 'intro' : 'playing';
@@ -494,6 +504,7 @@ export class Simulation {
     if (e.state === 'execute') {
       e.stateTime -= dt;
       if(pushed){e.state='recover';e.stateTime=1.2;return;}
+      if(e.kind==='drill')breakLightCover(this,{x:e.x+Math.sin(e.angle),z:e.z+Math.cos(e.angle)},cfg.radius+.42);
       const before = { x: e.x, z: e.z }, steps=Math.max(1,Math.ceil(18*dt/.15));
       for(let i=0;i<steps;i++){
         this.move(e,Math.sin(e.angle)*18*dt/steps,Math.cos(e.angle)*18*dt/steps,cfg.radius);
@@ -804,7 +815,8 @@ export class Simulation {
     const holiday=activeHoliday(this.holiday,this.elapsed);
     const holidayLevel=holidayStrength(holiday,this.elapsed);
     const speedBonus=holiday?.effect==='blizzard'?HOLIDAY.snowSpeed-1:holiday?.effect==='tailwind'?HOLIDAY.driveBoost-1:0;
-    const drivingSpeed=stats.speed*(1+speedBonus*holidayLevel)*(this.player.role==='scout'&&this.powerTime>0?1.45:1);
+    const terrain=this.expedition?.eclipse||this.breakTime>0?1:terrainSpeed(this.life,this.player);
+    const drivingSpeed=stats.speed*terrain*(1+speedBonus*holidayLevel)*(this.player.role==='scout'&&this.powerTime>0?1.45:1);
     const norm = Math.hypot(input.x, input.z), start = { x: this.player.x, z: this.player.z };
     if (!pushed && this.dashTime > 0) this.move(this.player, this.dashDirection.x * B.dash.speed * dt, this.dashDirection.z * B.dash.speed * dt, C.player.radius);
     else if (!pushed && norm) this.move(this.player, input.x / Math.max(1, norm) * drivingSpeed * dt, input.z / Math.max(1, norm) * drivingSpeed * dt, C.player.radius);
@@ -921,13 +933,13 @@ export class Simulation {
           if(t!==undefined&&(!found||t<time)){time=t;found=true;enemy=e;player=undefined;obstacle=undefined;}
         }
         b.x=from.x+(end.x-from.x)*time;b.z=from.z+(end.z-from.z)*time;
+        clipScenery(this,from,b);
         if(!found)break;
         hit=true;
         if(obstacle){
-          obstacle.hp-=b.damage;
           if(b.owner==='enemy'&&this.expedition?.eclipse)this.emit('hit',b,undefined,'enemy',{weapon:b.weapon,y:b.y});
           else this.emit('hit',b);
-          if(obstacle.hp<=0){this.obstacles=this.obstacles.filter(o=>o.id!==obstacle!.id);this.emit('crate',obstacle);if(!this.sector)this.dropCrateBonus(obstacle);}
+          damageGate(this,obstacle,b.damage);
           // Keep a splash on the near side of the surface.
           b.x=from.x+(end.x-from.x)*Math.max(0,time-1e-6);b.z=from.z+(end.z-from.z)*Math.max(0,time-1e-6);
         }else if(player){

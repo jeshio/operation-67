@@ -77,6 +77,7 @@ export interface RaceState {
   teams: boolean;
   lanes: Partial<Record<number, number>>;
   carts: RaceCart[];
+  crossings: number[];
   stops: RaceStop[];
   respawnAt: Record<number, number>;
   winner: number | null;

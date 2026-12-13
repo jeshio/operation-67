@@ -1,10 +1,11 @@
+import { PANEL_TIME, streetPlan } from '../world-layout';
 import { FIRST_DARK, INTRO, nightWindow, SHADES, shadeKind, type Shade } from '../eclipse';
 import { SUPPORT } from '../squad-support';
 import { isArena, onLand, type ArenaId } from '../arenas';
 import { ELITES } from '../expedition';
 import { isRole,isTalent,TALENTS } from '../roles';
 import { talentWave, RESCUE, TACTICS } from '../tactics';
-import { CARGO, INTERCEPT, isYard, YARDS, cargoYardCover, yardGate, type Yard } from '../intercept';
+import { CARGO, INTERCEPT, isYard, YARDS, yardObstacles, yardGate, type Yard } from '../intercept';
 import { SECTOR, SECTORS, secondSite, sectorPoint, stationCover, type SectorState } from '../sector';
 import { raceSnapshotCover } from '../race-map';
 import { RACE, RACE_TEAMS, SUPPLY, type RaceState } from '../race';
@@ -49,7 +50,7 @@ function interceptTeams(teams:unknown) {
  return teams===null||obj(teams)&&record(teams.sides,teamSide)&&obj(teams.scores)&&deliveryCount(teams.scores.blue)&&deliveryCount(teams.scores.orange)
   &&(teams.winner===null||teamSide(teams.winner));
 }
-const yardLayouts=YARDS.map((_,id)=>cargoYardCover(id as Yard));
+const yardLayouts=YARDS.map((_,id)=>yardObstacles(id as Yard));
 function intercept(v:unknown,context:BattleContext,world:Data,players:Data[]) {
  if(v===undefined)return context.battleMode!=='intercept';
  if(context.battleMode&&context.battleMode!=='intercept'||!obj(v)||!point(v.cargo))return false;
@@ -64,11 +65,7 @@ function intercept(v:unknown,context:BattleContext,world:Data,players:Data[]) {
       &&time(t.at)&&playerId(t.to)&&cargo.carrier===t.to))return false;
  // Rendering uses the local geometry. Never accept a different collision map from the host.
  const layout=yardLayouts[v.map];
- if(world.obstacles.length!==layout.length+Number(g.closed))return false;
- for(const [i,o] of world.obstacles.entries()){
-   const ref=layout[i]??yardGate(g.side);
-   if(o.id!==ref.id||o.x!==ref.x||o.z!==ref.z||o.w!==ref.w||o.d!==ref.d||o.kind!=='cover'||o.hp!==Infinity||o.yaw!==undefined)return false;
- }
+ if(!matchesLayout(world.obstacles,g.closed?[...layout,yardGate(g.side)]:layout))return false;
  if(world.phase==='playing')for(const p of players){
    if(!p.present)continue;
    const seat=context.players?.find(q=>q.id===p.id);
@@ -119,15 +116,18 @@ function sector(v:unknown,context:BattleContext,world:Data,players:Data[]) {
      ||!secondSite(m)&&(m.secondHolder!==null||m.secondContested))return false;
  }
  // Only destructible barricades can disappear. Keep collision and rendered cover identical.
+ return matchesLayout(world.obstacles,sectorLayouts[v.map]);
+}
+function matchesLayout(obstacles:Data[],layout:ReturnType<typeof stationCover>){
  let i=0;
- for(const ref of sectorLayouts[v.map]){
-   const o=world.obstacles[i];
+ for(const ref of layout){
+   const o=obstacles[i];
    if(ref.kind==='crate'&&o?.id!==ref.id)continue;
    if(!o||o.id!==ref.id||o.kind!==ref.kind||o.x!==ref.x||o.z!==ref.z||o.w!==ref.w||o.d!==ref.d||o.yaw!==undefined
      ||(o.kind==='crate'?o.hp<=0||o.hp>ref.hp:o.hp!==Infinity))return false;
    i++;
  }
- return i===world.obstacles.length;
+ return i===obstacles.length;
 }
 function holiday(v:unknown,elapsed:number,rail:boolean) {
  if(!obj(v)||!time(v.nextAt))return false;
@@ -146,6 +146,7 @@ function race(v:unknown,context:BattleContext,world:Data,players:Data[],checkpoi
  const maybeSlot=(n:unknown)=>n===null||typeof n==='number'&&slot(n);
  if(!record(v.lanes,slot)||!record(v.respawnAt,time)||!maybeSlot(v.winner)
    ||!isYard(v.map)||!record(v.roles,isRole)||!crewSize(v.field)||v.teams&&v.field!==4)return false;
+ if(!list(v.crossings,hp=>time(hp)&&hp<=75,12)||v.crossings.length!==12)return false;
  const occupied=RACE.lanes.map(()=>0);
  if(world.phase==='playing')for(const p of players)if(p.present){
    const lane=v.lanes[p.id],seat=context.players?.find(q=>q.id===p.id);
@@ -172,7 +173,7 @@ function race(v:unknown,context:BattleContext,world:Data,players:Data[],checkpoi
    if(cover.length!==world.obstacles.length||cover.some((ref,i)=>{
      const o=world.obstacles[i];
      return ref.id!==o.id||ref.x!==o.x||Math.abs(ref.z-o.z)>1e-6||ref.w!==o.w||ref.d!==o.d
-       ||o.kind!=='cover'||o.hp!==Infinity||Math.abs((ref.yaw??0)-(o.yaw??0))>1e-6;
+       ||o.kind!==ref.kind||o.hp!==ref.hp||Math.abs((ref.yaw??0)-(o.yaw??0))>1e-6;
    }))return false;
  }
  const enemies:Data[]=world.enemies;
@@ -259,6 +260,28 @@ function validSupport(m:Data,elapsed:number,coop:boolean){
   &&optional(m.scan,s=>scout&&obj(s)&&duration(s.until,SUPPORT.markSeconds)&&list(s.ids,enemyId,SUPPORT.scanLimit)
      &&s.ids.length>0&&new Set(s.ids).size===s.ids.length);
 }
+function districtState(v:Data) {
+ const l=v.life;
+ if(!l)return l===undefined&&v.phase==='menu';
+ if(!obj(l)||!integer(l.key)||l.key<0||l.key>=24||!integer(l.seed)||l.seed<0||l.seed>4294967295
+   ||!time(l.age)||l.age>v.elapsed+.01||!finite(l.alarm)||l.alarm>l.age)return false;
+ if(v.race?!isYard(v.race.map)||l.key!==19+v.race.map
+    :v.sector?!isYard(v.sector.map)||l.key!==14+v.sector.map
+    :v.intercept?!isYard(v.intercept.map)||l.key!==9+v.intercept.map
+    :l.key!==v.expedition?.arena)return false;
+ const plan=streetPlan(l.key);
+ const unique=(items:number[],n:number,check:(x:number)=>boolean)=>
+   list(items,x=>integer(x)&&check(x),n)&&new Set(items).size===items.length;
+ const terminal=(id:number)=>plan.panels.some(t=>t.gate===id);
+ const closed=(id:number)=>v.race?v.race.crossings[id-3000]>0:v.obstacles.some((o:Data)=>o.id===id);
+ return unique(l.fallen,plan.props.length,i=>i>=0&&i<plan.props.length)
+   &&unique(l.damaged,48,i=>plan.blocks.some(o=>o.id===i))
+   &&unique(l.opened,12,id=>terminal(id)&&!closed(id))
+   &&list(l.holds,h=>obj(h)&&terminal(h.gate)&&closed(h.gate)&&time(h.time)&&h.time<=PANEL_TIME,4)
+   &&new Set(l.holds.map((h:Data)=>h.gate)).size===l.holds.length
+   &&list(l.traces,t=>point(t)&&Math.abs(t.x)<260&&Math.abs(t.z)<110&&time(t.at)&&t.at<=l.age&&typeof t.wreck==='boolean',14);
+}
+
 function world(v:unknown,players:unknown,context:BattleContext):boolean {
  if(!obj(v)||!phase(v.phase)||!nums(v,'score wave elapsed breakTime')||v.wave<0||v.elapsed<0||v.score<0||!list(players,member,NET.maxIdentities))return false;
  if(!validRun(v,context))return false;
@@ -301,12 +324,12 @@ const events=(v:unknown)=>list(v,e=>point(e)&&typeof e.type==='string'&&optional
 export function validCheckpoint(cp:unknown,context:BattleContext):cp is BattleCheckpoint {
  if(!obj(cp)||cp.version!==1||!matches(cp as BattleCheckpoint,context)||!integer(cp.tick)||cp.tick<0||!integer(cp.eventCursor)||!record(cp.ack,integer)||!record(cp.actions,a=>list(a,integer,128)))return false;
  const c=cp.simulation?.core,p=cp.simulation?.coop;
- if(cp.simulation?.version!==1||!obj(c)||!obj(p)||!world(c,p.members,context)||!holiday(c.holiday,c.elapsed,!!cp.simulation.race)||!integer(c.holidaySeed)||!intercept(cp.simulation.intercept,context,c,p.members)||!sector(cp.simulation.sector,context,c,p.members)||!race(cp.simulation.race,context,c,p.members,true)||!tank(c.player)||!tank(c.lev)||!events(c.events))return false;
+ if(cp.simulation?.version!==1||!obj(c)||!obj(p)||!world(c,p.members,context)||!holiday(c.holiday,c.elapsed,!!cp.simulation.race)||!integer(c.holidaySeed)||!intercept(cp.simulation.intercept,context,c,p.members)||!sector(cp.simulation.sector,context,c,p.members)||!race(cp.simulation.race,context,c,p.members,true)||!districtState({...c,race:cp.simulation.race,intercept:cp.simulation.intercept,sector:cp.simulation.sector})||!tank(c.player)||!tank(c.lev)||!events(c.events))return false;
  if(!nums(c,'charge powerTime healTimer spawnTimer remainingToSpawn spawnIndex introTime dashTime dashCooldown rapidTime deathTime streak powerKills regularKills dropIndex moved fired kills nextId seed levPathTimer emergencyReadyAt')||!point(c.dashDirection)||!list(c.levPath,point,1024)||typeof c.bossWarned!=='boolean'||!['intro','playing','dying'].includes(c.previousPhase))return false;
  const w=c.wavePlan;
  return obj(w)&&nums(w,'wave cycle count')&&(w.captureIndex===null||integer(w.captureIndex))&&list(w.bosses,kind,64)&&list(w.roster,kind,64)
   &&crewSize(p.peak)&&(!c.expedition?.eclipse||c.expedition.eclipse.size===p.peak)&&nums(p,'lastStandWave tick eventSequence')&&ids(p.roster)&&ids(p.deaths);
 }
 export function validSnapshot(s:unknown,context:BattleContext):s is WorldSnapshot {
- return obj(s)&&s.kind==='snapshot'&&matches(s as WorldSnapshot,context)&&integer(s.tick)&&s.tick>=0&&integer(s.eventCursor)&&record(s.ack,integer)&&world(s.state,s.state?.players,context)&&crewSize(s.state.peak)&&holiday(s.state.holiday,s.state.elapsed,!!s.state.race)&&intercept(s.state.intercept,context,s.state,s.state.players)&&sector(s.state.sector,context,s.state,s.state.players)&&race(s.state.race,context,s.state,s.state.players)&&(!s.state.race||s.state.obstacles.length===0)&&events(s.events);
+ return obj(s)&&s.kind==='snapshot'&&matches(s as WorldSnapshot,context)&&integer(s.tick)&&s.tick>=0&&integer(s.eventCursor)&&record(s.ack,integer)&&world(s.state,s.state?.players,context)&&crewSize(s.state.peak)&&holiday(s.state.holiday,s.state.elapsed,!!s.state.race)&&intercept(s.state.intercept,context,s.state,s.state.players)&&sector(s.state.sector,context,s.state,s.state.players)&&race(s.state.race,context,s.state,s.state.players)&&districtState(s.state)&&(!s.state.race||s.state.obstacles.length===0)&&events(s.events);
 }

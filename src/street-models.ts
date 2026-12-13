@@ -1,0 +1,137 @@
+import * as THREE from 'three';
+import { Miniature, circle } from './miniature';
+import type { PropKind } from './world-layout';
+
+const steel=0x304558,dark=0x182b3a,snow=0xd6e8fa,yellow=0xffb534;
+function buildProp(kind:PropKind){
+  const m=new Miniature();
+  switch(kind){
+    case 'lamp':
+      m.drum(steel,0,.2,0,.23,.4);
+      m.drum(dark,0,1.3,0,.083,2.38);
+      m.drum(yellow,0,.52,0,.101,.25);
+      m.block(steel,.23,2.46,0,.66,.11,.14);
+      m.block(steel,.51,2.43,0,.56,.18,.38,.07);
+      m.block(snow,.5,2.55,0,.54,.08,.37,.09);break;
+    case 'fence':
+      for(const s of [-1,1])m.block(steel,s*.83,.39,0,.13,.86,.16);
+      for(const y of [.25,.59])m.block(0x9c5c37,0,y,0,1.95,.2,.11);
+      m.block(snow,0,.72,0,1.92,.08,.14);break;
+    case 'tree':
+      m.drum(0x5c4235,0,.4,0,.17,.8);
+      for(let j=0;j<3;j++){
+        const w=.85-j*.16,y=.43+j*.53;
+        m.loft('y',0,y,0,j===0?0x164639:0x266456,[[0,circle(w,7)],[.31,circle(w*.67,7)]]);
+        m.loft('y',0,y,0,snow,[[.27,circle(w*.8,7)],[.9,circle(.05,7)]]);
+      }break;
+    case 'shrub':
+      for(const side of [-1,0,1]){
+        const r=side===0 ? .41 : .31;
+        m.loft('y',side*.37,0,side*.19,0x29675c,[[.03,circle(r,6)],[r,circle(r*1.1,6)],[r*1.5,circle(r*.6,6),snow]]);
+      }break;
+    case 'sign':
+      m.drum(steel,0,.65,0,.07,1.3);
+      m.block(steel,0,1.22,0,1.24,.61,.12);
+      for(const sign of [-1,1]){
+        m.block(yellow,0,1.22,sign*.066,1.13,.51,.02);
+        m.block(dark,0,1.22,sign*.079,.7,.095,.02);
+        m.face(dark,[.43,1.22,sign*.1],[.12,1.39,sign*.1],[.12,1.05,sign*.1]);
+      }break;
+  }
+  return m.geometry();
+}
+export type Barrier='brick'|'wood'|'van'|'freight';
+export function barrierType(district:number,id:number):Barrier{
+  if(id>=3000)return district===6?'wood':district===5||district===8?'freight':'brick';
+  if(district===6)return 'wood';
+  return (['wood','freight','van','brick'] as const)[id%4];
+}
+export const barrierHeight=(kind:Barrier)=>kind==='freight'?1.47:kind==='wood'?1.33:1.26;
+function buildBarrier(kind:Barrier){
+  // Unit footprint, scaled to the exact collision box. Amber seams mark breakable sections.
+  const m=new Miniature();
+  m.block(dark,0,.1,0,1,.2,1,.04);
+  if(kind==='brick'){
+    m.block(0x633f3e,0,.64,0,.96,1,.96);
+    for(let i=0;i<4;i++)for(let j=0;j<3;j++){
+      const color=[0xb56347,0xd58455,0xc96d49,0x9d503c][(i+j)%4];
+      m.block(color,(j-1)*.33,.32+i*.24,0,.31,.215,.991,.018);
+      m.block(color,0,.32+i*.24,(j-1)*.33,.99,.215,.31,.018);
+    }
+    m.block(snow,0,1.17,0,.98,.12,.98,.04);
+  }else if(kind==='wood'){
+    for(let i=0;i<5;i++)m.block(i%2?0xa46234:0xc6894a,(i-2)*.195,.64,0,.182,1,.98,.02);
+    for(const z of [-.32,.32])m.block(0x724329,0,.68,z,1,1.23,.1);
+    m.block(snow,0,1.19,0,.96,.08,.94,.06);
+  }else if(kind==='van'){
+    m.block(0x3f8098,0,.55,0,.95,.56,.89,.1,.05);
+    m.block(0x163446,-.08,.94,0,.57,.45,.82,.1,.05);
+    m.block(snow,-.08,1.19,0,.55,.09,.8,.08);
+    for(const side of [-1,1]){
+      m.block(0xffde9d,.481,.6,.3*side,.034,.14,.15);
+      for(const x of [-.31,.31])m.drum(dark,x,.27,.446*side,.154,.1,'z');
+    }
+  }else{
+    m.block(0x167983,0,.73,0,.96,1.25,.95,.04);
+    for(let i=0;i<7;i++)m.block(0x369c9f,(i-3)*.153,.73,0,.064,1.17,.99);
+    for(const n of [-1,1])m.block(steel,n*.455,.73,0,.088,1.32,1);
+    m.block(snow,0,1.41,0,.98,.08,.92,.05);
+  }
+  return m.geometry();
+}
+
+const material=new THREE.MeshStandardMaterial({roughness:.83,vertexColors:true,side:THREE.DoubleSide});
+const matte=new THREE.MeshStandardMaterial({roughness:.85});
+const lit=new THREE.MeshBasicMaterial({toneMapped:false});
+const box=new THREE.BoxGeometry(),stone=new THREE.IcosahedronGeometry(1,0);
+const pad=new THREE.CylinderGeometry(1,1,1,28);
+const ring=new THREE.RingGeometry(.93,1,48).rotateX(-Math.PI/2);
+type Shape=PropKind|Barrier|'box'|'lit'|'stone'|'pad'|'ring';
+const pool=new Map<Shape,THREE.BufferGeometry>();
+function geometry(kind:Shape){
+  if(kind==='box'||kind==='lit')return box;
+  if(kind==='stone')return stone;
+  if(kind==='pad')return pad;
+  if(kind==='ring')return ring;
+  let g=pool.get(kind);
+  if(!g){
+    g=kind==='brick'||kind==='wood'||kind==='van'||kind==='freight'?buildBarrier(kind):buildProp(kind);
+    pool.set(kind,g);
+  }
+  return g;
+}
+
+/** Fixed instance budgets shared by all maps. Shards, lights and dust never create per-frame meshes. */
+export class StreetMeshes{
+  readonly root=new THREE.Group();
+  private pool=new Map<Shape,THREE.InstancedMesh>();
+  private pose=new THREE.Object3D();
+  private color=new THREE.Color();
+  begin(){for(const mesh of this.pool.values())mesh.count=0;}
+  put(kind:Shape,color:number,x:number,y:number,z:number,w=1,h=1,d=1,yaw=0,tilt=0,roll=0){
+    let mesh=this.pool.get(kind);
+    if(!mesh){
+      const size=kind==='lit'||kind==='box'?480:kind==='stone'?180:kind==='ring'?40:64;
+      const paint=kind==='lit'||kind==='ring'?lit:kind==='box'||kind==='stone'||kind==='pad'?matte:material;
+      mesh=new THREE.InstancedMesh(geometry(kind),paint,size);
+      mesh.castShadow=paint===material;mesh.receiveShadow=paint!==lit;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled=false;mesh.count=0;
+      this.pool.set(kind,mesh);this.root.add(mesh);
+    }
+    if(mesh.count>=mesh.instanceMatrix.count)return;
+    const o=this.pose;
+    o.position.set(x,y,z);o.rotation.set(tilt,yaw,roll,'YXZ');o.scale.set(w,h,d);o.updateMatrix();
+    mesh.setMatrixAt(mesh.count,o.matrix);
+    mesh.setColorAt(mesh.count++,this.color.setHex(color));
+  }
+  end(){
+    for(const mesh of this.pool.values()){
+      mesh.visible=mesh.count>0;
+      if(mesh.visible){
+        mesh.instanceMatrix.needsUpdate=true;
+        if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+      }
+    }
+  }
+}

@@ -147,6 +147,15 @@ export function cargoYardCover(map:Yard=0): Obstacle[] {
   ].map((cover, index) => ({ ...cover, id: 100 + index, kind: 'cover', hp: Infinity }));
 }
 
+// Twin bypasses, outside the cargo spawn and the moving gate.
+export function yardObstacles(map:Yard=0):Obstacle[]{
+  const [offset,z]=[[24,10.4],[24,8],[24,2.4],[32,3.5],[39,3.3]][map];
+  const gates=[-1,1].flatMap((s,i)=>[-1,1].map((row,j)=>({
+    id:3000+i*2+j,x:offset*s,z:row*z,w:1.1,d:3,kind:'crate' as const,hp:75,
+  })));
+  return [...cargoYardCover(map),...gates];
+}
+
 type Voter={id:number;present:boolean;connected:boolean;foreground:boolean;yardVote?:number};
 export function yardSetup(room:{owner:number;players:Voter[];yardFormat?:string;yardPartner?:number;round:number;matchId:string},previous?:Yard):YardSetup {
   const active=room.players.filter(p=>p.present&&p.connected&&p.foreground);

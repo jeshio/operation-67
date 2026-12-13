@@ -1,3 +1,4 @@
+import { animateDistrict, react, type WorldLife } from './living-world';
 import { expireSupport, markedUntil, protector, resetSupport, supporting, SUPPORT, type SquadSupport } from './squad-support';
 import { FIRST_DARK, nextBlackout, seconds, echoWaiting, isHidden, advanceEclipse, eclipse, infect, shadeDeath, stage, updateShade } from './eclipse';
 import { assess, expedition, forkAfter, result, voteEnd, voting, type Expedition } from './expedition';
@@ -29,6 +30,7 @@ export interface Member extends Personal, SquadSupport {
   kills:number; damage:number; bestStreak:number; deadWave:number; pendingSpawnHP?:number; dashDirection:Point;
 }
 export interface BattleState {
+  life?:WorldLife;
   expedition?:Expedition;
   holiday: HolidayState;
   intercept?: InterceptState;
@@ -69,6 +71,7 @@ export class CoopSimulation extends Simulation {
   override emit(type:GameEvent['type'],at:Point=this.player,text?:string,owner?:string,data:Partial<GameEvent>={}) {
     const actor=data.actorId ?? (type==='ready'||owner==='roma'||(at===this.player&&this.members.has(this.player.id))?this.player.id:undefined);
     super.emit(type,at,text,owner,{...data,actorId:actor,eventId:++this.eventSequence,tick:this.tick});
+    react(this,this.events.at(-1)!);
   }
   override announce(callout:Callout){super.announce(callout);if(callout==='point')this.events.at(-1)!.actorId=undefined;}
   addMember(id:number,name:string,skin:number):Member {
@@ -112,6 +115,7 @@ export class CoopSimulation extends Simulation {
     }
     this.phase='menu';this.lastStandWave=-1;this.deaths.clear();this.roster.clear();this.peak=1;for(const m of this.members.values()){m.tank.modules=[];m.tank.maxHp=tankStats(m.tank).maxHp;m.tank.lastDamageAt=0;m.tank.ramHits=[];m.tank.adrenaline=false;delete m.tank.knockback;}super.start(false);
     if(!this.pvp)this.obstacles=arenaObstacles(this.arena);
+    this.resetWorld();
     for(const m of this.members.values())if(m.present){for(const k of personalKeys)m[k]=0;m.kills=m.damage=m.bestStreak=0;m.deadWave=-1;this.spawn(m,m.tank.maxHp);m.tank.controlEpoch=0;}
     this.events=this.events.filter(e=>e.type!=='line');
   }
@@ -120,6 +124,7 @@ export class CoopSimulation extends Simulation {
     run.arena=id;
     run.recent=[...run.recent.slice(-5),id];
     this.obstacles=arenaObstacles(id);
+    this.resetWorld();
     this.bullets=[];this.hazards=[];this.stopSupport();
     for(const m of this.members.values()){
       delete m.droneUsed;
@@ -451,6 +456,7 @@ export class CoopSimulation extends Simulation {
         night.blackout=nextBlackout(now,last,()=>this.holidayRandom(salt++));
       }
     }else this.advanceCrewHoliday();
+    animateDistrict(this,[...this.members.values()].filter(m=>m.present&&m.connected&&!m.away&&m.tank.hp>0).map(m=>m.tank),dt);
     this.advanceSupport(dt);this.advanceLoot(dt);
     if(this.targetPlayers().length!==1)for(const t of this.lootParticipants())t.adrenaline=false;
     let burst:Member|undefined;
@@ -502,7 +508,7 @@ export class CoopSimulation extends Simulation {
     if(!this.capture&&this.remainingToSpawn===0&&!this.enemies.length&&!this.portals.length)this.finishWave();
     this.checkEmergency();
   }
-  state():BattleState{return {...(this.expedition&&{expedition:this.expedition}),...(this.intercept&&{intercept:this.intercept}),...(this.sector&&{sector:this.sector}),...(this.race&&{race:this.race}),holiday:this.holiday,phase:this.phase,wave:this.wave,score:this.score,elapsed:this.elapsed,breakTime:this.breakTime,remaining:this.remainingToSpawn,peak:this.peak,players:[...this.members.values()].filter(m=>m.present),enemies:this.enemies,bullets:this.bullets,portals:this.portals,hazards:this.hazards,deliveries:this.deliveries,repairZone:this.repairZone,emergencyReadyAt:this.emergencyReadyAt,lootBatch:this.lootBatch,pickups:this.pickups,obstacles:this.obstacles,capture:this.capture};}
+  state():BattleState{return {life:this.life,...(this.expedition&&{expedition:this.expedition}),...(this.intercept&&{intercept:this.intercept}),...(this.sector&&{sector:this.sector}),...(this.race&&{race:this.race}),holiday:this.holiday,phase:this.phase,wave:this.wave,score:this.score,elapsed:this.elapsed,breakTime:this.breakTime,remaining:this.remainingToSpawn,peak:this.peak,players:[...this.members.values()].filter(m=>m.present),enemies:this.enemies,bullets:this.bullets,portals:this.portals,hazards:this.hazards,deliveries:this.deliveries,repairZone:this.repairZone,emergencyReadyAt:this.emergencyReadyAt,lootBatch:this.lootBatch,pickups:this.pickups,obstacles:this.obstacles,capture:this.capture};}
 }
 
 interface CoopCheckpointData {

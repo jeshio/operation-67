@@ -138,8 +138,8 @@ export function crane(m:Miniature,l:Miniature,x:number,z:number){
   container(m,x+4.4,z,1.85,3.4,1.45,0xb84730);
 }
 
-export function rocket(m:Miniature,l:Miniature,x:number,z:number){
-  m.drum(steel,x,-.32,z,3.84,1.12,'y',12);
+export function rocket(tower:Miniature,l:Miniature,m:Miniature,x:number,z:number){
+  tower.drum(steel,x,-.32,z,3.84,1.12,'y',12);
   m.loft('y',x,0,z,snow,[[.24,circle(1.02,12)],[2,circle(1.43,12),steel],[9,circle(1.43,12)],
     [9.58,circle(1.4,12),rust],[11.3,circle(.2,12),0xf75337]]);
   m.drum(steel,x,6.8,z,1.44,.55,'y',12);
@@ -148,8 +148,8 @@ export function rocket(m:Miniature,l:Miniature,x:number,z:number){
     m.drum(0xd75832,x+s*1.85,4.7,z,.64,.51);
     m.drum(steel,x+s*1.85,.54,z,.73,.75);
   }
-  for(const d of [-1,1])m.block(steel,x-3.8,4.4,z+d*.7,.35,9.3,.35);
-  for(let i=0;i<6;i++)m.block(rust,x-2.67,1+i*1.54,z,2.72,.38,1.86);
+  for(const d of [-1,1])tower.block(steel,x-3.8,4.4,z+d*.7,.35,9.3,.35);
+  for(let i=0;i<6;i++)tower.block(rust,x-2.67,1+i*1.54,z,2.72,.38,1.86);
   l.block(0xff5436,x-3.8,9.2,z,.3,.28,.3);
 }
 export function timber(m:Miniature,x:number,z:number){logs(m,x,z,-.75,5,3.9);}

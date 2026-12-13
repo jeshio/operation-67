@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { incident } from './living-world';
+import { seconds } from './eclipse';
+import type { Simulation } from './simulation';
 import { FIELDS, arenaObstacles, type ArenaId } from './arenas';
 import { ground } from './district-ground';
 import type { Obstacle } from './config';
@@ -25,6 +28,15 @@ export class NorthWorld {
   private mist?:THREE.InstancedMesh<typeof cloud,THREE.MeshBasicMaterial>;
   private radars:THREE.Group[]=[];
   private flares:THREE.Mesh[]=[];
+  private jacks:THREE.Mesh[]=[];
+  private rockets:THREE.Mesh[]=[];
+  private circuits:{id:number;start:number;end:number}[]=[];
+  private lights!:THREE.Mesh;
+  private windows!:Float32Array;
+  private powerState='';
+  private structures!:THREE.Mesh;
+  private walls!:Float32Array;
+  private leaning=false;
   private snow?:THREE.Points<THREE.BufferGeometry,THREE.PointsMaterial>;
   private obj=new THREE.Object3D();
   constructor(readonly id:ArenaId,readonly blackout:boolean,obstacles:readonly Obstacle[]){
@@ -38,7 +50,12 @@ export class NorthWorld {
     const m=new Miniature(),l=new Miniature();
     const {halfWidth:w,halfDepth:h,sides,water}=FIELDS[id];
     const glow=[0xffba57,0xff728e,0xffac32,0xff6b23,0x54fcd4,0xffba57,0xffda73,0xd9a1ff,0x66e8ff][id];
-    for(const o of walls)cover(m,l,id,o);
+    for(const o of walls){
+      const start=l.vertices;
+      cover(m,l,id,o);
+      this.circuits.push({id:o.id,start,end:l.vertices});
+    }
+    const wallVertices=m.vertices;
     // Reveal the slab edge and the banks of each break in the ice or quay.
     const edge=(x:number,z:number,u:number,v:number,bank=false)=>{
       const dx=u-x,dz=v-z;
@@ -130,10 +147,14 @@ export class NorthWorld {
           m.drum(rust,x,1,z-2*d,.34,13,'x');
           // Pumpjack, counterweight and suspended polished rod.
           m.block(steel,x+4,1.14,z,.59,4.1,1);
-          m.block(amber,x+4.4,3.48,z,5.6,.65,.56);
-          m.block(rust,x+7,2.9,z,.68,1.7,.74);
-          m.block(steel,x+7,.89,z,.15,3,.15);
-          m.drum(steel,x+2,2.98,z,.97,.86,'z');
+          const jack=new Miniature();
+          jack.block(amber,.4,0,0,5.6,.65,.56);
+          jack.block(rust,3,-.58,0,.68,1.7,.74);
+          jack.block(steel,3,-2.59,0,.15,3,.15);
+          jack.drum(steel,-2,-.5,0,.97,.86,'z');
+          const arm=new THREE.Mesh(jack.geometry(),matte);
+          arm.position.set(x+4,3.48,z);
+          this.jacks.push(arm);this.solids.push(arm);this.root.add(arm);
         }
         chimney(-d*(w+4),-6*d,9.1);
         if(!blackout){
@@ -196,7 +217,11 @@ export class NorthWorld {
         }
       }else{
         const x=d*14,z=-d*(h+6);
-        rocket(m,l,x,z);this.vents.push(new THREE.Vector3(x+2,1,z));
+        const body=new Miniature();
+        rocket(m,l,body,x,z);
+        const ship=new THREE.Mesh(body.geometry(),matte);
+        this.rockets.push(ship);this.solids.push(ship);this.root.add(ship);
+        this.vents.push(new THREE.Vector3(x+2,1,z));
         for(let i=0;i<9;i++){
           const px=-16+4*i;
           m.block(steel,px,.54,d*(h+1),.24,2.6,.24);
@@ -208,6 +233,13 @@ export class NorthWorld {
     for(const [part,material] of [[m,matte],[l,blackout?unlit:lit]] as const){
       const mesh=new THREE.Mesh(part.geometry(),material);
       mesh.castShadow=mesh.receiveShadow=part===m;
+      if(part===m){
+        this.structures=mesh;
+        this.walls=new Float32Array(mesh.geometry.attributes.position.array.slice(0,wallVertices*3));
+      }else{
+        this.lights=mesh;
+        this.windows=new Float32Array(mesh.geometry.attributes.color.array);
+      }
       this.solids.push(mesh);this.root.add(mesh);
     }
     if(this.vents.length){
@@ -216,16 +248,46 @@ export class NorthWorld {
       this.mist.frustumCulled=false;this.root.add(this.mist);
     }
   }
-  update(time:number,still:boolean){
+  update(time:number,still:boolean,sim:Simulation){
     const t=(still||this.blackout)?0:time;
-    for(const r of this.radars)r.rotation.y=t*.62+r.position.x;
+    const night=sim.expedition?.eclipse,l=sim.life,action=!night&&l&&sim.breakTime<=0?incident(l):undefined;
+    const active=action&&action.phase>=0?action:undefined;
+    const power=active?.kind!=='outage'&&active?.kind!=='radar'&&!this.blackout;
+    const state=power?'on'+(l?.damaged.join(',')??''):'off';
+    if(state!==this.powerState){
+      this.powerState=state;
+      this.lights.material=power?lit:unlit;
+      if(power){
+        const c=this.lights.geometry.attributes.color;
+        c.array.set(this.windows);
+        for(const circuit of this.circuits)if(l?.damaged.includes(circuit.id))
+          for(let j=circuit.start;j<circuit.end;j++)c.setXYZ(j,.008,.014,.026);
+        c.needsUpdate=true;
+      }
+    }
+    const lean=!!night&&!still&&seconds(night)>=360;
+    if(lean||this.leaning){
+      const pos=this.structures.geometry.attributes.position as THREE.BufferAttribute;
+      const shift=lean ? .14*Math.sin(time*1.65) : 0;
+      for(let j=0;j<this.walls.length;j+=3)
+        pos.setX(j/3,this.walls[j]+this.walls[j+1]*shift);
+      pos.clearUpdateRanges();pos.addUpdateRange(0,this.walls.length);pos.needsUpdate=true;
+      this.leaning=lean;
+    }
+    for(const r of this.radars)if(power&&active?.kind!=='pulse')r.rotation.y=t*.62+r.position.x;
+    for(const jack of this.jacks)if(active?.kind!=='pump')jack.rotation.z=.24*Math.sin(t*1.8+jack.position.x);
+    for(const ship of this.rockets){
+      const launch=active?.kind==='launch'?active.phase:0;
+      ship.position.y=still?0:Math.min(50,launch*launch*2.7);
+      ship.visible=launch<4;
+    }
     for(const f of this.flares){
-      f.scale.y=.94+.2*Math.sin(t*10+f.position.x)+.13*Math.sin(t*6);
+      f.scale.y=(active?.kind==='flare'?2:1)*(.94+.2*Math.sin(t*10+f.position.x)+.13*Math.sin(t*6));
       f.rotation.z=-.2-.12*Math.sin(t*5);
     }
     if(this.snow){
       const p=this.snow.geometry.attributes.position;
-      const gust=7*t+2*Math.sin(t*1.7);
+      const gust=(active?.kind==='blizzard'?19:7)*t+2*Math.sin(t*1.7);
       for(let i=0;i<p.count;i++){
         p.setXYZ(i,(i*31.57+gust)%58-29,10-(i*3.23+t*3.4)%10,(i*18.72+2*t)%54-27);
       }
