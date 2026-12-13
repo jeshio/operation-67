@@ -152,6 +152,23 @@ export class CoopSimulation extends Simulation {
       spots.push(spot);Object.assign(p,spot);delete p.flight;
     }
   }
+  beginEclipse(standalone=false){
+    const run=this.expedition!;
+    if(standalone)run.standalone=true;
+    // Wave 68 is a stable internal id for one continuous survival encounter.
+    this.deaths.clear();
+    this.roster=new Set([...this.members.values()].filter(m=>m.present).map(m=>m.id));
+    this.peak=Math.max(1,this.roster.size);run.eclipse=eclipse(this.peak);
+    this.wave=FINALE+1;this.wavePlan=planWave(this.wave,run.arena);
+    this.wavePlan.count=this.spawnIndex=this.remainingToSpawn=this.breakTime=this.spawnTimer=0;
+    this.bullets=[];this.hazards=[];this.portals=[];this.enemies=[];this.capture=null;
+    this.stopSupport();this.pickups=[];this.lootBatch=null;
+    this.holiday={event:null,nextAt:20};
+    for(const m of this.members.values()){
+      resetSupport(m);m.dashTime=0;m.tank.controlEpoch=(m.tank.controlEpoch??0)+1;
+      delete m.tank.knockback;
+    }
+  }
   override beginWave(){
     const run=this.expedition,fork=run?.fork;
     if(run){
@@ -167,19 +184,7 @@ export class CoopSimulation extends Simulation {
       }
     }
     if(run&&fork?.maps===null&&fork.wave===FINALE){
-      // Wave 68 is a stable internal id for one continuous survival encounter.
-      this.deaths.clear();
-      this.roster=new Set([...this.members.values()].filter(m=>m.present).map(m=>m.id));
-      this.peak=Math.max(1,this.roster.size);run.eclipse=eclipse(this.peak);
-      this.wave=FINALE+1;this.wavePlan=planWave(this.wave,run.arena);
-      this.wavePlan.count=this.spawnIndex=this.remainingToSpawn=this.breakTime=this.spawnTimer=0;
-      this.bullets=[];this.hazards=[];this.portals=[];this.enemies=[];this.capture=null;
-      this.stopSupport();this.pickups=[];this.lootBatch=null;
-      this.holiday={event:null,nextAt:20};
-      for(const m of this.members.values()){
-        resetSupport(m);m.dashTime=0;m.tank.controlEpoch=(m.tank.controlEpoch??0)+1;
-        delete m.tank.knockback;
-      }
+      this.beginEclipse();
       return;
     }
     if(!this.pvp&&talentWave(this.wave))for(const m of this.members.values()){

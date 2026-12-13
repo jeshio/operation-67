@@ -1,3 +1,5 @@
+import { readPreset, type Preset } from './challenge';
+import { isRole, type Role } from './roles';
 import type { RaceRecord } from './race';
 
 function readRace(value:unknown):RaceRecord|undefined{
@@ -27,6 +29,16 @@ export class GameStorage {
   readonly raceBest:Record<number,RaceRecord>={};
   readonly sectorBest:SectorRecord={tenths:0,boosts:0};
   readonly yardBest:YardRecord={deliveries:0,steals:0,passes:0};
+  eclipseUnlocked=false;
+  readonly challengeBest=[0,0,0,0];
+  readonly favorites:Partial<Record<Role,Preset>>={};
+  unlockEclipse(){
+    if(!this.eclipseUnlocked){this.eclipseUnlocked=true;this.save();}
+  }
+  savePreset(build:Preset){
+    const p=readPreset(build);
+    if(p){this.favorites[p.role]=p;this.save();}
+  }
   readonly eclipseBest=[0,0,0,0];
   record: RecordData = { score: 0, wave: 0, time: 0 }; muted = false; musicMuted = false; narratorMuted = false; seenIntro = false;
   constructor(private backend: Pick<Storage, 'getItem' | 'setItem'> | null, private key = KEY) {
@@ -50,11 +62,20 @@ export class GameStorage {
           if(Number.isSafeInteger(n)&&n>0)this.yardBest[key]=n;
         }
         this.record = readRecord(saved.record) ?? this.record;
+        this.eclipseUnlocked=saved.eclipseUnlocked===true||(saved.eclipseUnlocked===undefined&&this.eclipseBest.some(n=>n>0));
+        if(Array.isArray(saved.challengeBest))this.challengeBest.forEach((_,i)=>{
+          const n=saved.challengeBest[i];
+          if(Number.isSafeInteger(n)&&n>0)this.challengeBest[i]=n;
+        });
+        for(const [role,value] of Object.entries(saved.favorites??{})){
+          const build=readPreset(value);
+          if(isRole(role)&&build?.role===role)this.favorites[role]=build;
+        }
         this.muted = saved.muted === true; this.musicMuted = typeof saved.musicMuted === 'boolean' ? saved.musicMuted : this.muted; this.narratorMuted = typeof saved.narratorMuted === 'boolean' ? saved.narratorMuted : this.muted; this.seenIntro = saved.seenIntro === true;
       }
     } catch { /* Browser storage is optional. */ }
   }
-  save() { try { this.backend?.setItem(this.key, JSON.stringify({ record: this.record, yardBest:this.yardBest, sectorBest:this.sectorBest, raceBest:this.raceBest, eclipseBest:this.eclipseBest, muted: this.muted, musicMuted: this.musicMuted, narratorMuted: this.narratorMuted, seenIntro: this.seenIntro })); } catch { /* Keep the in-memory result. */ } }
+  save() { try { this.backend?.setItem(this.key, JSON.stringify({ record: this.record, yardBest:this.yardBest, sectorBest:this.sectorBest, raceBest:this.raceBest, eclipseBest:this.eclipseBest, eclipseUnlocked:this.eclipseUnlocked, favorites:this.favorites, challengeBest:this.challengeBest, muted: this.muted, musicMuted: this.musicMuted, narratorMuted: this.narratorMuted, seenIntro: this.seenIntro })); } catch { /* Keep the in-memory result. */ } }
   saveRace(category:number,value:RaceRecord){
     if(!Number.isInteger(category)||category<0||category>=25)return false;
     const time=readRace(value);
@@ -82,9 +103,10 @@ export class GameStorage {
     if(improved)this.save();
     return improved;
   }
-  saveEclipse(size:number,ticks:number){
-    if(!Number.isInteger(size)||size<1||size>4||!Number.isSafeInteger(ticks)||ticks<=this.eclipseBest[size-1])return false;
-    this.eclipseBest[size-1]=ticks;
+  saveEclipse(size:number,ticks:number,challenge=false){
+    const best=challenge?this.challengeBest:this.eclipseBest;
+    if(!Number.isInteger(size)||size<1||size>4||!Number.isSafeInteger(ticks)||ticks<=best[size-1])return false;
+    best[size-1]=ticks;
     this.save();return true;
   }
   submit(value: RecordData) {

@@ -1,7 +1,7 @@
 import { schema,t } from '@colyseus/schema';
 import type { RoomInfo } from '../src/protocol';
 const ParticipantState=schema({
- yardVote:t.int8().default(-1),id:t.int16().default(0),name:t.string().default(''),skin:t.uint8().default(0),role:t.string().default('assault'),
+ planJson:t.string().default(''),yardVote:t.int8().default(-1),id:t.int16().default(0),name:t.string().default(''),skin:t.uint8().default(0),role:t.string().default('assault'),
  connected:t.boolean().default(false),foreground:t.boolean().default(false),present:t.boolean().default(false),sessionId:t.string().default(''),
 },'ParticipantState');
 export class RoomState extends schema({
@@ -14,7 +14,8 @@ export class RoomState extends schema({
  update(info:RoomInfo){
   const {players,countdown,nextMode,...fields}=info;Object.assign(this,fields);this.countdown=countdown??-1;this.nextMode=nextMode??'';
   for(const id of this.players.keys())if(!players.some(p=>String(p.id)===id))this.players.delete(id);
-  for(const player of players){const id=String(player.id),existing=this.players.get(id);const data={...player,yardVote:player.yardVote??-1,sessionId:player.sessionId??''};
+  for(const player of players){const id=String(player.id),existing=this.players.get(id);const {plan,...seat}=player;
+    const data={...seat,planJson:plan?JSON.stringify(plan):'',yardVote:player.yardVote??-1,sessionId:player.sessionId??''};
     if(existing)existing.assign(data);else this.players.set(id,new ParticipantState(data));}
  }
 }

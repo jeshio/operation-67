@@ -358,7 +358,8 @@ export class GameUI {
     const dashBlocked=sim.dashCooldown>0&&!sim.player.extraDash;
     const scoutDash=sim.player.role==='scout'?(sim.dashCooldown>0?'×1':'×2'):'';
     const night=sim.expedition?.eclipse;
-    const best=night&&this.onlineRecords.storage.eclipseBest[night.size-1];
+    const records=this.onlineRecords.storage;
+    const best=night&&(sim.expedition?.standalone?records.challengeBest:records.eclipseBest)[night.size-1];
     this.text('streak-label',night?'РЕКОРД':'СЕРИЯ');
     this.text('streak',night?(best?clockText(best/NET.tickRate):'—'):String(sim.streak));
     this.text('dash-status', sim.dashTime > 0 ? 'РЫВОК!' : dashBlocked ? `${sim.dashCooldown.toFixed(1)} С` : 'ГОТОВ '+scoutDash);

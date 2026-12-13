@@ -141,6 +141,11 @@ try {
     onlineUI=new OnlineUI(network,app,profile,onlineRecords,{gesture,clearInput,settings:()=>{clearInput();onlineUI?.toggle(true);audio.pause();ui.settings();}},entry);
     network.onCommit=commit=>{
       const mode=network?.room?.battleMode??'coop';
+      if(mode==='eclipse'){
+        if(commit.eclipse)onlineRecords.survival(commit.matchId+':'+commit.round,commit.eclipse,commit.state.phase,true);
+        return;
+      }
+      if(mode==='coop'&&network&&commit.victors?.includes(network.id))onlineRecords.storage.unlockEclipse();
       profile.career.observe(commit,mode);
       if(mode==='race'&&network&&commit.state.phase==='over'&&commit.race?.winners.includes(network.id))
         onlineRecords.storage.saveRace(commit.race.category,commit.race.time);

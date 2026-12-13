@@ -244,3 +244,37 @@ test('race ballot fixes the route and crew and confirms a winning time only at t
  assert(rematch.sim.race?.carts.every(cart=>cart.splits.length===0));
  assert(c.checkpoint(owner,rematch.checkpoint()));
 });
+
+test('Eclipse only starts early for a ready crew and freezes the ballot for the round',()=>{
+ const f=fixture(2,false,'eclipse'),c=f.c,menu=f.activate(),owner=c.info.owner;
+ f.advance(1);
+ assert.equal(c.info.countdown,60);
+ const plan={role:'guardian',arena:6,modules:['turbo'],talents:['anchor'],mods:[1,0,1],ready:true};
+ c.selectPlan(-1,{...c.context,plan});
+ c.selectPlan(-2,{...c.context,plan,hostEpoch:0});
+ f.advance(1);assert.equal(c.info.countdown,60);
+ c.selectPlan(-2,{...c.context,plan});
+ f.advance(1);assert.equal(c.info.countdown,3);
+ for(let i=0;i<3;i++){c.renew(owner,{...c.context,nonce:i});f.advance(1000);}
+ assert(c.checkpoint(owner,menu.checkpoint(),true));
+ const h=f.activate();
+ assert.equal(h.sim.expedition?.arena,6);
+ c.selectPlan(-2,{...c.context,plan:{...plan,role:'engineer',talents:[]}});
+ assert.equal(c.seats.get(-2)?.role,'guardian');
+ h.step(f.now());
+ assert(c.checkpoint(owner,h.checkpoint()));
+ assert(!f.messages.filter(m=>m.type==='commit').at(-1)?.data.victors);
+});
+
+test('winning the campaign unlocks before the fork and later arrivals do not inherit victory',()=>{
+ const f=fixture(2),c=f.c,h=f.activate(),owner=c.info.owner;
+ c.selectMode(owner,{...c.context,battleMode:'eclipse'});
+ assert.equal(c.info.nextMode,null);
+ h.sim.start(false);h.sim.wave=67;h.sim.finishWave();h.step(0);
+ assert(c.checkpoint(owner,h.checkpoint()));
+ const winners=()=>f.messages.filter(m=>m.type==='commit').at(-1)?.data.victors;
+ assert.deepEqual(winners(),[-1,-2]);
+ c.join('other','Гость',2);h.syncMembers(c.info.players);h.step(1);
+ assert(c.checkpoint(owner,h.checkpoint()));
+ assert.deepEqual(winners(),[-1,-2]);
+});

@@ -1,3 +1,4 @@
+import { unpackSeat } from './challenge';
 import { voting } from './expedition';
 import { type Role } from './roles';
 import { offerAfter,talentWindow } from './tactics';
@@ -8,7 +9,7 @@ import { OwnShots } from './own-shots';
 import { isHeavyShell, muzzles } from './weapons';
 import { Simulation, emptyInput, type Input, type GameEvent } from './simulation';
 import type { BattleState, Member } from './coop';
-import { matches, validBatch, type Envelope, type GamePacket, type RoomInfo, type JoinRequest, type PresenceEvent, type InputFrame, type InputBatch, type HostAssignment, type BattleCheckpoint, type WorldSnapshot, type Commit, type GameError } from './protocol';
+import { matches, validBatch, type Participant, type Envelope, type GamePacket, type RoomInfo, type JoinRequest, type PresenceEvent, type InputFrame, type InputBatch, type HostAssignment, type BattleCheckpoint, type WorldSnapshot, type Commit, type GameError } from './protocol';
 import { NET } from './net/config';
 import { pack, unpack } from './net/codec';
 import { RouteMesh } from './net/mesh';
@@ -125,7 +126,7 @@ export class NetworkGame {
     on<string[]>('webrtc:peers',sessions=>{this.webrtcSessions=new Set(sessions);this.updateMeshPeers();});
     on<string>('webrtc:peer-joined',session=>{this.webrtcSessions.add(session);this.updateMeshPeers();});
     on<string>('webrtc:peer-left',session=>{this.webrtcSessions.delete(session);this.updateMeshPeers();});
-    channel.onStateChange((state:any)=>{if(this.channel===channel&&state.matchId){const info=state.toJSON();this.receiveInfo({...info,countdown:info.countdown<0?null:info.countdown,nextMode:info.nextMode||null,players:Object.values(info.players)} as RoomInfo);}});
+    channel.onStateChange((state:any)=>{if(this.channel===channel&&state.matchId){const info=state.toJSON();this.receiveInfo({...info,countdown:info.countdown<0?null:info.countdown,nextMode:info.nextMode||null,players:Object.values<Participant>(info.players).map(unpackSeat)} as RoomInfo);}});
     on<{nonce:number;at:number}>('pong',m=>{const rtt=this.now()-m.at;if(rtt>=0&&rtt<10000){this.serverRtt=rtt;this.pongAt=this.now();}});
     on<GameError>('game-error',e=>{
       if(e.code==='RECOVERY_TIMEOUT'||e.code==='CLOSED'){
@@ -288,6 +289,7 @@ export class NetworkGame {
   continue(){this.needsResume=false;this.awayMessage='';this.releaseInput();}
   start(){this.send('start');}
   chooseYard(choice:import('./intercept').YardChoice){if(this.room)this.send('yard-choice',{...this.envelope,...choice});}
+  selectPlan(plan:import('./challenge').ChallengePlan){if(this.room)this.send('eclipse-plan',{...this.envelope,plan});}
   selectRole(role:Role){if(this.room)this.send('squad-role',{...this.envelope,role});}
   selectMode(battleMode:BattleMode){if(this.room)this.send('battle-mode',{...this.envelope,battleMode});}
   nextWatch(){const alive=this.state?.players.filter(p=>p.tank.hp>0)??[];this.watched=alive[(alive.findIndex(p=>p.id===this.watched)+1)%Math.max(1,alive.length)]?.id;}

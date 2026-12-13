@@ -248,15 +248,18 @@ function mutation(e:Data,night:boolean,arena:ArenaId,now:number){
 }
 function validRun(v:Data,context:BattleContext){
  const r=v.expedition;
- if(!r)return r===undefined&&v.wave===0;
- if(!integer(v.wave)||v.wave<1||context.battleMode&&context.battleMode!=='coop'||!obj(r)||!isArena(r.arena)
+ if(!r)return r===undefined&&v.wave===0&&(context.battleMode!=='eclipse'||context.round===0&&v.phase==='menu');
+ if(!integer(v.wave)||v.wave<1||context.battleMode&&context.battleMode!=='coop'&&context.battleMode!=='eclipse'||!obj(r)||!isArena(r.arena)
     ||!list(r.recent,isArena,6)||r.recent.at(-1)!==r.arena||new Set(r.recent).size!==r.recent.length
     ||!integer(r.pressure)||r.pressure< -2||r.pressure>3||!time(r.started)||r.started>v.elapsed
     ||!integer(r.downs)||r.downs<0||typeof r.won!=='boolean')return false;
+ if(r.standalone!==undefined&&r.standalone!==true)return false;
+ if(context.battleMode&&!!r.standalone!==(context.battleMode==='eclipse'))return false;
+ if(r.standalone&&(!r.eclipse||r.won))return false;
  // At the final results screen both a defeat and a completed run are possible.
  if(v.wave!==FINALE||v.phase!=='over'){
    const cleared=v.wave>FINALE||v.wave===FINALE&&v.breakTime>0;
-   if(r.won!==cleared)return false;
+   if(!r.standalone&&r.won!==cleared)return false;
  }
  if(r.eclipse!==undefined)return v.wave===FINALE+1&&v.breakTime===0&&v.capture===null&&r.fork===undefined
     &&validEclipse(r.eclipse)&&Array.isArray(v.enemies)&&Array.isArray(v.portals)&&v.enemies.length+v.portals.length<=12;
@@ -310,12 +313,12 @@ function world(v:unknown,players:unknown,context:BattleContext):boolean {
    if(t.chilled!==undefined&&(!v.expedition?.eclipse||t.chilled>v.elapsed+1.31))return false;
    if(t.cast&&(t.role??(v.intercept??v.sector??v.race)?.roles?.[m.id])!=='artillery')return false;
    if(t.kit&&(t.kit.last>v.elapsed||t.kit.next>v.elapsed+14||t.kit.field?.until>v.elapsed+8))return false;
-   if(!validSupport(m,v.elapsed,!!v.expedition&&(!context.battleMode||context.battleMode==='coop')))return false;
+   if(!validSupport(m,v.elapsed,!!v.expedition&&(!context.battleMode||(context.battleMode==='coop'||context.battleMode==='eclipse'))))return false;
    if(m.vote!==undefined&&!v.expedition?.fork||m.droneUsed!==undefined&&!v.expedition)return false;
-   if(context.battleMode&&context.battleMode!=='coop'&&(t.role||t.talents||m.offer))return false;
+   if(context.battleMode&&context.battleMode!=='coop'&&context.battleMode!=='eclipse'&&(t.role||t.talents||m.offer))return false;
    if(m.nextTalent===2&&paired(v.wave))return false;
    if(m.offer&&(!talentWave(v.wave)||v.breakTime<=0||m.offer.includes(t.talents?.at(-1))))return false;
-   if(context.battleMode==='coop'&&v.phase==='playing'&&m.present){
+   if((context.battleMode==='coop'||context.battleMode==='eclipse')&&v.phase==='playing'&&m.present){
      const seat=context.players?.find(player=>player.id===m.id);
      if(seat?.role&&seat.role!==t.role)return false;
    }

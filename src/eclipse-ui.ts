@@ -93,14 +93,14 @@ export class EclipseUI {
   }
 }
 
-export function survivalPanel(run:Eclipse,records:BattleRecords,battle:string){
+export function survivalPanel(run:Eclipse,records:BattleRecords,battle:string,challenge=false){
   const card=document.createElement('section');
   card.className='survival-panel';
-  const best=records.storage.eclipseBest;
+  const best=challenge?records.storage.challengeBest:records.storage.eclipseBest;
   card.innerHTML='<small>ЗАТМЕНИЕ ПОГЛОТИЛО ОТРЯД</small><strong>'+clockText(seconds(run))+'</strong>'+
     '<em>'+(records.eclipseWinner===battle?'Новый рекорд':'Время выживания')+' · '+['Соло','Двое','Трое','Четверо'][run.size-1]+'</em>'+
     '<div><span>Враги <b>'+(run.kills-run.bosses)+'</b></span><span>Боссы <b>'+run.bosses+'</b></span><span>Спасения <b>'+run.saves+'</b></span></div>'+
-    '<small>ЛУЧШЕЕ ВРЕМЯ НА УСТРОЙСТВЕ</small><div>'+best.map((ticks,i)=>'<span class="'+(i===run.size-1?'record-size':'')+'">'+
+    '<small>РЕКОРДЫ · '+(challenge?'ИСПЫТАНИЕ':'ПОСЛЕ КАМПАНИИ')+'</small><div>'+best.map((ticks,i)=>'<span class="'+(i===run.size-1?'record-size':'')+'">'+
       ['Соло','Двое','Трое','Четверо'][i]+'<b>'+(ticks?clockText(ticks/NET.tickRate):'—')+'</b></span>').join('')+'</div>';
   return card;
 }
