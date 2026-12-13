@@ -306,13 +306,15 @@ pnpm preview    # готовая сборка на 127.0.0.1:4177
 
 ## Подготовка к публикации
 
+Выпуск на FirstVDS описан в [инструкции оператора](docs/production/FAST_RELEASE.md). Команда `pnpm release --check <SHA>` проверяет уже собранный архив без подключения к VPS.
+
 Основной формат — неизменяемый Linux-архив с клиентом, сервером, runtime-зависимостями, commit SHA, перечнем пакетов и контрольными суммами. Чистый Linux checkout: `pnpm verify`, затем `pnpm package:vps`. Локальная проверка незакоммиченных изменений на Mac: `pnpm package:vps --allow-dirty`; такой архив не принимается production release-сценарием.
 
 [Контракт приложения](docs/production/APP_CONTRACT.md), [политика релиза](docs/production/RELEASE_POLICY.md), [инструкция VPS](deploy/vps/README.md) и [передача серверному мастеру](docs/production/SERVER_MASTER_HANDOFF.md) описывают текущий путь. Старые инструкции распаковки/обновления из истории к нему не относятся. Первый переход со старой установки требует аудита VPS вторым мастером.
 
 Docker остаётся альтернативой. Закреплены Node/Caddy image digests; compose требует GAME_DOMAIN и полный RELEASE_COMMIT. RELEASE_DIRTY=false допустим только для подтверждённого чистого checkout. Сам игровой порт снаружи не публикуется; reverse proxy, HTTPS, доверенные адреса прокси и лимиты проверяются владельцем сервера до запуска.
 
-Готовы CI, еженедельный Security Watcher, ежедневная проверка его истории и Dependabot. Репозиторий создаёт и отправляет владелец: [GitHub checklist](docs/security/GITHUB_SETUP_CHECKLIST.md). Эти workflows ещё не запускались в GitHub, deployment workflows создаст второй мастер. Уведомления — только GitHub, только проблемы и изменения их состояния.
+Готовы CI, еженедельный Security Watcher, ежедневная проверка его истории и Dependabot. Репозиторий создаёт и отправляет владелец: [GitHub checklist](docs/security/GITHUB_SETUP_CHECKLIST.md). Установку запускает оператор из рабочей копии после подтверждения CI. Уведомления — только GitHub, только проблемы и изменения их состояния.
 
 Публичные адреса в начале README — сведения прежней документации. В проверке безопасности 17.09.2026 VPS и опубликованная версия не проверялись и не изменялись. Подтверждённое локальное состояние и оставшиеся ограничения записаны в [SECURITY_BASELINE](docs/security/SECURITY_BASELINE.md).
 

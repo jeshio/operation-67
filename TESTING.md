@@ -26,7 +26,9 @@ node scripts/security/test-archive.mjs
 
 На Mac для проверки рабочего дерева: `pnpm package:vps --allow-dirty` и `node scripts/security/test-archive.mjs --allow-local`. Производственный архив собирает чистый Linux CI; dirty/чужая платформа отвергается release.sh. Тест распакованного runtime ограничивает чтение Node каталогом архива, чтобы исключить подхватывание пакетов из исходного проекта, создаёт комнату и проверяет health/readiness, SHA, отрицательный неверный SHA, SIGUSR2/SIGHUP и SIGTERM с конечным сроком.
 
-Изолированный тест release.sh (ни сети, ни реального systemd/VPS):
+Проверки ускоренного выпуска описаны в [инструкции оператора](docs/production/FAST_RELEASE.md). Команда `node --import tsx --test tests/security-release.test.ts` проверяет условия повторного использования браузерного теста, контроль ошибок параллельных задач и ограничения установщика. В Linux CI `bash scripts/security/ci-checks.sh browser` запускает тест в закреплённом образе Playwright.
+
+Изолированный тест release.sh и переключения FirstVDS проверяет отказ при занятой комнате, появление игрока во время drain, автоматический откат и повторную установку. Он работает без внешней сети, реального systemd и доступа к VPS.
 
 ```sh
 docker run --rm --network=none -v "$PWD:/work:ro" node:24.21.0-bookworm@sha256:6dac556d980b7f0e5498d08f08cee0ca67798b4ad6c23964a9214920e67758d0 bash /work/scripts/check-release-container.sh
