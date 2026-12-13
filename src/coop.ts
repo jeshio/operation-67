@@ -5,11 +5,11 @@ import { abilities,kit,barrier,roll,grow } from './skills';
 import { animateDistrict, react, type WorldLife } from './living-world';
 import { expireSupport, markedUntil, protector, resetSupport, supporting, SUPPORT, type SquadSupport } from './squad-support';
 import { FIRST_DARK, nextBlackout, seconds, echoWaiting, isHidden, advanceEclipse, eclipse, infect, shadeDeath, stage, updateShade } from './eclipse';
-import { assess, expedition, forkAfter, result, voteEnd, voting, type Expedition } from './expedition';
-import { arenaObstacles, FIELDS,type ArenaId } from './arenas';
+import { assess, expedition, result, voting, type Expedition } from './expedition';
+import { arenaObstacles, arrivalAt, FIELDS,type ArenaId } from './arenas';
 import { tankStats } from './modules';
 import { talentOffer, hasTalent, burstArmor, repairRadius, type Role, type Offer } from './roles';
-import { CHOICE_SECONDS, talentWave, talentWindow, EVADE, RESCUE, offerAfter, validChoice, lastTacticWave } from './tactics';
+import { CHOICE_SECONDS, tacticSeconds, talentWave, talentWindow, EVADE, RESCUE, offerAfter, validChoice, lastTacticWave } from './tactics';
 import type { SectorState } from './sector';
 import type { RaceState } from './race';
 import type { InterceptState } from './intercept';
@@ -169,23 +169,19 @@ export class CoopSimulation extends Simulation {
       delete m.tank.knockback;
     }
   }
-  override beginWave(){
+  override beginWave(destination:ArenaId|undefined=arrivalAt(this.wave+1)?.arena){
     const run=this.expedition,fork=run?.fork;
     if(run){
       run.started=this.elapsed;run.downs=0;
       delete run.fork;
-      if(fork&&fork.wave===this.wave){
+      if(this.wave>0&&destination!==undefined&&destination!==run.arena)this.travelTo(destination);
+      if(fork&&fork.wave===this.wave&&this.wave===FINALE){
         const {winner}=result(fork,this.members.values());
         for(const m of this.members.values())delete m.vote;
-        if(fork.maps)this.travelTo(fork.maps[winner]);
-        else if(!winner){
-          this.phase='over';this.breakTime=0;this.stopSupport();this.emit('over');return;
-        }
+        if(winner)this.beginEclipse();
+        else{this.phase='over';this.breakTime=0;this.stopSupport();this.emit('over');}
+        return;
       }
-    }
-    if(run&&fork?.maps===null&&fork.wave===FINALE){
-      this.beginEclipse();
-      return;
     }
     if(!this.pvp&&talentWave(this.wave))for(const m of this.members.values()){
       // Keep the two most recent picks for offer rotation. Learned skills stay in the kit.
@@ -213,7 +209,7 @@ export class CoopSimulation extends Simulation {
     if(run){
       assess(run,this.wave,this.elapsed,[...this.members.values()].filter(m=>m.present&&m.connected&&!m.away));
       if(this.wave===FINALE)run.won=true;
-      run.fork=forkAfter(this.wave,run,()=>this.random());
+      if(this.wave===FINALE)run.fork={wave:FINALE,maps:null,tie:0};
       for(const m of this.members.values())delete m.vote;
     }
     for(const m of this.members.values()){
@@ -228,18 +224,16 @@ export class CoopSimulation extends Simulation {
   }
   override advanceBreak(dt:number){
     const fork=this.expedition?.fork;
-    if(fork&&talentWindow(this.wave,this.breakTime)){
+    if(this.expedition&&talentWindow(this.wave,this.breakTime)){
       const players=[...this.members.values()].filter(m=>m.present&&m.connected&&!m.away&&m.offer);
       if(players.length&&players.every(m=>m.nextTalent!==undefined))
-        this.breakTime=Math.min(this.breakTime,voteEnd(this.wave)+CHOICE_SECONDS.route+2);
+        this.breakTime=Math.min(this.breakTime,tacticSeconds(this.wave)+2);
     }
     if(fork&&fork.locked===undefined){
-      const end=voteEnd(this.wave);
       const tally=result(fork,this.members.values());
-      // Shorten only the vote. The next personal choice keeps its entire window.
       if(tally.allVoted&&voting(this.wave,this.breakTime))
-        this.breakTime=Math.min(this.breakTime,end+CHOICE_SECONDS.allVoted);
-      if(this.breakTime-dt<=end)fork.locked=tally.winner;
+        this.breakTime=Math.min(this.breakTime,CHOICE_SECONDS.allVoted);
+      if(this.breakTime-dt<=0)fork.locked=tally.winner;
     }
     super.advanceBreak(dt);
   }

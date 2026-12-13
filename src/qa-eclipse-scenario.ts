@@ -47,7 +47,7 @@ export function practiceDistrict(role:Role,arena:ArenaId,wave=6,build=defaultBui
   const {sim,driver}=practiceCrew(role,arena);
   equip(driver,wave,build);
   sim.wave=wave-1;
-  sim.beginWave();
+  sim.beginWave(arena);
   sim.drainEvents();
   return {sim,driver,run:undefined,offset:0};
 }

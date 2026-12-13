@@ -15,7 +15,6 @@ export const jobs={
   artillery:['Буря','Стихийное поле на земле','Гром','Молнии по отмеченным целям','Хозяин зимы','Лёд сковывает врагов'],
 } as const;
 export const rarity=['Обычный','Редкий','Эпический','Легендарный'];
-export const rewards=['Броня +15','Навык быстрее','Опытный враг · редкий навык','Элита · эпический навык','Броня +15','Заряд +12','Броня +15','Элита · эпический навык','Заряд +12'];
 export type Zone=Point&{until:number;r:number};
 export type GroundCast=Zone&{damage:number}&({from:ArtilleryOrigin;echo?:never}|{echo:true;from?:never});
 export type Kit={

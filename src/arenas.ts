@@ -4,11 +4,13 @@ export const ARENAS=['Ледовая переправа','Ночной квар�
 export type ArenaId=0|1|2|3|4|5|6|7|8;
 export const arenaIds=ARENAS.map((_,i)=>i as ArenaId);
 export const isArena=(id:unknown):id is ArenaId=>Number.isInteger(id)&&arenaIds.includes(id as ArenaId);
-export function roundArena(matchId:string,round:number):ArenaId{
-  let index=0;
-  for(const char of matchId)index=(index+char.charCodeAt(0))%3;
-  return ((index+Math.max(0,round-1))%3) as ArenaId;
-}
+// First wave of each district, shared by the host and the HUD.
+export const CAMPAIGN=[
+  {first:1,arena:0}, {first:6,arena:1}, {first:11,arena:2},
+  {first:16,arena:6}, {first:21,arena:5}, {first:31,arena:3},
+  {first:41,arena:4}, {first:51,arena:7}, {first:61,arena:8},
+] as const satisfies readonly {first:number;arena:ArenaId}[];
+export const arrivalAt=(wave:number)=>CAMPAIGN.find(stop=>stop.first===wave);
 
 // Each district has two marked pads. Their coordinates are shared by the floor and simulation.
 export const DISTRICTS = [

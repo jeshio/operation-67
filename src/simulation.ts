@@ -4,7 +4,7 @@ import { aliveWorld, breakLightCover, clipScenery, damageGate, terrainSpeed, typ
 import { worldKey } from './world-layout';
 import { SOUND_WAVE, isHidden, echoWaiting, type Mutation, type Shade } from './eclipse';
 import { citadelVolley, evolution, windup } from './boss-patterns';
-import { FIELDS,onLand,onPad } from './arenas';
+import { arrivalAt,FIELDS,onLand,onPad } from './arenas';
 import type { Elite, Expedition } from './expedition';
 import { hasTalent,fury, powerBonus, type Loadout } from './roles';
 import { DRILL_OPENING, vulnerability, type Choice, type Tactic } from './tactics';
@@ -749,7 +749,7 @@ export class Simulation {
         if(p.flight.remaining<=1e-8){p.landedAt=this.elapsed-rest;delete p.flight;this.emit('landing',p);}
       }
       // A three-step vote outlasts the boss repair drop. Travel clears it with the old map.
-      if(!p.flight&&p.kind!=='module'&&!(p.batchId&&this.expedition?.fork?.maps))p.life-=rest;
+      if(!p.flight&&p.kind!=='module'&&!(p.batchId&&this.expedition&&this.breakTime>0&&arrivalAt(this.wave+1)))p.life-=rest;
     }
     this.pickups=this.pickups.filter(p=>p.life>0);
   }

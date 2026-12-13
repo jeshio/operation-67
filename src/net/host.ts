@@ -1,5 +1,5 @@
 import { ballot, equip } from '../challenge';
-import { roundArena } from '../arenas';
+import { CAMPAIGN } from '../arenas';
 import { SectorSimulation } from '../sector-simulation';
 import { RaceSimulation } from '../race-simulation';
 import { InterceptSimulation } from '../intercept-simulation';
@@ -25,7 +25,7 @@ export class HostSimulation {
     const mode=assignment.battleMode??(previous?.race?'race':previous?.sector?'sector':previous?.intercept?'intercept':'coop');
     this.squad=mode==='coop'||mode==='eclipse';
     const seed=Array.from(assignment.matchId).reduce((hash,c)=>Math.imul(hash,31)+c.charCodeAt(0)|0, assignment.round);
-    this.sim=mode==='race'?new RaceSimulation(seed):mode==='sector'?new SectorSimulation(seed):mode==='intercept'?new InterceptSimulation(seed):new CoopSimulation(seed,seed,mode==='eclipse'?ballot(assignment.players,seed):roundArena(assignment.matchId,assignment.round));
+    this.sim=mode==='race'?new RaceSimulation(seed):mode==='sector'?new SectorSimulation(seed):mode==='intercept'?new InterceptSimulation(seed):new CoopSimulation(seed,seed,mode==='eclipse'?ballot(assignment.players,seed):CAMPAIGN[0].arena);
     const available=assignment.checkpoint;
     const cp=available?.round===assignment.round?available:null;
     if(cp)this.sim.importCheckpoint(cp.simulation);

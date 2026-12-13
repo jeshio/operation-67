@@ -160,7 +160,7 @@ test('a late guardian combines the expanded barrier and knockback, preview remai
   assert(validSnapshot(host.snapshot(),assignment));
 });
 
-test('two-card forks lock permanent independent modifiers and keep the route clock intact',()=>{
+test('two-card forks lock permanent independent modifiers and start the next wave after everyone is ready',()=>{
   const {s,host,assignment,members:[m,b]}=crew(['scout','artillery']);
   const k=m.tank.kit!;
   for(const wave of [15,30,50]){
@@ -169,10 +169,9 @@ test('two-card forks lock permanent independent modifiers and keep the route clo
     assert(!validInput(choose(2)));
     if(wave===50)assert.deepEqual(k.ranks.slice(0,2),[3,3]);
     const pick=choose(wave===30?0:1);
-    s.updateAll(dt,new Map([[m.id,pick]]));assert(s.breakTime>30);
-    s.updateAll(dt,new Map([[b.id,pick]]));assert.equal(s.breakTime,22-dt);
-    s.advanceBreak(2);assert(Math.abs(s.breakTime-(20-dt))<1e-8);
-    s.beginWave();
+    s.updateAll(dt,new Map([[m.id,pick]]));assert.equal(s.breakTime,15-dt);
+    s.updateAll(dt,new Map([[b.id,pick]]));assert.equal(s.breakTime,2-dt);
+    s.advanceBreak(2);assert.equal(s.breakTime,0);assert.equal(s.wave,wave+1);
   }
   assert.deepEqual(k.mods,{15:1,30:0,50:1});
   const cp=host.checkpoint();assert(validCheckpoint(cp,assignment));

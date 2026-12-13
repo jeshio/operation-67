@@ -33,13 +33,9 @@ if(isArena(district)){
     if(!s.walkable(p.x,p.z,1.3))Object.assign(p,{x:14,z:0});
   }
 }
-const liveVote=(mode==='route'||mode==='victory')&&params.has('live');
-if(mode==='route'||mode==='victory'){
-  s.wave=mode==='route'?5:67;s.breakTime=0;s.finishWave();s.breakTime=CHOICE_SECONDS.route;
-  if(mode==='route'){
-    const [a,b]=(params.get('maps')??'4,5').split(',').map(Number);
-    if(isArena(a)&&isArena(b)&&a!==b)s.expedition!.fork!.maps=[a,b];
-  }
+const liveVote=mode==='victory'&&params.has('live');
+if(mode==='victory'){
+  s.wave=67;s.breakTime=0;s.finishWave();
   s.members.get(-2)!.vote=0;s.members.get(-3)!.vote=1;
   game.chooseTactic=slot=>{if(slot!==2)s.members.get(-1)!.vote=slot;};
 }
@@ -232,7 +228,7 @@ if(marksman){
     for(let i=0;i<frames;i++)advance(1/60);
   }else previewShot=advance;
 }
-const nav=document.createElement('details');nav.style.cssText='position:fixed;z-index:60;bottom:0;left:0;background:#123849;color:white;font:10px Arial';nav.innerHTML='<summary>QA</summary>'+['choices','talent','sniper','watcher','break','tactic','route','victory','final','drone','night','shades','echoes','lost','rescue','opening','boss','upgrade','capture','gallery','detail'].map(c=>`<a style="color:white;padding:5px" href="?case=${c}">${c}</a>`).join('')+Object.keys(MODULES).map(id=>`<a style="color:white;padding:5px" href="?case=detail&module=${id}">${id}</a>`).join('')+'<button id="qa-menu">Меню отряда</button><pre id="layout-report"></pre>';app.append(nav);document.getElementById('qa-menu')!.onclick=()=>online.toggle();
+const nav=document.createElement('details');nav.style.cssText='position:fixed;z-index:60;bottom:0;left:0;background:#123849;color:white;font:10px Arial';nav.innerHTML='<summary>QA</summary>'+['choices','talent','sniper','watcher','break','tactic','victory','final','drone','night','shades','echoes','lost','rescue','opening','boss','upgrade','capture','gallery','detail'].map(c=>`<a style="color:white;padding:5px" href="?case=${c}">${c}</a>`).join('')+Object.keys(MODULES).map(id=>`<a style="color:white;padding:5px" href="?case=detail&module=${id}">${id}</a>`).join('')+'<button id="qa-menu">Меню отряда</button><pre id="layout-report"></pre>';app.append(nav);document.getElementById('qa-menu')!.onclick=()=>online.toggle();
 window.addEventListener('resize',()=>r.resize());let last=performance.now();
 function frame(now:number){const dt=Math.min(.05,(now-last)/1000);last=now;previewShot?.(dt);
  if(livePhone)s.updateAll(dt,new Map([[s.localId,controls.read(s.player)]]));

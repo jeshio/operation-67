@@ -7,7 +7,7 @@ import { rolePicker,bindRoles,paintRole } from './role-picker';
 import { powerBonus,powerEffect,ROLES } from './roles';
 import { openCareer } from './career-view';
 import { DistrictMap } from './district-map';
-import { ARENAS, DISTRICTS, arenaId } from './arenas';
+import { ARENAS, DISTRICTS, arenaId, arrivalAt } from './arenas';
 import { bonusLabel, nearbyModule, phoneStatus, pickupCaption, rescueName } from './phone-hud';
 import { icon } from './ui-icons';
 import { TACTICS, vulnerability } from './tactics';
@@ -202,7 +202,7 @@ export class GameUI {
         const wave=Number(e.text),arena=sim?.expedition?.arena,plan=planWave(wave,arena);
         this.el['wave-title'].textContent = 'ВОЛНА '+e.text!.padStart(2,'0');
         this.el['wave-kicker'].textContent=plan.bosses.length?bossCaption(plan.bosses):plan.captureIndex!==null?'ЗАХВАТ И УДЕРЖАНИЕ':'ДЕРЖИ ОБОРОНУ';
-        if(arena!==undefined&&wave%5===1)
+        if(arena!==undefined&&arrivalAt(wave))
           this.el['wave-kicker'].textContent=ARENAS[arena]+' · '+DISTRICTS[arena].effect;
         else if(sim?.player.tactic&&!sim.pvp&&sim.wave%3===2){
           const tactic=TACTICS[sim.player.tactic];
@@ -483,7 +483,9 @@ export class GameUI {
     }).join('');
     if (bossMarkup!==this.bossMarkup) { this.el['boss-bars'].innerHTML=bossMarkup;this.bossMarkup=bossMarkup; }
     const nearby=compactCrew?nearbyModule(sim):'';
-    const tip=nearby||worldHint(sim)||responseHint(sim)||'';
+    const arrivalName=compactCrew&&this.waveTime>0&&sim.wave>1&&arrivalAt(sim.wave)&&sim.expedition
+      ?ARENAS[sim.expedition.arena]:'';
+    const tip=nearby||arrivalName||worldHint(sim)||responseHint(sim)||'';
     const status=compactCrew?phoneStatus(sim,{boss,warning:bossWarning,upgrade:this.upgrades.waiting,lastStand,hint:tip}):null;
     this.crewBusy=compactCrew?!!status:undefined;
     this.show('crew-rescue',status==='crew-rescue');

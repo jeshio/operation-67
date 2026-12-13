@@ -14,8 +14,8 @@ const step=(s:CoopSimulation,seconds:number)=>{for(let i=0;i<Math.round(seconds*
 const advance=(s:Simulation,time:number)=>{s.elapsed=time;s.advanceSupport(1/60);};
 test('all 45 waves choose breaks from completed composition; respawn occurs once at every break, preserving modules',()=>{
  for(let w=1;w<=45;w++){const s=team(),a=s.members.get(-1)!,b=s.members.get(-2)!;s.wave=w;a.tank.modules=['armor','repair'];a.tank.maxHp=130;s.damageTank(a.tank,500);assert.equal(a.tank.hp,0);b.tank.adrenaline=true;
-  s.finishWave();assert.equal(s.breakTime,w%5===0?(w%3===1?40:35):w%3===1?5:w%3===0?10:6);assert.equal(s.breakTime,breakDuration(w));assert.equal(a.tank.hp,50);assert.deepEqual(a.tank.modules,['armor','repair']);assert.equal(a.tank.lastDamageAt,s.elapsed);assert(!b.tank.adrenaline);
-  a.tank.hp=62;s.finishWave();assert.equal(a.tank.hp,62);s.beginWave();assert.equal(a.tank.hp,62);
+  s.finishWave();assert.equal(s.breakTime,w%5===0?(w%3===1?20:15):w%3===1?5:w%3===0?10:6);assert.equal(s.breakTime,breakDuration(w));assert.equal(a.tank.hp,50);assert.deepEqual(a.tank.modules,['armor','repair']);assert.equal(a.tank.lastDamageAt,s.elapsed);assert(!b.tank.adrenaline);
+  a.tank.hp=62;s.finishWave();assert.equal(a.tank.hp,62);s.beginWave();assert.equal(a.tank.hp,w===15||w===40?77:62);
  }
 });
 test('boss warning is in final five seconds; break allows controls and no portals or hostile bullets',()=>{
@@ -38,7 +38,7 @@ test('boss modules are immediate, aircraft starts at +5 and crate at +8 for 1–
 });
 test('boss repairs remain collectible through the last choice and are cleared on travel',()=>{
  const s=team();s.wave=10;s.dropBossLoot({x:10,z:8},'drill');s.finishWave();
- step(s,39);
+ step(s,s.breakTime-1);
  const repair=s.pickups.find(p=>p.reward==='boss'&&!p.flight);
  assert(repair);assert(s.breakTime>0&&s.breakTime<1.01);
  const m=s.members.get(-1)!;
