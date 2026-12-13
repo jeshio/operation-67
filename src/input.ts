@@ -14,8 +14,9 @@ export class Controls {
   touchMode = false;
   constructor(canvas: HTMLCanvasElement, private renderer: GameRenderer, private active: () => boolean, pause: () => void, private modeChanged: () => void) {
     this.surfaces = [...document.querySelectorAll<HTMLElement>('[data-touch-action]')];
-    document.getElementById('touch-skill')?.addEventListener('pointerdown',e=>{
-      if(this.active()){e.preventDefault();this.skill=true;}
+    const skill=document.getElementById('touch-skill');
+    skill?.addEventListener('pointerdown',e=>{
+      if(this.active()&&skill.getAttribute('aria-disabled')!=='true'){e.preventDefault();this.skill=true;}
     });
     window.addEventListener('keydown', e => {
       if(e.target instanceof Element&&e.target.closest('dialog[open]'))return;

@@ -105,6 +105,35 @@ try{
   await page.locator('#net-code').waitFor();
   assert.equal(await page.locator('#net-code').inputValue(),'0042');
   assert.equal(await panel.count(),0);
+  // A new cloud profile can skip the name prompt and receive room metadata
+  // while the first host worker is still loading on a cold phone.
+  stored=null;
+  await page.setViewportSize({width:390,height:645});
+  await page.goto(url);
+  await menu.click();await click('Войти через Яндекс ID');
+  await panel.locator('input').fill('Снежок');
+  await click('Создать пустой профиль');
+  await page.locator('#account-status').getByText('#6742').waitFor({state:'attached'});
+  const worker=Promise.withResolvers();
+  await page.route('**/assets/host-worker-*.js',async route=>{
+    await worker.promise;
+    await route.continue();
+  },{times:1});
+  try{
+    await page.locator('#quick-entry').click();
+    await page.locator('[data-screen=loading] #net-joining').waitFor();
+    assert.ok(await page.locator('#net-heading').innerText());
+    assert.equal(await page.locator('#net-room, #lobby-role, #net-start, #net-back').filter({visible:true}).count(),0);
+    await click('Отмена');
+    await page.locator('#quick-entry').waitFor();
+  }finally{worker.resolve();}
+  await page.locator('#online-entry').click();
+  await page.locator('#net-confirm-create').click();
+  await page.locator('#lobby-role[data-value]').waitFor();
+  assert.equal(await page.locator('#lobby-role button span:visible').count(),5);
+  await page.locator('#lobby-role [data-role="engineer"]').click();
+  await page.locator('#lobby-role[data-value="engineer"]').waitFor();
+  await page.locator('#net-leave').click();
   assert.deepEqual(errors,[]);
-  console.log('PASS guest, fifth level, persistent dismissal, sign-in UI, transfer, sync, conflict, retry, logout, existing cloud save and invite');
+  console.log('PASS guest, fifth level, persistent dismissal, sign-in UI, transfer, sync, conflict, retry, logout, existing cloud save, invite, quick join loading, cancel and role selection');
 }finally{await browser?.close();await app.close();}

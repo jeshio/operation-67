@@ -37,7 +37,7 @@ import { NorthWorld } from './north-world';
 import { MobileQuality } from './mobile-quality';
 import { TankCondition } from './tank-condition';
 import { MODULES } from './modules';
-import { placeLootLabels, type LootLabel } from './loot-labels';
+import { placeLootLabels, type LabelRect, type LootLabel } from './loot-labels';
 import { addModuleParts } from './module-view';
 import { hitFeedback } from './feedback';
 import { makePickup, updatePickup } from './pickup-view';
@@ -187,6 +187,7 @@ export class GameRenderer {
   private motion = new MotionFrames();
   private insetProbe: HTMLDivElement;
   layout: ArenaLayout = calculateLayout(1,1,false);
+  readonly hudExclusions:LabelRect[]=[];
   constructor(private host: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.mobile ? 1.25 : 1.75)); this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -415,6 +416,7 @@ export class GameRenderer {
 
     if (JSON.stringify(layout)===JSON.stringify(this.layout)) return;
     this.layout=layout;
+    this.hudExclusions.length=0;
     document.body.classList.toggle('portrait-mode',this.layout.portrait);
     document.body.style.setProperty('--view-top',`${this.layout.free.top}px`);document.body.style.setProperty('--view-bottom',`${this.layout.free.bottom}px`);
     this.renderer.setSize(w,h);this.cameraRig.configure(this.layout);
@@ -434,6 +436,7 @@ export class GameRenderer {
   captureMotion(sim: Simulation) { this.motion.capture([...(sim.allies??[sim.player,sim.lev]),...sim.enemies,...sim.bullets]); }
   movement(x: number, y: number): Point { const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0); const up = new THREE.Vector3(-right.z, 0, right.x); return { x: right.x * x - up.x * y, z: right.z * x - up.z * y }; }
   reset() {
+    this.hudExclusions.length=0;
     this.roleEffects.reset();this.blindness?.reset();this.eclipseShots.reset();this.eclipseHazards.reset();
     this.aimSector.reset();this.shotTrails.reset();this.sniperEffects.reset();this.aiming=this.aimAllowed=false;this.supportView.reset();this.installFlash.clear();
     this.cameraRig.reset();
@@ -624,14 +627,14 @@ export class GameRenderer {
     }
     const own=this.screen(sim.player);
     const labelTop=this.layout.free.top;
-    const labelBottom=this.layout.portrait?this.layout.free.bottom:this.layout.height-(this.mobile?160:70);
+    const labelBottom=this.mobile?this.layout.free.bottom:this.layout.height-70;
     const reserved=sim.player.hp>0?[{left:own.x-32,top:own.y-55,width:64,height:80}]:[];
+    if(labels.length)reserved.push(...this.hudExclusions);
     for(const p of sim.pickups)if(p.kind==='module'){
       const root=this.pickupViews.get(p.id)!,body=root.getObjectByName('pickup-body')!;if(!root.visible)continue;
       const center=body.getWorldPosition(new THREE.Vector3()).project(this.camera),x=(center.x+1)*this.layout.width/2,y=(1-center.y)*this.layout.height/2;
       const radius=1.4*body.scale.x/upp;reserved.push({left:x-radius,top:y-radius,width:radius*2,height:radius*2});
     }
-    if(this.mobile&&!this.layout.portrait)reserved.push({left:this.layout.width-this.layout.insets.right-154,top:this.layout.height-this.layout.insets.bottom-196,width:160,height:95});
     const packed=placeLootLabels(labels,this.layout.width,labelTop,labelBottom,reserved);
     for(const p of sim.pickups){
       const g=this.pickupViews.get(p.id)!,tag=g.getObjectByName('pickup-label'),line=g.getObjectByName('pickup-leader');if(!tag||!line)continue;
