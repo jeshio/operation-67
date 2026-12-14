@@ -1,6 +1,8 @@
 // Local, static fixtures using the real UI/renderer. Excluded from the production entry.
 import { MIRRORS, infect, shadeKind, type Shade } from './eclipse';
 import {isArena,arenaObstacles} from './arenas';
+import { RaceSimulation } from './race-simulation';
+import { RACE, railPoint, raceStart } from './race';
 import { CHOICE_SECONDS, talentWindow } from './tactics';
 import { voting } from './expedition';
 import './style.css';import './hangar.css';import './battle-ui.css';
@@ -9,12 +11,14 @@ import { isRole } from './roles';
 import { GuideView } from './guide-view';
 import { abilities } from './skills';
 import { CoopSimulation } from './coop';import { GameRenderer } from './render';import { GameUI } from './ui';import { OnlineUI } from './online-ui';import type { NetworkGame } from './network';import { GameStorage } from './storage';import { BattleRecords } from './records';import { GameProfile } from './profile';import { MODULES,type ModuleId } from './modules';import { Controls } from './input';
-const app=document.getElementById('app')!,s=new CoopSimulation(),r=new GameRenderer(document.getElementById('arena')!);
+
 const storage=new GameStorage(null),records=new BattleRecords(storage),profile=new GameProfile(null),params=new URLSearchParams(location.search);
+const racing=params.get('case')==='race';
+const app=document.getElementById('app')!,s:CoopSimulation=racing?new RaceSimulation(67):new CoopSimulation(),r=new GameRenderer(document.getElementById('arena')!);
 for(const [i,name] of ['Дядя Гоша','Пук пук','Лев','Командир Рома'].entries())s.addMember(-i-1,name,i);
 s.start(false);s.player=s.members.get(-1)!.tank;s.localId=-1;s.player.hp=84;s.player.x=0;s.player.z=4;s.allies=[...s.members.values()].map(m=>m.tank);s.wave=3;s.score=2950;s.streak=4;s.charge=37;s.enemies=[];s.portals=[];s.drainEvents();s.breakTime=12;
 for(const [i,t] of s.allies.entries()){t.x=i===0?0:i*3-6;t.z=i===0?4:0;}
-const game={view:s,id:-1,state:s.state(),room:{code:'0001',public:false,owner:-1,round:1,countdown:null,battleMode:'coop',players:s.state().players.map(p=>({...p,foreground:true}))},connected:true,recovering:false,needsResume:false,status:'',error:'',awayMessage:'',presence:[],connectionNotice:'',continue(){},stop(){},enter(){},leave(){},start(){},nextWatch(){}} as unknown as NetworkGame;
+const game={view:s,id:-1,state:s.state(),room:{code:'0001',public:false,owner:-1,round:1,countdown:null,battleMode:racing?'race':'coop',players:s.state().players.map(p=>({...p,foreground:true}))},connected:true,recovering:false,needsResume:false,status:'',error:'',awayMessage:'',presence:[],connectionNotice:'',continue(){},stop(){},enter(){},leave(){},start(){},nextWatch(){}} as unknown as NetworkGame;
 let online:OnlineUI;const noop=()=>{};
 const ui=new GameUI(app,storage,{pause:()=>online.toggle(),resume:noop,restart:noop,skip:noop,mute:noop,music:noop,narrator:noop,settings:()=>ui.settings(),repeat:noop,menu:noop},profile,records,records);
 online=new OnlineUI(game,app,profile,records,{gesture:noop,settings:()=>ui.settings()});
@@ -25,7 +29,29 @@ if(mode==='boss'||mode==='upgrade'){s.breakTime=0;s.wave=45;s.enemies=['factory'
 if(mode==='entry'){s.breakTime=0;s.wave=5;s.portals=[{id:7,x:9,z:5,remaining:.85,kind:'drill'}];}
 if(params.has('enraged'))for(const enemy of s.enemies)if(enemy.kind==='factory'){enemy.enraged=true;enemy.hp=enemy.maxHp*.42;}
 const district=Number(params.get('arena'));
-if(isArena(district)){
+if(s instanceof RaceSimulation){
+  const index=[0,1,2,3].find(i=>i===Number(params.get('stop')))??0;
+  const lane=[0,1,2,3].find(i=>i===Number(params.get('lane')))??0;
+  const map=([0,1,2,3,4] as const).find(i=>i===Number(params.get('map')))??0;
+  s.start(false,undefined,{map});
+  s.localId=-1;s.player=s.members.get(-1)!.tank;
+  s.allies=[...s.members.values()].map(m=>m.tank);
+  const x=params.has('prize')?raceStart(index)+39:RACE.stops[index].x;
+  for(const [i,m] of [...s.members.values()].entries()){
+    const slot=(lane+i)%4;
+    s.race.lanes[m.id]=slot;
+    s.race.carts[slot].x=x;
+    Object.assign(m.tank,railPoint(slot,x-2.8,map));
+    if(i===0&&params.has('far')){
+      m.tank.x=x-23;
+      m.tank.z=slot===0?-14:16;
+      if(!s.walkable(m.tank.x,m.tank.z,.64))throw Error('Blocked race fixture');
+    }
+  }
+  s.updateAll(1/60,new Map());
+  if(params.has('clear')&&s.enemies.length)s.killEnemy(s.enemies[0]);
+  s.drainEvents();
+}else if(isArena(district)){
   s.obstacles=arenaObstacles(district);
   s.expedition!.arena=district;s.expedition!.recent=[district];
   if(mode==='entry'&&params.has('arena')){

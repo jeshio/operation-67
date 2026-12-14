@@ -148,6 +148,8 @@ function race(v:unknown,context:BattleContext,world:Data,players:Data[],checkpoi
  const maybeSlot=(n:unknown)=>n===null||typeof n==='number'&&slot(n);
  if(!record(v.lanes,slot)||!record(v.respawnAt,time)||!maybeSlot(v.winner)
    ||!isYard(v.map)||!record(v.roles,isRole)||!crewSize(v.field)||v.teams&&v.field!==4)return false;
+ if(!finite(v.front)||v.front<RACE.start||v.front>RACE.finish
+   ||!list(v.prizes,maybeSlot,RACE.stops.length)||v.prizes.length!==RACE.stops.length)return false;
  if(!list(v.crossings,hp=>time(hp)&&hp<=75,12)||v.crossings.length!==12)return false;
  const occupied=RACE.lanes.map(()=>0);
  if(world.phase==='playing')for(const p of players)if(p.present){
@@ -155,7 +157,7 @@ function race(v:unknown,context:BattleContext,world:Data,players:Data[],checkpoi
    if(!slot(lane)||++occupied[lane]>(v.teams?2:1)||!isRole(v.roles[p.id])||seat?.role&&seat.role!==v.roles[p.id])return false;
  }
  if(occupied.reduce((count,n)=>count+n,0)>v.field)return false;
- if(!list(v.carts,cart=>obj(cart)&&finite(cart.x)&&cart.x>=RACE.start&&cart.x<=RACE.finish&&time(cart.waveAt)&&integer(cart.wave)&&cart.wave>=0&&typeof cart.active==='boolean'&&typeof cart.moving==='boolean'&&typeof cart.blocked==='boolean',RACE.lanes.length)
+ if(!list(v.carts,cart=>obj(cart)&&finite(cart.x)&&cart.x>=RACE.start&&cart.x<=RACE.finish&&typeof cart.active==='boolean'&&typeof cart.moving==='boolean'&&typeof cart.blocked==='boolean',RACE.lanes.length)
    ||v.carts.length!==RACE.lanes.length||!Array.isArray(v.stops)||v.stops.length!==RACE.stops.length)return false;
  for(const cart of v.carts){
    if(!list(cart.kits,k=>k===null||k==='repair'||k==='turbo',5)||cart.kits.length!==5
@@ -183,6 +185,8 @@ function race(v:unknown,context:BattleContext,world:Data,players:Data[],checkpoi
    &&integer(stop.difficulty)&&stop.difficulty>=1&&stop.difficulty<=NET.players
    &&(stop.bossId===null||integer(stop.bossId)&&stop.openAt===null&&enemies.some(enemy=>enemy.id===stop.bossId&&enemy.kind===RACE.stops[index].kind))
    &&(stop.openAt===null||time(stop.openAt))&&maybeSlot(stop.priority)&&maybeSlot(stop.holder)
+   &&list(stop.late,slot,RACE.lanes.length)&&new Set(stop.late).size===stop.late.length
+   &&(stop.openAt!==null||!stop.late.length)
    &&time(stop.hold)&&stop.hold<=RACE.holdTime&&typeof stop.contested==='boolean'
    &&(stop.clamp===null||index===1&&stop.bossId!==null&&obj(stop.clamp)&&slot(stop.clamp.slot)&&time(stop.clamp.until)));
 }

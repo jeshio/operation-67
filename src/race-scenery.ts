@@ -219,21 +219,21 @@ function gateLandmark(batch:SceneryBatch,index:number){
   const stop=RACE.stops[index], x=stop.x+RACE.gate.offset;
   if(index===0){
     for(const side of [-1,1]){
-      const z=side*16.8;
-      batch.put(x-6,5.63,z,.46,.54,16.3,amber);
-      batch.put(x-6,5.91,z,.49,.11,16.38,snow);
-      batch.put(x-6,2.8,z-side*7.9,.35,5.6,.33,steel);
-      batch.put(x-6,2.8,z+side*7.9,.35,5.6,.33,steel);
+      const z=side*20;
+      batch.put(x-6,5.63,z,.46,.54,12.4,amber);
+      batch.put(x-6,5.91,z,.49,.11,12.5,snow);
+      batch.put(x-6,2.8,z-side*6,.35,5.6,.33,steel);
+      batch.put(x-6,2.8,z+side*6,.35,5.6,.33,steel);
       batch.put(x-6,4.74,z+side*3,.83,.47,.69,steel);
       batch.beam(x-6,4.51,z+side*3,x-6,2.8,z+side*3,.09,steel);
     }
   }
   if(index===1){
     for(const side of [-1,1]){
-      const z=side*16.1;
-      batch.put(x+1.7,5.77,z,.42,.49,18.3,navy);
-      batch.put(x+1.7,6.07,z,.55,.15,18.4,snow);
-      for(const delta of [-8.85,8.85])batch.put(x+1.7,2.9,z+delta,.32,5.75,.31,navy);
+      const z=side*20;
+      batch.put(x+1.7,5.77,z,.42,.49,12.5,navy);
+      batch.put(x+1.7,6.07,z,.55,.15,12.6,snow);
+      for(const delta of [-6,6])batch.put(x+1.7,2.9,z+delta,.32,5.75,.31,navy);
       for(const delta of [-4,0,4])batch.put(x+1.7,5.48,z+delta,.66,.08,.23,mint,{shadow:false});
     }
     const craneX=stop.x-11.3;
@@ -249,14 +249,14 @@ function gateLandmark(batch:SceneryBatch,index:number){
   }
   if(index===2){
     for(const side of [-1,1])bridge(batch,stop.x-1,side*21,19.5);
-    for(const side of [-1,1])bridge(batch,stop.x-1,side*48,27.5);
+
   }
   if(index===3){
     for(const side of [-1,1]){
-      const z=side*16.1;
-      batch.put(x+.4,6.3,z,.91,.65,19.9,maroon);
-      batch.put(x+.4,6.7,z,.98,.15,19.9,snow);
-      for(const end of [-9.55,9.55])batch.put(x+.4,3.19,z+end,.72,6.4,.74,oxide);
+      const z=side*20;
+      batch.put(x+.4,6.3,z,.91,.65,12.6,maroon);
+      batch.put(x+.4,6.7,z,.98,.15,12.6,snow);
+      for(const end of [-6,6])batch.put(x+.4,3.19,z+end,.72,6.4,.74,oxide);
       for(const delta of [-5,0,5])batch.put(x-.16,6.06,z+delta,.045,.21,.49,warm,{shadow:false});
     }
   }
@@ -293,7 +293,7 @@ export function buildRaceScenery(root:THREE.Group,decal:RaceDecal,map:Yard){
     const left=RACE_DISTRICT_BOUNDS[index],right=RACE_DISTRICT_BOUNDS[index+1],stop=RACE.stops[index];
     const base=ice.map((c,i)=>Math.round(.56*c+.44*((route.tint>>(16-8*i))&255))) as [number,number,number];
     plane(root,(left+right)/2,0,right-left,halfDepth*2,-.026,surface(base,20,(right-left)/15,halfDepth/7,670+index+map*47));
-    plane(root,stop.x-.8,0,32,104,-.004,surface([...yard],26,4.25,8,710+index));
+    plane(root,stop.x-.8,0,32,56,-.004,surface([...yard],26,4.25,8,710+index));
     plane(root,(left+right)/2,-halfDepth-9,right-left,18,-1.25,surface(index===2?[74,126,153]:[119,153,172],30,7,2,810+index));
     plane(root,(left+right)/2,halfDepth+9,right-left,18,-1.25,surface(index===2?[74,126,153]:[119,153,172],30,7,2,810+index));
     for(const side of [-1,1]){
@@ -308,11 +308,9 @@ export function buildRaceScenery(root:THREE.Group,decal:RaceDecal,map:Yard){
           }
         }
       }
-      for(const z of [40,58]){
-        const label=decal(stop.name.toUpperCase(),z===40?12:15,2.2,color);
-        label.position.set(stop.x-6,.039,side*z);root.add(label);
-      }
-      lotLight(batch,stop.x-13,side*37,index===3?8:6, -side,index===2?mint:warm);
+      const label=decal(stop.name.toUpperCase(),10,2.2,color);
+      label.position.set(stop.x-6,.039,side*17);root.add(label);
+      lotLight(batch,stop.x-13,side*19,index===3?8:6, -side,index===2?mint:warm);
       lotLight(batch,stop.x+10,side*13,5.2,-side,index===2?mint:warm);
     }
     const point=raceSwitch(index);
@@ -322,7 +320,7 @@ export function buildRaceScenery(root:THREE.Group,decal:RaceDecal,map:Yard){
       batch.put(point.x+side*4.29,.05,0,.09,.034,8.55,linePaint,{shadow:false});
     }
     const number=decal(`0${index+1}`,2.6,1.7,color);number.position.set(point.x-2.85,.067,0);root.add(number);
-    const pad=decal('СТРЕЛКА',3.3,.86,color);pad.position.set(point.x,.067,3.1);root.add(pad);
+    const pad=decal('СТРЕЛКА',3.4,.92,'#143443');pad.position.set(point.x,.17,0);root.add(pad);
     gateLandmark(batch,index);
     const kind=route.legs[index];
     const paint=kind==='chain'?mint:kind==='express'?warm:kind==='fall'?oxide:amber;
@@ -368,7 +366,7 @@ export function buildRaceScenery(root:THREE.Group,decal:RaceDecal,map:Yard){
       batch.put(x,.71,z+side*2.46,.16,.13,.14,(Math.round(x/13)+slot)%3===0?warm:mint,{shadow:false});
     }
   }
-  for(let z=-49;z<50;z+=.85)batch.put(RACE.finish,.024,z,.86,.04,.86,Math.round((z+49)/.85)%2?whiteLine:tooth,{shadow:false});
+  for(let z=-22;z<23;z+=.85)batch.put(RACE.finish,.024,z,.86,.04,.86,Math.round((z+49)/.85)%2?whiteLine:tooth,{shadow:false});
   const start=decal(route.name.toUpperCase(),18,2.4,'#314e5a');start.position.set(RACE.start+4,.04,0);root.add(start);
   const finish=decal('ФИНИШ',7,1.6,'#ffe5af');finish.rotation.z=Math.PI/2;finish.position.set(224,.05,0);root.add(finish);
   batch.mount(root);

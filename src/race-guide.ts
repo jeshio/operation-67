@@ -1,5 +1,17 @@
-import { RACE, RACE_ROUTES, SUPPLY, raceCategory, raceClock, raceLeg, raceStart, raceSupplyX,
+import { PRIZE, raceLead, catchUp, RACE, RACE_ROUTES, SUPPLY, raceCategory, raceClock, railPoint, raceLeg, raceStart, raceSupplyX,
   type RaceRecord, type RaceState } from './race';
+
+// Guide a separated driver back to the cart until it reaches the station.
+export function stationBoss(race:RaceState,player:number,position:{x:number;z:number}){
+  const lane=race.lanes[player];
+  if(lane===undefined)return null;
+  const x=race.carts[lane].x,leg=raceLeg(x);
+  const boss=race.stops[leg]?.bossId;
+  if(boss==null)return null;
+  if(RACE.stops[leg].x-x<=RACE.switchApproach)return boss;
+  const cart=railPoint(lane,x,race.map);
+  return Math.hypot(position.x-x,position.z-cart.z)<=RACE.pushRadius?boss:null;
+}
 
 export function courseHint(race:RaceState,slot:number,now:number,near:boolean,records:Record<number,RaceRecord>){
   const cart=race.carts[slot],leg=raceLeg(cart.x),at=cart.x-raceStart(leg);
@@ -9,7 +21,8 @@ export function courseHint(race:RaceState,slot:number,now:number,near:boolean,re
   const distance=Math.ceil((RACE.stops[leg]?.x??RACE.finish)-cart.x);
   const meters=(final?'До финиша ':'До станции ')+distance+' м';
   const power=boost>0?'ФОРСАЖ · '+boost+' с':guard>0?'ЩИТ · '+guard+' с':'';
-  const moving=power||(final?'СПРИНТ':cart.moving?'В ПУТИ':'СТОП');
+  const bonus=Math.round(catchUp(raceLead(race)-cart.x)*100);
+  const moving=power||(bonus?'ДОГОНЯЙ +'+bonus+'%':'')||(final?'СПРИНТ':cart.moving?'В ПУТИ':'СТОП');
   if(cart.blocked)return ['ПУТЬ ЗАНЯТ','Освободи рельсы перед тележкой'];
   if(!near)return ['К ТЕЛЕЖКЕ','Веди свою тележку сбоку'];
   const best=records[raceCategory(race)];
@@ -23,6 +36,9 @@ export function courseHint(race:RaceState,slot:number,now:number,near:boolean,re
   if(!cart.kits[leg]&&left<=13&&left>=-RACE.pushRadius){
     const status=left>RACE.pushRadius?'ВЫБОР · '+Math.ceil(left)+' м':'ВЫБЕРИ БОНУС';
     return [status,'Наедь на ϟ для форсажа или + для ремонта'];
+  }
+  if(race.field>1&&race.prizes[leg]===null&&race.stops[leg].openAt===null&&at>=PRIZE.offset-PRIZE.reach&&at<=PRIZE.offset+3){
+    return [moving,'★ Форсаж в центре · один на всех'];
   }
   if(at>=25&&at<=69){
     if(event==='raid'&&at<=46)return ['ЗАСАДА',at<38?'Скоро атака с тыла':'Враги за тележкой'];

@@ -13,8 +13,8 @@ import { icon } from './ui-icons';
 import { TACTICS, vulnerability } from './tactics';
 import { breakHint } from './break-hint';
 import { crownWarning, SECTOR, SECTORS, secondSite, sectorPhase, sectorScore, sectorWeather } from './sector';
-import { courseHint } from './race-guide';
-import { RACE, RACE_ROUTES, gateOpen, raceLaneName, raceProgress, raceStop, raceSwitch, railPoint } from './race';
+import { courseHint,stationBoss } from './race-guide';
+import { RACE, RACE_ROUTES, gateOpen, raceLaneName, raceProgress, raceStop, railPoint } from './race';
 import { MODULES } from './modules';
 import { UpgradeNotice, MODULE_DETAILS, moduleIcon } from './upgrade-notice';
 import { moduleList } from './module-ui';
@@ -259,8 +259,10 @@ export class GameUI {
     }
     if(!playing)return;
     const origin=renderer.screen(sim.player);
+    const bossId=sim.race?stationBoss(sim.race,sim.localId,sim.player):null;
+    const railBoss=bossId===null?undefined:sim.enemies.find(e=>e.id===bossId);
     if(layout.portrait){
-      const threats=[...sim.enemies.map(e=>({...renderer.screen(e),id:e.id,boss:ENEMY_META[e.kind].tier!=='regular',attacking:e.state==='windup'||e.state==='execute'||this.shots.has(e.id)||sim.hazards.some(h=>h.source===e.id&&h.delay>0),portal:false})),...sim.portals.map(p=>({...renderer.screen(p),id:p.id,boss:ENEMY_META[p.kind].tier!=='regular',attacking:false,portal:true}))];
+      const threats=[...(sim.race?sim.enemies.filter(e=>!e.raceBoss):sim.enemies).map(e=>({...renderer.screen(e),id:e.id,boss:ENEMY_META[e.kind].tier!=='regular',attacking:e.state==='windup'||e.state==='execute'||this.shots.has(e.id)||sim.hazards.some(h=>h.source===e.id&&h.delay>0),portal:false})),...sim.portals.map(p=>({...renderer.screen(p),id:p.id,boss:ENEMY_META[p.kind].tier!=='regular',attacking:false,portal:true}))];
       for(const marker of groupThreats(threats,origin,layout.free)) {
         // The 28px marker and its count badge must stay clear of pickup labels.
         if(sim.pickups.length)renderer.hudExclusions.push({left:marker.x-14,top:marker.y-14,width:32,height:32});
@@ -272,12 +274,13 @@ export class GameUI {
       }
     }
     const lane=sim.race?.lanes[sim.localId];
-    const marker=lane!==undefined&&sim.race?railPoint(lane,sim.race.carts[lane].x,sim.race.map)
-      :(layout.portrait||sim.sector||sim.expedition)&&sim.capture?.status!=='complete'?sim.capture:null;
+    const marker=railBoss??(lane!==undefined&&sim.race?railPoint(lane,sim.race.carts[lane].x,sim.race.map)
+      :(layout.portrait||sim.sector||sim.expedition)&&sim.capture?.status!=='complete'?sim.capture:null);
     const second=sim.sector&&secondSite(sim.sector);
     const relay=sim.sector&&sim.sector.finalAt===null&&sim.elapsed>=sim.sector.relayReady&&!second;
     const flag=this.el['point-marker'].querySelector('b')!;
-    const label=second?'А':'⚑';
+    this.el['point-marker'].classList.toggle('race-boss-target',!!railBoss);
+    const label=railBoss?'БОСС · '+Math.ceil(Math.hypot(railBoss.x-sim.player.x,railBoss.z-sim.player.z))+' м':second?'А':'⚑';
     if(flag.textContent!==label)flag.textContent=label;
     // The sticks leave a corridor between them below the usual safe rectangle.
     const short=sim.sector&&!layout.portrait&&touch;
@@ -285,9 +288,10 @@ export class GameUI {
     for(const [id,point] of [['point-marker',marker],['second-marker',second],['relay-marker',relay&&SECTOR.relay]] as const) {
       if(!point)continue;
       const target=renderer.screen(point);
-      if(!inside(target,layout.free)) {
+      const bounds=railBoss?{...layout.free,left:layout.free.left+21,right:layout.free.right-21}:layout.free;
+      if(!inside(target,bounds)) {
         // The point uses an inner border so its flag never hides a threat marker.
-        const r=layout.free, gap=Math.min(26,(r.bottom-r.top)/4,(r.right-r.left)/4);
+        const r=bounds, gap=Math.min(26,(r.bottom-r.top)/4,(r.right-r.left)/4);
         const inner={left:r.left+gap,right:r.right-gap,top:r.top+gap,bottom:r.bottom-gap};
         if(short&&target.y>origin.y){
           const pad=Math.min(layout.width*.29,189);
@@ -316,24 +320,28 @@ export class GameUI {
     if(lane===undefined||sim.phase!=='playing'){this.show('objective',false);return;}
     const cart=race.carts[lane], point=railPoint(lane,cart.x,race.map), index=raceStop(cart.x), stop=race.stops[index];
     const near=Math.hypot(sim.player.x-point.x,sim.player.z-point.z)<=RACE.pushRadius;
-    const boss=stop?.bossId!==null&&stop?.bossId!==undefined&&cart.x>=RACE.stops[index].x-RACE.switchApproach;
+    const bossId=stationBoss(race,sim.localId,sim.player);
+    const boss=bossId===null?undefined:sim.enemies.find(e=>e.id===bossId);
+    const approaching=boss&&cart.x<RACE.stops[index].x-RACE.switchApproach;
     const blocked=stop&&cart.x>=RACE.stops[index].x&&!gateOpen(stop,lane,sim.elapsed);
     this.show('objective',true);
     this.text('point-name',index<0?'Финиш':touch&&!renderer.layout.portrait?['Склад','Депо','Эстакада','Терминал'][index]:RACE.stops[index].name);
-    this.el.objective.dataset.status=boss?(stop.contested?'contested':stop.priority===lane?'hold':'capture'):'away';
-    if(boss){
+    this.el.objective.dataset.status=boss&&!approaching?(stop.contested?'contested':stop.priority===lane?'hold':'capture'):'away';
+    if(approaching){
+      this.text('point-status','БОСС ВПЕРЕДИ');
+      this.text('point-help','Веди тележку к станции · '+Math.ceil(RACE.stops[index].x-cart.x)+' м');
+    }else if(boss){
       const clamped=stop.clamp?.slot===lane;
-      const enemy=sim.enemies.find(tank=>tank.id===stop.bossId);
-      const ram=index===3&&enemy?.state==='windup';
+      const ram=index===3&&boss.state==='windup';
       const solo=race.field===1;
       const status=stop.contested?'СПОР ЗА СТРЕЛКУ'
         :stop.priority===lane?(solo?'СТРЕЛКА ВЗЯТА':'ВЫЕЗД ЗА ТОБОЙ')
         :stop.priority!==null?`ПРИОРИТЕТ · ${raceLaneName(race,stop.priority)}`:'ЗАХВАТИ СТРЕЛКУ';
       this.text('point-status',touch&&ram?'ТАРАН':touch&&clamped?'ТЕЛЕЖКА ЗАЖАТА':status);
-      const hint=index===0&&!enemy?.raceBoss?.move?'Заслон прикрывает лоб. Бей с фланга или пока он едет.'
+      const hint=index===0&&!boss.raceBoss?.move?'Заслон прикрывает лоб. Бей с фланга или пока он едет.'
         :ram?'Бронепоезд готовится к тарану. Уйди с его пути.':stop.priority===lane?'Добей босса и возвращайся к тележке':`Удержание стрелки ${RACE.holdTime} с даёт фору.`;
       const shortHint=ram?'Уйди с пути Бронепоезда':clamped?'Попади по Сцепщику'
-        :index===0&&!enemy?.raceBoss?.move?'Обойди Заслона с фланга':stop.priority===lane?'Добей босса':`Удерживай стрелку ${RACE.holdTime} с`;
+        :index===0&&!boss.raceBoss?.move?'Обойди Заслона с фланга':stop.priority===lane?'Добей босса':`Удерживай стрелку ${RACE.holdTime} с`;
       const soloHint=solo&&stop.priority===null&&!clamped&&!ram;
       this.text('point-help',soloHint?`Удержи стрелку ${RACE.holdTime} с для щита на ${RACE.soloShield} с`
         :touch?shortHint:clamped?'Попади по Сцепщику, чтобы освободить тележку.':hint);
@@ -347,8 +355,8 @@ export class GameUI {
     }
     const legStart=index>0?RACE.stops[index-1].x:index===0?RACE.start:RACE.stops.at(-1)!.x;
     const legEnd=RACE.stops[index]?.x??RACE.finish;
-    this.el['point-fill'].style.width=`${boss?stop.hold/RACE.holdTime*100:(cart.x-legStart)/(legEnd-legStart)*100}%`;
-    const target=renderer.screen(boss&&stop.priority!==lane?raceSwitch(index):point), origin=renderer.screen(sim.player);
+    this.el['point-fill'].style.width=`${boss&&!approaching?stop.hold/RACE.holdTime*100:(cart.x-legStart)/(legEnd-legStart)*100}%`;
+    const target=renderer.screen(boss??point), origin=renderer.screen(sim.player);
     this.el['point-arrow'].style.transform=`rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
   }
   update(sim: Simulation, dt: number, renderer: GameRenderer) {
@@ -457,7 +465,8 @@ export class GameUI {
       this.el['crew-streak'].setAttribute('aria-label',night?'Уничтожено врагов':'Серия');
       this.el['crew-streak'].classList.toggle('hot',this.streakFlash>0);
     }
-    const bosses = sim.enemies.filter(e => ENEMY_META[e.kind].tier !== 'regular'&&(!race||Math.hypot(e.x-sim.player.x,e.z-sim.player.z)<30));
+    const station=race?stationBoss(race,sim.localId,sim.player):null;
+    const bosses = sim.enemies.filter(e => ENEMY_META[e.kind].tier !== 'regular'&&(!race||e.id===station||Math.hypot(e.x-sim.player.x,e.z-sim.player.z)<30));
     const groups=new Map<string|number,{enemy:typeof bosses[number];count:number;hp:number;maxHp:number}>();
     for(const enemy of bosses){
       const key=night&&enemy.shade?enemy.shade.type:enemy.id;

@@ -5,6 +5,7 @@ import { powerFields, RoleEffects } from './role-effects';
 import { HangarView } from './hangar-view';
 import { SectorView } from './sector-view';
 import { SECTOR, sectorRadius, sectorWeather, STATION_STRUCTURES } from './sector';
+import { RACE } from './race';
 import { RaceView } from './race-view';
 import { activeHoliday } from './holiday';
 import { HolidayView } from './holiday-view';
@@ -697,7 +698,18 @@ export class GameRenderer {
     const opening=night&&!this.reducedMotion&&intro<INTRO?Math.min(1,Math.max(0,(intro-5)/4)):0;
     const tactical=(sim.player.role??(sim.intercept??sim.race??sim.sector)?.roles[sim.player.id])==='artillery'&&sim.phase==='playing'&&sim.player.hp>0;
     this.camera.zoom=(tactical&&!opening ? .9:1)-(this.layout.portrait ? 0.65 : .27)*opening-(this.layout.portrait ? 0.44 : .21)*wide;
-    const center=wide?{x:focus.x*(1-wide),z:focus.z*(1-wide)}:focus;
+    let center=wide?{x:focus.x*(1-wide),z:focus.z*(1-wide)}:focus;
+    if(sim.race&&sim.phase!=='menu'){
+      const station=RACE.stops.find(s=>Math.abs(s.x-focus.x)<25);
+      if(station){
+        const approach=Math.min(1,(25-Math.abs(station.x-focus.x))/16);
+        const weight=approach*approach*(3-2*approach);
+        this.camera.zoom*=1-weight*(this.layout.portrait?.27:.12);
+        // Look into the yard, limiting the shift to keep the local tank under control.
+        const shift=(d:number)=>Math.max(-3,Math.min(3,d*.35))*weight;
+        center={x:focus.x+shift(station.x+2-focus.x),z:focus.z+shift(-focus.z)};
+      }
+    }
     const district=sim.expedition?.arena;
     if(district!==this.activeDistrict){
       this.activeDistrict=district;
