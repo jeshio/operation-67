@@ -144,7 +144,7 @@ for(const [id,arena] of SECTORS.entries()){
   test(arena.name+' has safe starts, traversable moving zones and paths to the relay and all sites',()=>{
     const sim=new SectorSimulation(37);
     sim.start(false,[],{map:id as Yard});
-    assert.equal(battleTrack(sim),'sector');
+    assert.equal(battleTrack(sim), ['sector', 'sectorCrossing', 'sectorDistrict', 'sectorCosmodrome', 'sectorPort'][id]);
     assert.equal(sim.obstacles.filter(o=>o.kind==='crate').length,6);
     for(const origin of SECTOR.spawns){
       assert(sim.walkable(origin.x,origin.z,C.player.radius));

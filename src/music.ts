@@ -1,10 +1,33 @@
+import type { ArenaId } from './arenas';
 import { darkness, stage } from './eclipse';
 import { ENEMY_META, type EnemyKind } from './config';
+import type { Yard } from './intercept';
 import type { Simulation } from './simulation';
 
-type Track = 'race' | 'sector' | 'intercept' | 'eclipse' | 'battle' | 'breather' | EnemyKind;
+// Keyed by arena ID, which differs from the order of the campaign stops.
+const districtTracks = {
+  0: 'crossing',
+  1: 'nightDistrict',
+  2: 'oilfield',
+  3: 'industrial',
+  4: 'polar',
+  5: 'port',
+  6: 'sawmill',
+  7: 'mine',
+  8: 'cosmodrome',
+} as const satisfies Record<ArenaId, string>;
 
-const resumes = (track: Track) => ['battle', 'intercept', 'sector', 'race'].includes(track);
+// In RACE_ROUTES, YARDS and SECTORS order. The same scenery can have a different score per mode.
+const mapTracks = {
+  race: ['race', 'raceIce', 'raceMountain', 'raceFreight', 'raceEnergy'],
+  intercept: ['intercept', 'interceptPort', 'interceptOilfield', 'interceptMine', 'interceptSawmill'],
+  sector: ['sector', 'sectorCrossing', 'sectorDistrict', 'sectorCosmodrome', 'sectorPort'],
+} as const satisfies Record<'race' | 'intercept' | 'sector', Record<Yard, string>>;
+
+const themes = ['battle', ...Object.values(districtTracks), ...Object.values(mapTracks).flat()] as const;
+type Track = typeof themes[number] | 'eclipse' | 'breather' | EnemyKind;
+const mainThemes = new Set<string>(themes);
+const resumes = (track: Track) => mainThemes.has(track);
 
 export function battleTrack(sim: Simulation, current?: Track): Track | undefined {
   if (sim.phase === 'intro') return 'breather';
@@ -14,7 +37,7 @@ export function battleTrack(sim: Simulation, current?: Track): Track | undefined
     return 'eclipse';
   }
   if (sim.breakTime > 0) return 'breather';
-  if (sim.sector) return 'sector';
+  if (sim.sector) return mapTracks.sector[sim.sector.map];
 
   const listener = sim.focus ?? sim.player;
   let selected: EnemyKind | undefined;
@@ -32,7 +55,10 @@ export function battleTrack(sim: Simulation, current?: Track): Track | undefined
     selected = enemy.kind;
     nearest = distance;
   }
-  return selected ?? (sim.race?'race':sim.intercept?'intercept':'battle');
+  if (selected) return selected;
+  if (sim.race) return mapTracks.race[sim.race.map];
+  if (sim.intercept) return mapTracks.intercept[sim.intercept.map];
+  return sim.expedition ? districtTracks[sim.expedition.arena] : 'battle';
 }
 
 interface Loop {
@@ -101,7 +127,8 @@ export class BattleMusic {
     } catch {
       if (!pending.signal.aborted) {
         this.retryAt = this.ctx.currentTime + 10;
-        if (this.playing !== 'battle') this.fadeOut();
+        // A missing boss cue can leave the map theme running. Never keep it across maps.
+        if (this.current && (!resumes(this.current.track) || resumes(track) || track === 'eclipse')) this.fadeOut();
       }
     } finally {
       if (this.loading === pending) this.loading = undefined;
@@ -110,6 +137,15 @@ export class BattleMusic {
 
   private start(track: Track, buffer: AudioBuffer) {
     this.fadeOut();
+    // Keep one map theme across breaks and bosses. Release the previous map's decoded PCM.
+    if (resumes(track)) {
+      for (const key of this.buffers.keys()) {
+        if (key !== track && resumes(key)) {
+          this.buffers.delete(key);
+          this.offsets.delete(key);
+        }
+      }
+    }
     const now = this.ctx.currentTime;
     const offset = this.offsets.get(track) ?? 0;
     for (const key of this.offsets.keys()) if (!resumes(key)) this.offsets.delete(key);
