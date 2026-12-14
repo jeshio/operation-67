@@ -1,3 +1,4 @@
+import { stats,type Fact } from './menu-info';
 import { presentEclipseGift } from './eclipse-gift';
 import { ARENAS } from './arenas';
 import { EclipseUI, survivalPanel } from './eclipse-ui';
@@ -54,7 +55,7 @@ export class OnlineUI {
           <button id="net-settings" class="gear-button" aria-label="Настройки">${icon('settings')}</button>
         </div>
       <div id="net-create-options" hidden>
-      ${direct?'<div class="eclipse-brief"><b>Бесконечная волна · 1–4 игрока</b><p>За 60 секунд соберите танки и выберите карту. Попробуйте продержаться как можно дольше.</p></div>':''}
+      ${direct?'<div class="eclipse-brief"><b>Бесконечная волна · 1–4 игрока</b><p>60 с на сборку танка и выбор карты. Продержитесь как можно дольше.</p></div>':''}
       <fieldset class="room-options" ${direct?'hidden':''}><legend>Режим боя</legend>
       ${roomModes.map(mode=>`<label class="room-option">${icon(mode)}<input type="radio" name="room-mode" value="${mode}" ${mode==='coop'&&!direct?'checked':''}><b>${BATTLE_MODES[mode].name}</b><small>${BATTLE_MODES[mode].description}</small></label>`).join('')}
       <label class="room-option eclipse-card">${icon('eclipse')}<input type="radio" name="room-mode" value="eclipse" ${direct?'checked':''} ${records.storage.eclipseUnlocked?'':'disabled'}>
@@ -74,7 +75,11 @@ export class OnlineUI {
       <div id="net-joining" role="status" hidden><div class="joining-symbol" aria-hidden="true">67</div><p>Скоро ты будешь на арене</p></div><div id="net-entry-error" hidden><p id="net-entry-message" role="alert"></p><button id="net-retry" class="primary-button">Попробовать ещё раз</button></div>
       <div id="net-room" hidden><div class="room-composition"><div id="net-room-info"><div><b id="room-mode"></b><span id="room-size"></span></div><strong id="room-digits" aria-label="Код комнаты"></strong></div><div id="net-roster"></div><div class="net-two"><button id="net-copy-code">Копировать код</button><button id="net-copy-link">Ссылка другу</button></div>
         <label id="net-manual-copy" hidden>Скопируй вручную<input id="net-invitation" readonly spellcheck="false"></label>
-      </div><section id="challenge" hidden></section><section id="yard-ballot" hidden></section>${rolePicker('lobby-role')}<p id="net-xp" hidden></p><p id="net-room-hint" role="status"></p><button id="net-start" class="primary-button">Начать бой</button><button id="net-back" class="primary-button">Продолжить бой</button><p id="net-tactic" hidden></p>${signalGuide()}<p id="net-supply" class="supply-cooldown"></p><details id="net-modules" class="module-list"><summary></summary><ul></ul></details><div id="net-results"></div><details id="mode-options"><summary>Сменить режим</summary><div id="net-switch-mode" hidden>${roomModes.map(mode=>`<button id="net-switch-${mode}" class="secondary-button" hidden>${BATTLE_MODES[mode].action}</button>`).join('')}<button id="net-cancel-mode" class="secondary-button" hidden>Отменить смену режима</button></div></details></div>
+      </div><section id="challenge" hidden></section><section id="yard-ballot" hidden></section>${rolePicker('lobby-role')}<p id="net-xp" hidden></p><p id="net-room-hint" role="status"></p><button id="net-start" class="primary-button">Начать бой</button><button id="net-back" class="primary-button">Продолжить бой</button>
+        <div id="net-supply" hidden><span id="supply-label"></span><strong id="supply-time"></strong></div>
+        <div id="net-tactic" hidden></div>
+        <details id="net-modules" name="battle-info" class="module-list"><summary></summary><ul></ul></details>
+        ${signalGuide()}<div id="net-results"></div><details id="mode-options"><summary>Сменить режим</summary><div id="net-switch-mode" hidden>${roomModes.map(mode=>`<button id="net-switch-${mode}" class="secondary-button" hidden>${BATTLE_MODES[mode].action}</button>`).join('')}<button id="net-cancel-mode" class="secondary-button" hidden>Отменить смену режима</button></div></details></div>
       <p id="net-status" role="status"></p><button id="net-leave" class="text-button">Выйти в главное меню</button></div></div>`;
     root.append(this.element);for(const e of this.element.querySelectorAll<HTMLElement>('[id]'))this.refs[e.id]=e;this.card=this.element.querySelector('.net-card')!;
     bindRoles(this.get('lobby-role'),role=>{game.selectRole(role);profile.selectRole(role);});
@@ -241,7 +246,10 @@ export class OnlineUI {
     if(overlayOpen!==document.body.classList.contains('battle-menu-open')){
       document.body.classList.toggle('battle-menu-open',overlayOpen);
       this.card.scrollTop=0;
-      if(!overlayOpen)this.get('net-manual-copy').hidden=true;
+      if(!overlayOpen){
+        this.get('net-manual-copy').hidden=true;
+        for(const section of this.card.querySelectorAll<HTMLDetailsElement>('details[name="battle-info"][open],#signal-guide details[open]'))section.open=false;
+      }
       if(overlayOpen && playing)requestAnimationFrame(()=>{
         if(this.menu&&!this.element.inert)this.get('net-back').focus();
       });
@@ -365,7 +373,7 @@ export class OnlineUI {
     const preparing=challenge&&!playing&&room.countdown!==null&&room.stage==='running'&&!g.recovering;
     this.card.classList.toggle('night-lobby',preparing);
     this.challenge.update(room,preparing);
-    if(challenge)heading=preparing?'Затмение · Подготовка':s.phase==='over'?'Итоги Затмения':'Затмение';
+    if(challenge||night)heading=preparing?'Затмение · Подготовка':s.phase==='over'?'Итоги Затмения':'Затмение';
     if(intercept)heading=s.phase==='over'?'Итоги перехвата':playing?YARDS[s.intercept!.map].name:'Перехват';
     if(sector)heading=s.phase==='over'?'Итоги «Царя сектора»':playing?SECTORS[sector.map].name:'Лобби «Царя сектора»';
     if(race)heading=s.phase==='over'?'Итоги гонки':playing?RACE_ROUTES[race.map].name:'Гонка тележек';
@@ -461,13 +469,15 @@ export class OnlineUI {
     }
     const guide=this.get<HTMLDetailsElement>('signal-guide');
     guide.hidden=pvp||s.phase!=='playing'||s.peak<=1;
-    if(!overlayOpen&&guide.open)guide.open=false;
     const ownModules=self?.tank.modules??[];
     this.get('net-supply').hidden=pvp||s.phase!=='playing';
     this.get('net-modules').hidden=this.get('net-supply').hidden||!ownModules.length;
-    if(overlayOpen&&night)this.text('net-supply','Снабжение через '+Math.max(0,Math.ceil(night.supplyAt-seconds(night)))+' с');
-    else if(overlayOpen)this.text('net-supply',`Экстренный ремонт с воздуха: ${s.elapsed>=(s.emergencyReadyAt??0)?'готов':`через ${Math.ceil((s.emergencyReadyAt??0)-s.elapsed)} с`}`);
-    if(overlayOpen)moduleList(this.get('net-modules'),ownModules,!!night);
+    if(overlayOpen){
+      const wait=night?night.supplyAt-seconds(night):(s.emergencyReadyAt??0)-s.elapsed;
+      this.text('supply-label',night?'Снабжение':'Ремонт с воздуха');
+      this.text('supply-time',wait>0?'Через '+Math.ceil(wait)+' с':night?'Доступно':'Готов');
+      moduleList(this.get('net-modules'),ownModules,!!night);
+    }
     const results=this.get('net-results');
     const resultKey=s.phase==='over'?JSON.stringify([
       room.code,room.round,night,this.records.storage.challengeBest,this.records.storage.eclipseBest,this.records.eclipseWinner,s.intercept,this.records.storage.yardBest,sector,this.records.storage.sectorBest,teams,race,this.records.storage.raceBest,s.score,s.wave,
@@ -481,18 +491,15 @@ export class OnlineUI {
         title.textContent=race.winner===null?'Ничья на финише':race.teams?`Победа · ${raceLaneName(race,race.winner)}`
           :winners[0]?`Первым финишировал ${winners[0].name}`:'Тележка на финише';
         results.append(title);
-        const summary=document.createElement('p');
-        summary.className='yard-personal';
         const best=this.records.storage.raceBest[raceCategory(race)];
-        summary.textContent=RACE_ROUTES[race.map].name+' · '+raceClock(s.elapsed*1000)+(best?' · Рекорд '+raceClock(best.ms):'');
-        results.append(summary);
+        results.append(stats(RACE_ROUTES[race.map].name,[
+          ['Время',raceClock(s.elapsed*1000)],['Рекорд',best?raceClock(best.ms):'—'],
+        ],'#7ee3d6'));
         const progress=(id:number)=>raceProgress(race.carts[race.lanes[id]??0].x);
         for(const player of [...s.players].sort((a,b)=>progress(b.id)-progress(a.id))){
           const slot=race.lanes[player.id]!;
           const switches=race.stops.filter(stop=>stop.openAt!==null&&stop.priority===slot).length;
-          const row=document.createElement('p');
-          row.textContent=player.name+' · '+progress(player.id)+'% · стрелок '+switches+' · урон '+Math.round(player.damage);
-          row.style.color=color(player);results.append(row);
+          results.append(stats(player.name,[['Путь',progress(player.id)+'%'],['Стрелки',switches],['Урон',Math.round(player.damage)]],color(player)));
         }
       } else if(sector){
         const winner=s.players.find(player=>player.id===sector.winner);
@@ -505,16 +512,10 @@ export class OnlineUI {
           results.append(tally);
         }
         const best=this.records.storage.sectorBest;
-        const summary=document.createElement('p');
-        summary.className='yard-personal';
-        summary.textContent='Личные рекорды · '+(best.tenths/10).toFixed(1)+' с контроля · усилений '+best.boosts;
-        results.append(summary);
+        results.append(stats('Личные рекорды',[['Контроль',(best.tenths/10).toFixed(1)+' с'],['Усиления',best.boosts]],'#7ee3d6'));
         const seconds=(id:number)=>sector.control[id]??0;
         for(const player of [...s.players].sort((a,b)=>seconds(b.id)-seconds(a.id))){
-          const line=document.createElement('p');
-          line.textContent=player.name+' · '+seconds(player.id).toFixed(1)+' с контроля · усилений '+(sector.boosts[player.id]??0);
-          if(teams)line.style.color=color(player);
-          results.append(line);
+          results.append(stats(player.name,[['Контроль',seconds(player.id).toFixed(1)+' с'],['Усиления',sector.boosts[player.id]??0]],teams?color(player):undefined));
         }
       } else if(s.intercept){
         const winner=s.players.find(player=>player.id===s.intercept?.winner);
@@ -526,30 +527,27 @@ export class OnlineUI {
           const tally=document.createElement('p');tally.textContent=this.teamTally(teams);results.append(tally);
         }
         const best=this.records.storage.yardBest;
-        const summary=document.createElement('p');
-        summary.className='yard-personal';
-        summary.textContent='Рекорды за матч · доставки '+best.deliveries+' · выбито '+best.steals+' · пасы '+best.passes;
-        results.append(summary);
+        results.append(stats('Рекорды за матч',[['Доставки',best.deliveries],['Выбито',best.steals],['Пасы',best.passes]],'#7ee3d6'));
         const match=s.intercept;
         const deliveries=(id:number)=>personalPoints(match,id);
         for(const player of [...s.players].sort((a,b)=>deliveries(b.id)-deliveries(a.id))){
-          const line=document.createElement('p');
           const id=player.id;
-          line.textContent=player.name+' · очки '+personalPoints(match,id)+' · доставки '+(match.deliveries[id]??0)
-            +' · выбито '+(match.steals[id]??0)+(teams?' · пасы '+(match.passes[id]??0):'');
-          if(teams)line.style.color=color(player);
-          results.append(line);
+          const values:Fact[]=[['Очки',personalPoints(match,id)],['Доставки',match.deliveries[id]??0],['Выбито',match.steals[id]??0]];
+          if(teams)values.push(['Пасы',match.passes[id]??0]);
+          results.append(stats(player.name,values,teams?color(player):undefined));
         }
       } else {
         if(night)results.append(survivalPanel(night,this.records,room.matchId+':'+room.round,challenge));
         else if(this.records.isRecord){const badge=document.createElement('b');badge.className='net-record-badge';badge.textContent='Новый рекорд в отряде!';results.append(badge);}
-        const total=document.createElement('h3');total.textContent=challenge?ARENAS[s.expedition!.arena]:night?'Победа · Цитадель 67 уничтожена':`${s.score.toLocaleString('ru-RU')} очков · волна ${s.wave}`;results.append(total);
+        const total=document.createElement('h3');total.textContent=challenge||night?ARENAS[s.expedition!.arena]:`${s.score.toLocaleString('ru-RU')} очков · волна ${s.wave}`;results.append(total);
         const best=document.createElement('p');best.className='net-record-summary';best.textContent=`Рекорд в отряде: ${recordSummary(this.records.storage.record)}`;if(!night)results.append(best);
         for(const award of honors(s.players)){
           const item=document.createElement('p');item.className='award-row';item.textContent=award;results.append(item);
         }
         const label=document.createElement('h4');label.textContent='Личный вклад';results.append(label);
-        for(const p of s.players){const line=document.createElement('p');line.textContent=`${p.name}: ${p.kills} уничтожений · ${Math.round(p.damage)} урона · серия ${p.bestStreak} · спасений ${p.rescues??0}`;results.append(line);}
+        for(const p of s.players)results.append(stats(p.name,[
+          ['Уничтожено',p.kills],['Урон',Math.round(p.damage)],['Серия',p.bestStreak],['Спасено',p.rescues??0],
+        ]));
       }
     }
     results.hidden=preparing||s.phase!=='over';

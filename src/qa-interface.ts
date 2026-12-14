@@ -8,6 +8,7 @@ import './phone-hud.css';
 import { isRole } from './roles';
 import { GuideView } from './guide-view';
 import { emptyInput } from './simulation';
+import { abilities } from './skills';
 import { CoopSimulation } from './coop';import { GameRenderer } from './render';import { GameUI } from './ui';import { OnlineUI } from './online-ui';import type { NetworkGame } from './network';import { GameStorage } from './storage';import { BattleRecords } from './records';import { GameProfile } from './profile';import { MODULES,type ModuleId } from './modules';import { Controls } from './input';
 const app=document.getElementById('app')!,s=new CoopSimulation(),r=new GameRenderer(document.getElementById('arena')!);
 const storage=new GameStorage(null),records=new BattleRecords(storage),profile=new GameProfile(null),params=new URLSearchParams(location.search);
@@ -19,7 +20,7 @@ let online:OnlineUI;const noop=()=>{};
 const ui=new GameUI(app,storage,{pause:()=>online.toggle(),resume:noop,restart:noop,skip:noop,mute:noop,music:noop,narrator:noop,settings:()=>ui.settings(),repeat:noop,menu:noop},profile,records,records);
 online=new OnlineUI(game,app,profile,records,{gesture:noop,settings:()=>ui.settings()});
 const mode=params.get('case')??'break',module=(params.get('module')??'turbo') as ModuleId;
-const livePhone=mode==='phone'&&params.has('live')||mode==='skill';
+const livePhone=mode==='phone'&&params.has('live')||mode==='skill'||mode==='combo';
 const controls=new Controls(r.renderer.domElement,r,()=>livePhone&&!online.controlsBlocked,()=>online.toggle(),()=>r.resize());controls.setTouchMode(params.get('desktop')!=='1');document.body.classList.add('network-mode');document.body.dataset.controls='active';
 if(mode==='boss'||mode==='upgrade'){s.breakTime=0;s.wave=45;s.enemies=['factory','factory','barrier','barrier'].map((kind,i)=>s.createEnemy(kind as 'factory'|'barrier',{x:-8+i*5,z:-8}));}
 if(mode==='entry'){s.breakTime=0;s.wave=5;s.portals=[{id:7,x:9,z:5,remaining:.85,kind:'drill'}];}
@@ -173,6 +174,18 @@ if(mode==='opening'){
  s.breakTime=0;s.wave=5;s.enemies=[s.createEnemy('drill',{x:2,z:-4})];
  s.enemies[0].state='recover';s.enemies[0].stateTime=1.6;
 }
+if(mode==='combo'){
+  s.breakTime=0;s.elapsed=30;s.wave=6;s.capture=null;
+  const team=[...s.members.values()];
+  const size=Number(params.get('size')??3);
+  for(const [i,m] of team.entries()){
+    s.assignRole(m,(['engineer','assault','guardian','scout'] as const)[i]);
+    Object.assign(m.tank,{x:[0,6,-6,1][i],z:[4,3,3,-4][i]});
+    if(i>0&&i<size)abilities(s,m,{skill:true,aim:{x:1,z:-5}});
+  }
+  s.charge=team[0].charge=37;
+  s.drainEvents();
+}
 if(mode==='skill'){
   const own=s.members.get(s.localId)!,role=params.get('role');
   for(const m of s.members.values())m.present=m===own;
@@ -181,9 +194,14 @@ if(mode==='skill'){
   s.capture={name:'Радиовышка',x:-8,z:-4,progress:0,hold:0,duration:5,status:'away'};
   s.enemies=[s.createEnemy('light',{x:5,z:-2})];
   s.player.hp=50;
+  if(params.has('charged'))own.charge=s.charge=67;
   if(params.has('remote'))s.player.kit!.mods={15:1,30:0,50:0};
   if(params.has('bonus'))s.holiday.event={effect:'tailwind',from:s.elapsed-1,until:s.elapsed+9};
   guide!.handle([{type:'shot',actorId:s.localId,x:0,z:0}],s);
+}
+if(params.has('build')&&s.player.kit){
+  s.wave=6;s.player.kit.bonus=3;s.player.kit.mastery=[1,2,1];
+  s.player.tactic='guard';s.player.modules=['repair'];s.expedition!.pressure=2;
 }
 if(mode==='capture'||mode==='phone'){s.wave=1;s.beginWave();s.breakTime=0;s.enemies=[];s.portals=[];}
 if(mode==='phone'){
@@ -247,7 +265,10 @@ function frame(now:number){const dt=Math.min(.05,(now-last)/1000);last=now;previ
  const input=livePhone?controls.read(s.player):undefined;
  if(input){
    r.aimAllowed=true;r.skillAim=input.aim;
-   if(mode!=='skill'||input.skill||s.player.kit?.field&&!params.has('freeze'))s.updateAll(dt,new Map([[s.localId,input]]));
+   if(mode==='combo'){
+     if(input.skill)abilities(s,s.members.get(s.localId)!,input);
+     if(!params.has('freeze'))s.elapsed+=dt;
+   }else if(mode!=='skill'||input.skill||input.dash||input.power||s.player.kit?.field&&!params.has('freeze'))s.updateAll(dt,new Map([[s.localId,input]]));
    if(mode==='skill'&&input.skill&&params.has('freeze')){
      for(let i=0;i<12;i++)s.updateAll(1/60,new Map());
    }

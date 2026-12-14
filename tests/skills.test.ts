@@ -6,6 +6,8 @@ import { validCheckpoint,validSnapshot } from '../src/net/validation';
 import { hasTalent, type Role } from '../src/roles';
 import { validInput, type HostAssignment } from '../src/protocol';
 import { emptyInput } from '../src/simulation';
+import { comboSize } from '../src/combo';
+import { abilities } from '../src/skills';
 const roles:Role[]=['assault','guardian','engineer','scout'];
 const dt=1/60;
 function crew(picks=roles){
@@ -20,6 +22,75 @@ function crew(picks=roles){
   return {s,host,assignment,members};
 }
 const skill={...emptyInput(),aim:{x:0,z:-5},skill:true};
+test('combo tiers credit only the upgrade, respect charge limits and survive a lost event',()=>{
+  const {s,host,assignment,members:[a,b,c,d]}=crew();
+  a.charge=66;
+  b.powerTime=2;
+  const team=[a,b,c,d];
+  for(const [i,m] of team.entries()){
+    s.elapsed+=.5;
+    assert.equal(comboSize(m.tank,team.map(q=>q.tank),s.elapsed),i===0?0:i+1);
+    abilities(s,m,skill);
+    const active=team.slice(0,i+1);
+    for(const q of active){
+      assert.equal(q.tank.kit!.combo,i+1);
+      if(i===0)continue;
+      const actual=q===a?1:q===b?0:[0,2,5,8][i];
+      assert.deepEqual(q.tank.kit!.link,{at:s.elapsed,caster:m.id,charge:actual});
+      assert.equal(q.charge,(q===a?66:0)+actual);
+      assert.equal(q.tank.kit!.count,1);
+    }
+  }
+  const cues=s.drainEvents().filter(e=>e.weapon==='combo');
+  assert.deepEqual(cues.map(e=>e.amount),[2,3,4]);
+  assert(cues.every(e=>!e.callout));
+  const snapshot=host.snapshot();
+  assert(validSnapshot(snapshot,assignment));
+  const k=snapshot.state.players[3].tank.kit!;
+  assert.equal(k.link?.charge,8);
+  k.link!.charge=9;
+  assert(!validSnapshot(snapshot,assignment));
+  k.link!.charge=8;
+  k.link!.at=s.elapsed+1;
+  assert(!validSnapshot(snapshot,assignment));
+  s.elapsed+=5;
+  abilities(s,d);
+  assert.equal(d.tank.kit!.link,undefined);
+});
+test('combo preview and host use living distinct roles inside 14 m within four seconds',()=>{
+  const {s,members:[a,b,c,d]}=crew(['assault','assault','scout','guardian']);
+  const tanks=[a,b,c,d].map(m=>m.tank);
+  abilities(s,a,skill);
+  assert.equal(comboSize(b.tank,tanks,s.elapsed),0);
+  abilities(s,b,skill);
+  s.elapsed+=4;
+  assert.equal(comboSize(c.tank,tanks,s.elapsed),2);
+  a.tank.x=18;
+  b.tank.hp=0;
+  assert.equal(comboSize(c.tank,tanks,s.elapsed),0);
+  a.tank.x=17.9;
+  assert.equal(comboSize(c.tank,tanks,s.elapsed),2);
+  abilities(s,c,skill);
+  assert.equal(c.tank.kit!.combo,2);
+  assert.equal(a.charge,2);
+  assert.equal(b.charge,0);
+  s.elapsed+=.01;
+  c.away=c.tank.netInactive=true;
+  assert.equal(comboSize(d.tank,tanks,s.elapsed),0);
+  abilities(s,d,skill);
+  assert.equal(d.tank.kit!.combo,1);
+  assert.equal(d.charge,0);
+});
+test('repair pulse gets the actual 15%, 25% and 35% combo multipliers',()=>{
+  for(const [i,bonus] of [0,.15,.25,.35].entries()){
+    const {s,members}=crew(['engineer','assault','scout','guardian']);
+    const [medic,...partners]=members;
+    medic.tank.hp=40;
+    for(const m of partners.slice(0,i))abilities(s,m,skill);
+    abilities(s,medic,skill);
+    assert(Math.abs(medic.tank.hp-40-12*(1+bonus))<.0001);
+  }
+});
 test('predicted artillery reports once, carries its origin across migration and echoes only on the ground',()=>{
   const {s,host,assignment,members:[m]}=crew(['artillery','scout']);
   m.tank.kit!.learned.push('rain');
@@ -71,7 +142,7 @@ test('four roles chain, heal, block and migrate with live fields',()=>{
   const [a,b,c]=members;
   a.tank.hp=50;
   s.updateAll(dt,new Map(members.map(m=>[m.id,skill])));
-  assert(members.every(m=>m.tank.kit?.combo===4&&m.charge===6));
+  assert(members.every(m=>m.tank.kit?.combo===4&&m.charge===8&&m.tank.kit.link?.charge===8));
   assert(a.tank.hp>50&&c.tank.kit!.repaired>0);
   const hp=a.tank.hp;s.damageTank(a.tank,10);
   assert.equal(a.tank.hp,hp);assert.equal(b.tank.kit!.saved,10);

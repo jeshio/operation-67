@@ -6,6 +6,7 @@ import { hasTalent,type Talent,type Role } from './roles';
 import { CONFIG as C,ENEMY_META } from './config';
 import { isHidden,echoWaiting } from './eclipse';
 import { markedUntil,supporting,SUPPORT } from './squad-support';
+import { canChain,comboCharge,comboPercent,COMBO_WINDOW,COMBO_NOTICE } from './combo';
 
 export const cooldowns={guardian:13,engineer:12,assault:9,scout:8,artillery:12} as const;
 export const jobs={
@@ -21,6 +22,7 @@ export type GroundCast=Zone&{damage:number}&({from:ArtilleryOrigin;echo?:never}|
 export type Kit={
  mods:Build; phantom?:Zone; echo?:Zone; learned:Talent[]; mastery:[number,number,number]; spec?:0|1; ranks:number[]; rerolls:number; rolled:number;
  next:number; field?:Zone; pulse:number; power:number; last:number; combo:number;
+ link?:{at:number;caster:number;charge:number};
  count:number; saved:number; repaired:number; assists:number; bonus:number;
 };
 export function kit():Kit{return {mods:{},learned:[],mastery:[0,0,0],ranks:[],rerolls:2,rolled:0,next:0,pulse:0,power:0,last:-10,combo:0,count:0,saved:0,repaired:0,assists:0,bonus:0};}
@@ -136,22 +138,28 @@ export function beginSkill(t:Tank,aim:Point,now:number,wave:number){
 }
 function cast(s:CoopSimulation,m:Member,aim:Point){
   const t=m.tank,k=t.kit!,role=t.role!,now=s.elapsed;
-  const peers=allies(s,m).filter(q=>now-q.tank.kit!.last<=4&&dist(q.tank,t)<14&&q.tank.role!==role);
+  const peers=allies(s,m).filter(q=>canChain(t,q.tank,now));
   const chain=[...new Map([...peers,m].map(q=>[q.tank.role,q])).values()];
   beginSkill(t,aim,now,s.wave);
   if(k.mastery[2])s.inPlayer(m,()=>s.addCharge(k.mastery[2]));
   k.last=now;k.pulse=role==='assault'?now+.34:now;k.combo=1;
-  const combo=chain.length>1;
-  if(combo){
+  delete k.link;
+  if(chain.length>1){
     for(const q of chain){
       const other=q.tank.kit!;
-      const extra=chain.length-other.combo;
+      const extra=comboCharge(chain.length)-comboCharge(other.combo);
       if(extra<=0)continue;
       if(other.combo===1)other.count++;
       other.combo=chain.length;
-      s.inPlayer(q,()=>s.addCharge(2*extra));
+      const gained=s.inPlayer(q,()=>{
+        const before=s.charge;
+        s.addCharge(extra);
+        return s.charge-before;
+      });
+      // The HUD can recover the confirmation from the next snapshot if an event is lost.
+      other.link={at:now,caster:m.id,charge:(other.link?.charge??0)+gained};
     }
-    s.emit('achievement',t,'КОМБО ОТРЯДА ×'+chain.length,undefined,{actorId:m.id,weapon:'combo',callout:'point'});
+    s.emit('achievement',t,'КОМБО ОТРЯДА ×'+chain.length,undefined,{actorId:m.id,weapon:'combo',amount:chain.length});
   }
   s.emit('scenery',t,undefined,'event',{actorId:m.id,weapon:role});
   if(role==='scout'){
@@ -254,6 +262,7 @@ function expire(s:CoopSimulation,m:Member,f:Zone){
 
 export function abilities(s:CoopSimulation,m:Member,input?:Pick<Input,'skill'|'skillAim'|'aim'>){
   const t=m.tank,k=t.kit,role=t.role,now=s.elapsed;
+  if(k?.link&&now-k.last>COMBO_WINDOW&&now-k.link.at>COMBO_NOTICE)delete k.link;
   if(!k||!role||!supporting(m)||s.breakTime>0||s.opening){
     if(k){delete k.field;delete k.echo;delete k.phantom;}
     delete t.cast;return;
@@ -273,7 +282,7 @@ export function abilities(s:CoopSimulation,m:Member,input?:Pick<Input,'skill'|'s
   if(role==='guardian'&&legend!==0||role==='engineer'&&first===0){f.x=t.x;f.z=t.z;}
   if(now<k.pulse)return;
   const left=unlocked(k,s.wave,0),right=unlocked(k,s.wave,1);
-  const power=strength(k)*(active?1.35:1)*(k.combo>=2?1.15:1);
+  const power=strength(k)*(active?1.35:1)*(1+comboPercent(k.combo)/100);
   k.pulse=now+.65;
   const nearby=enemies(s,f,f.r);
   switch(role){

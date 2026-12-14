@@ -11,14 +11,19 @@ import { clamp, inside, type ViewRect } from './view';
 const targetIcon='<svg aria-hidden="true" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4"><path d="M3 13V3H13 M27 3H37V13 M37 27V37H27 M13 37H3V27"/></svg>';
 
 export function signalGuide(){
-  return `<details id="signal-guide" hidden><summary>Как читать значки отряда</summary>
-    <p class="dial-guide">Кольцо вокруг роли показывает заряд. Цифра 67 означает готовность. После активации видны оставшиеся секунды.</p>
-    <p class="crew-guide">Твой танк отмечен стрелкой. Значки над танками напарников показывают их роли. Полоска под значком вверху показывает запас брони. Чтобы спасти напарника, встань в круг с крестом.</p>
-    <div style="--role:${ROLES.artillery.color}">${roleIcon('artillery')}<span><b>Гроза</b> · «Гром» бьёт по меткам Разведчика. Залп Штурмовика разбивает лёд и наносит на 50% больше урона.</span></div>
-    <div style="--role:${ROLES.assault.color}">${roleIcon('assault')}<span><b>Ярость</b> · Штурмовик ведёт двойной огонь. Пометь ему цель или накрой куполом.</span></div>
-    <div style="--role:${ROLES.guardian.color}">${roleIcon('guardian')}<span><b>Щит</b> · рядом с Защитником урон по тебе −15%. Щит блокирует урон 3 с. Бастион также ускоряет огонь на 15%.</span></div>
-    <div style="--role:${ROLES.engineer.color}">${roleIcon('engineer')}<span><b>Ремонт</b> · держись в зелёном круге. Крест появится, когда танк чинят. Запас до 20 брони действует 8 с.</span></div>
-    <div style="--role:${ROLES.scout.color}">${targetIcon}<span><b>Метка</b> · бей по цели в скобках. Союзники наносят на 20% больше урона 3 с. Голограмма даёт ещё +10% против боссов, в том числе самому Разведчику.</span></div>
+  const roles=[
+    ['artillery','Гроза','Гром бьёт по меткам Разведчика','Залп Штурмовика разбивает лёд и наносит на 50% больше урона.'],
+    ['assault','Ярость','Двойной огонь','Пометь цель для Штурмовика или накрой его куполом.'],
+    ['guardian','Щит','Блокирует урон на 3 с','Рядом с Защитником урон по тебе −15%. Бастион ускоряет огонь на 15%.'],
+    ['engineer','Ремонт','Встань в зелёный круг','Крест означает ремонт. Запас до 20 брони действует 8 с.'],
+    ['scout','Метка','Бей по цели в скобках','Союзники наносят на 20% больше урона 3 с. Голограмма даёт ещё +10% против боссов и самому Разведчику, и союзникам.'],
+  ] as const;
+  return `<details id="signal-guide" name="battle-info" hidden><summary>Значки отряда</summary>
+    <ul class="dial-guide"><li>Кольцо — заряд способности</li><li>67 — можно применить</li><li>После активации — остаток времени в секундах</li></ul>
+    <ul class="crew-guide"><li>Стрелка — твой танк</li><li>Значок над союзником — его роль</li><li>Полоска под значком вверху — броня</li><li>Для спасения встань в круг с крестом</li></ul>
+    ${roles.map(([role,name,effect,hint])=>`<details style="--role:${ROLES[role].color}">
+      <summary>${role==='scout'?targetIcon:roleIcon(role)}<b>${name}</b><small>${effect}</small></summary>
+      <p>${hint}</p></details>`).join('')}
   </details>`;
 }
 

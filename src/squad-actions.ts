@@ -1,3 +1,5 @@
+import { MenuSection,type Fact } from './menu-info';
+import { COMBO_RANGE,COMBO_WINDOW,comboCharge,comboPercent } from './combo';
 import { aimsAtGround,milestones,upgrades,ultimate } from './evolutions';
 import { branch,jobs,skillDescription } from './skills';
 import { ARENAS, DISTRICTS } from './arenas';
@@ -12,10 +14,16 @@ import { clamp, edgePoint, inside } from './view';
 export class SquadActions {
   readonly choice:ChoiceDialog;
   private note:HTMLElement;
+  private skills:MenuSection;
+  private boosts:MenuSection;
+  private district:MenuSection;
   private markers=new Map<number,HTMLElement>();
 
   constructor(private game:NetworkGame,private root:HTMLElement,clearInput?:()=>void){
     this.note=root.querySelector<HTMLElement>('#net-tactic')!;
+    this.skills=new MenuSection(this.note,'Навыки');
+    this.boosts=new MenuSection(this.note,'Усиления');
+    this.district=new MenuSection(this.note,'Карта');
     this.choice=new ChoiceDialog(game,root,clearInput);
   }
 
@@ -32,29 +40,50 @@ export class SquadActions {
     if(!note.hidden&&!visible){
       const endless=!!s.expedition?.eclipse;
       const levels=me?.tank.kit?.mastery;
-      const lines=build?.map(id=>TALENTS[id].name+' · '+talentEffect(id,s.peak===1))??[];
+      const skills:Fact[]=[],boosts:Fact[]=[],district:Fact[]=[];
+      const power='Мощь +'+(me?.tank.kit?.bonus??0);
       if(role&&me){
+        skills.push([jobs[role][0],skillDescription(me.tank,s.wave)]);
+        if(document.body.classList.contains('touch-mode')){
+          if(aimsAtGround(me.tank))skills.push(['Касание','Автоцель'],['Прицел','Потяни и отпусти. Для отмены верни палец в центр.']);
+          else skills.push(['Касание','Применить рядом с собой']);
+        }else skills.push(['Управление','Правая кнопка мыши или E']);
+        skills.push(['67 · '+ROLES[role].power,powerEffect(me.tank,s.peak===1)]);
+        if(s.peak>1){
+          skills.push([ROLES[role].name,ROLES[role].passive],
+            ['Комбо','После навыка другой роли подойди ближе '+COMBO_RANGE+' м и примени свой за '+COMBO_WINDOW+' с.'],
+            ['Бонус','Растут урон навыков и ремонт станции. Заряд идёт на «67».']);
+          for(const n of [2,3,4])skills.push(['Комбо ×'+n,'+'+comboPercent(n)+'% · до +'+comboCharge(n)+' к заряду']);
+        }
+        const spec=s.wave>60?'Обе специализации':branch(me.tank);
+        if(spec)boosts.push(['Ветка',spec]);
+        const skill=ultimate(me.tank,s.wave);
+        if(skill)boosts.push(skill);
         for(const wave of milestones){
           const pick=me.tank.kit?.mods[wave];
-          if(pick!==undefined)lines.unshift(upgrades[role][wave][pick].join(' · '));
+          if(pick!==undefined)boosts.push(upgrades[role][wave][pick]);
         }
-        const skill=ultimate(me.tank,s.wave);
-        if(skill)lines.unshift(skill.join(' · '));
       }
-      if(levels?.some(Boolean))lines.unshift('Радиус +'+levels[0]*5+'% · восстановление +'+levels[1]*5+'% · заряд +'+levels[2]);
-      if(role&&me&&s.peak>1)lines.unshift('Комбо · активируй навык рядом с другой ролью в течение 4 с');
-      if(role&&me)lines.unshift([s.wave>60?'Обе специализации':branch(me.tank),'Мощь +'+(me.tank.kit?.bonus??0),jobs[role][0],skillDescription(me.tank,s.wave),
-        document.body.classList.contains('touch-mode')?(aimsAtGround(me.tank)?'Тап — автоматически. Потяни для прицела, верни в центр для отмены':'Нажми для применения рядом с собой'):'ПКМ / E'].filter(Boolean).join(' · '));
-      if(active)lines.unshift(TACTICS[active].name+' · '+TACTICS[active].effect+(endless?'':' · волны '+(lastTacticWave(s.wave)-2)+'–'+lastTacticWave(s.wave)));
-      if(role&&me)lines.unshift('67 / '+ROLES[role].power+' · '+powerEffect(me.tank,s.peak===1));
-      if(s.peak>1&&role)lines.unshift(ROLES[role].name+' · '+ROLES[role].passive);
+      if(levels){
+        if(levels[0])boosts.push(['Радиус','+'+levels[0]*5+'%']);
+        if(levels[1])boosts.push(['Восстановление','+'+levels[1]*5+'%']);
+        if(levels[2])boosts.push(['Заряд','+'+levels[2]]);
+      }
+      for(const id of build??[])boosts.push([TALENTS[id].name,talentEffect(id,s.peak===1)]);
       if(s.expedition){
         const {arena,pressure}=s.expedition;
-        if(s.peak===1&&role==='engineer')lines.unshift('Дрон · '+(me?.droneUsed?(endless?'резерв исчерпан':'возврат на следующей карте'):'одно восстановление в запасе'));
-        lines.unshift(ARENAS[arena]+' · в круге '+DISTRICTS[arena].effect+(endless?'':' · напор '+(pressure>0?'+':'')+pressure));
+        district.push(['В круге',DISTRICTS[arena].effect]);
+        if(!endless)district.push(['Напор',(pressure>0?'+':'')+pressure]);
+        if(s.peak===1&&role==='engineer')district.push(['Дрон',me?.droneUsed?(endless?'Резерв исчерпан':'Вернётся на следующей карте'):'Одно восстановление в запасе']);
       }
-      const text=lines.join('\n');
-      if(note.textContent!==text)note.textContent=text;
+      if(active){
+        const end=lastTacticWave(s.wave);
+        district.push([TACTICS[active].name,TACTICS[active].effect+(endless?'':' · волны '+(end-2)+'–'+end)]);
+      }
+      this.skills.update(role?jobs[role][0]:'',skills);
+      if(me?.tank.kit?.bonus)boosts.unshift([power,'Усиливает навык и ускоряет восстановление']);
+      this.boosts.update(power,boosts);
+      this.district.update(s.expedition?ARENAS[s.expedition.arena]:active?TACTICS[active].name:'',district);
     }
     for(const [id,el] of this.markers){
       if(!visible||!me||me.tank.hp<=0||!s.players.some(p=>p.id===id&&this.eligible(p))){el.remove();this.markers.delete(id);}

@@ -130,6 +130,9 @@ export class GameAudio {
     if (!this.ctx || this.options.muted) return;
     const o = this.ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, this.ctx.currentTime + delay); o.frequency.exponentialRampToValueAtTime(Math.max(20, end), this.ctx.currentTime + delay + duration); this.play(o, duration, 'sfx', volume, delay, pan);
   }
+  pressAction() {
+    if (this.ctx?.state === 'running') this.tone(620, .045, 'triangle', .16, 125);
+  }
   private burst(volume: number, duration: number, pan = 0) {
     if (!this.ctx || !this.noise || this.options.muted) return;
     const b = this.ctx.createBufferSource(); b.buffer = this.noise; b.playbackRate.value = 0.5 + Math.random() * 0.4; this.play(b, duration, 'sfx', volume, 0, pan);
@@ -146,6 +149,18 @@ export class GameAudio {
     const night=sim.expedition?.eclipse;
     const salvos=new Set<string>();
     for (const e of events) {
+      if(e.type==='achievement'&&e.weapon==='combo'){
+        const k=sim.player.kit;
+        // A single rising chord for the highest step confirmed in this snapshot.
+        if(k?.link&&k.link.caster===e.actorId&&k.combo===e.amount&&!salvos.has('combo')){
+          salvos.add('combo');
+          const top=k.combo===4?1318:k.combo===3?1175:988;
+          this.tone(494,.12,'sine',.17,659);
+          this.tone(740,.14,'triangle',.13,740,.07);
+          this.tone(top,.26,'sine',.18,top,.14);
+        }
+        continue;
+      }
       if(night&&e.type==='over')continue;
       if(night&&e.type==='explode'&&e.target!==undefined&&e.target>1){
         this.tone(294,.45,'triangle',.11,42);

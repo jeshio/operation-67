@@ -87,7 +87,7 @@ try {
     app.style.setProperty('--app-height',`${viewport.height}px`);
     renderer.resize();
   };
-  controls = new Controls(renderer.renderer.domElement, renderer, () => simulation.phase === 'playing' && simulation.player.hp>0 && !backgrounded&&!ui.settingsOpen&&(!network || !onlineUI?.controlsBlocked), pause, syncOrientation);
+  controls = new Controls(renderer.renderer.domElement, renderer, () => simulation.phase === 'playing' && simulation.player.hp>0 && !backgrounded&&!ui.settingsOpen&&(!network || !onlineUI?.controlsBlocked), pause, syncOrientation, () => audio.pressAction());
   if (qaMode && new URLSearchParams(location.search).has('touch')) controls.setTouchMode(true);
   applyViewport();
   const inBattle=()=>!backgrounded&&!ui.settingsOpen&&(!network||!onlineUI?.blocked)&&

@@ -137,7 +137,7 @@ const resize=()=>{
   app.style.setProperty('--app-height',size.height+'px');
   renderer.resize();
 };
-const controls=new Controls(renderer.renderer.domElement,renderer,active,showMenu,resize);
+const controls=new Controls(renderer.renderer.domElement,renderer,active,showMenu,resize,()=>audio.pressAction());
 guardGameGestures(app,active);
 window.addEventListener('resize',resize);
 window.visualViewport?.addEventListener('resize',resize);

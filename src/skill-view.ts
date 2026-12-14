@@ -3,10 +3,38 @@ import type { StreetMeshes } from './street-models';
 import { playerFlightTime } from './artillery';
 import { limitTarget,skillRadius } from './skills';
 import { hasTalent,shieldRadius } from './roles';
+import { canChain,COMBO_RANGE } from './combo';
 
 const colors={guardian:0x58ddff,engineer:0x46ffaf,scout:0xd19aff,assault:0xff963a,artillery:0x826bff};
+
+// A short trail between participants, using the existing instanced light pool.
+function paintCombo(b:StreetMeshes,s:Simulation,still:boolean){
+  const me=s.player,k=me.kit,now=s.elapsed;
+  if(!k||!s.allies||me.hp<=0||s.breakTime||s.opening)return;
+  const link=k.link;
+  const hit=link&&now-link.at<.72;
+  if(!hit&&now<k.next)return;
+  for(const ally of s.allies){
+    if(ally.id===me.id||ally.hp<=0||ally.netInactive||!ally.kit)continue;
+    if(hit){
+      if(link.caster!==me.id?ally.id!==link.caster:
+        ally.kit.link?.caster!==me.id||ally.kit.link.at!==link.at)continue;
+    }else if(!canChain(me,ally,now)||now-ally.kit.last>.7)continue;
+    const dx=ally.x-me.x,dz=ally.z-me.z,length=Math.hypot(dx,dz);
+    if(length<2.6||length>COMBO_RANGE+2)continue;
+    const yaw=Math.atan2(dx,dz),step=(length-2.2)/7;
+    const phase=still?.5:(now-(hit?link.at:ally.kit.last))/.7;
+    for(let i=0;i<7;i++){
+      const u=(i+.5)/7,f=(1.1+step*(i+.5))/length;
+      const bright=Math.abs((hit?u:1-u)-phase)<.16;
+      const width=bright?.19:.09;
+      b.put('lit',bright?0xfff9db:hit?0x70ffda:0xffbc41,me.x+dx*f,.48,me.z+dz*f,width,.08,step*.68,yaw);
+    }
+  }
+}
 export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:Point,preview=false){
   const time=still?0:s.elapsed;
+  paintCombo(b,s,still);
   function circle(p:Point,r:number,c:number,h=.16){b.put('ring',c,p.x,h,p.z,r,1,r);}
   if(aim&&!s.breakTime){
     const p=limitTarget(s.player,aim);

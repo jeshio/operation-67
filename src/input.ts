@@ -13,10 +13,11 @@ export class Controls {
   private pointer = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.35 };
   private touch = new TouchState();
   private captures = new Map<number, HTMLElement>();
+  private tapTimers = new Map<HTMLElement, number>();
   private aimDirection?: Point;
   private surfaces: HTMLElement[];
   touchMode = false;
-  constructor(canvas: HTMLCanvasElement, private renderer: GameRenderer, private active: () => boolean, pause: () => void, private modeChanged: () => void) {
+  constructor(canvas: HTMLCanvasElement, private renderer: GameRenderer, private active: () => boolean, pause: () => void, private modeChanged: () => void, private onActionPress?: () => void) {
     this.surfaces = [...document.querySelectorAll<HTMLElement>('[data-touch-action]')];
     const skill=document.getElementById('touch-skill');
     skill?.addEventListener('pointerdown',e=>{
@@ -58,16 +59,19 @@ export class Controls {
       this.setTouchMode(false); this.pointer = { x: e.clientX, y: e.clientY }; this.mouseId = e.pointerId; this.firing = true; this.capture(canvas, e.pointerId);
     });
     const end = (e: PointerEvent) => {
+      let cancelled=e.type!=='pointerup';
       if(this.gesture?.pointer===e.pointerId){
         const g=this.gesture;
         this.gesture=undefined;
         skill?.classList.remove('casting','cancel-cast');
-        if(e.type==='pointerup'&&this.active()&&skill?.getAttribute('aria-disabled')!=='true'){
+        cancelled=cancelled||!this.active()||skill?.getAttribute('aria-disabled')==='true';
+        if(!cancelled){
           g.update(e.clientX,e.clientY);
-          if(!g.cancelled)this.released=g;
+          cancelled=g.cancelled;
+          if(!cancelled)this.released=g;
         }
       }
-      this.touch.end(e.pointerId, e.type !== 'pointerup'); this.release(e.pointerId); this.paintSticks();
+      this.touch.end(e.pointerId, e.type !== 'pointerup'); this.release(e.pointerId,cancelled); this.paintSticks();
       if (e.pointerId === this.mouseId) { this.mouseId = null; this.firing = false; }
     };
     window.addEventListener('pointerup', end);
@@ -96,11 +100,27 @@ export class Controls {
   get portrait() { return this.touchMode && window.innerHeight > window.innerWidth; }
   private capture(element: HTMLElement, id: number) {
     this.captures.set(id, element);
+    if (element instanceof HTMLButtonElement && element.classList.contains('ready')) {
+      // A quick tap can start and end between frames. Only extend the visual cue.
+      clearTimeout(this.tapTimers.get(element));
+      element.classList.add('pressed','tap');
+      this.tapTimers.set(element, window.setTimeout(() => this.endTap(element), 120));
+      this.onActionPress?.();
+    }
     // Synthetic QA events have no native pointer to capture.
     try { element.setPointerCapture(id); } catch { /* Pointer may already have ended. */ }
   }
-  private release(id: number) {
+  private endTap(element: HTMLElement) {
+    clearTimeout(this.tapTimers.get(element));
+    this.tapTimers.delete(element);
+    element.classList.remove('tap');
+  }
+  private release(id: number, cancelled: boolean) {
     const element = this.captures.get(id); this.captures.delete(id);
+    if (element?.classList.contains('pressed')) {
+      element.classList.remove('pressed');
+      if (cancelled) this.endTap(element);
+    }
     if (element?.hasPointerCapture(id)) element.releasePointerCapture(id);
   }
   private moveTouch(e: PointerEvent) {
@@ -123,7 +143,8 @@ export class Controls {
     this.gesture=this.released=this.renderer.skillPreview=undefined;
     document.getElementById('touch-skill')?.classList.remove('casting','cancel-cast');
     this.skill=false;this.keys.clear(); this.mouseAimUntil=0; this.firing = this.power = this.dash = false; this.mouseId = null; this.touch.clear(); this.aimDirection = undefined;
-    for (const id of [...this.captures.keys()]) this.release(id);
+    for (const id of [...this.captures.keys()]) this.release(id,true);
+    for (const element of this.tapTimers.keys()) this.endTap(element);
     this.paintSticks();
   }
   private target(g:SkillGesture,player:Tank){
@@ -144,7 +165,7 @@ export class Controls {
       const pointer=this.gesture.pointer;
       this.gesture=undefined;
       this.captures.get(pointer)?.classList.remove('casting','cancel-cast');
-      this.release(pointer);
+      this.release(pointer,true);
     }
     const cast=this.released;
     this.released=undefined;
