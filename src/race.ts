@@ -4,7 +4,7 @@ import type { Obstacle } from './config';
 
 export const RACE = {
   name: 'Северный разъезд', arena: { halfWidth: 236, halfDepth: 34 },
-  start: -210, finish: 221, speed: 2.2, pushRadius: 4.8, switchRadius: 2.6,
+  start: -210, finish: 221, joinGap: 12, speed: 2.2, pushRadius: 4.8, switchRadius: 2.6,
   holdTime: 3, priorityTime: 8, soloShield: 6, bossApproach: 10, switchApproach: 13,
   cart: { length: 3.1, width: 1.9 },
   gate: { offset: 12, opening: 4.52, post: .68, thickness: .56 },
@@ -55,6 +55,7 @@ export function raceClock(ms:number){
 }
 export type RailKit='turbo'|'repair';
 export interface RaceCart {
+  startX:number; // Late entrants compete, but only full runs set personal records.
   x:number; active:boolean; moving:boolean; blocked:boolean;
   kits:(RailKit|null)[];
   boostUntil:number; guardUntil:number; streak:number;

@@ -3,9 +3,10 @@ import type { Obstacle } from './config';
 import type { Point } from './simulation';
 
 export const INTERCEPT = {
-  arena: { halfWidth: 74, halfDepth: 24 },
+  arena: { halfWidth: 52, halfDepth: 24 },
   duration: 240,
   pointsToWin: 3,
+  joinDelay: 5,
   passRange: 15,
   passDelay: 1.25,
   fuse: 8,
@@ -19,7 +20,7 @@ export const INTERCEPT = {
   salvoInterval: { min: 8, max: 12 },
   gateRadius: 2.4,
   drill: { hp: 750, patrolRadius: 5, patrolSpeed: 2.7, chaseRadius: 10, chaseSpeed: 5.4, attackRange: 8 },
-  exits: [{ x: -71, z: 0, name: 'Депо' }, { x: 71, z: 0, name: 'Ворота' }],
+  exits: [{ x: -49, z: 0, name: 'Депо' }, { x: 49, z: 0, name: 'Ворота' }],
   drops: [{ x: 0, z: 0 }, { x: 0, z: -13 }, { x: 0, z: 13 }],
   spawns: [{ x: -14, z: -17 }, { x: 14, z: 17 }, { x: 14, z: -17 }, { x: -14, z: 17 }],
 } as const;
@@ -32,7 +33,7 @@ export interface InterceptTeams {
 }
 
 export const YARDS = [
-  {name:'Грузовой двор', route:'Длинные коридоры', art:3, paint:0xff913c, snow:0xdbedf2, road:0x93a7b3},
+  {name:'Грузовой двор', route:'Складские проезды', art:3, paint:0xff913c, snow:0xdbedf2, road:0x93a7b3},
   {name:'Северный порт', route:'Лабиринт контейнеров', art:5, paint:0x28cfcf, snow:0xbce3ec, road:0x6497a8},
   {name:'Промысел 67', route:'Открытые фланги', art:2, paint:0xffbf39, snow:0xead8bb, road:0x927966},
   {name:'Рудник', route:'Узкие проходы', art:7, paint:0xff784d, snow:0xd9cace, road:0x967f95},
@@ -117,40 +118,40 @@ export function interceptScore(match: InterceptState, playerId: number) {
 
 // The same gate footprint drives host collision, path finding and the warning stripes.
 export function yardGate(side:1|-1):Obstacle{
-  return {id:side>0?990:991,x:side*33,z:0,w:1.8,d:9,kind:'cover',hp:Infinity};
+  return {id:side>0?990:991,x:side*23,z:0,w:1.8,d:9,kind:'cover',hp:Infinity};
 }
 
 type Block=[number,number,number,number];
 const layouts:Record<Exclude<Yard,0>,Block[]>={
-  1:[[11,8,7,3],[22,15,4,11],[24,4,9,3],[39,9,4,13],[50,15,10,3],[54,4,10,3],[64,9,3,9]],
-  2:[[11,7,6,6],[24,8,7,7],[37,8,6,6],[48,4,5,5],[58,12,8,8]],
-  3:[[10,8,5,5],[22,12,5,16],[32,8,11,5],[42,14,5,14],[54,9,10,10],[65,14,4,14]],
-  4:[[11,7,8,3],[24,12,11,4],[32,17,11,4],[41,7,11,4],[53,12,8,4],[62,17,10,4]],
+  1:[[9,8,5,3],[18,15,3,11],[16,4,6,3],[28,12,3,10],[36,16,8,3],[41,5,7,3],[46,12,3,8]],
+  2:[[9,7,5,6],[17,8,5,7],[28,8,5,6],[34,4,4,5],[41,12,6,8]],
+  3:[[9,8,4,5],[18,13,4,14],[25,9,8,5],[31,15,4,12],[40,10,7,9],[46,15,3,12]],
+  4:[[8,8,6,3],[17,12,8,4],[24,17,8,4],[26,7,7,4],[38,12,7,4],[44,17,8,4]],
 };
-export function cargoYardCover(map:Yard=0): Obstacle[] {
+export function cargoYardCover(map:Yard=0):Obstacle[] {
   if(map!==0){
     const blocks:Block[]=[];
     for(const side of [-1,1]){
       for(const row of [-1,1])for(const [x,z,w,d] of layouts[map])blocks.push([side*x,row*z,w,d]);
       // Interrupt the direct sprint to the exit. Every site retains two bypasses.
-      const chicanes:Block[]=map===4?[[18,0,4,10],[49,0,4,10]]:map===2?[[59,0,6,5]]:[[45,0,4,6]];
+      const chicanes:Block[]=map===4?[[14,0,3,7],[35,0,3,7]]:map===2?[[42,0,4,5]]:[[33,0,3,6]];
       for(const [x,z,w,d] of chicanes)blocks.push([side*x,z,w,d]);
     }
     return blocks.map(([x,z,w,d],i)=>({x,z,w,d,id:100+map*100+i,kind:'cover',hp:Infinity}));
   }
   return [
     ...[-1, 1].flatMap(side => [-1, 1].flatMap(row => [
-      { x: side * 24, z: row * 6.5, w: 25, d: 4.5 },
-      { x: side * 47, z: row * 15, w: 12, d: 6 },
-      { x: side * 11, z: row * 13, w: 10, d: 3 },
+      { x: side * 18, z: row * 6.5, w: 18, d: 4.5 },
+      { x: side * 33, z: row * 15, w: 10, d: 6 },
+      { x: side * 9, z: row * 13, w: 8, d: 3 },
     ])),
-    ...[-1, 1].map(side => ({ x: side * 62, z: 0, w: 4, d: 5 })),
+    ...[-1, 1].map(side => ({ x: side * 42, z: 0, w: 3, d: 5 })),
   ].map((cover, index) => ({ ...cover, id: 100 + index, kind: 'cover', hp: Infinity }));
 }
 
 // Twin bypasses, outside the cargo spawn and the moving gate.
 export function yardObstacles(map:Yard=0):Obstacle[]{
-  const [offset,z]=[[24,10.4],[24,8],[24,2.4],[32,3.5],[39,3.3]][map];
+  const [offset,z]=[[18,10.4],[16,7.4],[17,2.4],[26,4.7],[27,3.3]][map];
   const gates=[-1,1].flatMap((s,i)=>[-1,1].map((row,j)=>({
     id:3000+i*2+j,x:offset*s,z:row*z,w:1.1,d:3,kind:'crate' as const,hp:75,
   })));

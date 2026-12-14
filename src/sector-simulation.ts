@@ -2,7 +2,7 @@ import type { Member } from './coop';
 import type { Input, Point, Tank } from './simulation';
 import type { YardSetup } from './intercept';
 import { PvpSimulation } from './pvp-simulation';
-import { inSector, SECTOR, secondSite, sectorPhase, sectorPoint, sectorRadius, sectorScore, stationCover, type SectorState } from './sector';
+import { inSector, openingPads, SECTOR, secondSite, sectorPhase, sectorPoint, sectorRadius, sectorScore, stationCover, type SectorState } from './sector';
 
 const epsilon=1e-8;
 
@@ -18,10 +18,16 @@ export class SectorSimulation extends PvpSimulation {
   protected get respawns(){return this.sector.respawnAt;}
   protected get spawnPads(){return SECTOR.spawns;}
   protected override padsFor(member:Member){
-    const side=this.sector.teams?.sides[member.id];
-    // Split each pair between opposite corners so neither owns a flank at spawn.
-    if(side&&this.elapsed===0)return this.spawnPads.filter(p=>(p.x*p.z>0)===(side==='blue'));
-    return this.spawnPads;
+    const m=this.sector;
+    if(this.elapsed===0){
+      const pads=openingPads(m.map),side=m.teams?.sides[member.id];
+      return side?pads.filter(p=>(p.x*p.z>0)===(side==='blue')):pads;
+    }
+    const primary=sectorPoint(m,this.elapsed),second=secondSite(m);
+    const targets=second?[primary,second]:[primary];
+    const pads=this.approachPads(member,targets).filter(p=>
+      targets.every(t=>Math.hypot(t.x-p.x,t.z-p.z)>=9)&&Math.hypot(p.x,p.z)>4);
+    return pads.length?pads:this.spawnPads;
   }
 
   private newMatch():SectorState {
@@ -46,7 +52,7 @@ export class SectorSimulation extends PvpSimulation {
     // Clear lobby occupancy before PvpSimulation places the new lineup one by one.
     for(const member of this.members.values())member.tank.hp=0;
     super.start(false);
-    this.activateSite(Math.floor(this.random()*SECTOR.sites.length));
+    this.activateSite(0);
   }
 
   override addMember(id:number,name:string,skin:number){

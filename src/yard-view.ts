@@ -9,15 +9,16 @@ const ink=0x20384a, steel=0x456376, ice=0xeaf5fa, hazard=0xffac38;
 // Batch the fixed scenery of each layout. The shutters and objective stay movable.
 function buildSite(id:Yard,decal:(text:string,w:number,d:number,color:string)=>THREE.Mesh){
   const root=new THREE.Group(),{name,paint,snow,road}=YARDS[id];
+  const width=INTERCEPT.arena.halfWidth;
   const floor=miniature('yard-floor-'+id,m=>{
-    m.block(snow,0,-.21,0,149,.37,49);
-    m.block(road,0,-.014,0,136,.02,8.5);
+    m.block(snow,0,-.21,0,width*2+1,.37,49);
+    m.block(road,0,-.014,0,width*2-12,.02,8.5);
     for(const sign of [-1,1]){
-      m.block(paint,0,.002,sign*4,136,.01,.13);
-      for(let x=-66;x<=66;x+=6)m.block(ice,x,.002,sign*1.6,2.4,.01,.1);
+      m.block(paint,0,.002,sign*4,width*2-12,.01,.13);
+      for(let x=-42;x<=42;x+=6)m.block(ice,x,.002,sign*1.6,2.4,.01,.1);
       for(const row of [-1,1]){
         for(let i=0;i<5;i++)m.block(road,sign*(6+i*.7),.002,row*13,.29,.012,3.8);
-        for(let i=0;i<6;i++)m.block(paint,sign*(64+i),.002,row*2.7,.5,.015,1.4);
+        for(let i=0;i<6;i++)m.block(paint,sign*(width-10+i),.002,row*2.7,.5,.015,1.4);
       }
     }
   });
@@ -56,7 +57,7 @@ function buildSite(id:Yard,decal:(text:string,w:number,d:number,color:string)=>T
         m.block(paint,x,h+.156,z,.61,.028,d);
       }
     }
-    for(const s of [-1,1])for(const x of [-55,-21,21,55]){
+    for(const s of [-1,1])for(const x of [-40,-16,16,40]){
       const z=26*s;
       if(id===4){
         for(const offset of [-3,0,3]){

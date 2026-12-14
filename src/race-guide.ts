@@ -25,7 +25,7 @@ export function courseHint(race:RaceState,slot:number,now:number,near:boolean,re
   const moving=power||(bonus?'ДОГОНЯЙ +'+bonus+'%':'')||(final?'СПРИНТ':cart.moving?'В ПУТИ':'СТОП');
   if(cart.blocked)return ['ПУТЬ ЗАНЯТ','Освободи рельсы перед тележкой'];
   if(!near)return ['К ТЕЛЕЖКЕ','Веди свою тележку сбоку'];
-  const best=records[raceCategory(race)];
+  const best=cart.startX===RACE.start?records[raceCategory(race)]:undefined;
   if(best&&leg===0&&at<3)return [moving,'Личный рекорд · '+raceClock(best.ms)];
   const split=cart.splits.length-1;
   if(split>=0&&best&&at<4){

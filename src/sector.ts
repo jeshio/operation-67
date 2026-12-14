@@ -44,6 +44,15 @@ export const SECTORS = [
     sites:[{x:0,z:-12,name:'Шлюз'},{x:-20,z:6,name:'Док'},{x:20,z:6,name:'Пирс'}],weather:'fog'},
 ] as const;
 
+// Two mirrored pairs on the same circle. The authored rows have a clear
+// straight run to site 0, including when every barricade is still standing.
+export function openingPads(map:Yard){
+  const [x,z,outerZ]=[[6,7,-19],[4,-6,19],[5,6,-19],[6,-6,19],[5,5,-21.5]][map];
+  const center=SECTORS[map].sites[0].z;
+  const outerX=Math.sqrt(x*x+(z-center)**2-(outerZ-center)**2);
+  return [-1,1].flatMap(sign=>[{x:sign*outerX,z:outerZ},{x:sign*x,z}]);
+}
+
 export interface SectorState {
   map:Yard;
   teams:InterceptTeams|null;
@@ -87,7 +96,7 @@ const blocks:Record<Exclude<Yard,0>,Block[]>={
   1:[[7,-12,4,12],[12,7,3,11],[24,9,7,4],[19,-16,4,3],[20,1,6,2]],
   2:[[8,-4,4,12],[17,-12,9,4],[24,3,4,10],[6,14,4,6],[14,17,7,3]],
   3:[[7,-11,6,6],[14,-16,4,4],[11,4,4,4],[20,10,5,5],[28,-5,3,6]],
-  4:[[10,-9,3,14],[19,-5,9,3],[5,7,3,12],[16,15,12,3],[28,4,3,9]],
+  4:[[10,-9,3,14],[19,-5,9,3],[8,7,3,12],[16,15,12,3],[28,4,3,9]],
 };
 const barricades:Record<Yard,[number,number][]>={
   0:[[5,-9],[11,4],[5,9]],1:[[7,0],[6,10],[15,-14]],2:[[8,5],[15,-3],[6,-13]],

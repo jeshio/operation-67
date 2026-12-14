@@ -1,5 +1,5 @@
 import { readPlan } from '../src/challenge';
-import { RACE_TEAMS, raceCategory } from '../src/race';
+import { RACE, RACE_TEAMS, raceCategory } from '../src/race';
 import { isYard, yardSetup, type YardSetup } from '../src/intercept';
 import { isRole, type Role } from '../src/roles';
 import { isBattleMode, minPlayers, type BattleMode } from '../src/battle-mode';
@@ -192,6 +192,7 @@ export class BattleCoordinator {
             ?prior.coop.members.some(q=>q.present&&q.id===p.id)?prior.race?.lanes[p.id]:undefined
             :race.teams?RACE_TEAMS[this.currentYard.blue?.includes(p.id)?0:1]:undefined;
           if(expected!==undefined&&race.lanes[p.id]!==expected)return false;
+          if(expected!==undefined&&prior?.race&&prior.race.carts[expected].startX!==race.carts[expected].startX)return false;
         }
       }
       const sector=cp.simulation.sector;
@@ -227,7 +228,7 @@ export class BattleCoordinator {
         };
       }
       const race=cp.simulation.race;
-      if(race&&race.winner!==null&&c.phase==='over'){
+      if(race&&race.winner!==null&&c.phase==='over'&&race.carts[race.winner].startX===RACE.start){
         const winners=cp.simulation.coop.members.filter(p=>p.present&&race.lanes[p.id]===race.winner).map(p=>p.id);
         const splits=race.carts[race.winner].splits.map(seconds=>Math.round(seconds*1000));
         commit.race={category:raceCategory(race),winners,time:{ms:Math.round(c.elapsed*1000),splits}};

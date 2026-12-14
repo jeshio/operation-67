@@ -23,7 +23,7 @@ import { GameProfile, NAME_ERROR } from './profile';
 import { FINALE, CONFIG as C, BALANCE as B, ENEMY_META } from './config';
 import { CALLOUTS } from './announcer';
 import { activeHoliday, holidayStrength, HOLIDAY_EFFECTS } from './holiday';
-import { INTERCEPT, interceptScore, passTarget, YARDS } from './intercept';
+import { INTERCEPT, INTERCEPT_SIDES, interceptScore, passTarget, YARDS } from './intercept';
 import { groupThreats, inside, edgePoint } from './view';
 import type { GameRenderer } from './render';
 import { bossCaption, planWave } from './waves';
@@ -195,7 +195,7 @@ export class GameUI {
     const touch=document.body.classList.contains('touch-mode');
     for (const e of events) {
       if(touch){
-        const caption=pickupCaption(e,sim?.network?sim.localId:undefined);
+        const caption=pickupCaption(e,sim?.network?sim.localId:undefined,sim?.pvp);
         if(caption){
           this.pickupTime=.7;
           this.text('pickup-note',caption);
@@ -466,7 +466,9 @@ export class GameUI {
       this.el['crew-streak'].classList.toggle('hot',this.streakFlash>0);
     }
     const station=race?stationBoss(race,sim.localId,sim.player):null;
-    const bosses = sim.enemies.filter(e => ENEMY_META[e.kind].tier !== 'regular'&&(!race||e.id===station||Math.hypot(e.x-sim.player.x,e.z-sim.player.z)<30));
+    const bosses = sim.enemies.filter(e => ENEMY_META[e.kind].tier !== 'regular'
+      &&(!race||e.id===station||Math.hypot(e.x-sim.player.x,e.z-sim.player.z)<30)
+      &&(!sim.intercept||Math.hypot(e.x-sim.player.x,e.z-sim.player.z)<22));
     const groups=new Map<string|number,{enemy:typeof bosses[number];count:number;hp:number;maxHp:number}>();
     for(const enemy of bosses){
       const key=night&&enemy.shade?enemy.shade.type:enemy.id;
@@ -526,9 +528,13 @@ export class GameUI {
     this.show('crew-rescue',status==='crew-rescue');
     if(status==='crew-rescue')this.text('crew-rescue','✚  '+rescueName(sim)+' зовёт на помощь');
     this.show('boss-bars',compactCrew?status==='boss-bars':boss&&playing);
-    this.show('world-hint',compactCrew?status==='world-hint':!!tip);
+    const important=touch&&(sim.intercept||sim.sector&&(sim.sector.finalAt!==null||sim.sector.switchAt-sim.elapsed<=SECTOR.previewTime));
+    this.show('world-hint',compactCrew?status==='world-hint':!!tip&&!important);
     if(tip)this.text('world-hint',tip);
     const sector=sim.sector;
+    const objective=this.el.objective;
+    objective.classList.toggle('crown',!!sector&&sector.finalAt!==null);
+    objective.classList.toggle('rotation',!!sector&&sector.finalAt===null&&sector.switchAt-sim.elapsed<=SECTOR.previewTime);
     const weather=sector&&playing?sectorWeather(sector,sim.elapsed):undefined;
     const veil=this.el['sector-weather'];
     if(veil.className!==(weather??''))veil.className=weather??'';
@@ -555,9 +561,12 @@ export class GameUI {
         const nextPhase=sectorPhase(sector.round+1);
         const next=nextPhase==='double'?'Две точки':SECTORS[sector.map].sites[sector.nextSite].name;
         const warning=crownWarning(sector,sim.elapsed,sim.allies??[sim.player]);
-        const hint=sector.overtime?'Удержи 3 с подряд · '+sector.overtimeHold.toFixed(1)+' / 3'
-          :final?'Финал · удержи центр до 40 с'
-          :warning?warning:left<=SECTOR.previewTime?'Далее · '+next+' · '+left+' с'
+        const leader=sector.holder??sim.localId;
+        const needed=sector.overtime?SECTOR.overtimeTime-sector.overtimeHold:SECTOR.controlToWin-sectorScore(sector,leader);
+        const finish=sector.holder===null?(sector.overtime?'Удержи 3 с подряд':'Удерживай центр · до 40 с')
+          :(first==='Враг'?'Враг победит через ':'До победы ')+Math.max(0,Math.ceil(needed-1e-8))+' с';
+        const hint=final?finish
+          :warning?warning:left<=SECTOR.previewTime?'Смена через '+left+' с · '+next
           :(second?'Две точки':phase==='moving'?'Круг движется':'Смена')+' · '+left+' с';
         const boost=(sector.boostUntil[sim.localId]??0)-sim.elapsed;
         const effect=boost>0?'ϟ Разгон '+Math.ceil(boost)+' с'
@@ -567,7 +576,7 @@ export class GameUI {
         const holidayInfo=compactHoliday?({
           repair:'Щит',rapid:'Залп ×2',blizzard:'Метель −25%',tailwind:'Ветер +30%',express:'Экспресс'
         }[compactHoliday.effect])+' · '+Math.ceil(compactHoliday.until-sim.elapsed)+' с':'';
-        const extra=boost>0||sector.relayProgress>0?effect:holidayInfo||(!final?effect:'');
+        const extra=final||warning||left<=SECTOR.previewTime?'':boost>0||sector.relayProgress>0?effect:holidayInfo||effect;
         this.text('point-help',hint+(extra?'   ·   '+extra:''));
       }else{
         this.text('point-status', `${point.status === 'contested' ? 'ОСПАРИВАЕТСЯ' : point.status === 'away' ? 'ДВИГАЙСЯ К ТОЧКЕ' : holding ? 'УДЕРЖАНИЕ' : 'ЗАХВАТ'} · ${remaining.toFixed(1)} С`);
@@ -626,9 +635,12 @@ export class GameUI {
     if(race)this.raceObjective(sim,renderer,touch);
     const intercept=sim.intercept;
     const cart=race?.carts[race.lanes[sim.localId]??-1];
-    this.text('score-label',night?'ВРЕМЯ':race?'МАРШРУТ':sector?'КОНТРОЛЬ':'ОЧКИ');
+    const teams=touch?(sector??intercept)?.teams:null,side=teams?.sides[sim.localId];
+    const teamLabel=side?INTERCEPT_SIDES[side].name.toUpperCase()+' · ДО '+(sector?SECTOR.controlToWin:INTERCEPT.pointsToWin):'';
+    const teamScore=teams&&side?Math.floor(teams.scores[side]+1e-8)+' : '+Math.floor(teams.scores[side==='blue'?'orange':'blue']+1e-8):'';
+    this.text('score-label',teamLabel||(night?'ВРЕМЯ':race?'МАРШРУТ':sector?'КОНТРОЛЬ':'ОЧКИ'));
     this.text('wave',night?'∞':String(sim.wave || 1).padStart(2, '0'));
-    this.text('score',night?clockText(seconds(night)):race?`${cart?raceProgress(cart.x):0}%`:sector?`${Math.floor(sectorScore(sector,sim.localId)+1e-8)}/${SECTOR.controlToWin} с`:intercept?`${interceptScore(intercept,sim.localId)}/${INTERCEPT.pointsToWin}`:number(sim.score));
+    this.text('score',teamScore||(night?clockText(seconds(night)):race?`${cart?raceProgress(cart.x):0}%`:sector?`${Math.floor(sectorScore(sector,sim.localId)+1e-8)}/${SECTOR.controlToWin} с`:intercept?`${interceptScore(intercept,sim.localId)}/${INTERCEPT.pointsToWin}`:number(sim.score)));
     const remainingTime=sector?SECTOR.duration-sim.elapsed:INTERCEPT.duration-sim.elapsed;
     this.text('time',night?'×'+night.kills:intercept?.overtime||sector?.overtime?'ОВЕРТАЙМ':formatTime(!race&&sim.pvp?Math.max(0,Math.ceil(remainingTime)):sim.elapsed));
     this.text('hp', String(Math.ceil(sim.player.hp))); this.text('max-hp',String(sim.player.maxHp)); moduleList(this.el['solo-modules'],sim.player.modules??[],!!night); this.el['health-fill'].style.width = `${100*sim.player.hp/sim.player.maxHp}%`; this.el['health-fill'].classList.toggle('low', sim.player.hp/sim.player.maxHp < .35);
@@ -649,7 +661,14 @@ export class GameUI {
     const powerName=special?(sim.wave>60?'Слияние':special[0]):role?.power;
     this.el['touch-power'].setAttribute('aria-label',passing?'Пас напарнику':compactCrew&&powerName?'67 · '+powerName:'SIX SEVEN');
     this.text('touch-power-name',passing?'':powerName?.toUpperCase()??'УСИЛЕНИЕ');
-    this.text('touch-power-value',passing?(available?'ГОТОВ':sim.elapsed<intercept.passAt?'ПАУЗА':'БЛИЖЕ'):power ? `${sim.powerTime.toFixed(1)} С` : ready ? 'ГОТОВО' : `${sim.charge} / 67`);
+    let passHint='ГОТОВ';
+    if(passing&&!available){
+      const sides=intercept.teams!.sides;
+      const mate=sim.allies?.find(t=>t.id!==sim.localId&&sides[t.id]===sides[sim.localId]);
+      passHint=sim.elapsed<intercept.passAt?'ПАУЗА':!mate||mate.netInactive||mate.hp<=0?'НЕКОМУ':
+        Math.hypot(mate.x-sim.player.x,mate.z-sim.player.z)>INTERCEPT.passRange?'БЛИЖЕ':'СТЕНА';
+    }
+    this.text('touch-power-value',passing?passHint:power ? `${sim.powerTime.toFixed(1)} С` : ready ? 'ГОТОВО' : `${sim.charge} / 67`);
     this.actionReady(this.el['touch-power'],playing&&alive&&(passing?available:ready&&!power));
     this.el['touch-power'].style.setProperty('--charge', `${passing?(available?100:0):power ? sim.powerTime / (C.power.duration+powerBonus(sim.player)) * 100 : sim.charge / 67 * 100}%`);
     const chargeMarkup = power ? `${sim.powerTime.toFixed(1)}<span>СЕК</span>` : `${sim.charge}<span>/67</span>`;
@@ -713,7 +732,7 @@ export class GameUI {
     let bottom=renderer.layout.height-(touch?160:150);
     if(touch&&sim.player.hp>0){
       // In landscape the arc sits beside the battlefield, outside the centre lane.
-      const sideArc=!renderer.layout.portrait&&document.body.classList.contains('crew-hud');
+      const sideArc=!renderer.layout.portrait&&(document.body.classList.contains('crew-hud')||!!sim.intercept||!!sim.sector);
       const selector=sideArc?'.touch-controls .stick':'.touch-abilities,.touch-controls .stick';
       const rects=[...this.root.querySelectorAll<HTMLElement>(selector)]
         .map(control=>control.getBoundingClientRect()).filter(rect=>rect.height>0);

@@ -46,7 +46,7 @@ export class RaceSimulation extends PvpSimulation {
   override findPath(from: Point, to: Point, radius = .7) { return super.findPath(from,to,radius,480); }
 
   private newCart(): RaceCart {
-    return { x: RACE.start, active:false, moving:false, blocked:false,
+    return { x: RACE.start, startX:RACE.start, active:false, moving:false, blocked:false,
       kits:Array(RACE.stops.length+1).fill(null),boostUntil:0,guardUntil:0,streak:0,splits:[] };
   }
 
@@ -108,7 +108,21 @@ export class RaceSimulation extends PvpSimulation {
     if (slot === undefined) return;
     for (const [player, lane] of Object.entries(match.lanes)) if (lane === slot) delete match.lanes[Number(player)];
     match.lanes[id] = slot;
-    match.carts[slot] = this.newCart();
+    const cart=match.carts[slot]=this.newCart();
+    if(this.phase!=='playing')return;
+    // Never skip a closed gate or put a cart on a driver.
+    const closed=RACE.stops.find((_,i)=>!gateOpen(match.stops[i],slot,this.elapsed));
+    const drivers=this.targetPlayers();
+    for(let x=Math.min(raceLead(match)-RACE.joinGap,closed?.x??RACE.finish);x>RACE.start;x-=2){
+      const body=raceCartObstacle(slot,x,match.map);
+      if(drivers.some(t=>circleBox(t.x,t.z,C.player.radius+.2,body))||
+        this.enemies.some(e=>{
+          const hull=raceBossHull(e);
+          return hull?boxesOverlap(hull,body):circleBox(e.x,e.z,C.enemy[e.kind].radius,body);
+        }))continue;
+      cart.x=cart.startX=x;
+      break;
+    }
   }
 
   override addMember(id: number, name: string, skin: number) {

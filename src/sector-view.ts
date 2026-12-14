@@ -150,7 +150,7 @@ export class SectorView{
   private primary=beacon();
   private secondary=beacon();
   private labels:THREE.Mesh[];
-  private previews=[halo(.052,amber),halo(.052,amber)];
+  private previews=[halo(.084,amber),halo(.084,amber)];
   private charge=halo(.1,0xfffa94);
   private relay=halo(.13,amber);
   private relayBase=halo(1,0x412b18);
@@ -203,16 +203,19 @@ export class SectorView{
     this.secondary.root.visible=playing&&!!second;
     if(playing&&second)this.secondary.update(second.x,second.z,SECTOR.radius,color(m.secondHolder,m.secondContested),pulse);
     const relay=playing&&!final&&m.relayReady<=now;
-    this.relayBase.visible=this.bolt.visible=this.relay.visible=relay;
+    this.relayBase.visible=this.bolt.visible=relay;
+    // Reuse the idle relay ring as a golden rim, keeping the control colour inside.
+    this.relay.visible=relay||this.crown.visible;
+    this.relay.scale.setScalar(final?sectorRadius(m,now)+.48+.16*pulse:SECTOR.relay.radius);
     this.charge.visible=relay&&m.relayProgress>0;
     this.charge.geometry.setDrawRange(0,6*Math.floor(64*m.relayProgress/SECTOR.relay.hold));
-    this.relay.material.opacity=.93-pulse*.35;
+    this.relay.material.opacity=final?1-.44*pulse:.93-pulse*.35;
     for(const [i,ring] of this.previews.entries()){
       ring.visible=playing&&!final&&m.switchAt-now<=SECTOR.previewTime&&
         (!i||sectorPhase(m.round+1)==='double');
       if(!ring.visible)continue;
       const point=SECTORS[m.map].sites[i?3-m.site-m.nextSite:m.nextSite];
-      ring.position.set(point.x,.076,point.z);ring.scale.setScalar(SECTOR.radius);ring.material.opacity=.92-.38*pulse;
+      ring.position.set(point.x,.076,point.z);ring.scale.setScalar(SECTOR.radius+.38*pulse);ring.material.opacity=1-.32*pulse;
     }
   }
 }

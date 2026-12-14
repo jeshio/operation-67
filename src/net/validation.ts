@@ -160,7 +160,9 @@ function race(v:unknown,context:BattleContext,world:Data,players:Data[],checkpoi
  if(!list(v.carts,cart=>obj(cart)&&finite(cart.x)&&cart.x>=RACE.start&&cart.x<=RACE.finish&&typeof cart.active==='boolean'&&typeof cart.moving==='boolean'&&typeof cart.blocked==='boolean',RACE.lanes.length)
    ||v.carts.length!==RACE.lanes.length||!Array.isArray(v.stops)||v.stops.length!==RACE.stops.length)return false;
  for(const cart of v.carts){
-   if(!list(cart.kits,k=>k===null||k==='repair'||k==='turbo',5)||cart.kits.length!==5
+   if(!finite(cart.startX)||cart.startX<RACE.start||cart.startX>cart.x||cart.startX>RACE.finish-RACE.joinGap
+    ||cart.startX!==RACE.start&&(v.teams||cart.startX>v.front-RACE.joinGap+1e-8)
+    ||!list(cart.kits,k=>k===null||k==='repair'||k==='turbo',5)||cart.kits.length!==5
     ||!time(cart.boostUntil)||cart.boostUntil>world.elapsed+SUPPLY.boost
     ||!time(cart.guardUntil)||cart.guardUntil>world.elapsed+SUPPLY.shield
     ||!time(cart.streak)||cart.streak>4
@@ -170,7 +172,8 @@ function race(v:unknown,context:BattleContext,world:Data,players:Data[],checkpoi
  if(v.winner!==null){
    const winner=v.carts[v.winner];
    if(world.phase!=='over'||!winner.active||winner.x!==RACE.finish
-     ||winner.splits.length!==RACE.stops.length||winner.splits[0]<=0||winner.splits.at(-1)>=world.elapsed)return false;
+     ||winner.splits.length!==RACE.stops.filter(s=>s.x>winner.startX).length
+     ||(winner.splits.length>0&&(winner.splits[0]<=0||winner.splits.at(-1)>=world.elapsed)))return false;
  }
  if(checkpoint){
    const cover=raceSnapshotCover(v as RaceState,world.elapsed);

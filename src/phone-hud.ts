@@ -53,12 +53,13 @@ export function nearbyModule(s:Simulation){
   return lock?item.name+' · '+lock:item.name;
 }
 
-export function pickupCaption(e:GameEvent,localId?:number){
+export function pickupCaption(e:GameEvent,localId?:number,pvp=false){
   // The network view remaps the local rescue target to zero.
   if(e.type==='rescue')return e.target===0||e.target===localId?'Снова в бою!':'';
   if(localId!==undefined&&e.actorId!==localId)return '';
   if(e.type!=='pickup'&&e.type!=='zoneRepair'&&e.type!=='evade')return '';
   if(e.type==='evade')return e.amount?'Рывок +'+e.amount:'Рывок!';
+  if(pvp&&e.type==='pickup'&&e.text)return e.text;
   if(e.pickupKind==='rapid')return 'Огонь ×2';
   if(!e.amount)return '';
   return '+'+Math.round(e.amount*10)/10+(e.pickupKind==='charge'?' заряда':' брони');

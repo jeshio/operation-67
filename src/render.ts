@@ -267,7 +267,7 @@ export class GameRenderer {
       box(halfWidth*2+36,.1,halfDepth*2+32,materials.edge,0,-1.23),
     );
     const markings=mat(0x536d78);
-    for (let x=-72;x<=72;x+=4) for(const z of [-halfDepth,halfDepth]){
+    for (let x=2-halfWidth;x<halfWidth;x+=4) for(const z of [-halfDepth,halfDepth]){
       this.yardWorld.add(box(.18,1,.18,materials.metal,x,.5,z),box(3.9,.12,.1,materials.metal,x,.75,z));
     }
     for(const exit of INTERCEPT.exits){
