@@ -7,7 +7,6 @@ import './style.css';import './hangar.css';import './battle-ui.css';
 import './phone-hud.css';
 import { isRole } from './roles';
 import { GuideView } from './guide-view';
-import { emptyInput } from './simulation';
 import { abilities } from './skills';
 import { CoopSimulation } from './coop';import { GameRenderer } from './render';import { GameUI } from './ui';import { OnlineUI } from './online-ui';import type { NetworkGame } from './network';import { GameStorage } from './storage';import { BattleRecords } from './records';import { GameProfile } from './profile';import { MODULES,type ModuleId } from './modules';import { Controls } from './input';
 const app=document.getElementById('app')!,s=new CoopSimulation(),r=new GameRenderer(document.getElementById('arena')!);
@@ -64,12 +63,9 @@ if(mode==='talent'||mode==='roles'||mode==='choices'){
   if(s.wave>10)for(const m of s.members.values())m.tank.kit!.spec=0;s.breakTime=0;
   if(mode==='talent'||mode==='choices'){
     s.finishWave();
-    game.chooseTactic=(slot,reroll)=>{
+    game.chooseTactic=slot=>{
       const me=s.members.get(-1)!;
-      if(talentWindow(s.wave,s.breakTime)){
-        if(reroll)s.updateAll(1/60,new Map([[me.id,{...emptyInput(),tactic:{wave:s.wave,slot,talent:true,reroll:true}}]]));
-        else me.nextTalent=slot;
-      }
+      if(talentWindow(s.wave,s.breakTime))me.nextTalent=slot;
       else if(slot!==2){
         if(voting(s.wave,s.breakTime))me.vote=slot;else me.nextTactic=slot;
       }

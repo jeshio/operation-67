@@ -35,6 +35,23 @@ try{
     await shot('hangar-'+width+'x'+height);
   }
   await page.setViewportSize({width:390,height:645});
+  for(const [wave,count] of [[5,3],[15,2]]){
+    await page.goto(url+'/qa-interface.html?arena=0&case=talent&wave='+wave);
+    const dialog=page.locator('#tactic-offer'),cards=dialog.locator('.decision');
+    await dialog.waitFor({timeout:10000});
+    assert.equal(await cards.count(),count);
+    const names=await cards.locator('strong').allTextContents();
+    assert.deepEqual(await dialog.locator('footer button').allTextContents(),['К полю']);
+    await cards.nth(1).tap();
+    await dialog.getByText('Выбрано',{exact:true}).waitFor({timeout:3000});
+    await dialog.locator('footer button').tap();
+    await page.getByRole('button',{name:/Изменить выбор/}).tap({timeout:3000});
+    assert.deepEqual(await cards.locator('strong').allTextContents(),names);
+    assert.equal(await cards.nth(1).getAttribute('aria-pressed'),'true');
+    await cards.first().tap();
+    await cards.first().getByText('Выбрано',{exact:true}).waitFor({timeout:3000});
+    assert.equal(await cards.nth(1).getAttribute('aria-pressed'),'false');
+  }
   const skill=page.locator('#touch-skill');
   const load=async variant=>{
     await page.goto(url+'/qa-interface.html?arena=0&case=skill&freeze&role='+variant);

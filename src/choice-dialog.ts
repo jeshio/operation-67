@@ -69,7 +69,6 @@ function bonusCard(slot:number,symbol:Mark,category:string,name:string,effect:st
 }
 
 export class ChoiceDialog {
-  private reroll=document.createElement('button');
   private panel=document.createElement('dialog');
   private reopen=document.createElement('button');
   private list:HTMLElement;
@@ -99,9 +98,6 @@ export class ChoiceDialog {
     this.timer=d.querySelector('.decision-time span')!;
     this.hint=d.querySelector('#decision-hint')!;
     d.querySelector('footer button')!.addEventListener('click',()=>this.minimize());
-    this.reroll.type='button';
-    this.reroll.onclick=()=>this.game.chooseTactic(0,true);
-    d.querySelector('footer')!.append(this.reroll);
     d.oncancel=e=>{e.preventDefault();this.minimize();};
     d.onkeydown=e=>{
       if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
@@ -145,8 +141,6 @@ export class ChoiceDialog {
   private build(stage:Stage,s:BattleState,me:Member){
     const victory=stage==='victory',talent=stage==='talent';
     const k=me.tank.kit,spec=talent&&s.wave===10&&!!me.tank.role;
-    this.reroll.hidden=!talent||spec||!k?.rerolls||k.rolled===s.wave;
-    this.reroll.textContent='Обновить ×'+(k?.rerolls??0);
     this.quick=undefined;
     const pair=talent&&paired(s.wave);
     const titles={victory:'Цитадель пала!',talent:spec?'Специализация':pair?(s.wave===50?'Легендарный навык':'Измени способность'):'Выбери навык',tactic:'Выбери усиление'};
@@ -209,19 +203,8 @@ export class ChoiceDialog {
       this.reopen.hidden=false;
       return;
     }
-    const key=[s.wave,stage,me.offer,me.tank.kit?.rolled,s.peak===1].join('/');
+    const key=[s.wave,stage,me.offer,s.peak===1].join('/');
     if(this.key!==key){this.key=key;this.build(stage,s,me);}
-    const tick=Math.ceil(remaining*10);
-    if(this.lastTick!==tick){
-      this.lastTick=tick;
-      const duration=CHOICE_SECONDS[stage];
-      const time=Math.ceil(remaining)+' с';
-      this.timer.textContent=time;
-      this.panel.style.setProperty('--remaining',String(Math.min(1,remaining/duration)));
-      this.panel.classList.toggle('urgent',remaining<=5);
-      const short={victory:'Голосование',talent:'Навык',tactic:'Усиление'};
-      this.reopen.textContent=short[stage]+' · '+time;
-    }
     const ballot=stage==='victory'?fork:undefined;
     const tally=ballot&&result(ballot,s.players);
     const slot=ballot?me.vote:stage==='talent'?me.nextTalent:me.nextTactic;
@@ -232,6 +215,17 @@ export class ChoiceDialog {
     }
     // A disconnect or a different voter can leave the totals unchanged.
     const selection=JSON.stringify([slot,tally,voters]);
+    const tick=Math.ceil(remaining*10);
+    if(this.lastTick!==tick||this.selection!==selection){
+      this.lastTick=tick;
+      const duration=CHOICE_SECONDS[stage];
+      const time=Math.ceil(remaining)+' с';
+      this.timer.textContent=time;
+      this.panel.style.setProperty('--remaining',String(Math.min(1,remaining/duration)));
+      this.panel.classList.toggle('urgent',remaining<=5);
+      const short={victory:'Голосование',talent:me.nextTalent===undefined?'Навык':'Изменить выбор',tactic:'Усиление'};
+      this.reopen.textContent=short[stage]+' · '+time;
+    }
     if(this.selection!==selection){
       this.selection=selection;
       this.voters.replaceChildren(...(voters.length>1?voters.map(voterItem):[]));

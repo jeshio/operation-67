@@ -192,11 +192,11 @@ function tank(v:unknown):boolean {
   &&optional(v.cast,z=>zone(z)&&time(z.damage)&&z.damage<=10000
     &&(z.echo===true?z.from===undefined:z.echo===undefined&&artilleryOrigin(z.from)))
   &&optional(v.trialUntil,time)&&optional(v.chilled,time)&&optional(v.trial,x=>x===1||x===2)
-  &&optional(v.kit,k=>isRole(v.role)&&obj(k)&&nums(k,'next pulse power last combo count saved repaired assists bonus rolled rerolls')
+  &&optional(v.kit,k=>isRole(v.role)&&obj(k)&&nums(k,'next pulse power last combo count saved repaired assists bonus')
     &&obj(k.mods)&&Object.entries(k.mods).every(([wave,side])=>['15','30','50'].includes(wave)&&(side===0||side===1))
     &&optional(k.phantom,z=>v.role==='scout'&&zone(z))&&optional(k.echo,z=>v.role==='assault'&&zone(z))
     &&list(k.mastery,x=>integer(x)&&x>=0&&x<=13,3)&&k.mastery.length===3
-    &&optional(k.spec,x=>x===0||x===1)&&optional(k.field,zone)&&integer(k.rerolls)&&k.rerolls>=0&&k.rerolls<=2
+    &&optional(k.spec,x=>x===0||x===1)&&optional(k.field,zone)
     &&list(k.ranks,x=>integer(x)&&x>=0&&x<=3,3)&&integer(k.combo)&&k.combo>=0&&k.combo<=4&&k.bonus>=0&&k.bonus<=60
     &&optional(k.link,l=>obj(l)&&k.combo>=2&&playerId(l.caster)&&time(l.at)&&l.at>=k.last&&l.at-k.last<=COMBO_WINDOW
       &&integer(l.charge)&&l.charge>=0&&l.charge<=comboCharge(k.combo))

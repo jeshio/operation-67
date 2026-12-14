@@ -161,14 +161,29 @@ test('same role and inactive players cannot start a chain or bypass recovery',()
   assert.equal(a.tank.kit!.count,0);assert.equal(b.tank.kit!.last,dt);assert.equal(c.tank.kit!.last,-10);
   assert(!validInput({...skill,skill:1}));
 });
-test('permanent skills, two rerolls, locked specialty and late forms survive all route choices',()=>{
+test('changing a pick keeps the same cards and awards only the final selection',()=>{
+  const {s,members:[m]}=crew(['guardian']);
+  s.wave=5;s.finishWave();
+  const offer=[...m.offer!],k=m.tank.kit!,ranks=[...k.ranks];
+  const pick=(slot:0|1)=>({...emptyInput(),tactic:{wave:5,talent:true as const,slot}});
+  s.updateAll(dt,new Map([[m.id,pick(1)]]));
+  const obsolete={...pick(0),tactic:{...pick(0).tactic,reroll:true}};
+  assert(!validInput(obsolete));
+  s.updateAll(dt,new Map([[m.id,obsolete]]));
+  assert.equal(m.nextTalent,1);
+  s.updateAll(dt,new Map([[m.id,pick(0)]]));
+  assert.deepEqual(m.offer,offer);assert.deepEqual(k.ranks,ranks);
+  assert.deepEqual(k.learned,[]);
+  s.beginWave();
+  assert.deepEqual(k.learned,[offer[0]]);
+  assert.equal(k.bonus,1+ranks[0]);
+});
+test('permanent skills, locked specialty and late forms survive all route choices',()=>{
   const {s,host,assignment,members:[m]}=crew(['artillery']);
   const k=m.tank.kit!;
   for(let wave=5;wave<=65;wave+=5){
     s.wave=wave;s.finishWave();
-    const choose=(slot:0|1|2,reroll?:true)=>s.updateAll(dt,new Map([[m.id,{...emptyInput(),tactic:{talent:true,wave,slot,...(reroll?{reroll}:{})}}]]));
-    choose(0,true);choose(0,true);
-    assert.equal(k.rerolls,wave<=10?1:0);
+    const choose=(slot:0|1|2)=>s.updateAll(dt,new Map([[m.id,{...emptyInput(),tactic:{talent:true,wave,slot}}]]));
     if(wave===10){choose(2);assert.equal(m.nextTalent,undefined);}
     if(wave===50||wave===60)assert.equal(k.ranks[0],3);
     const id=m.offer![1];choose(1);
@@ -179,7 +194,7 @@ test('permanent skills, two rerolls, locked specialty and late forms survive all
   assert(k.learned.length>=2);
   s.updateAll(dt,new Map([[m.id,skill]]));assert.equal(k.field!.r,4.8);assert(k.mastery[1]>=10);
   m.charge=67;s.updateAll(dt,new Map([[m.id,{...emptyInput(),power:true}]]));assert.equal(k.next,0);
-  s.start();assert.equal(m.tank.kit!.learned.length,0);assert.equal(m.tank.kit!.rerolls,2);
+  s.start();assert.equal(m.tank.kit!.learned.length,0);
 });
 test('boss trials fire once per threshold and skip introductory waves',()=>{
   const {s}=crew(['engineer']);s.wave=30;

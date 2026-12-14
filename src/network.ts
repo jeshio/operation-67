@@ -252,12 +252,12 @@ export class NetworkGame {
   }
   private get envelope(){const r=this.room!;return{matchId:r.matchId,round:r.round,hostEpoch:r.hostEpoch};}
   private choice?:{context:Envelope;order:NonNullable<Input['tactic']>;epoch:number};
-  chooseTactic(slot:0|1|2,reroll=false){
+  chooseTactic(slot:0|1|2){
     const s=this.state,own=s?.players.find(m=>m.id===this.id);
     if(!this.room||!s||!own||s.phase!=='playing'||s.breakTime<=0||this.view.pvp)return;
     const talent=own.offer&&talentWindow(s.wave,s.breakTime);
     const route=s.expedition?.fork&&voting(s.wave,s.breakTime);
-    const order=route?(slot===2?null:{wave:s.wave,slot,route:true as const}):talent?{wave:s.wave,slot,talent:true as const,...(reroll?{reroll:true as const}:{})}:slot!==2&&offerAfter(s.wave)?{wave:s.wave,slot}:null;
+    const order=route?(slot===2?null:{wave:s.wave,slot,route:true as const}):talent?{wave:s.wave,slot,talent:true as const}:slot!==2&&offerAfter(s.wave)?{wave:s.wave,slot}:null;
     if(order)this.choice={context:this.envelope,order,epoch:own.tank.controlEpoch??0};
   }
   step(input:Input){
