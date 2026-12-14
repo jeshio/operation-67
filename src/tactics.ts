@@ -12,7 +12,7 @@ export const TACTICS = {
   sprint: { name: 'Спринт', effect: 'Откат рывка −25%' },
 } as const;
 export type Tactic = keyof typeof TACTICS;
-export type Choice = {wave:number; slot:0|1; talent?:never; route?:true}|{wave:number; slot:0|1|2; talent:true; reroll?:true; route?:never};
+export type Choice = {wave:number; slot:0|1; talent?:never; route?:true}|{wave:number; slot:0|1|2; talent:true; route?:never};
 export const talentWave=(wave:number)=>wave>0&&wave%5===0;
 // Skills and tactics share the countdown. Only the finale has a team ballot.
 export const CHOICE_SECONDS={talent:15,victory:20,tactic:5,allVoted:3} as const;
@@ -28,7 +28,7 @@ export function lastTacticWave(wave:number) {
 export function validChoice(value:unknown):value is Choice {
   if(!value||typeof value!=='object'||Array.isArray(value))return false;
   const {wave,slot,talent,route}=value as Choice;
-  if("reroll" in value&&(value.reroll!==true||talent!==true))return false;
+  if('reroll' in value)return false;
   if(!Number.isSafeInteger(wave))return false;
   if(route!==undefined)return route===true&&talent===undefined&&wave===FINALE&&(slot===0||slot===1);
   return talent===true?talentWave(wave)&&(slot===0||slot===1||slot===2&&!paired(wave))

@@ -10,11 +10,11 @@ import { ROLES } from './roles';
 import { RESCUE } from './tactics';
 import { icon } from './ui-icons';
 import { BATTLE_MODES, isBattleMode, minPlayers } from './battle-mode';
-import { RACE_ROUTES, RACE_COLORS, raceClock, raceCategory, raceLaneName, raceProgress } from './race';
+import { RACE, RACE_ROUTES, RACE_COLORS, raceClock, raceCategory, raceLaneName, raceProgress } from './race';
 import { SECTORS } from './sector';
 import { edgePoint, inside, placeNames } from './view';
 import { YardLobby } from './yard-lobby';
-import { CARGO, YARDS, passTarget, requiredHits, INTERCEPT, INTERCEPT_SIDES, personalPoints, type InterceptTeams } from './intercept';
+import { CARGO, YARDS, yardGate, passTarget, requiredHits, INTERCEPT, INTERCEPT_SIDES, personalPoints, type InterceptTeams } from './intercept';
 import { JoinFlow, type JoinIntent } from './join-flow';
 import { MODULES } from './modules';
 import { moduleList } from './module-ui';
@@ -279,9 +279,10 @@ export class OnlineUI {
       if(label.textContent!==cargo.name)label.textContent=cargo.name;
     }
     const showRace=!!race&&!!playing&&!overlayOpen;
-    const compactRace=document.body.classList.contains('touch-mode');
+    const touchYard=document.body.classList.contains('touch-mode');
     const raceSlots=race?.carts.flatMap((cart,slot)=>cart.active?[slot]:[])??[];
-    const scoreboard=playing&&(intercept||sector)&&teams?this.teamScoreboard(teams):'';
+    const scoreboard=playing&&(intercept||sector)&&teams&&(!touchYard||!teams.sides[g.id])
+      ?this.teamScoreboard(teams):'';
     const format=this.get('net-format'), objective=this.get('net-objective');
     const positions=this.get('net-race-positions');
     positions.hidden=!showRace||raceSlots.length<2;
@@ -289,7 +290,7 @@ export class OnlineUI {
     if(race&&!positions.hidden){
       const localLane=race.lanes[g.id];
       const progress=raceSlots.map(slot=>raceProgress(race.carts[slot].x));
-      const key=`${compactRace}:${race.teams}:${localLane}:${raceSlots.join(',')}:${progress.join(',')}`;
+      const key=`${touchYard}:${race.teams}:${localLane}:${raceSlots.join(',')}:${progress.join(',')}`;
       if(positions.dataset.key!==key){
         positions.dataset.key=key;
         positions.replaceChildren(...raceSlots.map((slot,i)=>{
@@ -298,7 +299,7 @@ export class OnlineUI {
           item.style.setProperty('--paint',RACE_COLORS[slot]);
           item.title=`${name} · ${progress[i]}%`;
           item.style.setProperty('--progress',progress[i]+'%');
-          const label=slot===localLane?'Вы':race.teams||!compactRace?name:'К'+(slot+1);
+          const label=slot===localLane?'Вы':race.teams||!touchYard?name:'К'+(slot+1);
           item.textContent=label+' '+progress[i]+'%';
           return item;
         }));
@@ -455,7 +456,7 @@ export class OnlineUI {
     const dead=g.view.player.hp<=0&&s.phase==='playing';this.get('net-observe').hidden=!dead||this.menu||g.needsResume||g.recovering;this.get('net-watch').hidden=s.players.filter(p=>p.tank.hp>0).length<2;
     const waiting=s.intercept?.waiting.includes(g.id);
     const timer=s.intercept?.respawnAt[g.id]??sector?.respawnAt[g.id]??race?.respawnAt[g.id];
-    if(dead)this.get('net-observe-note').textContent=pvp?(waiting?'Вступишь после доставки ящика':'Танк вернётся с полной бронёй'):'Вернёшься после завершения волны — с 50 брони';
+    if(dead)this.get('net-observe-note').textContent=pvp?(waiting?'Вступишь при доставке или по таймеру':'Танк вернётся с полной бронёй'):'Вернёшься после завершения волны — с 50 брони';
     this.text('net-watch',pvp?'Другой игрок →':'Другой напарник →');
     if(dead)this.get('net-progress').textContent=pvp?(timer===undefined?'':`Возвращение через ${Math.ceil(Math.max(0,timer-s.elapsed))} с`):s.breakTime>0?'Ищем безопасное место для возвращения':s.capture?`Точка: ${Math.max(0,s.capture.duration-s.capture.progress-s.capture.hold).toFixed(1)} с удержания осталось`:`Волна ${s.wave} · осталось врагов: ${s.enemies.length+s.portals.length+s.remaining}`;
 
@@ -492,8 +493,10 @@ export class OnlineUI {
           :winners[0]?`Первым финишировал ${winners[0].name}`:'Тележка на финише';
         results.append(title);
         const best=this.records.storage.raceBest[raceCategory(race)];
+        const partial=race.carts[race.lanes[g.id]!]?.startX>RACE.start;
         results.append(stats(RACE_ROUTES[race.map].name,[
-          ['Время',raceClock(s.elapsed*1000)],['Рекорд',best?raceClock(best.ms):'—'],
+          ['Время',raceClock(s.elapsed*1000)],
+          partial?['Поздний старт','Вне рекорда']:['Рекорд',best?raceClock(best.ms):'—'],
         ],'#7ee3d6'));
         const progress=(id:number)=>raceProgress(race.carts[race.lanes[id]??0].x);
         for(const player of [...s.players].sort((a,b)=>progress(b.id)-progress(a.id))){
@@ -573,24 +576,29 @@ export class OnlineUI {
   private interceptStatus(state:BattleState) {
     const m=state.intercept!,id=this.game.id,cargo=m.cargo,now=state.elapsed;
     const type=CARGO[m.kind],holder=cargo.carrier,side=m.teams?.sides[id];
-    if(now<cargo.landsAt)return type.name+' · '+Math.ceil(cargo.landsAt-now)+' с\n'+type.hint;
-    const gate=m.gate,left=gate.closesAt-now,road=gate.side===1?'Ворота':'Депо';
-    const blocked=gate.closed?'Объезд · '+road:left<=INTERCEPT.gateWarning?'Шлагбаум · '+road+' · '+Math.max(0,Math.ceil(left))+' с':'';
-    const carrier=state.players.find(p=>p.id===holder);
-    const own=holder===id;
-    const label=m.kind==='premium'?'Ценный ×2':m.overtime?'Золотой · до победы':type.name;
-    const action=own?'Вези к выходу':carrier?(side&&side===m.teams?.sides[carrier.id]?'Прикрой · ':'Догони · ')+carrier.name
-      :m.locked===id?'Подбор через '+Math.ceil(m.unlockAt-now)+' с':'Забери груз';
-    const hints=[];
-    if(m.fuseUntil>now)hints.push('Сброс через '+Math.ceil(m.fuseUntil-now)+' с');
-    if(holder!==null&&m.hits>0)hints.push('До потери · '+(requiredHits(m,holder)-m.hits));
-    if(own&&side){
-      const view=this.game.view;
-      if(passTarget(m,now,view.player,view.allies??[],view))
-        hints.push(document.body.classList.contains('touch-mode')?'Пас готов':'Пас · пробел');
+    if(m.waiting.includes(id)||state.players.find(p=>p.id===id)?.tank.hp===0)return '';
+    if(now<cargo.landsAt)return type.name+' · сброс через '+Math.ceil(cargo.landsAt-now)+' с';
+    const label=m.kind==='premium'?'Ценный ×2':m.overtime?'Золотой':type.name;
+    if(holder===null)return m.locked===id?'Подбор через '+Math.ceil(m.unlockAt-now)+' с':label+' · Забери груз';
+    const ally=side&&side===m.teams?.sides[holder];
+    const loss=requiredHits(m,holder)-m.hits;
+    if(holder!==id){
+      const target=state.players.find(p=>p.id===holder)?.name??'носителя';
+      return ally?'Прикрой · '+target:loss===1?'Ещё удар · выбей груз':'Перехвати · '+target;
     }
-    if(blocked)hints.push(blocked);
-    return label+' · '+action+(hints.length?'\n'+hints.join(' / '):'');
+    const left=Math.ceil(m.fuseUntil-now),gate=m.gate;
+    if(left>0&&left<=3)return 'Сброс через '+left+' с'+(side&&this.canPass(m,now)?' · Передай груз':'');
+    if(loss===1)return 'Ещё удар — потеря груза';
+    if(gate.side*cargo.x>0&&gate.side*cargo.x<yardGate(gate.side).x&&
+      (gate.closed||gate.closesAt-now<=INTERCEPT.gateWarning))
+      return (gate.side===1?'Ворота':'Депо')+' · Объезжай шлагбаум';
+    if(left>0)return 'Вези к выходу · сброс через '+left+' с';
+    if(side&&!document.body.classList.contains('touch-mode')&&this.canPass(m,now))return 'Вези к выходу · пас пробелом';
+    return label+' · Вези к любому выходу';
+  }
+  private canPass(m:NonNullable<BattleState['intercept']>,now:number){
+    const view=this.game.view;
+    return !!passTarget(m,now,view.player,view.allies??[],view);
   }
   private yardMarkers(state:BattleState,renderer:GameRenderer) {
     const v=this.game.view, cargo=state.intercept!.cargo;
@@ -617,10 +625,15 @@ export class OnlineUI {
       const offscreen=!inside(target,bounds), pos=offscreen?edgePoint(target,origin,bounds):target;
       element.hidden=!offscreen&&(id!=='net-cargo-marker'||Math.hypot(target.x-origin.x,target.y-origin.y)<70);
       if(element.hidden)continue;
+      if(delivering&&'name' in point){
+        const distance=Math.ceil(Math.hypot(point.x-v.player.x,point.z-v.player.z));
+        const caption=element.querySelector('b')!,text=point.name+' · '+distance+' м';
+        if(caption.textContent!==text)caption.textContent=text;
+      }
       let x=pos.x;
       const y=Math.max(bounds.top,pos.y-(offscreen?0:54));
       if(Math.abs(x-origin.x)<70&&Math.abs(y-origin.y)<50){
-        const direction=origin.x<width/2?1:-1;
+        const direction=target.x>=origin.x?1:-1;
         x=Math.min(width-65,Math.max(65,origin.x+direction*88));
       }
       element.style.left=x+'px';element.style.top=y+'px';

@@ -12,6 +12,7 @@ const cream=racePaint(0xdacfb3), brake=racePaint(0x642e2d,.36);
 const viewport=new THREE.MeshBasicMaterial({color:0xb8f7ed,toneMapped:false});
 const bulb=new THREE.MeshBasicMaterial({color:0xff9b54,toneMapped:false});
 const danger=new THREE.MeshBasicMaterial({color:0xff4933,toneMapped:false});
+const targetRing=new THREE.RingGeometry(.94,1,48);
 const paints={
   railShield:racePaint(0xc29b52,.38),
   railWrecker:racePaint(0xb35a34,.4),
@@ -70,7 +71,11 @@ export class RaceBossView {
     if(this.radar)batchRigid(this.radar);
     this.health=block(danger,0,height+.5,0,width*.65,.084,.085);
     this.health.castShadow=this.health.visible=false;
-    this.root.add(this.health);
+    const target=new THREE.Mesh(targetRing,danger);
+    target.rotation.x=-Math.PI/2;
+    target.scale.set(length*.67,width*.71,1);
+    target.position.y=.19-GUN.rootY;
+    this.root.add(this.health);this.hull.add(target);
   }
 
   private carriage(width:number,length:number,paint:number){

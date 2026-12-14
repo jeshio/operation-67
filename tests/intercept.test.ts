@@ -94,14 +94,14 @@ test('Bur follows its carrier around a warehouse beyond the coop arena',()=>{
   assert.equal(sim.intercept.cargo.carrier,a.id);
   const drill=sim.enemies[0];
   sim.intercept.nextSalvoAt=100;
-  Object.assign(a.tank,{x:-68,z:0});
-  Object.assign(drill,{x:-51,z:0,cooldown:100,pathTimer:0,path:[]});
+  Object.assign(a.tank,{x:INTERCEPT.exits[0].x+3,z:0});
+  Object.assign(drill,{x:-31,z:0,cooldown:100,pathTimer:0,path:[]});
   for(let i=0;i<240;i++){
     step();
     assert(sim.walkable(drill.x,drill.z,1.25),'Bur stays outside all cover while pursuing');
   }
   assert.equal(drill.targetId,a.id);
-  assert(drill.x<-63,`Bur reached the far side of the cover at x=-62: ${drill.x}, ${drill.z}`);
+  assert(drill.x<-43,`Bur reached the far side of the cover at x=-42: ${drill.x}, ${drill.z}`);
 });
 
 test('respawn avoids a pad occupied by Bur',()=>{

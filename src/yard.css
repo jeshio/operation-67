@@ -38,6 +38,8 @@
 #yard-ballot select {max-width:100%;min-width:135px}
 #yard-ballot .yard-format p {display:flex;gap:12px;justify-content:space-between;flex-basis:100%;margin:2px 0;overflow-wrap:anywhere;color:#a9dbff}
 .yard-format p b+b {color:#ffbf83;text-align:right}
+.touch-mode.intercept-mode #battle-stack #net-mode-banner {padding:5px 9px}
+.touch-mode:is(.sector-mode,.intercept-mode) #score-label {font-size:9px;white-space:nowrap}
 .intercept-mode #net-objective {display:block;white-space:pre-line}
 .intercept-mode #net-mode-banner {border-color:var(--cargo);box-shadow:inset 4px 0 var(--cargo)}
 .intercept-mode #net-format {white-space:normal}
@@ -93,6 +95,13 @@
 .intercept-mode #net-team .has-cargo b {color:#ffd27c}
 
 .sector-mode #battle-stack #point-help {display:block;color:#ffdd96;line-height:1.25}
+.sector-mode #battle-stack #objective:is(.rotation,.crown) {
+  background:#362e22f5;border-color:#ffbf55;box-shadow:inset 3px 0 #ffc75e;
+}
+.sector-mode #battle-stack #objective:is(.rotation,.crown) #point-help {
+  color:#ffe4a1;font-weight:800;font-variant-numeric:tabular-nums;
+}
+.sector-mode #battle-stack #objective.crown #point-name {color:#ffd064}
 .sector-mode #battle-stack #point-status {text-transform:none;color:#f1fffe}
 .sector-mode #battle-stack .objective-heading b {text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 .sector-mode #battle-stack #objective {grid-template-columns:minmax(0,1fr) auto}

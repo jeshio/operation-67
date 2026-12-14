@@ -148,6 +148,8 @@ function race(v:unknown,context:BattleContext,world:Data,players:Data[],checkpoi
  const maybeSlot=(n:unknown)=>n===null||typeof n==='number'&&slot(n);
  if(!record(v.lanes,slot)||!record(v.respawnAt,time)||!maybeSlot(v.winner)
    ||!isYard(v.map)||!record(v.roles,isRole)||!crewSize(v.field)||v.teams&&v.field!==4)return false;
+ if(!finite(v.front)||v.front<RACE.start||v.front>RACE.finish
+   ||!list(v.prizes,maybeSlot,RACE.stops.length)||v.prizes.length!==RACE.stops.length)return false;
  if(!list(v.crossings,hp=>time(hp)&&hp<=75,12)||v.crossings.length!==12)return false;
  const occupied=RACE.lanes.map(()=>0);
  if(world.phase==='playing')for(const p of players)if(p.present){
@@ -155,10 +157,12 @@ function race(v:unknown,context:BattleContext,world:Data,players:Data[],checkpoi
    if(!slot(lane)||++occupied[lane]>(v.teams?2:1)||!isRole(v.roles[p.id])||seat?.role&&seat.role!==v.roles[p.id])return false;
  }
  if(occupied.reduce((count,n)=>count+n,0)>v.field)return false;
- if(!list(v.carts,cart=>obj(cart)&&finite(cart.x)&&cart.x>=RACE.start&&cart.x<=RACE.finish&&time(cart.waveAt)&&integer(cart.wave)&&cart.wave>=0&&typeof cart.active==='boolean'&&typeof cart.moving==='boolean'&&typeof cart.blocked==='boolean',RACE.lanes.length)
+ if(!list(v.carts,cart=>obj(cart)&&finite(cart.x)&&cart.x>=RACE.start&&cart.x<=RACE.finish&&typeof cart.active==='boolean'&&typeof cart.moving==='boolean'&&typeof cart.blocked==='boolean',RACE.lanes.length)
    ||v.carts.length!==RACE.lanes.length||!Array.isArray(v.stops)||v.stops.length!==RACE.stops.length)return false;
  for(const cart of v.carts){
-   if(!list(cart.kits,k=>k===null||k==='repair'||k==='turbo',5)||cart.kits.length!==5
+   if(!finite(cart.startX)||cart.startX<RACE.start||cart.startX>cart.x||cart.startX>RACE.finish-RACE.joinGap
+    ||cart.startX!==RACE.start&&(v.teams||cart.startX>v.front-RACE.joinGap+1e-8)
+    ||!list(cart.kits,k=>k===null||k==='repair'||k==='turbo',5)||cart.kits.length!==5
     ||!time(cart.boostUntil)||cart.boostUntil>world.elapsed+SUPPLY.boost
     ||!time(cart.guardUntil)||cart.guardUntil>world.elapsed+SUPPLY.shield
     ||!time(cart.streak)||cart.streak>4
@@ -168,7 +172,8 @@ function race(v:unknown,context:BattleContext,world:Data,players:Data[],checkpoi
  if(v.winner!==null){
    const winner=v.carts[v.winner];
    if(world.phase!=='over'||!winner.active||winner.x!==RACE.finish
-     ||winner.splits.length!==RACE.stops.length||winner.splits[0]<=0||winner.splits.at(-1)>=world.elapsed)return false;
+     ||winner.splits.length!==RACE.stops.filter(s=>s.x>winner.startX).length
+     ||(winner.splits.length>0&&(winner.splits[0]<=0||winner.splits.at(-1)>=world.elapsed)))return false;
  }
  if(checkpoint){
    const cover=raceSnapshotCover(v as RaceState,world.elapsed);
@@ -183,6 +188,8 @@ function race(v:unknown,context:BattleContext,world:Data,players:Data[],checkpoi
    &&integer(stop.difficulty)&&stop.difficulty>=1&&stop.difficulty<=NET.players
    &&(stop.bossId===null||integer(stop.bossId)&&stop.openAt===null&&enemies.some(enemy=>enemy.id===stop.bossId&&enemy.kind===RACE.stops[index].kind))
    &&(stop.openAt===null||time(stop.openAt))&&maybeSlot(stop.priority)&&maybeSlot(stop.holder)
+   &&list(stop.late,slot,RACE.lanes.length)&&new Set(stop.late).size===stop.late.length
+   &&(stop.openAt!==null||!stop.late.length)
    &&time(stop.hold)&&stop.hold<=RACE.holdTime&&typeof stop.contested==='boolean'
    &&(stop.clamp===null||index===1&&stop.bossId!==null&&obj(stop.clamp)&&slot(stop.clamp.slot)&&time(stop.clamp.until)));
 }
@@ -192,11 +199,11 @@ function tank(v:unknown):boolean {
   &&optional(v.cast,z=>zone(z)&&time(z.damage)&&z.damage<=10000
     &&(z.echo===true?z.from===undefined:z.echo===undefined&&artilleryOrigin(z.from)))
   &&optional(v.trialUntil,time)&&optional(v.chilled,time)&&optional(v.trial,x=>x===1||x===2)
-  &&optional(v.kit,k=>isRole(v.role)&&obj(k)&&nums(k,'next pulse power last combo count saved repaired assists bonus rolled rerolls')
+  &&optional(v.kit,k=>isRole(v.role)&&obj(k)&&nums(k,'next pulse power last combo count saved repaired assists bonus')
     &&obj(k.mods)&&Object.entries(k.mods).every(([wave,side])=>['15','30','50'].includes(wave)&&(side===0||side===1))
     &&optional(k.phantom,z=>v.role==='scout'&&zone(z))&&optional(k.echo,z=>v.role==='assault'&&zone(z))
     &&list(k.mastery,x=>integer(x)&&x>=0&&x<=13,3)&&k.mastery.length===3
-    &&optional(k.spec,x=>x===0||x===1)&&optional(k.field,zone)&&integer(k.rerolls)&&k.rerolls>=0&&k.rerolls<=2
+    &&optional(k.spec,x=>x===0||x===1)&&optional(k.field,zone)
     &&list(k.ranks,x=>integer(x)&&x>=0&&x<=3,3)&&integer(k.combo)&&k.combo>=0&&k.combo<=4&&k.bonus>=0&&k.bonus<=60
     &&optional(k.link,l=>obj(l)&&k.combo>=2&&playerId(l.caster)&&time(l.at)&&l.at>=k.last&&l.at-k.last<=COMBO_WINDOW
       &&integer(l.charge)&&l.charge>=0&&l.charge<=comboCharge(k.combo))

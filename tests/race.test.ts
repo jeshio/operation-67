@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG as C } from '../src/config';
 import type { Yard } from '../src/intercept';
-import { RACE, RACE_ROUTES, raceSupply, raceSupplyX, legBonus, rockSource, raceBossPoint, raceCartObstacle, raceGatePoint, raceSwitch, railPoint } from '../src/race';
+import { RACE, RACE_ROUTES, AMBUSH_MARKS, catchUp, racePrize, gateOpen, raceSupply, raceSupplyX, legBonus, rockSource, raceBossPoint, raceCartObstacle, raceGatePoint, raceSwitch, railPoint } from '../src/race';
 import { RaceSimulation } from '../src/race-simulation';
 import { HostSimulation } from '../src/net/host';
 import { validCheckpoint, validSnapshot } from '../src/net/validation';
@@ -11,9 +11,9 @@ import { validInput } from '../src/protocol';
 import { emptyInput } from '../src/simulation';
 import { pack, unpack } from '../src/net/codec';
 import { GameStorage } from '../src/storage';
-import { courseHint } from '../src/race-guide';
+import { courseHint, stationBoss } from '../src/race-guide';
 import { ClientPrediction } from '../src/net/prediction';
-import { raceSnapshotCover } from '../src/race-map';
+import { raceCover, raceShortcuts, raceSnapshotCover } from '../src/race-map';
 import { bodyPoint, RACE_BOSSES, SHIELD_BURST } from '../src/race-boss';
 import { activeHoliday, holidayShield, HOLIDAY, HOLIDAY_EFFECTS } from '../src/holiday';
 import { HEAVY_SHELL, isHeavyShell } from '../src/weapons';
@@ -44,6 +44,8 @@ test('every rail, supply pad and approach to the switches is driveable on all fi
   for (const id of RACE_ROUTES.keys()) {
     const map = id as Yard;
     sim.start(false,[],{map});
+    const cover=raceCover(map);
+    for(const crate of raceShortcuts(map))assert(!cover.some(o=>boxesOverlap(crate,o)), 'blocked crossover on '+map);
     for (const lane of RACE.lanes.keys()) {
       for (let x = RACE.start; x <= RACE.finish; x += .25) {
         const cart = raceCartObstacle(lane,x,map);
@@ -63,7 +65,14 @@ test('every rail, supply pad and approach to the switches is driveable on all fi
     }
   }
   for(const [index,stop] of RACE.stops.entries())assert(stop.x-(RACE.stops[index-1]?.x??RACE.start)>=90);
-  for(const x of [-173,-77,32,139])for(let lane=0;lane<3;lane++)assert(railPoint(lane+1,x).z-railPoint(lane,x).z>=29);
+  for(const id of RACE_ROUTES.keys()){
+    const map=id as Yard;
+    for(const x of [-173,-77,32,139])for(let lane=0;lane<3;lane++){
+      const spacing=railPoint(lane+1,x,map).z-railPoint(lane,x,map).z;
+      assert(spacing>=7&&spacing<=9);
+    }
+    for(const {x} of RACE.stops)assert.equal(railPoint(3,x,map).z-railPoint(0,x,map).z,18);
+  }
 });
 
 test('only the living owner pushes and a solo cart can clear every boss and finish', () => {
@@ -75,7 +84,7 @@ test('only the living owner pushes and a solo cart can clear every boss and fini
   player.tank.z += 8;
   step(.5);
   assert.equal(sim.race.carts[lane].x,first);
-  ready(0,RACE.start+1);
+  ready(0,RACE.start+14.99);
   sim.elapsed = 10;
   step(1.7);
   assert(sim.enemies.some(enemy=>['light','flanker','shooter','mortar'].includes(enemy.kind)));
@@ -86,7 +95,7 @@ test('only the living owner pushes and a solo cart can clear every boss and fini
   assert.equal(sim.race.carts[lane].x, stopped);
   assert.equal(player.tank.hp,0);
   step(3.1);
-  assert(player.tank.hp > 0);
+  assert(player.tank.hp > 0);assert(player.shield>4.8);
   RACE.stops.forEach((stop,index)=>{
     ready(0,stop.x-.15);
     step(.25);
@@ -197,19 +206,73 @@ test('closed gate panels stop tanks and shots until the boss releases the lane',
   assert(sim.lineOfSight({x:gate.x-1,z:gate.z},{x:gate.x+1,z:gate.z}));
 });
 
-test('reinforcements arrive in groups repeatedly even when a cart is parked', () => {
-  const {sim,players:[driver],step,ready}=fixture(1);
-  const lane=ready(0,RACE.start+13),cart=sim.race.carts[lane];
-  driver.tank.z+=8;
-  const parked=cart.x;
-  step(7);
-  assert.equal(cart.wave,1);
-  assert(sim.enemies.filter(enemy=>enemy.lane===lane).length>=3);
-  for(const enemy of [...sim.enemies])sim.killEnemy(enemy);
-  step(11);
-  assert(cart.wave>=2);
-  assert(sim.enemies.some(enemy=>enemy.lane===lane));
-  assert.equal(cart.x,parked);
+test('one shared group per distance mark, no refills when stopped or crossed by a straggler',()=>{
+  const {sim,players,step,ready}=fixture(4);
+  for(const mark of AMBUSH_MARKS){
+    for(let i=0;i<4;i++)ready(i,RACE.start+mark-.01-(i===3?3:0));
+    step();
+    const count=sim.portals.length;
+    assert(count>=3&&count<=5);
+    for(const p of players){p.tank.z=27;p.shield=60;}
+    step(2);
+    assert.equal(sim.enemies.length,count);
+    for(const enemy of [...sim.enemies])sim.killEnemy(enemy);
+    step(12);
+    ready(3,RACE.start+mark-.01);step();
+    assert.equal(sim.portals.length+sim.enemies.length,0);
+  }
+});
+
+test('catch-up ramps with the leader gap, no advantage for the leader',()=>{
+  assert.deepEqual([0,14,20,35,55].map(catchUp),[0,0,.15,.30,.50]);
+  const {sim,step,ready}=fixture(2);
+  const a=ready(0,RACE.start+55),b=ready(1,RACE.start);
+  step();
+  assert(Math.abs(sim.race.carts[a].x-RACE.start-55-RACE.speed*dt)<1e-6);
+  assert(Math.abs(sim.race.carts[b].x-RACE.start-RACE.speed*1.5*dt)<1e-6);
+});
+
+test('only the first driver takes the central boost, including team races',()=>{
+  for(const teams of [true,false]){
+    const {sim,players,step,ready}=fixture(4);
+    if(teams)sim.start(false,undefined,{map:0,blue:[-1,-3]});
+    const p=racePrize(0,0);
+    const a=ready(0,p.x),b=ready(1,p.x);
+    Object.assign(players[0].tank,p);step();
+    assert.equal(sim.race.prizes[0],a);
+    assert(sim.race.carts[a].boostUntil>7);
+    Object.assign(players[1].tank,p);step();
+    assert.equal(sim.race.carts[b].boostUntil,0);
+  }
+});
+
+test('a trailing driver sees the shared boss while escorting and can still find a lost cart',()=>{
+  const {sim,players,step,ready}=fixture(2);
+  const x=RACE.stops[0].x,driver=players[1];
+  ready(0,x);ready(1,x-30);step();
+  const boss=sim.race.stops[0].bossId;
+  assert(boss!==null);
+  const target=()=>stationBoss(sim.race,driver.id,driver.tank);
+  assert.equal(target(),boss);
+  driver.tank.x-=15;
+  assert.equal(target(),null);
+  ready(1,x);driver.tank.x-=15;
+  assert.equal(target(),boss);
+  sim.killEnemy(sim.enemies.find(e=>e.id===boss)!);
+  assert.equal(target(),null);
+});
+
+test('after a boss, late carts get passage and a boost but nearby rivals still wait',()=>{
+  const {sim,step,ready}=fixture(3);
+  const x=RACE.stops[0].x;
+  const first=ready(0,x),near=ready(1,x),late=ready(2,x-18);
+  step();
+  const stop=sim.race.stops[0];stop.priority=first;
+  sim.killEnemy(sim.enemies.find(e=>e.id===stop.bossId)!);
+  assert(gateOpen(stop,late,sim.elapsed)&&!gateOpen(stop,near,sim.elapsed));
+  ready(2,x-RACE.switchApproach-.01);step();
+  assert(sim.race.carts[late].boostUntil>sim.elapsed+7);
+  assert.equal(sim.race.carts[near].boostUntil,0);
 });
 
 test('race charge comes from AI hits, including fatal hits, with no kill bonus',()=>{
@@ -560,6 +623,7 @@ test('holiday effects ease back to normal movement, fire rate and cart speed nea
   assert(Math.abs(cart.x-boosted-dt*RACE.speed*(1+.5*(HOLIDAY.cartBoost-1)))<1e-8);
   sim.elapsed=sim.holiday.event.until;
   const after=cart.x;
+  Object.assign(driver.tank,railPoint(lane,after-2.8));
   step(.35);
   assert(Math.abs(cart.x-after-.35*RACE.speed)<1e-8);
 
@@ -639,7 +703,7 @@ test('one choice per crew and leg, repair shields both drivers and turbo actuall
   sim.start(false,undefined,{map:1,blue:[-1,-3]});
   const [a,b,mate]=players,blue=sim.race.carts[1],orange=sim.race.carts[2];
   for(const p of players){p.tank.hp=42;p.shield=0;}
-  for(const cart of [blue,orange]){cart.x=raceSupplyX(0);cart.waveAt=99;}
+  for(const cart of [blue,orange])cart.x=raceSupplyX(0);
   Object.assign(a.tank,raceSupply(sim.race,1,0,'repair'));
   Object.assign(b.tank,raceSupply(sim.race,2,0,'turbo'));
   step();
@@ -665,7 +729,7 @@ test('each crossing triggers once, rocks telegraph danger, flankers come from be
   function stage(map:Yard,at:number){
     sim.start(false,undefined,{map});
     const slot=sim.race.lanes[p.id]!,cart=sim.race.carts[slot];
-    cart.x=RACE.start+at-.01;cart.waveAt=999;
+    cart.x=RACE.start+at-.01;
     const follow=()=>Object.assign(p.tank,railPoint(slot,cart.x-3,map));
     follow();step();
     return {cart,slot,follow};
@@ -685,6 +749,7 @@ test('each crossing triggers once, rocks telegraph danger, flankers come from be
   const express=stage(1,38);
   assert.equal(legBonus(sim.race,express.cart),.55);
   const chain=stage(4,33);
+  sim.race.front=RACE.start+36; // Isolate the streak from the shared ambush.
   for(let i=0;i<241;i++){chain.follow();step();}
   assert.equal(legBonus(sim.race,chain.cart),.4);
   p.tank.z+=12;step();
@@ -698,7 +763,7 @@ test('guardian and engineer benefits follow their own cart',()=>{
   sim.damageTank(p.tank,20);assert.equal(p.tank.hp,83);
   p.tank.z+=13;sim.damageTank(p.tank,20);assert.equal(p.tank.hp,63);
   sim.race.roles[p.id]='engineer';
-  sim.elapsed=6;sim.race.carts[1].waveAt=999;
+  sim.elapsed=6;
   step(.5);assert.equal(p.tank.hp,63);
   Object.assign(p.tank,railPoint(1,RACE.start-3));
   step(.5);assert(Math.abs(p.tank.hp-64.5)<1e-6);
@@ -729,10 +794,18 @@ test('migration and late join retain an elected course, roles, kit and warning w
   players.push({...players[0],id:-3});host.syncMembers(players);
   assert.equal(race.field,3);
   assert.equal(race.roles[-3],'scout');
+  Object.assign(driver,racePrize(race.map,0));host.step(34);
+  assert.equal(race.prizes[0],slot);
+  assert(race.front>RACE.start+34);
   const cp=host.checkpoint(),snapshot=host.snapshot();
   assert(validSnapshot(unpack(pack(snapshot)),assignment));
   assert(validCheckpoint(unpack(pack(cp)),assignment));
-  for(const patch of [{map:3},{roles:{}},{field:0},{field:2}]){
+  for(const late of [[slot,slot],[4]]){
+    const altered=structuredClone(snapshot);
+    Object.assign(altered.state.race!.stops[0],{openAt:0,late});
+    assert(!validSnapshot(altered,assignment));
+  }
+  for(const patch of [{map:3},{roles:{}},{field:0},{field:2},{front:RACE.finish+1},{prizes:[1]},{prizes:[-1,null,null,null]}]){
     const altered=structuredClone(cp);
     Object.assign(altered.simulation.race!,patch);
     assert(!validCheckpoint(altered,assignment));

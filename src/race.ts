@@ -3,19 +3,18 @@ import type { Role } from './roles';
 import type { Obstacle } from './config';
 
 export const RACE = {
-  name: 'Северный разъезд', arena: { halfWidth: 236, halfDepth: 67 },
-  start: -210, finish: 221, speed: 1.9, pushRadius: 4.8, switchRadius: 3.2,
+  name: 'Северный разъезд', arena: { halfWidth: 236, halfDepth: 34 },
+  start: -210, finish: 221, joinGap: 12, speed: 2.2, pushRadius: 4.8, switchRadius: 2.6,
   holdTime: 3, priorityTime: 8, soloShield: 6, bossApproach: 10, switchApproach: 13,
   cart: { length: 3.1, width: 1.9 },
-  gate: { offset: 2.9, opening: 5.6, thickness: .56 },
-  lanes: [-41.4, -13.8, 13.8, 41.4],
-  // x, center of the corridor, separation multiplier. The paths open into
-  // independent sidings on the legs and come together only in the yards.
+  gate: { offset: 12, opening: 4.52, post: .68, thickness: .56 },
+  lanes: [-12,-4,4,12],
+  // x, centre and spacing scale. Flat station approaches extend past the gates.
   track: [
-    [-221,0,.93],[-205,0,.95],[-186,-4,1.11],[-159,-5,1.19],[-142,-2,.96],[-132,0,.76],[-110,0,.76],
-    [-97,3,1.04],[-75,6,1.19],[-48,4,1.12],[-34,2,1.01],[-29,0,.76],[-6,0,.76],
-    [9,-3,1.02],[32,-6,1.18],[57,-4,1.15],[70,-1,.91],[74,0,.76],[96,0,.76],
-    [111,4,1.09],[138,7,1.19],[164,5,1.12],[178,2,.97],[182,0,.76],[205,0,.76],[221,0,.86],
+    [-221,0,1],[-205,0,1],[-184,-3,1.1],[-164,-4,.91],[-147,-2,1.05],[-134,0,.75],[-105,0,.75],
+    [-88,3,1.06],[-64,5,.9],[-47,3,1.1],[-32,0,.75],[-3,0,.75],
+    [15,-3,1.09],[34,-5,.92],[54,-4,1.1],[70,0,.75],[99,0,.75],
+    [116,3,1.08],[139,5,.91],[159,4,1.09],[178,0,.75],[207,0,.75],[221,0,.94],
   ],
   stops: [
     { x: -120, name: 'Лесной склад', boss: 'Заслон', kind: 'railShield', hp: 840, theme: 'timber' },
@@ -42,7 +41,7 @@ export const RACE_ROLES:Record<Role,string>={
 };
 export const SUPPLY={offset:3.1,radius:1.75,boost:12,shield:5,repair:40};
 export const raceStart=(i:number)=>i===0?RACE.start:RACE.stops[i-1].x;
-export const raceSupplyX=(i:number)=>raceStart(i)+(i===0?12:i===RACE.stops.length?13:18);
+export const raceSupplyX=(i:number)=>raceStart(i)+(i===0?12:21);
 export const raceLeg=(x:number)=>{const index=raceStop(x);return index<0?RACE.stops.length:index;};
 export const RACE_COLORS = ['#d3a6ff', '#81d9ff', '#ffc089', '#a8efac'] as const;
 export const RACE_TEAMS = [1, 2] as const;
@@ -56,7 +55,8 @@ export function raceClock(ms:number){
 }
 export type RailKit='turbo'|'repair';
 export interface RaceCart {
-  x:number; active:boolean; moving:boolean; blocked:boolean; waveAt:number; wave:number;
+  startX:number; // Late entrants compete, but only full runs set personal records.
+  x:number; active:boolean; moving:boolean; blocked:boolean;
   kits:(RailKit|null)[];
   boostUntil:number; guardUntil:number; streak:number;
   splits:number[];
@@ -69,6 +69,7 @@ export interface RaceStop {
   hold: number;
   priority: number | null;
   contested: boolean;
+  late: number[];
   clamp: { slot: number; until: number } | null;
 }
 export interface RaceState {
@@ -79,6 +80,8 @@ export interface RaceState {
   lanes: Partial<Record<number, number>>;
   carts: RaceCart[];
   crossings: number[];
+  front: number; // Furthest rail reached, even if the leader leaves.
+  prizes: (number|null)[]; // Winning lane at each shared boost.
   stops: RaceStop[];
   respawnAt: Record<number, number>;
   winner: number | null;
@@ -86,12 +89,12 @@ export interface RaceState {
 
 // The station throats are common to all routes. Only bend the long stretches between them.
 const tracks=RACE_ROUTES.map((_,map)=>RACE.track.map(([x,center,width],i)=>{
-  if(!center||!map||RACE.stops.some(s=>s.x>=x&&s.x-x<=30))return [x,center,width] as const;
+  if(!center||!map)return [x,center,width] as const;
   const swing=i%2?1:-1;
   if(map===1)return [x,-center,width] as const;
-  if(map===2)return [x,6*swing,width*.92] as const;
-  if(map===3)return [x,center*.4,width*.78] as const;
-  return [x,center+2*swing,width*.9] as const;
+  if(map===2)return [x,center*.55+2.5*swing,width] as const;
+  if(map===3)return [x,center*.4,.9+(width-.9)*.55] as const;
+  return [x,center+1.5*swing,width] as const;
 }));
 export function railPoint(slot:number,x:number,map:Yard=0) {
   const lane=RACE.lanes[slot],track=tracks[map];
@@ -100,7 +103,10 @@ export function railPoint(slot:number,x:number,map:Yard=0) {
     if (x > to) continue;
     const t = Math.max(0, (x - from) / (to - from));
     const progress = t*t*(3-2*t);
-    return { x, z: a + (b - a) * progress + lane * (scaleA + (scaleB - scaleA) * progress) };
+    const scale=scaleA+(scaleB-scaleA)*progress;
+    // Keep a clear centre aisle for the train between the two parked inner carts.
+    const aisle=Math.abs(lane)===4?Math.sign(lane)*Math.max(0,.9-scale)*(.8/.15):0;
+    return { x, z: a+(b-a)*progress+lane*scale+aisle };
   }
   const [,center,scale] = track[track.length - 1];
   return { x, z: center + lane * scale };
@@ -116,7 +122,7 @@ export const raceBossPoint = (index: number) => ({ x: RACE.stops[index].x + 7, z
 export const raceStop = (x: number) => RACE.stops.findIndex(stop => x <= stop.x);
 export const raceProgress = (x: number) => Math.floor(100 * (x - RACE.start) / (RACE.finish - RACE.start));
 export const gateOpen = (stop: RaceStop, slot: number, elapsed: number) => stop.openAt !== null
-  && (stop.priority === null || stop.priority === slot || elapsed >= stop.openAt + RACE.priorityTime);
+  && (stop.late.includes(slot) || stop.priority === null || stop.priority === slot || elapsed >= stop.openAt + RACE.priorityTime);
 
 export function raceLaneName(race: RaceState, slot: number) {
   return race.teams ? (slot === RACE_TEAMS[0] ? 'Синие' : 'Оранжевые') : `Колея ${slot + 1}`;
@@ -140,6 +146,23 @@ export function legBonus(race:RaceState,cart:RaceCart){
   if(kind==='express')return .55;
   if(kind==='chain'&&cart.streak>=4)return .4;
   return 0;
+}
+
+export const AMBUSH_MARKS=[15,35,60] as const;
+export const PRIZE={offset:45,radius:1.65,reach:15,duration:8};
+export function racePrize(map:Yard,leg:number){
+  const x=raceStart(leg)+PRIZE.offset;
+  return {x,z:(railPoint(1,x,map).z+railPoint(2,x,map).z)/2};
+}
+export function raceLead(race:RaceState){
+  let x:number=RACE.start;
+  for(const cart of race.carts)if(cart.active)x=Math.max(x,cart.x);
+  return x;
+}
+// Ease into each tier without jumping in speed near its boundary.
+export function catchUp(gap:number){
+  const ramp=(from:number)=>Math.min(1,Math.max(0,(gap-from)/5));
+  return .15*ramp(15)+.15*ramp(30)+.2*ramp(50);
 }
 
 export const rockSource = (slot: number) => -2000 - slot;

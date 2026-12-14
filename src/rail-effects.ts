@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { miniature } from './miniature';
-import { RACE, RACE_COLORS, SUPPLY, legBonus, rockSource, raceLeg, raceSupply,
+import { PRIZE, racePrize, raceStart, raceLead, catchUp, RACE, RACE_COLORS, SUPPLY, legBonus, rockSource, raceLeg, raceSupply,
   raceSupplyX,  type RaceState, type RailKit } from './race';
 import type { Hazard } from './simulation';
 
@@ -9,14 +9,19 @@ const unlit=(color:number)=>new THREE.MeshBasicMaterial({color,toneMapped:false}
 const iconPaint=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,toneMapped:false});
 const disc=new THREE.CircleGeometry(SUPPLY.radius,40);
 const rim=new THREE.RingGeometry(SUPPLY.radius-.18,SUPPLY.radius,40);
-function pad(kit:RailKit){
-  const color=kit==='turbo'?gold:mint;
+function pad(kit:RailKit|'star'){
+  const color=kit==='repair'?mint:gold;
   const root=new THREE.Group(),paint=unlit(color);
   const base=new THREE.Mesh(disc,unlit(0x102c38)),edge=new THREE.Mesh(rim,paint);
   base.rotation.x=edge.rotation.x=-Math.PI/2;
   base.position.y=.018;edge.position.y=.03;
   const icon=miniature('rail-'+kit,m=>{
-    if(kit==='turbo'){
+    if(kit==='star'){
+      for(let i=0;i<10;i++){
+        const a=i*Math.PI/5,b=a+Math.PI/5,r=i%2?.6:1.24,s=i%2?1.24:.6;
+        m.face(gold,[0,0,0],[r*Math.sin(a),0,-r*Math.cos(a)],[s*Math.sin(b),0,-s*Math.cos(b)]);
+      }
+    }else if(kit==='turbo'){
       m.face(color,[.04,0,-1.23],[-.91,0,.15],[.17,0,.15],[.58,0,-1.23]);
       m.face(color,[-.12,0,1.21],[.91,0,-.17],[-.09,0,-.17]);
     }else{
@@ -30,7 +35,7 @@ function pad(kit:RailKit){
   },iconPaint);
   icon.position.y=.14;icon.rotation.y=.72;
   root.add(base,edge,icon);
-  return {kit,root,icon};
+  return {root,icon};
 }
 
 function engine(slot:number){
@@ -63,14 +68,15 @@ function engine(slot:number){
 
 export class RailEffects{
   readonly root=new THREE.Group();
-  private pads=[pad('repair'),pad('turbo')];
+  private pads=(['repair','turbo'] as const).map(kit=>({kit,...pad(kit)}));
+  private prize=pad('star');
   private engines=RACE.lanes.map((_,slot)=>engine(slot));
   private stones=RACE.lanes.map(()=>miniature('rail-rocks',m=>{
     for(const [x,y,z,r] of [[-.7,.45,.6,.51],[.8,1,.3,.43],[0,0,-.6,.72]])
       m.block(0x625364,x,y,z,2*r,1.9*r,2*r,.24,.13);
   }));
   constructor(){
-    this.root.add(...this.pads.map(p=>p.root),...this.engines.map(e=>e.root),...this.stones);
+    this.root.add(this.prize.root,...this.pads.map(p=>p.root),...this.engines.map(e=>e.root),...this.stones);
   }
   update(race:RaceState,now:number,hazards:Hazard[],reduced:boolean,localId:number,carts:THREE.Group[]){
     const own=race.lanes[localId];
@@ -84,6 +90,19 @@ export class RailEffects{
       root.position.set(p.x,.17,p.z);
       icon.position.y=reduced?.14:.18+.078*Math.sin(now*5);
     }
+    const lead=raceLead(race),prize=this.prize;
+    prize.root.visible=false;
+    if(own!==undefined&&race.field>1){
+      const cart=race.carts[own],leg=raceLeg(cart.x),ahead=raceStart(leg)+PRIZE.offset-cart.x;
+      if(race.prizes[leg]===null&&race.stops[leg].openAt===null&&Math.abs(ahead)<=PRIZE.reach){
+        const p=racePrize(race.map,leg);
+        prize.root.visible=true;
+        prize.root.position.set(p.x,.17,p.z);
+        prize.icon.position.y=reduced?.15:.22+.11*Math.sin(now*5);
+        prize.icon.rotation.y=-.72;
+        prize.root.scale.setScalar(PRIZE.radius/SUPPLY.radius);
+      }
+    }
     for(const [slot,e] of this.engines.entries()){
       const cart=race.carts[slot],rocks=this.stones[slot];
       e.root.visible=cart.active;
@@ -96,9 +115,9 @@ export class RailEffects{
       if(!cart.active)continue;
       e.root.position.copy(carts[slot].position);
       e.root.rotation.copy(carts[slot].rotation);
-      const boosted=cart.boostUntil>now||legBonus(race,cart)>0;
+      const boosted=cart.boostUntil>now||legBonus(race,cart)>0||catchUp(lead-cart.x)>0;
       e.shield.visible=cart.guardUntil>now;
-      e.track.visible=boosted||e.shield.visible;
+      e.track.visible=own===slot&&(boosted||e.shield.visible);
       e.flames.visible=boosted&&cart.moving;
       e.flames.scale.x=reduced?1.1:1.28+.32*Math.sin(now*26);
       e.light.color.setHex(boosted?gold:mint);

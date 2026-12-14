@@ -20,12 +20,12 @@ export const rarity=['Обычный','Редкий','Эпический','Ле�
 export type Zone=Point&{until:number;r:number};
 export type GroundCast=Zone&{damage:number}&({from:ArtilleryOrigin;echo?:never}|{echo:true;from?:never});
 export type Kit={
- mods:Build; phantom?:Zone; echo?:Zone; learned:Talent[]; mastery:[number,number,number]; spec?:0|1; ranks:number[]; rerolls:number; rolled:number;
+ mods:Build; phantom?:Zone; echo?:Zone; learned:Talent[]; mastery:[number,number,number]; spec?:0|1; ranks:number[];
  next:number; field?:Zone; pulse:number; power:number; last:number; combo:number;
  link?:{at:number;caster:number;charge:number};
  count:number; saved:number; repaired:number; assists:number; bonus:number;
 };
-export function kit():Kit{return {mods:{},learned:[],mastery:[0,0,0],ranks:[],rerolls:2,rolled:0,next:0,pulse:0,power:0,last:-10,combo:0,count:0,saved:0,repaired:0,assists:0,bonus:0};}
+export function kit():Kit{return {mods:{},learned:[],mastery:[0,0,0],ranks:[],next:0,pulse:0,power:0,last:-10,combo:0,count:0,saved:0,repaired:0,assists:0,bonus:0};}
 export const branch=(t:Tank)=>t.role&&t.kit?.spec!==undefined?jobs[t.role][2+2*t.kit.spec]:'';
 const unlocked=(k:Kit,wave:number,slot:0|1)=>wave>60||k.spec===slot;
 export const strength=(k:Kit)=>1+Math.min(.5,k.bonus*.015);

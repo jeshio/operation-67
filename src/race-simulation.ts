@@ -7,7 +7,7 @@ import { raceSnapshotCover } from './race-map';
 import { bearing, bodyPoint, isRaceBossKind, makeRaceBossCombat, raceBossMuzzle, RACE_BOSSES, SHIELD_BURST,
   titanRocketMuzzle, TITAN_CHARGE, turnDistance, wreckerMortarMuzzle, type RaceBossCombat, type RaceBossKind } from './race-boss';
 import { boxesOverlap, raceBossHull } from './tank-shape';
-import { RACE, RACE_TEAMS, RACE_ROUTES, SUPPLY, gateOpen, legBonus, nearCart, raceLeg, raceStart, raceSupply, raceSupplyX, raceBossPoint, raceCartObstacle, raceCartObstacleId,
+import { AMBUSH_MARKS, PRIZE, catchUp, raceLead, racePrize, RACE, RACE_TEAMS, RACE_ROUTES, SUPPLY, gateOpen, legBonus, nearCart, raceLeg, raceStart, raceSupply, raceSupplyX, raceBossPoint, raceCartObstacle, raceCartObstacleId,
   raceStop, raceSwitch, railPoint, rockSource, type RaceCart, type RaceState } from './race';
 import { circleBox, type Bullet, type Enemy, type Input, type Point, type Tank } from './simulation';
 
@@ -46,14 +46,14 @@ export class RaceSimulation extends PvpSimulation {
   override findPath(from: Point, to: Point, radius = .7) { return super.findPath(from,to,radius,480); }
 
   private newCart(): RaceCart {
-    return { x: RACE.start, active:false, moving:false, blocked:false, waveAt:this.elapsed + 3 + this.random() * 2.4, wave:0,
+    return { x: RACE.start, startX:RACE.start, active:false, moving:false, blocked:false,
       kits:Array(RACE.stops.length+1).fill(null),boostUntil:0,guardUntil:0,streak:0,splits:[] };
   }
 
   private newRace(): RaceState {
     return {
-      map:0,field:1,roles:{},crossings:Array(RACE.stops.length*3).fill(75),teams: false, lanes: {}, carts: RACE.lanes.map(() => this.newCart()), respawnAt: {}, winner: null,
-      stops: RACE.stops.map(() => ({ bossId:null, difficulty:1, openAt:null, holder:null, hold:0, priority:null, contested:false, clamp:null })),
+      map:0,field:1,roles:{},front:RACE.start,prizes:RACE.stops.map(()=>null),crossings:Array(RACE.stops.length*3).fill(75),teams: false, lanes: {}, carts: RACE.lanes.map(() => this.newCart()), respawnAt: {}, winner: null,
+      stops: RACE.stops.map(() => ({ bossId:null, difficulty:1, openAt:null, holder:null, hold:0, priority:null, contested:false, late:[], clamp:null })),
     };
   }
 
@@ -108,9 +108,21 @@ export class RaceSimulation extends PvpSimulation {
     if (slot === undefined) return;
     for (const [player, lane] of Object.entries(match.lanes)) if (lane === slot) delete match.lanes[Number(player)];
     match.lanes[id] = slot;
-    match.carts[slot] = this.newCart();
-    this.portals = this.portals.filter(portal=>portal.lane!==slot);
-    this.enemies = this.enemies.filter(enemy=>enemy.lane!==slot);
+    const cart=match.carts[slot]=this.newCart();
+    if(this.phase!=='playing')return;
+    // Never skip a closed gate or put a cart on a driver.
+    const closed=RACE.stops.find((_,i)=>!gateOpen(match.stops[i],slot,this.elapsed));
+    const drivers=this.targetPlayers();
+    for(let x=Math.min(raceLead(match)-RACE.joinGap,closed?.x??RACE.finish);x>RACE.start;x-=2){
+      const body=raceCartObstacle(slot,x,match.map);
+      if(drivers.some(t=>circleBox(t.x,t.z,C.player.radius+.2,body))||
+        this.enemies.some(e=>{
+          const hull=raceBossHull(e);
+          return hull?boxesOverlap(hull,body):circleBox(e.x,e.z,C.enemy[e.kind].radius,body);
+        }))continue;
+      cart.x=cart.startX=x;
+      break;
+    }
   }
 
   override addMember(id: number, name: string, skin: number) {
@@ -123,6 +135,13 @@ export class RaceSimulation extends PvpSimulation {
     }
     if (this.phase === 'playing' && existing && member.tank.hp <= 0) this.respawns[id] ??= this.elapsed + 1;
     return member;
+  }
+
+  override spawn(member:Member,hp:number){
+    const returning=this.respawns[member.id]!==undefined;
+    const placed=super.spawn(member,hp);
+    if(placed&&returning)member.shield=5;
+    return placed;
   }
 
   override damageTank(tank:Tank,amount:number,source?:number,weapon?:string){
@@ -183,7 +202,7 @@ export class RaceSimulation extends PvpSimulation {
   }
 
   private bossCanDrive(boss: Enemy, point: Point, angle: number, anchor: Point) {
-    if(Math.abs(point.x-anchor.x)>19 || Math.abs(point.z-anchor.z)>26)return false;
+    if(point.x<anchor.x-12||point.x>anchor.x+3||Math.abs(point.z)>6)return false;
     const hull=raceBossHull({...point,kind:boss.kind,bodyAngle:angle});
     return !!hull && !this.obstacles.some(obstacle=>boxesOverlap(hull,obstacle));
   }
@@ -376,6 +395,11 @@ export class RaceSimulation extends PvpSimulation {
       stop.bossId = null;
       stop.clamp = null;
       stop.openAt = this.elapsed;
+      const station=RACE.stops[this.race.stops.indexOf(stop)].x;
+      stop.late=this.race.carts.flatMap((cart,lane)=>cart.active&&cart.x<station-RACE.switchApproach?[lane]:[]);
+      // Once the station falls, stragglers have a clear run to it.
+      this.portals=this.portals.filter(p=>p.x>station);
+      this.enemies=this.enemies.filter(e=>e.lane===undefined||e.x>station+RACE.gate.offset);
       this.hazards = this.hazards.filter(hazard => hazard.source !== enemy.id || hazard.artillery);
     } else if (killer) {
       killer.kills++;
@@ -388,59 +412,84 @@ export class RaceSimulation extends PvpSimulation {
     this.emit('explode', enemy, undefined, owner, { tier: stop ? 'boss' : 'regular', source, target: enemy.id, weapon: enemy.kind });
   }
 
-  private queueWave(slot: number, cart: RaceCart, crew: Member[], living: Member[]) {
-    const stage=raceStop(cart.x);
-    if(stage<0 || cart.x>RACE.stops[stage].x-RACE.bossApproach-5 || this.elapsed<cart.waveAt || !crew.length)return;
-    const queued=this.portals.filter(portal=>portal.lane===slot).length;
-    const nearby=this.enemies.filter(enemy=>enemy.lane===slot).length+queued;
-    const limit=stage===0?5+crew.length:6+crew.length;
-    const count=Math.min(limit-nearby,3+(stage>0?1:0)+(crew.length>1?1:0));
-    if(count<=0)return;
-    const roster=waveRosters[stage], rotation=Math.floor(this.random()*roster.length);
-    const offsets=this.random()<.5?[-5,5,-8,8,0]:[5,-5,8,-8,0];
+  // One encounter for the whole field, even if the leader disconnects.
+  private advanceFront(lead:number,active:Member[]){
+    const race=this.race;
+    if(lead<=race.front)return;
+    const leg=raceLeg(race.front),start=raceStart(leg),before=race.front;
+    race.front=lead;
+    if(leg===RACE.stops.length||race.stops[leg].openAt!==null)return;
+    const crossed=(d:number)=>before<start+d&&lead>=start+d;
+    const raid=RACE_ROUTES[race.map].legs[leg]==='raid'&&crossed(38);
+    const mark=AMBUSH_MARKS.findIndex(crossed);
+    if(!raid&&mark<0)return;
+    const lanes=race.carts.flatMap((cart,i)=>cart.active&&lead-cart.x<32?[i]:[]);
+    const roster=waveRosters[leg],rotation=Math.floor(this.random()*roster.length);
+    const existing=this.portals.length+this.enemies.filter(e=>e.lane!==undefined).length;
+    const count=Math.min(raid?2:lanes.length+(leg?2:1),4+3*lanes.length-existing);
     let spawned=0;
-    for(const lead of [14,19,24,28]){
-      const x=Math.min(RACE.stops[stage].x-2,cart.x+lead), approach=railPoint(slot,x,this.race.map);
-      for(const offset of offsets){
-        if(spawned>=count)break;
-        const point={x,z:approach.z+offset};
-        const kind=roster[(spawned+rotation+cart.wave)%roster.length];
-        if(!this.walkable(point.x,point.z,C.enemy[kind].radius+.25)
-          || living.some(member=>distance(member.tank,point)<6.5)
-          || this.enemies.some(enemy=>distance(enemy,point)<2.7)
-          || this.portals.some(portal=>distance(portal,point)<3.9))continue;
-        this.portals.push({...point,id:this.nextId++,remaining:1+.18*spawned,kind,lane:slot});
+    for(const offset of raid?[-13,-17]:[10,15,20]){
+      const x=Math.min(RACE.stops[leg].x-5,lead+offset);
+      for(const side of [-1,1])for(const lane of lanes){
+        if(spawned>=count)return;
+        const p=railPoint(lane,x,race.map);
+        p.z+=side*2.35;
+        const kind=raid?'flanker':roster[(spawned+rotation+mark)%roster.length];
+        if(!this.walkable(x,p.z,C.enemy[kind].radius+.25)||active.some(m=>distance(m.tank,p)<6.5)
+          ||this.enemies.some(e=>distance(e,p)<2.7)||this.portals.some(q=>distance(q,p)<3.1))continue;
+        this.portals.push({...p,id:this.nextId++,remaining:raid?1.6:1+.15*spawned,kind,lane});
+        if(raid&&!spawned)this.emit('warning',p,undefined,'enemy');
         spawned++;
       }
-      if(spawned>=count)break;
     }
-    if(spawned)cart.wave++;
-    cart.waveAt=this.elapsed+(spawned?Math.max(4.5,7.7-stage*.6-(crew.length-1)*.5+this.random()*1.5):1.2);
   }
 
-  private updateWaves(present: Member[], active: Member[], dt: number) {
+  private updateWaves(dt:number){
     this.portals=this.portals.filter(portal=>{
-      if(portal.lane===undefined || !this.race.carts[portal.lane].active)return false;
       portal.remaining-=dt;
       if(portal.remaining>0)return true;
       const enemy=this.createEnemy(portal.kind,portal,portal.id);
-      enemy.lane=portal.lane;this.enemies.push(enemy);return false;
+      enemy.lane=portal.lane;
+      this.enemies.push(enemy);
+      return false;
     });
-    for(const [slot,cart] of this.race.carts.entries()){
-      if(cart.active)this.queueWave(slot,cart,present.filter(member=>member.connected&&this.race.lanes[member.id]===slot),active);
-    }
-    this.enemies=this.enemies.filter(enemy=>enemy.lane===undefined
-      || this.race.carts[enemy.lane].active && enemy.x>=this.race.carts[enemy.lane].x-48);
+    this.enemies=this.enemies.filter(enemy=>enemy.lane===undefined||enemy.x>=this.race.front-42);
   }
 
-  private updateAmbusher(enemy: Enemy, active: Member[], dt: number) {
+  private updateAmbusher(enemy:Enemy,active:Member[],dt:number){
     if(enemy.lane===undefined)return;
-    const cart=this.race.carts[enemy.lane], stats=C.enemy[enemy.kind];
-    const target=active.filter(member=>this.race.lanes[member.id]===enemy.lane && Math.abs(member.tank.x-cart.x)<39)
-      .map(member=>member.tank).sort((a,b)=>distance(a,enemy)-distance(b,enemy))[0];
-    const anchor=railPoint(enemy.lane,Math.min(RACE.finish,cart.x+6),this.race.map);
-    const waypoint=target??{x:anchor.x,z:anchor.z+(enemy.id%2?4:-4)};
-    this.updateEnemy(enemy,dt,{target,waypoint,speed:stats.speed,attackRange:stats.range,approach:Math.max(3,stats.range-2)});
+    // The original lane identifies a spawn, not a private opponent.
+    let target:Tank|undefined,nearest=32;
+    for(const {tank} of active){
+      const d=distance(enemy,tank);
+      if(d<nearest){target=tank;nearest=d;}
+    }
+    const stats=C.enemy[enemy.kind];
+    this.updateEnemy(enemy,dt,{target,waypoint:target??{x:enemy.x,z:enemy.z},speed:stats.speed,
+      attackRange:stats.range,approach:Math.max(3,stats.range-2)});
+  }
+
+  private claimPrize(active:Member[]){
+    const race=this.race;
+    if(race.field<2)return;
+    for(const [leg,owner] of race.prizes.entries()){
+      if(owner!==null||race.stops[leg].openAt!==null)continue;
+      const x=raceStart(leg)+PRIZE.offset;
+      let winner:Member|undefined,nearest:number=PRIZE.radius;
+      for(const driver of active){
+        if(driver.tank.hp<=0)continue;
+        const cart=race.carts[race.lanes[driver.id]!];
+        if(Math.abs(cart.x-x)>PRIZE.reach||Math.abs(driver.tank.x-x)>PRIZE.radius)continue;
+        const d=distance(driver.tank,racePrize(race.map,leg));
+        if(d<=nearest){winner=driver;nearest=d;}
+      }
+      if(!winner)continue;
+      const slot=race.lanes[winner.id]!,cart=race.carts[slot];
+      race.prizes[leg]=slot;
+      cart.boostUntil=Math.max(cart.boostUntil,this.elapsed+PRIZE.duration);
+      this.emit('pickup',winner.tank,'Общий форсаж · '+PRIZE.duration+' с',undefined,
+        {actorId:winner.id,pickupKind:'rapid'});
+    }
   }
 
   private supply(slot:number,cart:RaceCart,crew:Member[]){
@@ -466,7 +515,7 @@ export class RaceSimulation extends PvpSimulation {
   }
 
   // Crossings, rather than a timer, keep a stopped cart from repeatedly triggering an event.
-  private crossTrack(slot:number,cart:RaceCart,before:number,active:Member[]){
+  private crossTrack(slot:number,cart:RaceCart,before:number){
     const leg=raceLeg(before);
     if(leg===RACE.stops.length)return;
     const start=raceStart(leg),event=RACE_ROUTES[this.race.map].legs[leg];
@@ -480,19 +529,14 @@ export class RaceSimulation extends PvpSimulation {
           radius:3,delay:1.75,life:.2,angle:0,length:0,damage:24,hit:false,blockedByCover:false});
         this.emit('warning',p,undefined,'hazard');
       }
-    }else if(event==='raid'&&crossed(38)){
-      const rear=railPoint(slot,cart.x-9,this.race.map);
-      for(const side of [-1,1]){
-        const p={x:rear.x,z:rear.z+side*2.35};
-        if(!this.walkable(p.x,p.z,C.enemy.flanker.radius+.25)||active.some(a=>distance(a.tank,p)<3))continue;
-        this.portals.push({...p,id:this.nextId++,remaining:1.6,kind:'flanker',lane:slot});
-      }
-      this.emit('warning',rear,undefined,'enemy');
+    }
+    if(crossed(RACE.stops[leg].x-start-RACE.switchApproach)&&this.race.stops[leg].late.includes(slot)){
+      cart.boostUntil=Math.max(cart.boostUntil,this.elapsed+8);
     }
     if(before<RACE.stops[leg].x&&cart.x>=RACE.stops[leg].x)cart.splits.push(this.elapsed);
   }
 
-  private moveCart(slot: number, active: Member[], dt: number) {
+  private moveCart(slot: number, active: Member[], dt: number, lead:number) {
     const cart=this.race.carts[slot],point=railPoint(slot,cart.x,this.race.map);
     cart.moving=cart.blocked=false;
     const crew=active.filter(p=>p.tank.hp>0&&this.race.lanes[p.id]===slot);
@@ -505,7 +549,7 @@ export class RaceSimulation extends PvpSimulation {
     const limit=stop&&!gateOpen(stop,slot,this.elapsed)?RACE.stops[index].x:RACE.finish;
     const holiday=activeHoliday(this.holiday,this.elapsed);
     const seasonal=holiday?.effect==='express'?(HOLIDAY.cartBoost-1)*holidayStrength(holiday,this.elapsed):0;
-    const speed=RACE.speed*(1+seasonal+legBonus(this.race,cart)+(cart.boostUntil > this.elapsed ? 0.5 : 0));
+    const speed=RACE.speed*(1+seasonal+catchUp(lead-cart.x)+legBonus(this.race,cart)+(cart.boostUntil > this.elapsed ? 0.5 : 0));
     const before=cart.x, next=Math.min(limit,before+dt*speed);
     if(next<=before)return;
     const footprint=raceCartObstacle(slot,next,this.race.map);
@@ -518,7 +562,7 @@ export class RaceSimulation extends PvpSimulation {
       return;
     }
     cart.x=next;cart.moving=true;
-    this.crossTrack(slot,cart,before,active);
+    this.crossTrack(slot,cart,before);
     if(next>=RACE.finish)return {slot,time:(RACE.finish-before)/speed};
   }
 
@@ -536,7 +580,7 @@ export class RaceSimulation extends PvpSimulation {
       const index=raceStop(cart.x),stop=race.stops[index];
       if(cart.active&&stop?.openAt===null&&stop.bossId===null&&cart.x>=RACE.stops[index].x-RACE.bossApproach)this.beginStop(index,present);
     }
-    this.updateWaves(present,active,dt);
+    this.updateWaves(dt);
     for(const enemy of this.enemies){
       const index=race.stops.findIndex(stop=>stop.bossId===enemy.id);
       if(index>=0)this.updateBoss(enemy,index,active,present,dt);
@@ -545,15 +589,19 @@ export class RaceSimulation extends PvpSimulation {
     race.stops.forEach((stop,index)=>{if(stop.bossId!==null)this.updateSwitch(index,active,dt);});
     this.updateBullets(dt);
     this.updateHazards(dt);
+    const lead=raceLead(race);
+    this.claimPrize(active);
     const finished=race.carts.flatMap((_,slot)=>{
       const cart=race.carts[slot];
-      const result=this.moveCart(slot,active,dt);
+      const result=this.moveCart(slot,active,dt,lead);
       const leg=raceLeg(cart.x),at=cart.x-raceStart(leg);
       cart.streak=cart.moving&&at>=32&&at<=69&&RACE_ROUTES[race.map].legs[leg]==='chain'
         ?Math.min(4,cart.streak+dt):0;
       return result?[result]:[];
     }).sort((a,b)=>a.time-b.time);
     this.rebuildCover();
+    race.front=Math.max(race.front,lead);
+    this.advanceFront(raceLead(race),active);
     if(finished.length){
       race.winner=finished[1]&&Math.abs(finished[0].time-finished[1].time)<1e-8?null:finished[0].slot;
       this.phase='over';

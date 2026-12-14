@@ -114,7 +114,7 @@ function railLights(batch:SceneryBatch,glow:THREE.Material,map:Yard){
 
 const trees = {
   coop: [[-8.6,17.4,.95],[8.6,17.4,1.08],[-21.5,-4.5,.87],[21.5,-4.5,.9],[-6,-17.5,1.04],[8,-17.5,.8]],
-  intercept: [[-71,-26.5,1.04],[-71,26.5,.95],[71,-26.5,.95],[71,26.5,1.04],
+  intercept: [[-49,-26.5,1.04],[-49,26.5,.95],[49,-26.5,.95],[49,26.5,1.04],
     [-39,-26.5,.93],[39,26.5,.93],[-7,-26.5,1.08],[7,26.5,1.08],[-8,26.5,.83],[8,-26.5,.83]],
   sector: [[-16,-25.5,.9],[16,-25.5,.9],[-13,25.5,.97],[13,25.5,.97],
     [-34.6,7,.98],[34.6,7,.98],[0,-25.7,1.15]],
@@ -152,7 +152,7 @@ export function buildHolidayScenery(root:THREE.Group,mode:BattleMode,map:Yard=0)
         for(const z of [-5,5])batch.put(x,2.1,z,.14,4.2,.14,post,{geometry:raceCylinder});
         garland(batch,{x,z:-5},{x,z:5},4.2,.7,index+1);
       }
-      for(const x of [-57,-8,8,57])for(const z of [-24,24])frontLights(batch,x,z,12,1.26,1,.35);
+      for(const x of [-44,-8,8,44])for(const z of [-24,24])frontLights(batch,x,z,12,1.26,1,.35);
     }else{
       const height={mast:3.18,garage:2.52,transformer:1.87,relay:1.67,barrier:1.19};
       for(const [index,structure] of STATION_STRUCTURES.entries()){

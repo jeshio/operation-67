@@ -1,6 +1,5 @@
 import { echoArmor, echoHit, rescueEcho } from './echoes';
 import { trial } from './encounters';
-import { paired } from './evolutions';
 import { abilities,kit,barrier,roll,grow } from './skills';
 import { animateDistrict, react, type WorldLife } from './living-world';
 import { expireSupport, markedUntil, protector, resetSupport, supporting, SUPPORT, type SquadSupport } from './squad-support';
@@ -529,16 +528,7 @@ export class CoopSimulation extends Simulation {
         const ballot=this.expedition?.fork&&voting(this.wave,this.breakTime);
         if(choice.route){if(ballot)m.vote=choice.slot;}
         else if(choice.talent){
-          if(talents&&m.offer){
-            const k=m.tank.kit;
-            if(choice.reroll){
-              if(k&&k.rerolls>0&&k.rolled!==this.wave&&m.tank.role&&this.wave!==10){
-                k.rolled=this.wave;k.rerolls--;delete m.nextTalent;
-                m.offer=talentOffer(m.tank.role,m.tank.talents?.at(-1),()=>this.random());
-                roll(m,this.wave,this.expedition?.arena??0,()=>this.random());
-              }
-            }else if(!paired(this.wave)||choice.slot!==2)m.nextTalent=choice.slot;
-          }
+          if(talents&&m.offer)m.nextTalent=choice.slot;
         }
         else if(!ballot&&!talents)m.nextTactic=choice.slot;
       }

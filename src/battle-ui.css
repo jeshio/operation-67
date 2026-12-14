@@ -220,6 +220,14 @@
   padding:5px 8px;
   border-radius:8px;
 }
+.race-mode #point-marker{width:40px;gap:3px}
+.race-mode #point-marker.race-boss-target{
+  width:90px;height:28px;gap:4px;white-space:nowrap;
+  background:#641e29f5;color:#fff3dd;border:2px solid #ff846d;border-radius:14px;
+  box-shadow:0 2px 5px #171e2880;
+}
+.race-mode #point-marker.race-boss-target b{font:800 10px Arial}
+.race-mode #point-marker.race-boss-target i{font:900 19px Arial}
 .touch-mode.race-mode #battle-stack #point-name{font-size:12px}
 .touch-mode.race-mode #battle-stack #point-arrow{font-size:16px;line-height:16px}
 .touch-mode.race-mode #battle-stack #point-status{font-size:10px}

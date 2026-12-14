@@ -49,11 +49,22 @@ export class InterceptSimulation extends PvpSimulation {
   protected get respawns() { return this.intercept.respawnAt; }
   protected get spawnPads() { return INTERCEPT.spawns; }
 
+  protected override padsFor(member:Member){
+    if(this.phase!=='playing'||this.elapsed===0)return this.spawnPads;
+    const {cargo}=this.intercept;
+    const forward=cargo.carrier!==null&&Math.abs(cargo.x)>6?Math.sign(cargo.x):0;
+    const ahead=forward?this.approachPads(member,[cargo],forward)
+      .filter(p=>Math.abs(p.x)<INTERCEPT.exits[1].x-4):[];
+    const pads=ahead.length?ahead:this.approachPads(member,[cargo]);
+    return pads.length?pads:this.spawnPads;
+  }
+
   override addMember(id: number, name: string, skin: number) {
     if (this.phase === 'playing') this.assignSide(id);
     const member = super.addMember(id, name, skin);
     if (this.phase === 'playing') {
       member.tank.hp = 0;
+      this.respawns[id]=this.elapsed+INTERCEPT.joinDelay;
       if (!this.intercept.waiting.includes(id)) this.intercept.waiting.push(id);
     }
     return member;
@@ -262,8 +273,10 @@ export class InterceptSimulation extends PvpSimulation {
     }
 
     match.waiting = match.waiting.filter(id => this.members.get(id)?.present);
-    const ready = present.filter(member => member.connected && !match.waiting.includes(member.id)).length;
-    if (ready < 2) this.admitWaiting();
+    if(match.waiting.length){
+      const ready=present.filter(member=>member.connected&&!member.away&&!match.waiting.includes(member.id));
+      this.admitWaiting(ready.length<2);
+    }
 
     if(this.elapsed>=match.hitUntil)match.hits=0;
     if(this.elapsed>=match.unlockAt)match.locked=null;
@@ -287,7 +300,7 @@ export class InterceptSimulation extends PvpSimulation {
     if (cargo.carrier !== null) {
       const carrier = this.members.get(cargo.carrier);
       if (carrier) Object.assign(cargo, { x: carrier.tank.x, z: carrier.tank.z });
-      if (!carrier?.present || !carrier.connected || carrier.tank.hp === 0) {
+      if (!carrier?.present || !carrier.connected || carrier.away || carrier.tank.hp === 0) {
         this.hold(null);delete match.transfer;
         return;
       }
@@ -314,15 +327,15 @@ export class InterceptSimulation extends PvpSimulation {
     }
 
     const nearest = present
-      .filter(member => member.id!==match.locked && member.connected && member.tank.hp > 0 && distance(member.tank, cargo) < 1.45 && this.lineOfSight(member.tank, cargo))
+      .filter(member => member.id!==match.locked && member.connected && !member.away && member.tank.hp > 0 && distance(member.tank, cargo) < 1.45 && this.lineOfSight(member.tank, cargo))
       .sort((a,b) => distance(a.tank, cargo) - distance(b.tank, cargo))[0];
     if (nearest)this.hold(nearest.id);
   }
 
-  private admitWaiting() {
+  private admitWaiting(immediate=true) {
     this.intercept.waiting = this.intercept.waiting.filter(id => {
       const member = this.members.get(id);
-      return !member?.connected || !this.spawn(member, C.player.hp);
+      return !member?.connected || (!immediate&&this.elapsed+1e-8<this.respawns[id]) || !this.spawn(member, C.player.hp);
     });
   }
 }

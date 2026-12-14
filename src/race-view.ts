@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Yard } from './intercept';
+import { batchRigid } from './render-batches';
 import { RailEffects } from './rail-effects';
 import { RACE, RACE_COLORS, gateOpen, raceGatePoint, raceSwitch, railPoint, railYaw, type RaceState } from './race';
 import { buildRaceScenery, raceBox, raceCylinder, racePaint, type RaceDecal } from './race-scenery';
@@ -34,6 +35,7 @@ interface Gate {
 export class RaceView {
   readonly root=new THREE.Group();
   private carts=RACE.lanes.map((_,slot)=>this.makeCart(slot));
+  private cartGroups=this.carts.map(cart=>cart.group);
   private gates=RACE.stops.map((_,index)=>RACE.lanes.map((_,slot)=>this.makeGate(index,slot)));
   private switches=RACE.stops.map((_,index)=>{
     const point=raceSwitch(index), marker=new THREE.Group();
@@ -42,7 +44,7 @@ export class RaceView {
       const angle=Math.PI*i/6;
       return box(.24,.063,.24,neutral,Math.cos(angle)*RACE.switchRadius,.085,Math.sin(angle)*RACE.switchRadius);
     });
-    marker.position.set(point.x,.076,point.z);marker.add(outline,...studs);this.root.add(marker);
+    marker.position.set(point.x,.18,point.z);marker.add(outline,...studs);this.root.add(marker);
     return {outline,studs};
   });
   private clamp=box(1,.083,.083,red);
@@ -113,17 +115,17 @@ export class RaceView {
     const point=raceGatePoint(index,slot), root=new THREE.Group();
     root.position.set(point.x,0,point.z);root.rotation.y=railYaw(slot,point.x);
     this.root.add(root);
-    const offset=RACE.gate.opening/2+.63;
+    const offset=(RACE.gate.opening+RACE.gate.post)/2;
     const frame=index===0?amber:index===1?navy:index===2?grey:oxblood;
     const height=[3.05,4.52,4.13,4.95][index];
-    for(const side of [-1,1]){
-      root.add(box(1.75,.48,1.25,grey,0,.24,side*offset),box(.82,height,1.18,frame,0,height/2,side*offset));
-      root.add(box(.94,.16,1.23,snow,0,height+.05,side*offset),box(.4,.8,.67,steel,-.49,1.75,side*offset));
+    for(const side of slot===0?[-1]:slot===3?[1]:[-1,1]){
+      root.add(box(1.75,.48,RACE.gate.post,grey,0,.24,side*offset),box(.82,height,.64,frame,0,height/2,side*offset));
+      root.add(box(.94,.16,.67,snow,0,height+.05,side*offset),box(.4,.8,.5,steel,-.49,1.75,side*offset));
     }
-    const signal=box(.13,.25,.51,red,-.71,2.09,-offset);root.add(signal);
-    const signalWell=box(.13,.25,.51,red,-.71,2.09,offset);root.add(signalWell);
+    const signal=box(.13,.25,.51,red,-.71,2.09,-offset+.32);root.add(signal);
+    const signalWell=box(.13,.25,.51,red,-.71,2.09,offset-.32);root.add(signalWell);
     if(index>0){
-      root.add(box(1.05,.46,offset*2+1.15,frame,0,height-.15),box(1.17,.085,offset*2+1.2,snow,0,height+.09));
+      root.add(box(1.05,.46,offset*2+.64,frame,0,height-.15),box(1.17,.085,offset*2+.67,snow,0,height+.09));
       for(const side of [-1,1])root.add(box(.3,.06,1.28,lamp,-.2,height-.39,side*1.7));
     }
     const shutter=new THREE.Group();root.add(shutter);
@@ -145,7 +147,7 @@ export class RaceView {
       };
     }else if(index===2){
       for(const y of [.42,1.55,2.16])shutter.add(box(.38,.16,width,steel,0,y));
-      for(const z of [-2.4,-1.2,0,1.2,2.4]){
+      for(const z of [-1.95,-.975,0,.975,1.95]){
         const strut=box(.27,2.1,.14,grey,0,1.31,z);strut.rotation.x=z>0?-.44:.44;shutter.add(strut);
       }
       shutter.add(box(.42,.18,width,amber,0,.45));
@@ -163,12 +165,15 @@ export class RaceView {
         leaf.scale.z=1-value*.5;
       });};
     }
+    batchRigid(root);
+    batchRigid(shutter);
+    for(const child of shutter.children)if(child instanceof THREE.Group)batchRigid(child);
     return {signal,opening:0,animate:value=>{move(value);signalWell.material=signal.material;}};
   }
 
   private makeCart(slot:number){
     const group=new THREE.Group(), indicator=circle(RACE.pushRadius,lights[slot]);
-    indicator.position.y=.091;
+    indicator.position.y=.18;
     group.add(box(RACE.cart.length,.21,1.78,steel,0,.47),box(2.94,.76,RACE.cart.width,grey,0,.91));
     group.add(box(2.48,.21,1.55,trim,0,1.37),box(2.21,.13,1.29,snow,-.07,1.51));
     group.add(box(.22,.38,1.8,lights[slot],.92,1.22),box(.062,.21,1.18,amber,1.54,.67));
@@ -180,7 +185,7 @@ export class RaceView {
       }
     }
     for(const x of [-.91,-.44,.05,.53])for(const side of [-1,1])group.add(box(.10,.51,.035,steel,x,.9,side*.95));
-    group.add(indicator);this.root.add(group);return group;
+    batchRigid(group);group.add(indicator);this.root.add(group);return {group,indicator};
   }
 
   private makePlatform(){
@@ -193,15 +198,16 @@ export class RaceView {
   render(race:RaceState,elapsed:number,hazards:Simulation['hazards'],enemies:Simulation['enemies'],dt:number,reducedMotion:boolean,localId:number){
     this.root.visible=true;
     this.selectRoute(race.map);
-    this.carts.forEach((group,slot)=>{
+    this.carts.forEach(({group,indicator},slot)=>{
       group.visible=race.carts[slot].active;
       if(!group.visible)return;
+      indicator.visible=race.lanes[localId]===slot;
       const target=race.carts[slot].x;
       const x=Math.abs(group.position.x-target)>.45||reducedMotion?target:THREE.MathUtils.damp(group.position.x,target,21,dt);
       const p=railPoint(slot,x,race.map);
       group.position.set(p.x,0,p.z);group.rotation.y=railYaw(slot,x,race.map);
     });
-    this.effects.update(race,elapsed,hazards,reducedMotion,localId,this.carts);
+    this.effects.update(race,elapsed,hazards,reducedMotion,localId,this.cartGroups);
     this.gates.forEach((gates,index)=>{
       const stop=race.stops[index], selector=this.switches[index];
       const material=stop.contested&&stop.bossId!==null?red:stop.priority!==null?lights[stop.priority]:neutral;

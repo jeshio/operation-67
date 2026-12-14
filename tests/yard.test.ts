@@ -57,11 +57,12 @@ test('all five yards have distinct, connected routes, even during a closure',()=
 test('gate waits for drivers and loose crates and reopens to alternate sides',()=>{
   const {sim,m,a,step}=yard(1);
   m.gate={side:1,closed:false,closesAt:sim.elapsed};
-  a.tank.x=33;m.cargo.x=33;step();assert(!m.gate.closed);
-  m.cargo.carrier=null;a.tank.x=27;step();assert(!m.gate.closed);
-  m.cargo.x=7;step();assert(m.gate.closed);assert(!sim.walkable(33,0,.64));
+  const x=yardGate(1).x;
+  a.tank.x=x;m.cargo.x=x;step();assert(!m.gate.closed);
+  m.cargo.carrier=null;a.tank.x=x-6;step();assert(!m.gate.closed);
+  m.cargo.x=7;step();assert(m.gate.closed);assert(!sim.walkable(x,0,.64));
   sim.elapsed+=INTERCEPT.gateClosed;step();
-  assert.equal(m.gate.side,-1);assert(!m.gate.closed);assert(sim.walkable(33,0,.64));
+  assert.equal(m.gate.side,-1);assert(!m.gate.closed);assert(sim.walkable(x,0,.64));
 });
 test('one press passes to a living nearby teammate, never through cover, to a rival or back immediately',()=>{
   const {sim,m,a,b,c,step}=yard();

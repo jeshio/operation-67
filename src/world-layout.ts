@@ -41,6 +41,16 @@ export function streetPlan(key:number):StreetPlan {
   for(const gate of gates){
     if(gate.id<3000&&!sector)continue;
     // Both sides can open a shortcut. Never place the control inside a solid, a capture site or a rail.
+    if(rail){
+      // On narrow sidings the release pads fit at the ends of the barrier.
+      const gap=(gate.id-3000)%3;
+      for(const sign of [-1,1]){
+        const px=gate.x+sign*3.5;
+        const p={x:px,z:(railPoint(gap,px,map).z+railPoint(gap+1,px,map).z)/2,gate:gate.id};
+        if(!all.some(o=>nearBlock(p,o,.85)))panels.push(p);
+      }
+      continue;
+    }
     const flip=gate.w>gate.d;
     for(const sign of [-1,1]){
       const normal=sign*(Math.min(gate.w,gate.d)/2+1.65);
