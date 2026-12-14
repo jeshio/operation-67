@@ -32,7 +32,14 @@ export function openCareer(career:Career,client?:AccountClient,openAccount?:()=>
       <section><h3>Награды<span>${badges.filter(b=>b.earned).length} / ${badges.length}</span></h3>
         <div class="career-badges">${badges.map(b=>`<div class="${b.earned?'earned':''}">${icon(b.earned?'trophy':'coop')}<div><b>${b.name}</b><small>${b.detail}</small></div></div>`).join('')}</div>
       </section>
-      <p>Каждые 15 секунд в бою дают 5 опыта. В отряде получаешь ещё 15 за пройденную волну и 5 за каждые 250 очков. ${client?.active?'Сохранение в профиле · '+(client.dirty?'ожидает синхронизации':'в облаке'):'Прогресс хранится в этом браузере.'}</p>
+      <section><h3>Как получать опыт</h3>
+        <dl class="xp-rules">
+          <dt>15 секунд в бою</dt><dd>+5</dd>
+          <dt>Волна пройдена в отряде</dt><dd>+15</dd>
+          <dt>250 очков в отряде</dt><dd>+5</dd>
+        </dl>
+      </section>
+      <p>${client?.active?'Сохранение в профиле · '+(client.dirty?'ожидает синхронизации':'в облаке'):'Прогресс хранится в этом браузере.'}</p>
     </div>`;
   const offer=dialog.querySelector('.cloud-offer');
   if(offer){

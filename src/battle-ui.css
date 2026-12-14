@@ -377,7 +377,6 @@
 }
 
 /* The squad keeps moving while each player picks a three-wave boost. */
-#net-tactic{color:#ffda8b;text-align:center}
 .rescue-marker{position:absolute;transform:translate(-50%,-50%);padding:4px 7px 6px;border-radius:7px;
   color:#b5ffe1;background:#0c3b39f5;border:1px solid #90e5b8;line-height:1.15;text-align:center;pointer-events:none}
 .rescue-marker b,.rescue-marker span{display:block;max-width:90px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
@@ -394,7 +393,6 @@
 #battle-stack .boss-bar.arrival{border:1px solid #ffb567;background:#381f2ef7;color:#ffd69e}
 #battle-stack .boss-bar.arrival span{font-size:11px;font-weight:700;color:white}
 #battle-stack .boss-bar.arrival em{background:#ffb567}
-#net-tactic {white-space:pre-line}
 
 /* Eclipse is driven by the host clock, including after a reconnect. */
 #eclipse-curtain {
@@ -527,7 +525,6 @@
 #signal-guide{background:#0b2232;border:1px solid #3c6475;border-radius:10px;text-align:left;margin:12px 0;font:13px/1.45 Arial}
 #signal-guide summary{padding:12px;cursor:pointer;color:#befff1;font-weight:700}
 #signal-guide p{margin:0 12px 10px;color:#d9ecf4;text-align:left}
-#signal-guide div{display:flex;gap:10px;margin:0 12px 12px;color:#deeff6}
 #signal-guide b,#signal-guide svg{color:var(--role)}
 #signal-guide svg{flex:none;width:19px;height:19px}
 
@@ -574,3 +571,41 @@
 }
 #skill-state.chain,.touch-abilities #touch-skill.chain{color:#ffdf85;border-color:#ffc946;box-shadow:0 0 15px #ffc44f77}
 .award-row{font-weight:700;font-size:14px;color:#ffdf98;overflow-wrap:anywhere;margin:4px auto}
+
+/* Battle menu */
+#net-room:has(#net-back:not([hidden])) .room-composition {margin:8px 0;padding:10px}
+#net-supply:not([hidden]) {display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 4px;color:#bed3df;font:14px/1.35 Arial}
+#net-supply strong {color:#93ead9}
+#net-tactic details,#net-room #net-modules,#net-room #signal-guide {
+  margin:0 0 6px;padding:0;text-align:left;background:#0b2335;border:1px solid #37566b;border-radius:12px;
+}
+#net-room details[name=battle-info] summary,.yard-rules summary {
+  display:flex;align-items:center;gap:10px;padding:10px 12px;min-height:46px;box-sizing:border-box;
+  font:700 14px/1.3 Arial;color:#edf8ff;cursor:pointer;list-style:none;
+}
+details[name=battle-info] summary::-webkit-details-marker,.yard-rules summary::-webkit-details-marker {display:none}
+#net-room details[name=battle-info] summary::after,.yard-rules summary::after {
+  content:"";width:7px;height:7px;flex:none;border:solid #99bacb;border-width:0 2px 2px 0;
+  transform:rotate(45deg);margin:-4px 2px 0 auto;
+}
+#net-room details[name=battle-info] [open]>summary::after,#net-room details[name=battle-info][open]>summary::after,.yard-rules[open] summary::after {transform:rotate(225deg);margin-top:4px}
+#net-tactic summary strong {flex:1;text-align:right;font-size:13px;color:#90e3d6}
+#net-room #net-modules ul {max-height:none;padding:0 12px 10px}
+#signal-guide ul {margin:0 12px 10px;padding:0 0 0 16px;color:#d9ecf4}
+#signal-guide li+li {margin-top:5px}
+#signal-guide details {border-top:1px solid #294658}
+#signal-guide small {font:13px/1.35 Arial;color:#bad3df}
+.menu-facts {margin:0;padding:0 12px;font:14px/1.4 Arial;text-align:left;overflow-wrap:anywhere}
+.menu-facts>div {display:grid;grid-template-columns: minmax(0,1fr) minmax(0,1.65fr);gap:10px;border-top:1px solid #87bacc2b;padding:9px 0}
+.menu-facts dt {color:#b4cfdf}
+.menu-facts dd {margin:0;color:#f1f8ff}
+.match-stats {background:#061a2b85;border-radius:10px;margin:6px 0;padding:9px 10px;text-align:left;overflow-wrap:anywhere;font-size:14px}
+.match-stats dl {padding:0;display:grid;grid-auto-columns:1fr;grid-auto-flow:column;gap:4px;margin-top:6px}
+.match-stats dl>div {display:flex;flex-direction:column-reverse;gap:1px;padding:4px 0 0}
+.match-stats dt {font-size:12px}
+.match-stats dd {font-size:16px;font-weight:bold}
+.account-panel .match-stats {margin:0}
+.account-panel .match-stats dd {font-size:14px}
+@media(max-width:440px){
+  .match-stats dl:has(>div:nth-child(4)) {grid-template-columns:1fr 1fr;grid-auto-flow:row}
+}

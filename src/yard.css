@@ -91,7 +91,6 @@
   }
 }
 .intercept-mode #net-team .has-cargo b {color:#ffd27c}
-.yard-lobby #net-results .yard-personal {color:#7ee3d6;font-weight:700}
 
 .sector-mode #battle-stack #point-help {display:block;color:#ffdd96;line-height:1.25}
 .sector-mode #battle-stack #point-status {text-transform:none;color:#f1fffe}
@@ -111,3 +110,6 @@
   .sector-mode.touch-mode #battle-stack #objective {padding:4px 10px;gap:2px 6px}
   .sector-mode.touch-mode #battle-stack #net-mode-banner {padding:2px 6px;font-size:11px}
 }
+.yard-rules {background:#0b2335;border-radius:10px;text-align:left}
+.yard-rules ul {margin:0;padding:0 12px 12px 28px}
+.yard-rules li+li {margin-top:5px}

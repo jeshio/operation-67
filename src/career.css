@@ -52,3 +52,5 @@
   .career-badges>div{padding:7px;gap:5px}
   .career-badges .ui-icon{width:17px}
 }
+.xp-rules{display:grid;grid-template-columns:1fr auto;gap:8px;margin:12px 0 0;color:#c5dbe8;font-size:14px}
+.xp-rules dd{margin:0;color:#85e6ce;font-weight:700;text-align:right}

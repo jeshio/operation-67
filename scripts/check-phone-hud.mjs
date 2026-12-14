@@ -51,6 +51,8 @@ try{
           if(!r.width||!r.height||r.left<side-1||r.right>innerWidth-side+1||r.top<0||r.bottom>innerHeight-bottom+1)
             issues.push(id+' clipped or missing');
           for(const [other,b] of boxes){
+            // Rotated sector bounds include transparent corners. Check their actual hit areas below.
+            if(id.startsWith('touch-')&&(other.startsWith('touch-')||other==='aim-stick'))continue;
             if(r.left<b.right&&b.left<r.right&&r.top<b.bottom&&b.top<r.bottom)issues.push(id+' overlaps '+other);
           }
           boxes.push([id,r]);
@@ -68,6 +70,23 @@ try{
           Math.abs(power.x-aim.x)<16&&Math.abs(dash.y-aim.y)<16))issues.push('right thumb arc');
         for(const target of [dash,skill,power]){
           if(Math.hypot(target.x-aim.x,target.y-aim.y)>112)issues.push('action too far from aim');
+        }
+        const hit=(angle,radius)=>{
+          const a=angle*Math.PI/180;
+          return document.elementFromPoint(aim.x-Math.sin(a)*radius,aim.y-Math.cos(a)*radius);
+        };
+        for(const [angle,id] of [[0,'touch-power'],[45,'touch-skill'],[90,'touch-dash']]){
+          const halo=document.querySelector('#'+id+' + .action-halo');
+          const ready=document.getElementById(id).getAttribute('aria-disabled')==='false';
+          if(!halo||!!halo.offsetWidth!==ready||getComputedStyle(halo).pointerEvents!=='none')
+            issues.push(id+' readiness light');
+          for(const offset of [-15,0,15])for(const radius of [69,90,113]){
+            if(!document.getElementById(id).contains(hit(angle+offset,radius)))issues.push(id+' missed '+offset+'/'+radius);
+          }
+          if(!document.getElementById('aim-stick').contains(hit(angle,40)))issues.push('blocked aim '+angle);
+        }
+        for(const angle of [22.5,67.5])for(const radius of [69,90,113]){
+          if(hit(angle,radius)?.closest('.touch-abilities button'))issues.push('gap triggers action '+angle+'/'+radius);
         }
         const {player,free}=JSON.parse(document.querySelector('#layout-report').textContent);
         if(player.y<free.top||player.y>free.bottom)issues.push('player outside battlefield');
@@ -87,28 +106,82 @@ try{
     await page.waitForFunction(()=>document.querySelector('#layout-report')?.textContent);
     await page.addStyleTag({content:'#app>details{display:none}'});
   };
-  await fixture('clutter&help&power');
+  await fixture('clutter&help&power&build');
   assert.match(await page.locator('#crew-rescue').innerText(),/Рома/);
   assert.ok(await page.locator('.rescue-marker').isVisible());
   assert.ok(await page.locator('#touch-power.burst').isVisible());
+  assert.ok(await page.locator('#touch-power + .action-halo').isHidden(),'Active power cannot be used again');
   assert.equal(await page.locator('#power-banner:visible,#achievement:visible,#support-status:visible').count(),0);
   assert.ok(await page.locator('#battle-stack').evaluate(el=>el.offsetHeight<=36));
   await page.locator('#pause').tap();
   await page.locator('#net-roster #net-team').waitFor();
   assert.match(await page.locator('#net-room-hint').innerText(),/10\s250 очков/);
   assert.match(await page.locator('#net-roster').innerText(),/Рома/);
-  await page.locator('#signal-guide summary').tap();
+  assert.equal(await page.locator('#net-tactic details:visible').count(),3);
+  assert.match(await page.locator('#net-tactic').innerText(),/Мощь \+3/);
+  assert.equal(await page.locator('#net-tactic dl:visible').count(),0);
+  const skills=page.locator('#net-tactic details').first();
+  assert.ok(await skills.locator('dl').isHidden());
+  await skills.locator('summary').tap();
+  await skills.locator('dl').waitFor();
+  assert.match(await skills.innerText(),/Касание/);
+  assert.ok(await page.locator('#net-supply').isVisible());
+  assert.ok(await page.locator('.net-card').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await page.locator('#net-tactic summary').last().tap();
+  assert.match(await page.locator('#net-tactic').innerText(),/Защита/);
+  await page.locator('#signal-guide > summary').tap();
+  assert.ok(await skills.locator('dl').isHidden());
   assert.ok(await page.locator('#signal-guide .crew-guide').isVisible());
   assert.ok(await page.locator('#signal-guide .dial-guide').isHidden());
   await page.locator('#net-back').tap();
   await page.locator('#crew-mates #net-team').waitFor();
   assert.equal(await page.locator('#crew-mates .role-dial:visible').count(),3);
+  assert.equal(await page.locator('details[name=battle-info][open]').count(),0);
+  await fixture('lost');
+  await page.locator('.survival-panel').waitFor();
+  assert.equal(await page.locator('#net-heading').innerText(),'Итоги Затмения');
+  assert.doesNotMatch(await page.locator('#net-results').innerText(),/победа/i);
+  assert.match(await page.locator('.survival-panel').innerText(),/08:43/);
   await fixture('clutter&pickup');
   assert.equal(await page.locator('#pickup-note').innerText(),'+3 брони');
   assert.ok(await page.locator('#pickup-note').isVisible());
   assert.equal(await page.evaluate(()=>JSON.parse(document.querySelector('#layout-report').textContent).stats.pickupNotices),0);
   await fixture('clutter&new');
   assert.equal(await page.locator('.stick small:visible').count(),2);
+  const note=page.locator('#combo-note');
+  for(const [size,width,height,bonus,gain] of [[2,390,645,15,2],[3,320,500,25,5],[4,568,320,35,8]]){
+    await page.setViewportSize({width,height});
+    await page.emulateMedia({reducedMotion:size===4?'reduce':'no-preference'});
+    await fixture('combo&freeze&size='+size);
+    const button=page.locator('#touch-skill');
+    const halo=page.locator('#touch-skill + .action-halo');
+    const bloom=()=>halo.evaluate(el=>getComputedStyle(el,'::after').animationName);
+    assert.equal(await button.evaluate(el=>getComputedStyle(el,'::after').content),'none');
+    assert.equal(await bloom(),size===4?'none':'combo-bloom');
+    assert.ok(await halo.evaluate(el=>{
+      const light=getComputedStyle(el,'::after');
+      return light.backgroundImage!=='none'&&parseFloat(light.top)+parseFloat(light.height)<=0;
+    }),'combo light stays outside the button');
+    assert.match(await note.innerText(),/Жми «Ремонт»/);
+    await button.tap();
+    await page.locator('#combo-note.confirmed').waitFor({timeout:3000});
+    assert.equal(await bloom(),'none');
+    assert.equal(await note.locator('b').innerText(),'✓ Комбо ×'+size);
+    assert.match(await note.innerText(),new RegExp(bonus+'%'));
+    assert.equal(await note.locator('strong').innerText(),'Заряд +'+gain);
+    assert.equal(await page.locator('#touch-power-value').innerText(),(37+gain)+' / 67');
+    assert.ok(await note.evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return r.left>=0&&r.top>=0&&r.bottom<=innerHeight&&r.right<=innerWidth&&
+        [...document.querySelectorAll('.stick,.touch-abilities button')].every(button=>{
+          const b=button.getBoundingClientRect();
+          return b.left>=r.right||b.right<=r.left||b.top>=r.bottom||b.bottom<=r.top;
+        });
+    }),'combo caption clear of controls');
+  }
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.setViewportSize({width:390,height:645});
+  console.log(engine.name(),'combo bloom, reduced motion and confirmed rewards OK');
   await fixture('boss');
   assert.equal(await page.locator('.boss-bar:visible').count(),4);
   assert.ok(await page.locator('#battle-stack').evaluate(el=>el.offsetHeight<=40));
@@ -122,6 +195,7 @@ try{
   await page.goto(url+'phone&live');
   await page.locator('#break-note').waitFor();
   const skill=page.locator('#touch-skill');
+  const skillHalo=page.locator('#touch-skill + .action-halo');
   const positions=()=>page.locator('.touch-abilities button').evaluateAll(buttons=>buttons.map(button=>{
     const {x,y,width,height}=button.getBoundingClientRect();
     return [x,y,width,height];
@@ -129,6 +203,7 @@ try{
   const duringBreak=await positions();
   assert.ok(await page.locator('#holiday-banner').isVisible());
   assert.ok(await skill.isVisible()&&await skill.isDisabled());
+  assert.ok(await skillHalo.isHidden());
   assert.equal(await skill.locator('small').innerText(),'Залп');
   assert.ok(await page.evaluate(()=>document.querySelector('#break-note strong').textContent.includes(
     document.getElementById('skill-time').textContent+' с')));
@@ -138,11 +213,17 @@ try{
   await page.locator('#break-note').waitFor({state:'hidden'});
   assert.deepEqual(await positions(),duringBreak,'Wave change shifted the touch targets');
   assert.ok(await skill.isEnabled()&&await page.locator('#touch-skill.ready').isVisible());
+  assert.ok(await skillHalo.isVisible());
   await tapSkill();
   await page.locator('#touch-skill[aria-disabled=true]').waitFor({timeout:3000});
   assert.ok(Number(await page.locator('#skill-time').textContent())>0);
+  assert.ok(await skillHalo.isHidden());
   assert.deepEqual(await positions(),duringBreak,'Cooldown shifted the touch targets');
-  console.log(engine.name(),'Santa, wave change and skill tap OK');
+  const dashHalo=page.locator('#touch-dash + .action-halo');
+  assert.ok(await dashHalo.isVisible());
+  await page.locator('#touch-dash').tap();
+  await dashHalo.waitFor({state:'hidden',timeout:3000});
+  console.log(engine.name(),'Santa, wave change, skill tap and readiness lights OK');
   assert.deepEqual(errors,[]);
 }finally{
   await browser?.close();

@@ -45,6 +45,16 @@ try{
     await load(role==='assault'?role+'&bonus':role);
     assert.equal(await skill.locator('small').innerText(),name);
     assert(await skill.locator('svg').isVisible());
+    const glow=await skill.evaluate(button=>{
+      const halo=button.nextElementSibling;
+      return {
+        role:getComputedStyle(button).getPropertyValue('--skill-color').trim(),
+        light:getComputedStyle(halo).getPropertyValue('--action-color').trim(),
+        background:getComputedStyle(halo,'::before').backgroundImage,
+      };
+    });
+    assert.ok(glow.role&&glow.background!=='none',role+' readiness light');
+    assert.equal(glow.light,glow.role,role+' light follows the role colour');
     await page.locator('#skill-tip').waitFor({timeout:4000});
     assert(await page.locator('#objective').isVisible());
     assert(await page.locator('#guide').isHidden());
@@ -71,6 +81,7 @@ try{
     }
     await skill.tap();
     await page.locator('#touch-skill[data-state=active]').waitFor({timeout:3000});
+    assert.ok(await page.locator('#touch-skill + .action-halo').isHidden());
     assert(await page.locator('#skill-tip').isHidden());
     const field=await page.evaluate(()=>JSON.parse(document.querySelector('#layout-report').textContent).field);
     const ranged=role==='assault'||role==='artillery';
@@ -103,6 +114,7 @@ try{
       assert(cursor&&cursor.x>=free.left-.01&&cursor.x<=free.right+.01);
       if(end==='pointerup')await pointer('pointermove',0,0);
       await pointer(end,0,end==='pointerup'?0:-45);
+      assert.equal(await page.locator('#touch-skill:is(.pressed,.tap)').count(),0,end);
       assert(!(await report()).preview);
       assert(await skill.isEnabled());
     }
@@ -118,6 +130,26 @@ try{
     await stick('#aim-stick',71,'pointerup');
     assert(await page.locator('#move-stick.engaged').isVisible());
     await stick('#move-stick',70,'pointerup');
+  }
+  // A tap shorter than one frame still compresses the face, never the hit target.
+  await load('guardian&charged');
+  for(const action of ['skill','dash','power']){
+    const button=page.locator('#touch-'+action);
+    const press=await button.evaluate(el=>{
+      const rect=()=>JSON.stringify(el.getBoundingClientRect());
+      const before=rect(),r=el.getBoundingClientRect();
+      const send=type=>el.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,
+        pointerType:'touch',pointerId:53,clientX:r.x+r.width/2,clientY:r.y+r.height/2}));
+      send('pointerdown');
+      const held=el.classList.contains('pressed');
+      send('pointerup');
+      const face=getComputedStyle(el.querySelector('.action-face'));
+      const pulse=getComputedStyle(el.nextElementSibling.nextElementSibling,'::before');
+      return {held,released:!el.classList.contains('pressed'),stable:before===rect(),
+        compressed:new DOMMatrix(face.transform).a<.9,pulse:pulse.animationName};
+    });
+    assert.deepEqual(press,{held:true,released:true,stable:true,compressed:true,pulse:'action-pulse'},action);
+    await page.waitForFunction(id=>!document.getElementById(id).matches('.tap,.pressed'),'touch-'+action,{timeout:2000});
   }
   // Two thumbs: keep driving, lift off aim, then tap the role button with that thumb.
   await load('guardian');

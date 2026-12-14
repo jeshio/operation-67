@@ -1,4 +1,5 @@
 import { paired } from '../evolutions';
+import { COMBO_WINDOW,comboCharge } from '../combo';
 import { PANEL_TIME, streetPlan } from '../world-layout';
 import { FIRST_DARK, INTRO, nightWindow, SHADES, shadeKind, type Shade } from '../eclipse';
 import { SUPPORT } from '../squad-support';
@@ -196,7 +197,9 @@ function tank(v:unknown):boolean {
     &&optional(k.phantom,z=>v.role==='scout'&&zone(z))&&optional(k.echo,z=>v.role==='assault'&&zone(z))
     &&list(k.mastery,x=>integer(x)&&x>=0&&x<=13,3)&&k.mastery.length===3
     &&optional(k.spec,x=>x===0||x===1)&&optional(k.field,zone)&&integer(k.rerolls)&&k.rerolls>=0&&k.rerolls<=2
-    &&list(k.ranks,x=>integer(x)&&x>=0&&x<=3,3)&&k.combo>=0&&k.combo<=4&&k.bonus>=0&&k.bonus<=60
+    &&list(k.ranks,x=>integer(x)&&x>=0&&x<=3,3)&&integer(k.combo)&&k.combo>=0&&k.combo<=4&&k.bonus>=0&&k.bonus<=60
+    &&optional(k.link,l=>obj(l)&&k.combo>=2&&playerId(l.caster)&&time(l.at)&&l.at>=k.last&&l.at-k.last<=COMBO_WINDOW
+      &&integer(l.charge)&&l.charge>=0&&l.charge<=comboCharge(k.combo))
     &&list(k.learned,id=>isTalent(id)&&(!TALENTS[id].role||TALENTS[id].role===v.role),6)&&new Set(k.learned).size===k.learned.length)
   &&optional(v.role,isRole)&&optional(v.extraDash,b=>v.role==='scout'&&typeof b==='boolean')
   &&optional(v.talents,ids=>list(ids,id=>isTalent(id)&&(!TALENTS[id].role||TALENTS[id].role===v.role),2)&&new Set(ids).size===ids.length)
@@ -311,7 +314,7 @@ function world(v:unknown,players:unknown,context:BattleContext):boolean {
    const t=m.tank;
    if(t.chilled!==undefined&&(!v.expedition?.eclipse||t.chilled>v.elapsed+1.31))return false;
    if(t.cast&&(t.role??(v.intercept??v.sector??v.race)?.roles?.[m.id])!=='artillery')return false;
-   if(t.kit&&(t.kit.last>v.elapsed||t.kit.next>v.elapsed+14||t.kit.field?.until>v.elapsed+8))return false;
+   if(t.kit&&(t.kit.last>v.elapsed||t.kit.link?.at>v.elapsed||t.kit.next>v.elapsed+14||t.kit.field?.until>v.elapsed+8))return false;
    if(!validSupport(m,v.elapsed,!!v.expedition&&(!context.battleMode||(context.battleMode==='coop'||context.battleMode==='eclipse'))))return false;
    if(m.vote!==undefined&&!v.expedition?.fork||m.droneUsed!==undefined&&!v.expedition)return false;
    if(context.battleMode&&context.battleMode!=='coop'&&context.battleMode!=='eclipse'&&(t.role||t.talents||m.offer))return false;

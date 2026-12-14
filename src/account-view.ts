@@ -1,10 +1,15 @@
+import { stats } from './menu-info';
 import {AccountClient} from './account-client';
 import {localSave,providers,validCallsign,type Save} from './account';
 import {icon} from './ui-icons';
 import type {GameProfile} from './profile';
 import './account.css';
 
-const summary=(save:Save)=>`Уровень ${1+Math.floor(save.career.xp/100)} · ${save.online.record.score.toLocaleString('ru-RU')} очков${save.online.eclipseUnlocked?' · Затмение':''}`;
+const summary=(title:string,save:Save)=>stats(title,[
+  ['Уровень',1+Math.floor(save.career.xp/100)],
+  ['Очки',save.online.record.score.toLocaleString('ru-RU')],
+  ['Затмение',save.online.eclipseUnlocked?'Открыто':'Закрыто'],
+]);
 const messages:Record<string,string>={
   SESSION:'Сессия завершена. Войди снова, чтобы сохранить игру.',
   RENAME_LIMIT:'Следующая смена позывного доступна через 30 дней после предыдущей.',
@@ -67,7 +72,7 @@ export function mountAccount(client:AccountClient,profile:GameProfile,guest:Stor
       const input=document.createElement('input');
       input.value=value;input.setAttribute('autocomplete','nickname');input.maxLength=16;
       field.append(input);body.append(field);
-      line('От 3 до 16 букв или цифр. Можно использовать дефис и подчёркивание. Номер добавим автоматически.');
+      line('3–16 символов · буквы, цифры, дефис или подчёркивание. Номер добавим сами.');
       return ()=>{
         const name=input.value.trim().normalize('NFC');
         if(!validCallsign(name)){input.focus();throw Error('INVALID');}
@@ -80,7 +85,7 @@ export function mountAccount(client:AccountClient,profile:GameProfile,guest:Stor
     function replace(save:Save,revision:number){
       body.replaceChildren();
       line('Заменить прогресс в облаке? Прежнюю облачную копию восстановить не получится.');
-      line(summary(save));
+      body.append(summary('Новое сохранение',save));
       action('Заменить сохранение',async()=>{
         await client.upload(client.user!.name!,save,revision);
         client.useCloud();
@@ -97,8 +102,8 @@ export function mountAccount(client:AccountClient,profile:GameProfile,guest:Stor
         if(!client.info){
           action('Повторить подключение',async()=>{await client.discover();client.error='';await render();});
         }else if(client.info.providers.length){
-          line('Сохрани карьеру, рекорды и оформление, чтобы продолжить игру на другом устройстве.');
-          if(client.info.providers.length>1)line('Выбери один способ входа. У Яндекс ID и VK ID отдельные игровые профили.');
+          line('Войди, чтобы перенести карьеру, рекорды и оформление на другое устройство.');
+          if(client.info.providers.length>1)line('Яндекс ID и VK ID создают разные игровые профили.');
           login();
         }else line('Прогресс сохраняется в этом браузере. Вход в аккаунт на этом сервере пока не подключён.');
         action('Продолжить гостем',()=>dialog.close());
@@ -113,16 +118,16 @@ export function mountAccount(client:AccountClient,profile:GameProfile,guest:Stor
       }else if(client.error==='CONFLICT'){
         const latest=(await client.latest()).account;
         if(!latest?.save||latest.id!==user.id){client.error='SESSION';return render();}
-        line('В облаке · '+summary(latest.save));
-        line('В этой вкладке · '+summary(capture()));
+        body.append(summary('В облаке',latest.save));
+        body.append(summary('В этой вкладке',capture()));
         action('Загрузить из облака',()=>client.useCloud(),'accent');
         action('Сохранить эту вкладку',()=>replace(capture(),latest.revision));
       }else if(client.error==='SESSION'){
         login();
       }else if(!client.active||client.returned){
         const local=localSave(guest);
-        line('В облаке · '+summary(user.save));
-        line('У гостя · '+summary(local));
+        body.append(summary('В облаке',user.save));
+        body.append(summary('У гостя',local));
         line('Гостевая копия останется в браузере при любом выборе.');
         action('Продолжить из облака',()=>client.useCloud(),'accent');
         action('Заменить облачную копию гостевой',()=>replace(local,user.revision));

@@ -1,3 +1,4 @@
+import { facts } from './menu-info';
 import './challenge.css';
 import { ARENAS, arenaIds } from './arenas';
 import { art } from './location-art';
@@ -48,7 +49,10 @@ export class ChallengeLobby {
     list.replaceChildren();
     for(const p of room.players){
       const row=document.createElement('span');
-      row.textContent=(!p.connected?'○ ':p.plan?.ready?'✓ ':'… ')+p.name+' · '+ROLES[p.role??'assault'].name+' · '+(p.plan&&p.plan.arena!==null?ARENAS[p.plan.arena]:'без голоса');
+      const name=document.createElement('b'),vote=document.createElement('small');
+      name.textContent=(!p.connected?'○ ':p.plan?.ready?'✓ ':'… ')+p.name;
+      vote.textContent=p.plan&&p.plan.arena!==null?ARENAS[p.plan.arena]:'Без голоса';
+      row.append(name,ROLES[p.role??'assault'].name,vote);
       row.classList.toggle('ready',!!p.plan?.ready&&p.connected);
       list.append(row);
     }
@@ -85,8 +89,7 @@ export class ChallengeLobby {
       for(const id of Object.keys(ROLES) as Role[])add(roles,ROLES[id].name,'',role===id,()=>{
         Object.assign(p,structuredClone(this.storage.favorites[id]??standard(id)));changed();
       },p.ready||role===id);
-      note(job[0]+' · '+job[1]+' · '+ROLES[role].passive);
-      note(job[2]+' + '+job[4]+' · обе ветки активны');
+      area.append(facts([[job[0],job[1]],['Пассивно',ROLES[role].passive],['Обе ветки',job[2]+' + '+job[4]]]));
       milestones.forEach((wave,i)=>upgrades[role][wave].forEach(([name,effect],j)=>
         pick(name,effect,p.mods[i]===j,()=>{p.mods[i]=j===0?0:1;})));
     }else if(this.tab===1){

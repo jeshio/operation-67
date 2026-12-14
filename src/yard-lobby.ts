@@ -60,14 +60,23 @@ export class YardLobby {
     if(paired)for(const [i,el] of [...pairs.children].entries()){
       el.textContent=active.filter(p=>paired.includes(p.id)===(i===0)).map(p=>p.name).join(' + ');
     }
-    this.panel.querySelector('.yard-rules')!.textContent=race
-      ? 'Веди тележку сбоку. На каждом перегоне заезжай на молнию для форсажа или на плюс для ремонта.'+
-        (paired?' Пока один везёт, второй может захватить стрелку.':active.length===1?' В одиночку захвати стрелку, чтобы получить щит на 6 с.':' Захват стрелки даёт 8 с форы.')
-      :sector
-      ? 'Цель — 40 с контроля. Держите центр 2 с для разгона на 10 с. При 34 с у лидера финал в центре.'+
-        (paired?' На двух точках выгодно разделиться.':'')
-      : 'До 3 очков за 4 минуты. Вези ящик к любому выходу. Два попадания за 2 с выбивают обычный груз.'+
-      (paired?' Пас напарнику в пределах 15 м · пробел или кнопка «Пас».':' При ничьей решает золотой ящик.');
+    const rules=this.panel.querySelector('.yard-rules')!;
+    rules.querySelector('summary')!.textContent=race?'Веди тележку сбоку до финиша':sector?'Удерживай точки 40 с':'Набери 3 очка за 4 минуты';
+    const tips=race?[
+      'На каждом перегоне молния даёт форсаж, плюс — ремонт.',
+      paired?'Один везёт тележку, второй захватывает стрелку.':active.length===1?'Захват стрелки даёт щит на 6 с.':'Захват стрелки даёт 8 с форы.',
+    ]:sector?[
+      'Удерживай центр 2 с для разгона на 10 с.',
+      'Когда лидер наберёт 34 с, финал пройдёт в центре.',
+      ...(paired?['На двух точках выгодно разделиться.']:[]),
+    ]:[
+      'Вези ящик к любому выходу.',
+      'Два попадания за 2 с выбивают обычный груз.',
+      paired?'В пределах 15 м передай ящик напарнику пробелом или кнопкой «Пас».':'При ничьей решает золотой ящик.',
+    ];
+    rules.querySelector('ul')!.replaceChildren(...tips.map(text=>{
+      const li=document.createElement('li');li.textContent=text;return li;
+    }));
   }
   private build(maps:typeof SECTORS|typeof YARDS|typeof RACE_ROUTES){
     this.panel.innerHTML=`<header>Выберите ${maps===RACE_ROUTES?'трассу':'арену'} <output></output></header>
@@ -79,7 +88,7 @@ export class YardLobby {
         <select aria-label="Выбрать напарника"></select>
         <p><b></b> <b></b></p>
       </div>
-      <div class="yard-rules"></div>`;
+      <details class="yard-rules"><summary></summary><ul></ul></details>`;
     this.panel.onclick=e=>{
       const button=(e.target as Element).closest('button');
       if(!button)return;
