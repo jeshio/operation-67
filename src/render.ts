@@ -704,7 +704,7 @@ export class GameRenderer {
       if(station){
         const approach=Math.min(1,(25-Math.abs(station.x-focus.x))/16);
         const weight=approach*approach*(3-2*approach);
-        this.camera.zoom*=1-weight*(this.layout.portrait?.27:.12);
+        this.camera.zoom*=1-weight*(this.layout.portrait ? 0.27 : 0.12);
         // Look into the yard, limiting the shift to keep the local tank under control.
         const shift=(d:number)=>Math.max(-3,Math.min(3,d*.35))*weight;
         center={x:focus.x+shift(station.x+2-focus.x),z:focus.z+shift(-focus.z)};
