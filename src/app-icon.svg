@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="sky" cy=".3" r=".76">
+      <stop stop-color="#235475"/><stop offset="1" stop-color="#081a2b"/>
+    </radialGradient>
+    <linearGradient id="gold" x2=".25" y2="1">
+      <stop stop-color="#ffe78d"/><stop offset="1" stop-color="#ffa337"/>
+    </linearGradient>
+    <path id="number" fill-rule="evenodd" d="M244 170H142l-32 32v111l28 28h90l28-28v-62l-23-23h-75v-17h86zM158 267h50v33h-50zM270 170h138v41l-71 130h-56l75-130h-86z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h512v512H0z"/>
+  <path fill="#071b2c" d="M74 93h364v250L256 451 74 343z"/>
+  <path fill="#377394" d="M74 93h111l-20 14H88v228l168 99 168-99V107h-77l-20-14h111v250L256 451 74 343z"/>
+  <path fill="#a2edee" d="m145 150 65-72 36 33 48-57 73 96-72-55-47 48-37-32z"/>
+  <path fill="#4d94b4" d="m210 78 1 33-66 39zm84-24 1 41-47 48z"/>
+  <g transform="translate(28 0) skewX(-6)">
+    <use href="#number" fill="#a24d1c" y="10"/>
+    <use href="#number" fill="url(#gold)"/>
+  </g>
+  <path fill="url(#gold)" d="m174 359 82 24 82-24-82 50z"/>
+</svg>

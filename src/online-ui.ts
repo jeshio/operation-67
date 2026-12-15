@@ -52,6 +52,7 @@ export class OnlineUI {
         <div class="net-card-header">
           <button id="net-entry-back" class="gear-button" aria-label="Назад" hidden>${icon('back')}</button>
           <h2 id="net-heading"></h2>
+          <button id="net-screen" class="gear-button screen-button" hidden></button>
           <button id="net-settings" class="gear-button" aria-label="Настройки">${icon('settings')}</button>
         </div>
       <div id="net-create-options" hidden>

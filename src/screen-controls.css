@@ -1,0 +1,37 @@
+.screen-button span {display:none}
+#pause-screen {float:right;margin-left:8px}
+#net-overlay .net-card:not([data-screen="room"]) #net-screen {display:none}
+#net-heading {min-width:0;overflow-wrap:anywhere}
+#menu-screen {color:#a2eeef;min-height:44px}
+@media (min-width:1040px),(min-width:560px) and (orientation:landscape) {
+  #menu-screen {display:flex;width:auto;padding:0 12px;gap:7px}
+  #menu-screen span {display:inline;font-size:14px;white-space:nowrap}
+}
+@media (max-width:1039px) {
+  .hangar-tools:has(#menu-screen:not([hidden])) :is(#account-open>span,#career-open .career-label) {display:none}
+  .hangar-tools:has(#menu-screen:not([hidden])) :is(#account-open,#career-open) {padding:0 9px}
+}
+@media (max-width:420px) {
+  .hangar-header:has(#menu-screen:not([hidden])) .hangar-logo div {display:none}
+  .hangar-header:has(#menu-screen:not([hidden])) .hangar-logo svg {display:block;width:36px}
+}
+.screen-help {
+  width:min(var(--help-width,460px),calc(100vw - 2 * max(12px,env(safe-area-inset-left),env(safe-area-inset-right))));
+  max-height:calc(100dvh - 2 * max(10px,env(safe-area-inset-top),env(safe-area-inset-bottom)));
+}
+.screen-help .career-content {gap:14px;line-height:1.45;font-size:15px}
+.screen-help p {font-size:14px;color:#d6eaf2}
+.screen-help h2 {font-size:20px}
+.screen-help ol {margin:0;padding-left:22px}
+.screen-help li {padding-left:3px}
+.screen-help li+li,.screen-help h3+ol {margin-top:7px}
+.screen-help li::marker,.screen-help b {color:#ffd083}
+.screen-help .screen-progress {padding:12px;border-radius:12px;color:#bde8ef;background:#13364c}
+@media (orientation:landscape) and (max-height:500px) {
+  .screen-help {--help-width:710px}
+  .screen-help header {padding:5px 16px}
+  .screen-help .career-content {gap:10px;padding:12px 16px;font-size:14px;line-height:1.36}
+  .screen-help section {grid-column:2;grid-row:1 / span 2;border-left:1px solid #9ed5e733;padding-left:14px}
+  .screen-help .career-content:has(section) {grid-template-columns:2fr 3fr}
+  .screen-help .screen-progress {padding:8px}
+}

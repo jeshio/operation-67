@@ -65,6 +65,21 @@ try{
   await page.locator('#account-status').getByText('#6742').waitFor({state:'attached'});
   assert.equal(account.save.career.xp,414);
   assert.equal(account.save.skin,2);
+  // A Home Screen app can have the signed-in session but none of Safari's local storage.
+  const installed=await browser.newPage({viewport:{width:844,height:390},hasTouch:true});
+  try{
+    await installed.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:true}));
+    await installed.route('**/api/account',route=>route.fulfill({json:{providers:['yandex'],account}}));
+    await installed.goto(url);
+    await installed.locator('#account-open').waitFor();
+    assert.ok(await installed.locator('#menu-screen').isHidden());
+    assert.equal(await installed.locator('#career-level').textContent(),'1');
+    await installed.locator('#account-open').click();
+    await installed.getByRole('button',{name:'Продолжить из облака'}).click();
+    await installed.locator('#account-status').getByText('#6742').waitFor({state:'attached'});
+    assert.equal(await installed.locator('#career-level').textContent(),'5');
+    assert.equal(await installed.locator('[data-skin="2"]').first().getAttribute('aria-pressed'),'true');
+  }finally{await installed.close();}
   await page.locator('[data-skin="3"]').first().click();
   await menu.click();
   await page.screenshot({path:'test-artifacts/account-signed.png'});

@@ -1,3 +1,17 @@
+# Полноэкранный режим и запуск с домашнего экрана
+
+После `pnpm verify` проверьте собранную игру на локальном сервере.
+
+```sh
+node scripts/check-screen-controls.mjs chromium
+node scripts/check-screen-controls.mjs webkit
+node scripts/check-account-browser.mjs
+```
+
+Chromium проверяет вход по нажатию, выход через браузер и меню боя, отказ в запросе и возврат в бой. WebKit имитирует iPhone без Fullscreen API и запуск с иконки. Тест профиля использует имитацию API аккаунта и отдельное хранилище для загрузки карьеры. Манифест, типы ответов и размеры иконок проверяет `tests/game-manifest.test.ts` в составе `pnpm verify`.
+
+На настоящих телефонах проверьте HTTPS-версию. В Chrome на Android войдите на весь экран, поверните телефон, откройте меню боя и верните панели. На iPhone скройте панель Safari через меню страницы. На обоих устройствах установите игру, запустите с иконки и проверьте обе ориентации, доступность стиков у выреза экрана, вход по коду и загрузку профиля. Перенос текущего боя и гостевых данных Safari в отдельное хранилище приложения не предусмотрен.
+
 # Диагностика GitHub Actions — 17 сентября 2026
 
 В CI на main ([запуск 35216812994](https://github.com/jeshio/operation-67/actions/runs/35216812994)) и в PR Dependabot ([35217085726](https://github.com/jeshio/operation-67/actions/runs/35217085726)) Semgrep остановился с `Permission denied`. `mkdtemp` создаёт snapshot с правами 0700 владельца runner; root контейнера с `--cap-drop=ALL` не может его прочитать. Исправлен запуск с UID/GID текущего пользователя: права snapshot, read-only mount, отсутствие сети и capabilities сохранены. Локальный Linux fixture с владельцем 1001:1001 воспроизвёл исходный exit 2, а с исправлением прошёл сканирование и запись отчёта (exit 0). Повторные `pnpm verify` и `pnpm security:tools` прошли; журналы — `test-artifacts/security/ci-fix-*.log` и `semgrep-permissions-*.log`. Исправленная версия в GitHub ещё не запускалась.

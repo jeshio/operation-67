@@ -70,6 +70,7 @@ export class GameUI {
           <div class="hangar-tools">
           <button id="career-open" aria-label="Карьера и оформление танка" aria-haspopup="dialog">${icon('trophy')}<span class="career-label">Карьера</span><span id="career-level"></span></button>
           <button id="account-open" aria-label="Профиль игрока" aria-haspopup="dialog">${icon('profile')}<span><span id="profile-name"></span><small id="account-status">Гость</small></span></button>
+          <button id="menu-screen" class="gear-button screen-button" hidden></button>
           <button id="menu-settings" aria-label="Настройки">${icon('settings')}</button></div>
         </header>
         <div class="hangar-body">
@@ -95,7 +96,9 @@ export class GameUI {
         </div>
       </section>
       <div id="settings" class="settings-backdrop" hidden><section class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settings-title"><header><h2 id="settings-title">Настройки</h2><button id="settings-close" class="gear-button" aria-label="Закрыть настройки">${icon('close')}</button></header><form id="settings-profile" class="profile-field" novalidate><label for="settings-name">Имя в отряде</label><div class="name-edit"><input id="settings-name" maxlength="16" autocomplete="nickname" aria-describedby="settings-name-hint settings-name-error"><button class="text-button" type="submit">Сохранить</button></div><small id="settings-name-hint">Для следующего входа в комнату</small><small id="settings-name-error" class="field-error" role="status"></small></form><div class="settings-channels"><button id="sound"><span>Эффекты</span><i></i></button><button id="music"><span>Музыка</span><i></i></button><button id="narrator"><span>Диктор</span><i></i></button></div><button id="sound-check" class="secondary-button">Проверить звук</button>
-        <small id="sound-result" role="status"></small><button id="settings-guide" class="secondary-button">Повторить подсказки</button><small id="settings-note" role="status"></small></section></div>
+        <small id="sound-result" role="status"></small>
+        <button id="install-help" class="secondary-button" aria-haspopup="dialog" hidden>Как добавить игру на экран</button>
+        <button id="settings-guide" class="secondary-button">Повторить подсказки</button><small id="settings-note" role="status"></small></section></div>
       <button id="audio-retry" hidden>Включить звук</button>
       <div id="intro" class="intro-caption" hidden><span class="eyebrow">СЕКРЕТНЫЙ АНГАР · ДОСТУП ОТКРЫТ</span><h2>Экипаж братьев — на выезд.</h2><button id="skip" class="text-button">Пропустить вступление</button></div>
       <div id="boss-bars" class="boss-bars" hidden></div><div id="objective" class="objective" hidden><div class="objective-heading"><span id="point-arrow">↑</span><b id="point-name"></b></div><span id="point-status"></span><div class="objective-track"><i id="point-fill"></i></div><small id="point-help"></small></div><div id="achievement" class="achievement" aria-live="polite" hidden><small id="achievement-kicker">СЕРИЯ БРАТЬЕВ</small><b id="achievement-title"></b><span id="achievement-sub"></span></div>
@@ -109,7 +112,9 @@ export class GameUI {
         <section id="power-panel" class="power-panel"><div class="power-number" id="charge">0<span>/67</span></div><div class="power-copy"><span class="eyebrow" id="power-label">ЗАРЯД ХАОСА</span><b id="power-action">Попадай. Копи. Удивляй.</b><div class="power-track"><div id="power-fill"></div></div></div><kbd id="power-key">ПРОБЕЛ</kbd></section>
       </div>
       <div id="break-note" class="break-note" hidden></div>
-      <div id="modal" class="modal-backdrop" hidden><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title"><span id="modal-kicker" class="kicker">ПЕРЕДЫШКА</span><h2 id="modal-title">Бой на паузе</h2><p id="modal-copy">Экипаж ждёт тебя.</p><div id="result-stats" class="result-stats" hidden></div><p id="solo-supply" class="supply-cooldown"></p><details id="solo-modules" class="module-list"><summary></summary><ul></ul></details><button id="resume" class="primary-button">ПРОДОЛЖИТЬ</button><button id="restart" class="secondary-button">Ещё бой</button><button id="pause-settings" class="secondary-button">Настройки</button><button id="solo-menu" class="text-button">Выйти в главное меню</button><span id="pause-hint" class="modal-footnote">ESC — вернуться в бой</span></section></div>
+      <div id="modal" class="modal-backdrop" hidden><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <button id="pause-screen" class="gear-button screen-button" hidden></button>
+        <span id="modal-kicker" class="kicker">ПЕРЕДЫШКА</span><h2 id="modal-title">Бой на паузе</h2><p id="modal-copy">Экипаж ждёт тебя.</p><div id="result-stats" class="result-stats" hidden></div><p id="solo-supply" class="supply-cooldown"></p><details id="solo-modules" class="module-list"><summary></summary><ul></ul></details><button id="resume" class="primary-button">ПРОДОЛЖИТЬ</button><button id="restart" class="secondary-button">Ещё бой</button><button id="pause-settings" class="secondary-button">Настройки</button><button id="solo-menu" class="text-button">Выйти в главное меню</button><span id="pause-hint" class="modal-footnote">ESC — вернуться в бой</span></section></div>
       <div id="touch-controls" class="touch-controls" aria-label="Сенсорное управление">
         <div id="pickup-note" hidden></div>
         <div id="move-stick" class="stick move-stick" data-touch-action="move" role="group" aria-label="Левый стик — движение"><span class="stick-thumb"></span><small>ДВИЖЕНИЕ</small></div>

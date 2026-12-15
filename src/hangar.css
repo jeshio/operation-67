@@ -238,7 +238,7 @@ body[data-phase=menu] #vignette {background:linear-gradient(#04142577,transparen
   #net-overlay .room-option b {padding-right:21px}
 }
 @media(max-height:360px) {
-  #net-overlay {padding-block:6px}
+  #net-overlay {padding-block:max(6px,env(safe-area-inset-top)) max(6px,env(safe-area-inset-bottom))}
   #net-overlay .net-card:is([data-screen=create],[data-screen=eclipse]) {padding-block:10px}
   #net-create-options {margin-top:5px}
   .room-options legend {margin-bottom:4px}
@@ -325,6 +325,12 @@ body[data-phase=menu] #vignette {background:linear-gradient(#04142577,transparen
 }
 @media (max-height:410px) and (orientation:landscape) {
   .hangar-actions h1,.hangar-actions .squad-record {display:none}
+  /* An extra resume row must not push the role picker over the screen controls. */
+  .hangar-body {grid-template-rows:minmax(0,1fr)}
+  .hangar-actions {
+    max-height:100%;grid-auto-rows:max-content;overflow-y:auto;overscroll-behavior:contain;
+    pointer-events:auto;touch-action:pan-y;scrollbar-width:thin;
+  }
   #hangar-role {padding:4px}
   #quick-entry {min-height:48px;padding-block:4px}
   .hangar-rooms button {min-height:44px}
@@ -349,6 +355,11 @@ body[data-phase=menu] #vignette {background:linear-gradient(#04142577,transparen
   #hangar-role .role-info {text-wrap:pretty}
   .hangar-rooms button {flex-direction:row;gap:4px;padding:4px}
   .hangar-rooms button svg {width:16px;height:16px}
+}
+@media (orientation:landscape) and (max-height:340px) and (min-width:520px) {
+  .hangar-body {position:relative}
+  .hangar-body:has(#resume-entry:not([hidden])) .hangar-display {padding-bottom:50px}
+  #resume-entry {position:absolute;bottom:0;left:0;width:48%;font-size:14px;gap:6px}
 }
 @container(max-width:490px){
   .role-picker button span{display:none}

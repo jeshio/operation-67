@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "Рома: операция 67",
+  "short_name": "Операция 67",
+  "description": "Танковая аркада для 1–4 игроков",
+  "lang": "ru",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "background_color": "#0c1927",
+  "theme_color": "#0c1927",
+  "icons": [
+    { "src": "/icons/67-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/67-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/67-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
