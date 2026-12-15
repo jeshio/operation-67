@@ -21,6 +21,7 @@ import type { JoinIntent } from './join-flow';
 import { OnlineUI } from './online-ui';
 import { emptyInput } from './simulation';
 import { guardGameGestures, measureViewport } from './viewport';
+import { mountScreenControls } from './screen-controls';
 
 const app = document.querySelector<HTMLElement>('#app')!;
 app.innerHTML = '<div id="arena"></div>';
@@ -77,6 +78,7 @@ try {
   let viewport = measureViewport(document.documentElement.clientWidth,window.innerHeight,window.visualViewport);
   let layoutPending = true;
   const syncOrientation = () => { layoutPending=true; };
+  const refreshScreenControls = mountScreenControls(app,client,syncOrientation);
   const applyViewport = () => {
     if (!layoutPending) return;
     layoutPending=false;
@@ -180,6 +182,7 @@ try {
     if(network)return;saveProgress();clearInput();audio.reset();audio.unlock();document.body.classList.add('network-mode');
     network=new NetworkGame(backend,guestKey);simulation=network.view;ui.reset();renderer.reset();renderer.resize();
     onlineUI=new OnlineUI(network,app,profile,onlineRecords,{gesture,clearInput,settings:()=>{clearInput();onlineUI?.toggle(true);audio.pause();ui.settings();}},entry);
+    refreshScreenControls();
     network.onCommit=commit=>{
       const mode=network?.room?.battleMode??'coop';
       if(mode==='eclipse'){

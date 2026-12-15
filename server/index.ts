@@ -80,7 +80,8 @@ export function createGameServer({accounts=undefined as ReturnType<typeof accoun
       const directory=await realpath(root),file=await realpath(resolve(directory,`.${pathname==='/'?'/index.html':pathname}`));
       if(!file.startsWith(directory+sep))throw Error();
       if(file.slice(directory.length+1).split(sep).some(part=>part.startsWith('.')))throw Error();
-      const mime:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.wav':'audio/wav','.mp3':'audio/mpeg','.ttf':'font/ttf','.woff2':'font/woff2','.svg':'image/svg+xml','.webp':'image/webp'};
+      const mime:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.wav':'audio/wav','.mp3':'audio/mpeg','.ttf':'font/ttf','.woff2':'font/woff2','.svg':'image/svg+xml','.webp':'image/webp',
+        '.png':'image/png','.webmanifest':'application/manifest+json'};
       if(!mime[extname(file)]||extname(file)==='.html'&&file!==resolve(directory,'index.html')&&!qa)throw Error();
       if(!(await stat(file)).isFile())throw Error();
       const content=await readFile(file);res.writeHead(200,{'Content-Type':mime[extname(file)],'Content-Length':content.byteLength,'Cache-Control':extname(file)==='.html'?'no-cache':'public, max-age=3600'});res.end(req.method==='HEAD'?undefined:content);

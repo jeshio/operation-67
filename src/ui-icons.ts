@@ -3,6 +3,8 @@ const paths = {
   flame:'<path d="M12 22c-5 0-8-3-8-7 0-3 2-6 4-8l1 5q6-5 4-10c5 3 7 8 7 12q0 8-8 8Z"/>',
   bolt:'<path d="M13 2 4 14h7l-1 8 10-13h-8Z"/>',
   menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
+  expand:'<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
+  shrink:'<path d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/>',
   assault:'<path d="M7 14 12 6Q15 2 22 2Q22 9 18 12L10 17ZM8 12H3l4-5h5m0 9v5l5-4v-5M3 21l4-4M2 17l2-2m3 7 2-2"/><circle cx="16" cy="8" r="1.6"/>',
   guardian:'<path d="m12 2 9 4v5q0 7-9 11Q3 18 3 11V6Z"/><path d="M12 6v11q5-3 5-7V8Z" fill="currentColor" stroke="none"/>',
   engineer:'<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z"/><path d="M12 9v6M9 12h6"/>',
