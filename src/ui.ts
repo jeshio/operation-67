@@ -10,6 +10,7 @@ import { DistrictMap } from './district-map';
 import { ARENAS, DISTRICTS, arenaId, arrivalAt } from './arenas';
 import { bonusLabel, nearbyModule, phoneStatus, pickupCaption, rescueName } from './phone-hud';
 import { icon } from './ui-icons';
+import appIcon from './app-icon.svg?no-inline';
 import { TACTICS, vulnerability } from './tactics';
 import { breakHint } from './break-hint';
 import { crownWarning, SECTOR, SECTORS, secondSite, sectorPhase, sectorScore, sectorWeather } from './sector';
@@ -36,6 +37,7 @@ import { responseHint,trialHint } from './encounters';
 import { ultimate } from './evolutions';
 import { jobs,branch,skillDescription } from './skills';
 import { COMBO_NOTICE,comboPercent,comboSize } from './combo';
+const emblem = `<svg class="brand-mark" viewBox="16 9 480 480" role="img" aria-label="Операция 67"><use href="${appIcon}#emblem"/></svg>`;
 export class GameUI {
   account?:AccountClient;
   private districtMap?:DistrictMap;
@@ -55,7 +57,7 @@ export class GameUI {
     root.insertAdjacentHTML('beforeend', `
       <div id="sector-weather" aria-hidden="true"></div><div id="vignette" aria-hidden="true"></div><div id="holiday-glow" aria-hidden="true" hidden></div><div id="damage-flash" aria-hidden="true"></div><div id="shield-flash" aria-hidden="true"></div>
       <header class="topbar">
-        <div class="brand"><span class="brand-mark">67</span><div><b>${C.player.firstName.toUpperCase()}<span class="brand-slash"> / </span>ОПЕРАЦИЯ 67</b><span class="location" id="arena-name">${C.city.toUpperCase()} <span>—</span> ${C.sector.toUpperCase()}</span></div></div>
+        <div class="brand">${emblem}<div><b>${C.player.firstName.toUpperCase()}<span class="brand-slash"> / </span>ОПЕРАЦИЯ 67</b><span class="location" id="arena-name">${C.city.toUpperCase()} <span>—</span> ${C.sector.toUpperCase()}</span></div></div>
         <div id="crew-strip">
           <div id="crew-health" aria-label="Броня">${icon('shield')}<b id="crew-hp"></b><i></i></div>
           <div id="crew-stage"><small id="crew-label"></small><b id="crew-wave"></b></div>
@@ -66,7 +68,7 @@ export class GameUI {
       </header>
       <section id="menu" class="hangar-menu">
         <header class="hangar-header">
-          <div class="hangar-logo"><svg width="43" height="44" viewBox="0 0 44 44" aria-hidden="true"><path fill="#ffb749" d="M2 3h40v24L22 42 2 27z"/><path fill="#102738" d="m7 20 9-12 5 7 6-9 10 14-10-6-6 7-5-5zM7 23l15 6 15-6v3L22 37 7 26z"/></svg><div>АНГАР БРАТЬЕВ<small>ХАНТЫ-МАНСИЙСК</small></div></div>
+          <div class="hangar-logo">${emblem}<div>АНГАР БРАТЬЕВ<small>ХАНТЫ-МАНСИЙСК</small></div></div>
           <div class="hangar-tools">
           <button id="career-open" aria-label="Карьера и оформление танка" aria-haspopup="dialog">${icon('trophy')}<span class="career-label">Карьера</span><span id="career-level"></span></button>
           <button id="account-open" aria-label="Профиль игрока" aria-haspopup="dialog">${icon('profile')}<span><span id="profile-name"></span><small id="account-status">Гость</small></span></button>

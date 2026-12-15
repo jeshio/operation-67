@@ -1,21 +1,47 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-48 -48 608 608" width="512" height="512">
+  <title>Операция 67 · Самаровский чугас</title>
   <defs>
     <radialGradient id="sky" cy=".3" r=".76">
       <stop stop-color="#235475"/><stop offset="1" stop-color="#081a2b"/>
     </radialGradient>
+    <path id="number" fill-rule="evenodd" d="M244 170H142l-32 32v111l28 28h90l28-28v-62l-23-23h-75v-17h86zM158 267h50v33h-50zM270 170h138v41l-71 130h-56l75-130h-86z"/>
+    <g id="fir">
+      <path fill="#082837" d="M0 0-45 70-21 61-64 111-36 104-87 156-17 143-17 202H17V143L87 156 36 104 64 111 21 61 45 70Z"/>
+      <path fill="#4ed5b8" d="M0 0-45 70 0 42ZM0 61-21 61-64 111 0 82ZM0 98-36 104-87 156 0 121Z"/>
+    </g>
+  </defs>
+  <!-- The app icon leaves room for a circular mask. The game uses just the emblem. -->
+  <rect x="-48" y="-48" width="608" height="608" fill="url(#sky)"/>
+  <g id="emblem">
     <linearGradient id="gold" x2=".25" y2="1">
       <stop stop-color="#ffe78d"/><stop offset="1" stop-color="#ffa337"/>
     </linearGradient>
-    <path id="number" fill-rule="evenodd" d="M244 170H142l-32 32v111l28 28h90l28-28v-62l-23-23h-75v-17h86zM158 267h50v33h-50zM270 170h138v41l-71 130h-56l75-130h-86z"/>
-  </defs>
-  <path fill="url(#sky)" d="M0 0h512v512H0z"/>
-  <path fill="#071b2c" d="M74 93h364v250L256 451 74 343z"/>
-  <path fill="#377394" d="M74 93h111l-20 14H88v228l168 99 168-99V107h-77l-20-14h111v250L256 451 74 343z"/>
-  <path fill="#a2edee" d="m145 150 65-72 36 33 48-57 73 96-72-55-47 48-37-32z"/>
-  <path fill="#4d94b4" d="m210 78 1 33-66 39zm84-24 1 41-47 48z"/>
-  <g transform="translate(28 0) skewX(-6)">
-    <use href="#number" fill="#a24d1c" y="10"/>
-    <use href="#number" fill="url(#gold)"/>
+    <linearGradient id="ice" x2=".3" y2="1">
+      <stop stop-color="#80f4ed"/><stop offset="1" stop-color="#248eb7"/>
+    </linearGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#fff3a6"/><stop offset=".5" stop-color="#ffb344"/><stop offset="1" stop-color="#ef633d"/>
+    </linearGradient>
+    <path fill="#051d2d" d="M48 226C45 131 145 60 256 60S465 131 464 226L441 359 256 469 71 359Z"/>
+    <circle cx="256" cy="201" r="162" fill="url(#sun) #ffb344" stroke="#092838" stroke-width="13"/>
+    <path fill="#ffde87" d="M110 149 230 146 109 157ZM403 130 290 136 410 136Z"/>
+    <path fill="#eb6c40" d="M99 175H402V220H99Z"/>
+    <use href="#fir" transform="translate(110 71) scale(.727)"/>
+    <use href="#fir" transform="translate(164 124) scale(.46)"/>
+    <use href="#fir" transform="translate(402 71) scale(-.727 .727)"/>
+    <use href="#fir" transform="translate(348 124) scale(-.46 .46)"/>
+    <use href="#fir" transform="translate(256 18)"/>
+    <path fill="#092232" d="M42 188H470L444 365 256 480 68 365Z"/>
+    <g id="frame">
+      <path fill="url(#ice) #55d8d5" d="M42 188H122L58 205 82 356 256 454 256 476 68 365Z"/>
+      <path fill="#227571" d="M79 227 105 348 171 394 93 350Z"/>
+    </g>
+    <use href="#frame" transform="translate(512) scale(-1 1)"/>
+    <path fill="#65e3c5" d="M161 376 256 416 351 376 256 440Z"/>
+    <path fill="#25808c" d="M203 377 256 391 309 377 256 404Z"/>
+    <g transform="translate(256 282) scale(.918) translate(-228 -260) skewX(-6)">
+      <use href="#number" fill="#a24d1c" y="10"/>
+      <use href="#number" fill="url(#gold) #ffbd55"/>
+    </g>
   </g>
-  <path fill="url(#gold)" d="m174 359 82 24 82-24-82 50z"/>
 </svg>

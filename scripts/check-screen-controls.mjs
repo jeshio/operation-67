@@ -40,12 +40,21 @@ try {
     assert.equal(JSON.parse(manifest.data).start_url,'/');
     await session.detach();
   }
-  for (const [width,height] of [[320,568],[390,844],[568,320],[667,275],[844,320]]) {
+  await page.waitForFunction(() => document.querySelector('.hangar-logo .brand-mark')?.getBBox().width > 0);
+  assert.ok(await page.locator('.hangar-logo .brand-mark').evaluate(svg => {
+    const box = svg.getBBox(), view = svg.viewBox.baseVal;
+    return box.x >= view.x && box.y >= view.y &&
+      box.x + box.width <= view.x + view.width && box.y + box.height <= view.y + view.height;
+  }), 'The entire emblem fits inside its viewBox');
+  for (const [width,height] of [[1280,720],[320,568],[390,844],[568,320],[667,275],[844,320]]) {
     await page.setViewportSize({width,height});
     await page.waitForFunction(() => document.querySelector('#app').clientHeight === innerHeight);
     await shot(width);
     const clipped = await page.evaluate(() => {
       const bad = [];
+      const logo = document.querySelector('.hangar-logo .brand-mark').getBoundingClientRect();
+      if (logo.width < 40 || logo.height !== logo.width || logo.left < 0 || logo.top < 0 ||
+          logo.right > document.querySelector('.hangar-tools').getBoundingClientRect().left) bad.push('emblem');
       for (const el of document.querySelectorAll('.hangar-tools button,#quick-entry,#code-entry')) {
         const r = el.getBoundingClientRect();
         if (r.left < 0 || r.right > innerWidth+1 || r.y < 0 || r.bottom > innerHeight+1 ||

@@ -44,7 +44,6 @@
 }
 @media(max-width:370px){
   .hangar-logo{letter-spacing:.3px;gap:4px}
-  .hangar-logo svg{width:28px}
   #career-open{padding:0 7px;gap:3px}
   .career-content{padding:12px}
   .kits,.career-badges{gap:4px}
