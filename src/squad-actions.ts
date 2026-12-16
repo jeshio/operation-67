@@ -53,11 +53,12 @@ export class SquadActions {
         }else skills.push(['Управление','Правая кнопка мыши или E']);
         if(role==='artillery')skills.push(['Цепная реакция','2 цели — ускорение, 3 — радиус +30%, 4 — молния, 5 — повтор. Ближний импульс раз в 12 с. В конце «67» — финальный разряд.']);
         if(role==='scout')skills.push(['Уклонение','Двойной урон следующего выстрела и возврат рывка раз в 3 с. «Призрак» добавляет три копии по 20% урона.'+(s.peak===1&&!endless?' В одиночку +15% по отмеченным целям.':'')]);
-        if(role==='guardian')skills.push(['Ядро · '+Math.floor(me.tank.kit?.core?.energy??0)+'/150','50 — двойной выстрел, 100 — рывок отталкивает врагов, 150 — ударная волна. «Крепость» отвлекает врагов и отражает снаряды. Поглощённый урон заряжает ядро. Первая волна наносит '+fortressBlast.opening+' урона в радиусе '+fortressRadius(me.tank)+' м. Финальная — от '+fortressBlast.minimum+' до '+fortressBlast.maximum+' в радиусе '+fortressReach(me.tank)+' м. Обе ломают ящики и ворота.']);
+        if(role==='guardian')skills.push(['Ядро · '+Math.floor(me.tank.kit?.core?.energy??0)+'/150','50 — двойной выстрел, 100 — рывок отталкивает врагов, 150 — ударная волна. «Крепость» отвлекает врагов и отражает снаряды. Поглощённый урон заряжает ядро. Первая волна бьёт на '+fortressRadius(me.tank)+' м и наносит '+fortressBlast.opening.center+' урона в центре и '+fortressBlast.opening.edge+' на краю. Вторая бьёт на '+fortressReach(me.tank)+' м. Чем больше заряд, тем сильнее удар — от '+fortressBlast.empty.center+' до '+fortressBlast.full.center+' в центре и от '+fortressBlast.empty.edge+' до '+fortressBlast.full.edge+' на краю. Обе ломают ящики и ворота.']);
         if(role==='engineer')skills.push(['Дроны ×'+droneCount(s.wave,me.powerTime>0),'Чинят напарника в 7 м или атакуют в 11 м. После 20, 50 и 60 волн добавляется дрон, после 30 доступен перехват. Во время «67» ещё два дрона.']);
         skills.push(['Заряд за роль',duties[role][1]+' · раз в секунду']);
         skills.push(['67 · '+ROLES[role].power,powerEffect(me.tank,s.peak===1)+
-          (role==='guardian'&&s.peak>1?'. Союзники под куполом защищены и стреляют на 15% быстрее.':'')]);
+          (role==='guardian'?'. Вторая волна сработает сама. Нажми «67» ещё раз, чтобы раскрыться раньше с текущим зарядом.'+
+            (s.peak>1?' Союзники под куполом защищены и стреляют на 15% быстрее. Пока твоя «Крепость» активна, чужой купол тебя не защищает.':''):'')]);
         if(s.peak>1){
           skills.push(['Слаженность',cohesionText(composition(s.players))]);
           skills.push([ROLES[role].name,ROLES[role].passive],

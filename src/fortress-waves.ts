@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { frontLifetime, frontRadius, maxFronts, travelTime, type FortressFront } from './fortress-front';
+import { frontIntensity, frontLifetime, frontRadius, maxFronts, travelTime, type FortressFront } from './fortress-front';
 const clamp=(x:number)=>Math.min(1,Math.max(0,x));
 const tau=Math.PI*2;
 const hash=(i:number)=>{const n=Math.sin(173.71*i+14.2)*7654.54;return n-Math.floor(n);};
@@ -10,7 +10,7 @@ const frontGeometry=new THREE.PlaneGeometry(2,2,80,80).rotateX(-Math.PI/2);
 function front(){
   const material=new THREE.ShaderMaterial({
     transparent:true,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,
-    uniforms:{reach:{value:0},edge:{value:0},lift:{value:0},heat:{value:0},fade:{value:0},power:{value:0}},
+    uniforms:{reach:{value:0},edge:{value:0},lift:{value:0},heat:{value:0},fade:{value:0},power:{value:0},intensity:{value:1}},
     vertexShader:`
       uniform float reach,edge,lift;
       varying vec2 local;
@@ -22,7 +22,7 @@ function front(){
       }`,
     fragmentShader:`
       varying vec2 local;
-      uniform float reach,edge,heat,fade,power;
+      uniform float reach,edge,heat,fade,power,intensity;
       float random(float p){return fract(sin(p*34.72)*571.29);}
       float jagged(float p,float seed){
         float k=floor(p)+seed*73.;
@@ -35,8 +35,8 @@ function front(){
         float seed=floor(sector);
         float jag=jagged(sector*6.,1.)*.48+jagged(sector*14.,2.)*.21;
         float d=r-edge+jag;
-        float rim=1.-smoothstep(.025,.34,abs(d));
-        float mist=1.-smoothstep(.0,1.38,abs(d+.22));
+        float rim=1.-smoothstep(.025,.16+.18*intensity,abs(d));
+        float mist=1.-smoothstep(.0,.65+.73*intensity,abs(d+.22));
         float streak=.55+.45*sin(angle*83.+sin(angle*19.)*3.);
         float fire=heat*(rim+mist*(.55+.28*streak));
         // Branching fissures trail the front and cool to charcoal.
@@ -45,7 +45,7 @@ function front(){
         float path=(fract(sector)-.29-.42*v)*r*.3927+bend;
         float fork=r-reach*(.25+.32*random(seed+5.));
         float split=path+fork*sign(v-.5)*.69+jagged(r*2.5,seed+14.)*.35;
-        float width=(.06+.066*power)*(1.-.6*r/reach);
+        float width=.06*intensity*max(.1,1.-.6*r/reach);
         float line=1.-smoothstep(.006,width+.021,abs(path));
         float branch=(1.-smoothstep(.0,width,abs(split)))*step(.0,fork)*(1.-smoothstep(.38,1.65,fork));
         float crack=max(branch,line)*smoothstep(1.3+v,2.5+v,r)
@@ -55,7 +55,7 @@ function front(){
         vec3 tint=mix(vec3(.025,.76,1.),vec3(1.,.36,.035),power);
         vec3 c=mix(vec3(.049,.084,.135),tint,clamp(fire+crack*heat*.7+burst,0.,1.));
         c=mix(c,vec3(1.,.99,.86),clamp((rim+.27*mist)*heat+burst,0.,1.));
-        float a=fade*clamp(fire+burst+crack*.91+scorch*.37,0.,1.);
+        float a=fade*clamp(fire+burst+(crack*.91+scorch*.37)*intensity,0.,1.);
         gl_FragColor=vec4(c,a);
       }`,
   });
@@ -142,19 +142,22 @@ export class FortressWaves {
       w.mesh.visible=true;
       w.edge=still?front.reach:frontRadius(front,age);
       const heat=1-THREE.MathUtils.smoothstep(age/duration,.78,1.18);
-      w.lift=still?0:(front.final?1.62:1.06)*heat*clamp(w.edge/2);
+      const intensity=frontIntensity(front.final,front.peak);
+      w.lift=still?0:1.06*intensity*heat*clamp(w.edge/2);
       const u=w.mesh.material.uniforms;
       u.reach.value=front.reach;u.edge.value=w.edge;u.fade.value=fade;
-      u.lift.value=w.lift;u.heat.value=still?.52*heat:heat;u.power.value=Number(front.final);
+      u.intensity.value=intensity;
+      u.lift.value=w.lift;u.heat.value=(still?.52:1)*heat*Math.sqrt(intensity);u.power.value=Number(front.final);
       if(still)continue;
       moving||=w.lift>0;
       // Hot fragments expand in a short crown, cool and disperse as the wave overtakes them.
-      const jets=mobile?18:36;
+      const density=Math.min(1,.12+.52*intensity);
+      const jets=Math.round((mobile?18:36)*density);
+      const strength=.81*Math.sqrt(intensity);
       for(let i=0;i<jets;i++){
         const a=tau*(i+hash(i)*.66)/jets;
         const f=(age-.085*hash(i+20))/(.52+.32*hash(i+42));
         if(f<0||f>=1)continue;
-        const strength=front.final?1.14:.81;
         const radius=.88+strength*f*(3.35+hash(i+16)*4.1);
         const y=(.32+strength*(1.3+hash(i+4)*2.1)*Math.sin(f*2.72));
         const size=strength*(.33+.65*hash(i+96))*Math.sin(Math.PI*Math.sqrt(f));
@@ -170,15 +173,15 @@ export class FortressWaves {
       }
       // Stone plates roll out from under the crest. Smaller fragments fly
       // higher and tip forward as they come down.
-      const count=mobile?32:chunks;
+      const count=Math.round((mobile?32:chunks)*density);
       for(let i=0;i<count;i++){
         const a=tau*(i+hash(i)*.74)/count,x=Math.sin(a),z=Math.cos(a);
         const t=age-duration*(.04+.71*hash(i+100));
         const flight=.46+.53*hash(i+200),f=t/flight;
         if(f<0||f>=1)continue;
         const r=frontRadius(front,age-t);
-        const size=(front.final?1.2:1)*(.24+.39*hash(i+400))*Math.sin(f*Math.PI)**.5;
-        const y=4*f*(1-f)*(front.final?4.25:2.75)*(.32+.68*hash(i+300));
+        const size=Math.sqrt(intensity)*(.24+.39*hash(i+400))*Math.sin(f*Math.PI)**.5;
+        const y=4*f*(1-f)*2.75*intensity*(.32+.68*hash(i+300));
         const offset=r+f*(1.2+hash(i+500)*1.65);
         const p=w.mesh.position,o=this.obj;
         o.position.set(p.x+x*offset,y+.14,p.z+z*offset);

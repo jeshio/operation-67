@@ -123,7 +123,7 @@ export function react(s:Simulation,e:GameEvent){
     if(e.weapon==='fortress'&&e.blastRadius){
       const fronts=l.fronts??=[];
       if(fronts.length>=maxFronts)fronts.shift();
-      fronts.push({x:e.x,z:e.z,at:s.elapsed,reach:e.blastRadius,final:!!e.powered});
+      fronts.push({x:e.x,z:e.z,at:s.elapsed,reach:e.blastRadius,final:!!e.powered,peak:e.damage});
     }
     return;
   }

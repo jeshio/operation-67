@@ -599,10 +599,15 @@ export class CoopSimulation extends Simulation {
         }
         else if(!ballot&&!talents)m.nextTactic=choice.slot;
       }
-      const discharge=this.expedition&&m.tank.role==='guardian'&&fortressDischarge(m.powerTime,m.powerTime-dt)&&supporting(m);
+      let discharge=false;
       const finale=m.tank.role==='artillery'&&m.powerTime>0&&m.powerTime<=dt;
       const canTrigger=m.tank.role==='engineer'&&m.powerTime<=dt;
-      if(m.tank.hp>0)this.inPlayer(m,()=>{this.updateControlled(dt,inputs.get(m.id)??{...emptyInput(),aim:{x:m.tank.x+Math.sin(m.tank.angle),z:m.tank.z+Math.cos(m.tank.angle)}});this.updatePickups(0);});
+      if(m.tank.hp>0)this.inPlayer(m,()=>{
+        const before=this.powerTime;
+        this.updateControlled(dt,inputs.get(m.id)??{...emptyInput(),aim:{x:m.tank.x+Math.sin(m.tank.angle),z:m.tank.z+Math.cos(m.tank.angle)}});
+        discharge=!!this.expedition&&m.tank.role==='guardian'&&fortressDischarge(before,this.powerTime)&&supporting(m);
+        this.updatePickups(0);
+      });
       else{m.dashCooldown=Math.max(0,m.dashCooldown-dt);if(m.deadWave<0)this.spawn(m,m.pendingSpawnHP??50);}
       if(finale)thunderFinale(this,m);
       if(discharge)repel(this,m.tank,'fortress');

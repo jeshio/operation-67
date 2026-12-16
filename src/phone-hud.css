@@ -122,6 +122,9 @@ body.touch-mode.crew-hud #battle-stack{
   --fill:linear-gradient(to top,#705433 var(--charge),#193644 0);
 }
 .crew-hud #touch-power.ready{--fill:#583d1d;color:#fff0c1}
+#touch-power.release #touch-power-icon{font-size:11px;line-height:20px}
+.crew-hud #touch-controls #touch-power.release small{font-size:9px}
+.crew-hud #touch-power.release{--fill:linear-gradient(to top,#705433 var(--charge),#193644 0)}
 .crew-hud #touch-controls .touch-abilities button[aria-disabled=true]{--rim:#8aa7b0b3}
 .crew-hud #touch-controls #touch-skill[data-state=cooling]{
   --fill:conic-gradient(#102633 var(--arc),#244755 0);

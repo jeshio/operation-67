@@ -49,6 +49,11 @@ test('Fortress sweeps scenery from a fixed centre across host migration without 
   assert.equal(intact(s),2);
   const packet=h.snapshot(),cp=h.checkpoint();
   assert(validSnapshot(packet,assignment));assert(validCheckpoint(cp,assignment));
+  const front=packet.state.life!.fronts![0];
+  assert.equal(front.peak,80);
+  front.peak=500;
+  assert(!validSnapshot(packet,assignment));
+  front.peak=80;
   packet.state.life!.fronts![0].reach=100;
   assert(!validSnapshot(packet,assignment));
   const copy=new CoopSimulation();copy.importCheckpoint(cp.simulation);

@@ -92,6 +92,71 @@ test('Fortress holds the charged shot through a dash and releases one wave when 
   assert.equal(s.drainEvents().filter(e=>e.type==='scenery'&&e.weapon==='fortress'&&e.powered).length,1);
 });
 
+test('a second power press spends the current core once and restores fire after retraction',()=>{
+  const {s,m,k}=setup(),dt=1/60;
+  const fire={...emptyInput(),fire:true,aim:{x:0,z:10}};
+  const step=(power=false)=>s.updateAll(dt,new Map([[m.id,{...fire,power}]]));
+  m.charge=67;
+  step(true);
+  for(let i=0;i<120;i++)step();
+  absorb(m,75);
+  step(true);
+  assert.equal(m.powerTime,fortressBlast.lead);
+  assert.equal(m.charge,0);
+  assert.equal(k.core?.energy,0);
+  assert.equal(k.core?.waves,1);
+  const events=s.drainEvents();
+  assert.equal(events.filter(e=>e.type==='power').length,1);
+  assert.deepEqual(events.filter(e=>e.weapon==='fortress').map(e=>[e.powered,e.damage]),[[false,80],[true,200]]);
+  assert.equal(s.life!.fronts!.at(-1)!.peak,200);
+  step(true);
+  assert(m.powerTime<fortressBlast.lead);
+  assert.equal(m.fired,0);
+  for(let i=0;i<44;i++)step();
+  assert.equal(m.powerTime,0);
+  assert.equal(m.fired,1);
+  assert.equal(k.core?.waves,1);
+  assert(!s.drainEvents().some(e=>e.weapon==='fortress'));
+});
+
+test('early release predicts the timer but only the host discharges, even on the automatic boundary',()=>{
+  for(const left of [8,fortressBlast.lead+1/120]){
+    const {s,m,k}=setup(),dt=1/NET.tickRate;
+    m.powerTime=left;
+    absorb(m,150);
+    const client=new ClientPrediction();
+    client.reconcile(s.state(),m.id,0,0);
+    const input={...emptyInput(),power:true};
+    client.step({matchId:'guardian',round:1,hostEpoch:1,playerId:m.id,controlEpoch:0,seq:1,input},dt*1000);
+    assert.equal(client.member!.tank.kit!.core!.energy,150);
+    s.updateAll(dt,new Map([[m.id,input]]));
+    assert.equal(client.member!.powerTime,m.powerTime);
+    assert(m.powerTime>0&&m.powerTime<=fortressBlast.lead);
+    assert.equal(k.core?.waves,1);
+    assert.deepEqual(s.drainEvents().filter(e=>e.weapon==='fortress').map(e=>e.damage),[350]);
+  }
+});
+
+test('Fortress damage falls from the epicentre to the true edge with either dome radius',()=>{
+  for(const extended of [false,true]){
+    for(const [mode,energy,expected] of [
+      ['deploy',150,[80,65,50,0]],
+      ['fortress',0,[50,35,20,0]],
+      ['fortress',75,[200,123,45,0]],
+      ['fortress',150,[350,210,70,0]],
+    ] as const){
+      const {s,m}=setup();
+      if(extended)m.tank.talents=['canopy'];
+      const radius=(mode==='deploy'?7:11)+(extended?2:0);
+      s.enemies=[0,radius/2,radius,radius+.01].map(x=>
+        Object.assign(s.createEnemy('shooter',{x,z:0}),{hp:1000,maxHp:1000}));
+      absorb(m,energy);
+      repel(s,m.tank,mode);
+      assert.deepEqual(s.enemies.map(e=>1000-e.hp),expected);
+    }
+  }
+});
+
 test('Fortress breaks each obstacle at the travelling front and keeps the charge for the larger blast',()=>{
   const {s,m,k}=setup();
   m.charge=67;absorb(m,75);
@@ -114,7 +179,7 @@ test('Fortress breaks each obstacle at the travelling front and keeps the charge
   assert.deepEqual(intact(),[3001,11,10]);
   assert.equal(k.core?.energy,75);
   assert(near.knockback);
-  assert.deepEqual(s.enemies.map(t=>t.hp),[240,300,300,300]);
+  assert.deepEqual(s.enemies.map(t=>t.hp),[246,300,300,300]);
   repel(s,m.tank,'fortress');
   advance(.63);
   assert.deepEqual(intact(),[3001,11,10]);
@@ -123,10 +188,10 @@ test('Fortress breaks each obstacle at the travelling front and keeps the charge
   advance(3);
   assert.deepEqual(intact(),[11,10]);
   assert.equal(s.life!.fronts,undefined);
-  assert.deepEqual(s.enemies.map(t=>t.hp),[120,180,300,300]);
+  assert.deepEqual(s.enemies.map(t=>t.hp),[131,241,300,300]);
   assert.equal(k.core?.energy,0);
   const waves=s.drainEvents().filter(e=>e.weapon==='fortress');
-  assert.deepEqual(waves.map(e=>[e.powered,e.blastRadius,e.damage]),[[false,7,60],[true,11,120]]);
+  assert.deepEqual(waves.map(e=>[e.powered,e.blastRadius,e.damage]),[[false,7,80],[true,11,200]]);
 });
 
 test('Fortress honours Canopy and the client never predicts terrain destruction',()=>{
@@ -142,7 +207,7 @@ test('Fortress honours Canopy and the client never predicts terrain destruction'
   advanceFortressFronts(s,1);
   assert.equal(s.obstacles.length,0);
   repel(s,m.tank,'fortress');
-  assert.deepEqual(s.drainEvents().filter(e=>e.weapon==='fortress').map(e=>[e.blastRadius,e.damage]),[[9,60],[13,90]]);
+  assert.deepEqual(s.drainEvents().filter(e=>e.weapon==='fortress').map(e=>[e.blastRadius,e.damage]),[[9,80],[13,50]]);
 });
 
 test('Fortress returns incoming projectiles once and respects nearer cover',()=>{
@@ -226,12 +291,12 @@ test('Fortress stores prevented damage and discharges once after a host transfer
   absorb(m,120);s.updateAll(1/60,new Map());
   assert.equal(k.core?.energy,150);assert.equal(k.core?.waves,0);
   m.powerTime=fortressBlast.lead+.01;
-  const foe=s.createEnemy('drill',{x:5,z:0});s.enemies.push(foe);
+  const foe=s.createEnemy('drill',{x:5,z:0});foe.hp=foe.maxHp=1000;s.enemies.push(foe);
   const copy=new CoopSimulation();copy.importCheckpoint(s.exportCheckpoint());
   const core=copy.members.get(m.id)!.tank.kit!.core!;
   copy.updateAll(1/60,new Map());copy.updateAll(1/60,new Map());
   assert.equal(core.energy,0);assert.equal(core.waves,1);
-  assert.equal(copy.enemies[0].hp,foe.hp-150);
+  assert.equal(copy.enemies[0].hp,foe.hp-223);
   const restored=new CoopSimulation();restored.importCheckpoint(copy.exportCheckpoint());
   restored.drainEvents();
   for(let i=0;i<48;i++)restored.updateAll(1/60,new Map());

@@ -2,6 +2,7 @@ import { depot,obstacleModel } from './arena-models';
 import { KITS } from './career';
 import { fury, type Role } from './roles';
 import { FortressWaves } from './fortress-waves';
+import { frontIntensity } from './fortress-front';
 import { powerFields, RoleEffects } from './role-effects';
 import { HangarView } from './hangar-view';
 import { SectorView } from './sector-view';
@@ -524,8 +525,9 @@ export class GameRenderer {
       }
       if(e.type==='scenery'&&e.weapon==='fortress'&&e.blastRadius){
         if(!this.reducedMotion){
-          this.shake=Math.max(this.shake,e.powered?.32:.19);
-          for(let i=0;i<(e.powered?10:6);i++){
+          const intensity=frontIntensity(!!e.powered,e.damage);
+          this.shake=Math.max(this.shake,.19*intensity);
+          for(let i=0;i<Math.round(6*intensity);i++){
             const angle=i*2.4;
             const spark=this.particle({...e,y:.65},'spark',.2,.46,true);
             spark.vx=Math.cos(angle)*10;spark.vz=Math.sin(angle)*10;spark.vy=5+i*.63;

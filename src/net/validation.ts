@@ -9,7 +9,7 @@ import { FIRST_DARK, INTRO, nightWindow, SHADES, shadeKind, type Shade } from '.
 import { SUPPORT } from '../squad-support';
 import { isArena, onLand, type ArenaId } from '../arenas';
 import { ELITES } from '../expedition';
-import { isRole,isTalent,TALENTS } from '../roles';
+import { fortressBlast,isRole,isTalent,TALENTS } from '../roles';
 import { talentWave, RESCUE, TACTICS } from '../tactics';
 import { CARGO, INTERCEPT, isYard, YARDS, yardObstacles, yardGate, type Yard } from '../intercept';
 import { SECTOR, SECTORS, secondSite, sectorPoint, stationCover, type SectorState } from '../sector';
@@ -329,6 +329,7 @@ function districtState(v:Data) {
  return unique(l.fallen,plan.props.length,i=>i>=0&&i<plan.props.length)
    &&optional(l.fronts,fronts=>!!v.expedition&&list(fronts,f=>point(f)&&onLand(l.key,f.x,f.z)
      &&typeof f.final==='boolean'&&(f.final?f.reach===11||f.reach===13:f.reach===7||f.reach===9)
+     &&optional(f.peak,n=>f.final?finite(n)&&Number(n)>=fortressBlast.empty.center&&Number(n)<=fortressBlast.full.center:n===fortressBlast.opening.center)
      &&time(f.at)&&f.at<=v.elapsed&&v.elapsed-f.at<=frontLifetime(f.final)+.01,maxFronts))
    &&unique(l.damaged,48,i=>plan.blocks.some(o=>o.id===i))
    &&unique(l.opened,12,id=>terminal(id)&&!closed(id))

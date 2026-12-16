@@ -299,6 +299,7 @@ if(mode==='fortress'){
   for(const m of s.members.values())m.present=m===driver;
   s.assignRole(driver,'guardian');
   const t=driver.tank,duration=powerDuration(t);
+  const hitDamage=params.get('core')==='empty'?0:params.get('core')==='half'?25/.9:60;
   s.wave=16;s.breakTime=0;s.capture=null;s.player=t;s.allies=[t];
   Object.assign(t,{x:3,z:3.4,angle:.36,bodyAngle:.36,hp:t.maxHp});
   driver.shield=0;
@@ -319,7 +320,7 @@ if(mode==='fortress'){
     if(previous<0&&age>=0)repel(s,t,'deploy');
     // Three sample hits exercise the same armour, charge and discharge as a live match.
     if(driver.powerTime>0){
-      for(const at of [2,4,6])if((previous<at||age<previous)&&age>=at)s.damageTank(t,60);
+      for(const at of [2,4,6])if(hitDamage&&(previous<at||age<previous)&&age>=at)s.damageTank(t,hitDamage);
     }
     if(previous>=0&&fortressDischarge(duration-previous,driver.powerTime))repel(s,t,'fortress');
     if(s.events.length)r.handle(s.drainEvents(),s);

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { FortressWaves } from '../src/fortress-waves';
+import { travelTime } from '../src/fortress-front';
 import { fortressPhase, stowTurret } from '../src/fortress-view';
 import { RoleEffects } from '../src/role-effects';
 import { aimArea, paintSkills } from '../src/skill-view';
@@ -189,6 +190,26 @@ test('a deployed wall, fortress and copy coexist with exactly two domes',()=>{
   assert.equal(surface(1).material.uniforms.fortress.value,false);
   guard.netInactive=true;scout.hp=0;
   draw();assert(fields.every(f=>!f.visible));
+});
+
+test('a weak finale lifts less ground than deployment, a full one lifts more at the same range',()=>{
+  const scene=new THREE.Scene(),waves=new FortressWaves(scene);
+  const floor=new THREE.Mesh(new THREE.PlaneGeometry());
+  floor.scale.set(44,32,1);
+  const rocks=scene.getObjectByName('fortress-rubble') as THREE.InstancedMesh;
+  const front=scene.getObjectByName('fortress-shock') as THREE.Mesh<THREE.PlaneGeometry,THREE.ShaderMaterial>;
+  const sample=(peak:number,final=true)=>{
+    waves.update([{x:0,z:0,at:0,reach:final?11:7,peak,final}],.4*travelTime(final),false,false,floor);
+    const pos=floor.geometry.attributes.position,u=front.material.uniforms;
+    return {height:Math.max(...Array.from({length:pos.count},(_,i)=>pos.getZ(i))),
+      heat:u.heat.value,count:rocks.count,edge:u.edge.value};
+  };
+  const weak=sample(50),opening=sample(80,false),half=sample(200),full=sample(350);
+  for(const key of ['height','heat','count'] as const){
+    assert(weak[key]<opening[key]&&opening[key]<full[key],key);
+    assert(weak[key]<half[key]&&half[key]<full[key],key);
+  }
+  assert.equal(weak.edge,full.edge);
 });
 
 test('Fortress raises the actual arena floor, releases fragments and leaves the original mesh intact',()=>{

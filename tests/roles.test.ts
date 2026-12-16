@@ -160,6 +160,33 @@ test('two guardians grant one reduction, one capped charge and one Fortress atta
   a.tank.x=0;c.connected=false;b.away=true;
   s.damageTank(a.tank,10);assert.equal(a.tank.hp,39);
 });
+test('two to four overlapping Fortresses protect allies while each active owner takes damage and charges its own core',()=>{
+  for(const count of [2,3,4]){
+    const {s,members}=crew(Array.from({length:4},(_,i)=>i<count?'guardian':'assault'));
+    for(const m of members.slice(0,count))m.powerTime=3;
+    for(const m of members)s.damageTank(m.tank,100);
+    for(const m of members.slice(0,count))assert.equal(m.tank.hp,150);
+    for(const m of members.slice(count))assert.equal(m.tank.hp,m.tank.maxHp);
+    // With no other allies taking hits, each owner absorbs only its own 90%.
+    if(count===4)for(const m of members)assert.equal(m.tank.kit?.core?.energy,90);
+  }
+});
+
+test('another dome protects a Guardian again only after retraction finishes',()=>{
+  const {s,members:[a,b]}=crew(['guardian','guardian']);
+  a.powerTime=dt;b.powerTime=5;
+  s.damageTank(a.tank,100);
+  assert.equal(a.tank.hp,150);
+  s.updateAll(dt,new Map());
+  assert.equal(a.powerTime,0);
+  s.damageTank(a.tank,100);
+  assert.equal(a.tank.hp,150);
+  assert.equal(b.tank.kit?.core?.energy,100);
+  // The ordinary passive reduction still applies to the remaining owner.
+  s.damageTank(b.tank,100);
+  assert.equal(b.tank.hp,151.5);
+});
+
 test('engineer rescue prioritizes a specialist and takes 1.6 seconds with any number of helpers',()=>{
   const {s,members:[a,b,c,d]}=crew(['assault','engineer','engineer','scout']);
   a.tank.x=-2;b.tank.x=2;c.tank.x=0;c.tank.z=2;d.tank.x=0;

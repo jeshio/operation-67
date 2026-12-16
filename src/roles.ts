@@ -36,7 +36,18 @@ export const hasTalent=(t:Loadout,id:Talent)=>!!t.talents?.includes(id)||!!t.kit
 export const shieldRadius=(t:Loadout)=>hasTalent(t,'canopy')?7:5;
 export const FORTRESS_SLOW_PERCENT=40;
 export const fortressRadius=(t:Loadout)=>shieldRadius(t)+2;
-export const fortressBlast={opening:60,minimum:90,maximum:150,extraRange:4,lead:.7} as const;
+export const fortressBlast={
+  opening:{center:80,edge:50},empty:{center:50,edge:20},full:{center:350,edge:70},
+  capacity:150,extraRange:4,lead:.7,
+} as const;
+export function fortressDamage(energy:number){
+  const {empty,full,capacity}=fortressBlast;
+  const fraction=Math.min(1,Math.max(0,energy/capacity));
+  return {
+    center:empty.center+(full.center-empty.center)*fraction,
+    edge:empty.edge+(full.edge-empty.edge)*fraction,
+  };
+}
 // The roof opens while the plates are still upright. The host timer survives migration.
 export const fortressDischarge=(before:number,after:number)=>before>fortressBlast.lead&&after<=fortressBlast.lead;
 export const fortressReach=(t:Loadout)=>fortressRadius(t)+fortressBlast.extraRange;

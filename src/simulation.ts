@@ -7,7 +7,7 @@ import { SOUND_WAVE, isHidden, echoWaiting, type Mutation, type Shade } from './
 import { citadelVolley, evolution, windup } from './boss-patterns';
 import { arrivalAt,FIELDS,onLand,onPad } from './arenas';
 import type { Elite, Expedition } from './expedition';
-import { FORTRESS_SLOW_PERCENT, hasTalent,fury, powerDuration, type Loadout } from './roles';
+import { FORTRESS_SLOW_PERCENT, fortressBlast, hasTalent,fury, powerDuration, type Loadout } from './roles';
 import { DRILL_OPENING, vulnerability, type Choice, type Tactic } from './tactics';
 import { activeHoliday, chooseHoliday, holidayShield, holidayStrength, HOLIDAY, HOLIDAY_EFFECTS, type HolidayEffect, type HolidayState } from './holiday';
 import { inSector, SECTOR, type SectorState } from './sector';
@@ -55,6 +55,7 @@ export class Simulation {
   peak=1;
   get opening(){return (this.expedition?.eclipse?.ticks??0)<0;}
   get fortressActive(){return !!this.expedition&&this.player.role==='guardian'&&this.powerTime>0;}
+  get canReleaseFortress(){return this.fortressActive&&this.powerTime>fortressBlast.lead;}
   get soloCrew(){return !!this.expedition&&this.peak===1;}
   districtBonus(t:Tank){
     const id=this.expedition?.arena;
@@ -815,7 +816,12 @@ export class Simulation {
   }
   updateControlled(dt: number,input: Input,predict=false) {
     for (const key of ['powerTime', 'healTimer', 'dashTime', 'dashCooldown', 'rapidTime'] as const) this[key] = Math.max(0, this[key] - dt);
-    if (input.power) this.activatePower(predict); if (input.dash) this.activateDash(input);
+    if(input.power){
+      // Skip to the normal retraction on both host and client. Only the host emits the wave.
+      if(this.canReleaseFortress)this.powerTime=fortressBlast.lead;
+      else this.activatePower(predict);
+    }
+    if (input.dash) this.activateDash(input);
     const stats=tankStats(this.player);
     // Shared by host and prediction. PvP jobs never grant expedition equipment.
     const pvpMatch=this.intercept??this.sector??this.race;

@@ -5,7 +5,7 @@ import { clockText, eclipseTitle, seconds, SHADES, waveArrival } from './eclipse
 import { evolution, patternName } from './boss-patterns';
 import { compareRoles } from './role-comparison';
 import { rolePicker,bindRoles,paintRole } from './role-picker';
-import { FORTRESS_SLOW_PERCENT,powerDuration,powerEffect,ROLES } from './roles';
+import { FORTRESS_SLOW_PERCENT,fortressBlast,fortressDamage,powerDuration,powerEffect,ROLES } from './roles';
 import { openCareer } from './career-view';
 import { DistrictMap } from './district-map';
 import { ARENAS, DISTRICTS, arenaId, arrivalAt } from './arenas';
@@ -674,7 +674,11 @@ export class GameUI {
     this.text('support-status',[supplyText,zone?`Ремонтная зона · ${Math.ceil(zone.until-sim.elapsed)} с`:null].filter(Boolean).join(' / '));this.show('support-status',compactCrew?status==='support-status':playing&&!!(delivery||zone));
     this.text('heal-status', sim.healTimer > 0 ? `${Math.ceil(sim.healTimer)} С` : 'ГОТОВ');
     const power = sim.powerTime > 0, ready = sim.charge >= C.power.max;
-    const fortress=sim.fortressActive;
+    const fortress=sim.fortressActive,release=sim.canReleaseFortress;
+    const energy=sim.player.kit?.core?.energy??0;
+    const wave=release?fortressDamage(energy):undefined;
+    const waveHint=wave?'Центр '+Math.round(wave.center)+' · край '+Math.round(wave.edge):'';
+    const autoIn=release?Math.ceil((sim.powerTime-fortressBlast.lead)*10)/10:0;
     this.show('fire-hint',!fortress);
     this.text('aim-caption',fortress?'ПЕРИСКОП':'БАШНЯ · ОГОНЬ');
     this.el['aim-stick'].setAttribute('aria-label',fortress?'Правый стик — поворот перископа без стрельбы':'Правый стик — башня и огонь');
@@ -685,11 +689,13 @@ export class GameUI {
     this.el['touch-power'].classList.toggle('yard-pass',passing);
     const bonus=sim.expedition&&sim.allies?chargePercent(visibleComposition(sim.allies)):0;
     const boost=bonus?'+'+bonus+'%':'';
-    if(this.el['touch-power-icon'].dataset.boost!==boost)this.el['touch-power-icon'].dataset.boost=boost;
-    this.text('touch-power-icon',passing?'ПАС':'67');
+    const touchBoost=release?'':boost;
+    if(this.el['touch-power-icon'].dataset.boost!==touchBoost)this.el['touch-power-icon'].dataset.boost=touchBoost;
+    this.el['touch-power'].classList.toggle('release',release);
+    this.text('touch-power-icon',passing?'ПАС':release?'РАНЬШЕ':'67');
     const special=ultimate(sim.player,sim.wave);
     const powerName=special?(sim.wave>60?'Слияние':special[0]):role?.power;
-    this.el['touch-power'].setAttribute('aria-label',passing?'Пас напарнику':compactCrew&&powerName?'67 · '+powerName:'SIX SEVEN');
+    this.el['touch-power'].setAttribute('aria-label',release?'Раскрыться раньше. Волна автоматически через '+autoIn+' с. '+waveHint:passing?'Пас напарнику':compactCrew&&powerName?'67 · '+powerName:'SIX SEVEN');
     this.text('touch-power-name',passing?'':powerName?.toUpperCase()??'УСИЛЕНИЕ');
     let passHint='ГОТОВ';
     if(passing&&!available){
@@ -698,20 +704,22 @@ export class GameUI {
       passHint=sim.elapsed<intercept.passAt?'ПАУЗА':!mate||mate.netInactive||mate.hp<=0?'НЕКОМУ':
         Math.hypot(mate.x-sim.player.x,mate.z-sim.player.z)>INTERCEPT.passRange?'БЛИЖЕ':'СТЕНА';
     }
-    this.text('touch-power-value',passing?passHint:power ? `${sim.powerTime.toFixed(1)} С` : ready ? 'ГОТОВО' : `${sim.charge} / 67`);
-    this.actionReady(this.el['touch-power'],playing&&alive&&(passing?available:ready&&!power));
-    this.el['touch-power'].style.setProperty('--charge', `${passing?(available?100:0):power ? sim.powerTime / powerDuration(sim.player) * 100 : sim.charge / 67 * 100}%`);
-    const chargeMarkup = power ? `${sim.powerTime.toFixed(1)}<span>СЕК</span>` : `${sim.charge}<span>/67</span>`;
+    this.text('touch-power-value',passing?passHint:release?'Авто '+Math.ceil(autoIn)+'с':power ? `${sim.powerTime.toFixed(1)} С` : ready ? 'ГОТОВО' : `${sim.charge} / 67`);
+    this.actionReady(this.el['touch-power'],playing&&alive&&(passing?available:release||ready&&!power));
+    const fill=fortress?energy/fortressBlast.capacity:power?sim.powerTime/powerDuration(sim.player):sim.charge/67;
+    this.el['touch-power'].style.setProperty('--charge', `${passing?(available?100:0):fill*100}%`);
+    const chargeMarkup = power ? `${(release?autoIn:sim.powerTime).toFixed(1)}<span>СЕК</span>` : `${sim.charge}<span>/67</span>`;
     if (this.el.charge.innerHTML!==chargeMarkup) this.el.charge.innerHTML=chargeMarkup;
-    this.el['power-fill'].style.width = `${power ? sim.powerTime / powerDuration(sim.player) * 100 : sim.charge / 67 * 100}%`;
-    this.text('power-label', powerName?'67 / '+powerName.toUpperCase()+(boost?' · '+boost:''):power ? 'SIX SEVEN АКТИВЕН' : ready ? 'ГОТОВО К ХАОСУ' : 'ЗАРЯД ХАОСА');
+    this.el['power-fill'].style.width = `${fill*100}%`;
+    this.text('power-key',release?'ПРОБЕЛ · РАНЬШЕ':'ПРОБЕЛ');
+    this.text('power-label',release?'ДО ВТОРОЙ ВОЛНЫ':powerName?'67 / '+powerName.toUpperCase()+(boost?' · '+boost:''):power ? 'SIX SEVEN АКТИВЕН' : ready ? 'ГОТОВО К ХАОСУ' : 'ЗАРЯД ХАОСА');
     let powerHint = race ? 'Попадай по танкам ИИ' : sim.network && !sim.pvp ? 'Рывок в момент удара даёт +7' : 'Попадания заряжают режим';
     if (sim.rapidTime>0) powerHint=`Скорострельность ×2 · ${sim.rapidTime.toFixed(1)} с`;
     if (ready) powerHint='Нажми пробел для усиления';
-    if (fortress) powerHint='Без стрельбы · Ядро '+Math.floor(sim.player.kit?.core?.energy??0)+'/150';
+    if (fortress) powerHint=waveHint||'Крепость раскрывается';
     else if (power) powerHint=special?special[0]:role?powerEffect(sim.player,sim.soloCrew):'Двойные пушки. Полная защита.';
     this.text('power-action', powerHint);
-    this.el['power-panel'].classList.toggle('ready', ready || power); this.el['power-key'].classList.toggle('charged', ready);
+    this.el['power-panel'].classList.toggle('ready', ready || power); this.el['power-key'].classList.toggle('charged', ready||release);
     this.show('hint', playing && alive && sim.elapsed<15 && !(sim.moved > 8 && sim.fired >= 3));
     const victoryVote=sim.expedition?.fork?.maps===null&&sim.expedition.fork.locked===undefined;
     this.show('break-note',!victoryVote&&(compactCrew?status==='break-note':playing&&sim.breakTime>0));

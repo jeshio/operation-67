@@ -1,7 +1,7 @@
 import type {CoopSimulation,Member} from './coop';
 import type {Bullet,Hazard,Point,Tank} from './simulation';
 import {artilleryPosition,flightTargets} from './artillery';
-import {fortressBlast,fortressRadius,fortressReach} from './roles';
+import {fortressBlast,fortressDamage,fortressRadius,fortressReach} from './roles';
 import {supporting} from './squad-support';
 import {obstacleHitTime,segmentCircle} from './tank-shape';
 import { sheltered, wallContact, wallPoint, wallPose, type Panel } from './wall';
@@ -21,7 +21,7 @@ export function absorb(m:Member,amount:number){
   // The dome still reflects hits while retracting, but cannot charge a third wave.
   if(m.powerTime>0&&m.powerTime<=fortressBlast.lead)return;
   const before=c.energy;
-  c.energy=Math.min(150,c.energy+amount);
+  c.energy=Math.min(fortressBlast.capacity,c.energy+amount);
   if(before<50&&c.energy>=50)c.shot=true;
   if(before<100&&c.energy>=100)c.dash=true;
 }
@@ -119,15 +119,14 @@ export function repel(s:CoopSimulation,t:Tank,mode:'dash'|'wave'|'deploy'|'fortr
   if(!t.kit)return;
   const finale=mode==='fortress',opening=mode==='deploy',burst=mode!=='dash';
   const c=finale||opening?(t.kit.core??=emptyCore()):t.kit.core;
-  if(!c||mode==='wave'&&c.energy<150||mode==='dash'&&!c.dash)return;
-  const {minimum,maximum}=fortressBlast;
-  const damage=opening?fortressBlast.opening:finale?minimum+(maximum-minimum)*c.energy/150:48;
+  if(!c||mode==='wave'&&c.energy<fortressBlast.capacity||mode==='dash'&&!c.dash)return;
+  const wave=opening?fortressBlast.opening:finale?fortressDamage(c.energy):undefined;
   if(finale||mode==='wave'){c.waves++;c.energy=0;}
   if(mode==='dash')c.dash=false;
   const radius=finale?fortressReach(t):opening?fortressRadius(t):burst?6:4;
   // Keep the combat rules while the destructible obstacles wait for the front.
-  if(opening||finale)s.emit('scenery',t,undefined,'event',{
-    actorId:t.id,weapon:'fortress',powered:finale,blastRadius:radius,damage,
+  if(wave)s.emit('scenery',t,undefined,'event',{
+    actorId:t.id,weapon:'fortress',powered:finale,blastRadius:radius,damage:wave.center,
   });
   for(const e of [...s.enemies]){
     const x=e.x-t.x,z=e.z-t.z,d=Math.hypot(x,z);
@@ -136,7 +135,10 @@ export function repel(s:CoopSimulation,t:Tank,mode:'dash'|'wave'|'deploy'|'fortr
       ?s.obstacles.some(o=>o.kind!=='crate'&&obstacleHitTime(t,e,o,.05)!==undefined)
       :!s.lineOfSight(t,e,.05);
     if(blocked)continue;
-    if(burst)s.hurtEnemy(e,damage,t,'roma',t.id,'core',false);
+    if(burst){
+      const damage=wave?Math.round(wave.center+(wave.edge-wave.center)*(d/radius)):48;
+      s.hurtEnemy(e,damage,t,'roma',t.id,'core',false);
+    }
     if(ENEMY_META[e.kind].tier==='regular')s.pushTank(t,e,{x:x/(d||1),z:z/(d||1)},'core');
   }
   if(!opening&&!finale)s.emit('scenery',t,undefined,'event',{actorId:t.id,weapon:'core',blastRadius:radius});
