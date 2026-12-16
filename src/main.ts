@@ -155,7 +155,7 @@ try {
     const events = network?network.events.splice(0):simulation.drainEvents(); renderer.handle(events,simulation); if(!ui.settingsOpen&&(!network||!onlineUI?.blocked)){audio.handle(events, simulation);audio.update(simulation);} ui.handle(events,simulation);guide.handle(events,simulation);
     // Prepare the arena under the lobby before the host starts sending battle frames.
     renderer.kit=profile.career.equipped;
-    renderer.hangar(profile.skin,!network&&simulation.phase==='menu'?document.querySelector<HTMLElement>('#hangar-preview')!.getBoundingClientRect():undefined,profile.role);
+    renderer.hangar(profile.skin,!network&&simulation.phase==='menu'?document.querySelector<HTMLElement>('#hangar-preview')!.getBoundingClientRect():undefined,profile.roleChosen?profile.role:undefined);
     const controllable=simulation.phase==='playing'&&!simulation.opening&&alive&&!ui.settingsOpen&&(!network||!onlineUI?.controlsBlocked);
     renderer.aimAllowed=controllable;renderer.aiming=controllable&&(controls.aiming||!!input.firePressed);
     if(!graphicsLost)renderer.render(simulation, dt, network?1:accumulator*60,network?.state?.players); ui.update(simulation, dt, renderer);onlineUI?.update(events,renderer);
@@ -179,7 +179,11 @@ try {
   };
   const enterOnline=(intent?:JoinIntent,entry:'create'|'code'|'eclipse'='create')=>{
     const trigger=document.activeElement;
-    if(network)return;saveProgress();clearInput();audio.reset();audio.unlock();document.body.classList.add('network-mode');
+    if(network)return;
+    if(!profile.roleChosen&&intent?.mode!=='resume'){
+      ui.chooseRole(()=>enterOnline(intent,entry));return;
+    }
+    saveProgress();clearInput();audio.reset();audio.unlock();document.body.classList.add('network-mode');
     network=new NetworkGame(backend,guestKey);simulation=network.view;ui.reset();renderer.reset();renderer.resize();
     onlineUI=new OnlineUI(network,app,profile,onlineRecords,{gesture,clearInput,settings:()=>{clearInput();onlineUI?.toggle(true);audio.pause();ui.settings();}},entry);
     refreshScreenControls();
@@ -238,7 +242,13 @@ try {
   if(query.has('room'))enterOnline();else if(!client.returned)showReward();
   // Only local development with an explicit query exposes controls for integration QA.
   if (import.meta.env.DEV && qaMode) {
-    void import('./qa-multiplayer').then(({mountMultiplayerQA})=>{qaInput=mountMultiplayerQA(()=>enterOnline(),()=>network,()=>({fps}));});
+    void import('./qa-multiplayer').then(({mountMultiplayerQA})=>{
+      qaInput=mountMultiplayerQA(()=>{
+        if(!profile.roleChosen)profile.selectRole('guardian');
+        enterOnline();
+        return profile.role;
+      },()=>network,()=>({fps}));
+    });
     void import('./qa').then(({ mountQA }) => mountQA(simulation, renderer, start, () => ({ fps: +fps.toFixed(1), ...renderer.stats(), audio: audio.stats() }), controls,()=>{onlineUI?.toggle(false);return network;}));
   }
 } catch (error) {

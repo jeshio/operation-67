@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { clamp, type ArenaLayout, type ScreenPoint } from './view';
 import type { Point, Phase } from './simulation';
 
-export function projectPoint(camera: THREE.OrthographicCamera, layout: ArenaLayout, point: Point): ScreenPoint {
-  const p=new THREE.Vector3(point.x,.75,point.z).project(camera);
+export function projectPoint(camera: THREE.OrthographicCamera, layout: ArenaLayout, point: Point,height=.75): ScreenPoint {
+  const p=new THREE.Vector3(point.x,height,point.z).project(camera);
   return {x:(p.x+1)*layout.width/2,y:(1-p.y)*layout.height/2};
 }
 export function groundPoint(camera: THREE.OrthographicCamera, layout: ArenaLayout, point: ScreenPoint): Point {

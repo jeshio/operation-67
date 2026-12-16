@@ -1,4 +1,22 @@
+import type { Role } from './roles';
+
+export const rolePaths:Record<Role,string>={
+  assault:'M3 12 12 4l9 8M3 20l9-8 9 8',
+  guardian:'M12 2 3 6v5c0 5 5 9 9 11 4-2 9-6 9-11V6Z M12 7v9',
+  engineer:'M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z',
+  artillery:'M12 2v5m0 10v5M2 12h5m10 0h5M4 12a8 8 0 1 1 16 0 8 8 0 1 1-16 0',
+  scout:'m3 20 9-17 9 17-9-5Z',
+};
+export function roleIcon(role:Role){
+  return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><path d="${rolePaths[role]}"/></svg>`;
+}
+
 const paths = {
+  frost:'<path d="M12 2v20M3 7l18 10M3 17 21 7M9 4l3 3 3-3M9 20l3-3 3 3M3 11l4-1-1-4M21 13l-4 1 1 4M3 13l4 1-1 4M21 11l-4-1 1-4"/>',
+  support:'<path d="M12 21 3.8 13a5.9 5.9 0 0 1 8.2-8.5A5.9 5.9 0 0 1 20.2 13Z M9 11h6m-3-3v6"/>',
+  compare:'<path d="M3 7h17l-4-4M21 17H4l4 4"/>',
+  speed:'<path d="M3 18a10 10 0 1 1 18 0H3ZM12 14l5-6"/><circle cx="12" cy="14" r="1.5"/>',
+  cooldown:'<circle cx="12" cy="13.5" r="8"/><path d="M10 2h4m-2 0v3m0 8.5 3-4M18 7l2-2"/>',
   shield:'<path d="M12 2 21 5v6q0 7-9 11Q3 18 3 11V5Z"/>',
   flame:'<path d="M12 22c-5 0-8-3-8-7 0-3 2-6 4-8l1 5q6-5 4-10c5 3 7 8 7 12q0 8-8 8Z"/>',
   bolt:'<path d="M13 2 4 14h7l-1 8 10-13h-8Z"/>',

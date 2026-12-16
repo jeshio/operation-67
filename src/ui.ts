@@ -3,8 +3,9 @@ import { worldHint } from './living-world';
 import { NET } from './net/config';
 import { clockText, eclipseTitle, seconds, SHADES, waveArrival } from './eclipse';
 import { evolution, patternName } from './boss-patterns';
+import { compareRoles } from './role-comparison';
 import { rolePicker,bindRoles,paintRole } from './role-picker';
-import { powerBonus,powerEffect,ROLES } from './roles';
+import { FORTRESS_SLOW_PERCENT,powerDuration,powerEffect,ROLES } from './roles';
 import { openCareer } from './career-view';
 import { DistrictMap } from './district-map';
 import { ARENAS, DISTRICTS, arenaId, arrivalAt } from './arenas';
@@ -35,8 +36,11 @@ export const formatTime = (seconds: number) => `${Math.floor(seconds / 60).toStr
 const number = (n: number) => Math.floor(n).toLocaleString('ru-RU');
 import { responseHint,trialHint } from './encounters';
 import { ultimate } from './evolutions';
+import { WALL } from './wall';
 import { jobs,branch,skillDescription } from './skills';
-import { COMBO_NOTICE,comboPercent,comboSize } from './combo';
+import { visibleComposition,chargePercent } from './cohesion';
+import { PAIRS,pairIndex } from './pairings';
+import { canChain,COMBO_NOTICE,comboPercent,comboSize } from './combo';
 const emblem = `<svg class="brand-mark" viewBox="16 9 480 480" role="img" aria-label="Операция 67"><use href="${appIcon}#emblem"/></svg>`;
 export class GameUI {
   account?:AccountClient;
@@ -110,7 +114,7 @@ export class GameUI {
       <div id="dialogue" class="dialogue" aria-live="polite" hidden><span class="radio-icon">02</span><div><b>${C.lev.firstName.toUpperCase()}</b><p id="dialogue-text"></p></div></div>
       <div id="hud" class="bottom-hud" hidden>
         <section class="health-panel"><div class="panel-heading"><span class="eyebrow">${C.player.name} <span class="dim">/ БРОНЯ</span></span><b><span id="hp">100</span><span class="dim"> / <span id="max-hp">100</span></span></b></div><div class="health-track"><div id="health-fill"></div></div><div class="lev-status"><span>${C.lev.name} · РЕМОНТ</span><b id="heal-status">ГОТОВ</b></div><div class="dash-status"><span><kbd>SHIFT</kbd> РЫВОК</span><b id="dash-status">ГОТОВ</b></div></section>
-        <div id="hint" class="control-hint"><span><kbd>W A S D</kbd> движение</span><span><kbd>ЛКМ</kbd> огонь</span><span class="power-hint"><kbd>ПРОБЕЛ</kbd> режим 67</span><span><kbd>SHIFT</kbd> рывок и защита</span></div>
+        <div id="hint" class="control-hint"><span><kbd>W A S D</kbd> движение</span><span id="fire-hint"><kbd>ЛКМ</kbd> огонь</span><span class="power-hint"><kbd>ПРОБЕЛ</kbd> режим 67</span><span><kbd>SHIFT</kbd> рывок и защита</span></div>
         <section id="power-panel" class="power-panel"><div class="power-number" id="charge">0<span>/67</span></div><div class="power-copy"><span class="eyebrow" id="power-label">ЗАРЯД ХАОСА</span><b id="power-action">Попадай. Копи. Удивляй.</b><div class="power-track"><div id="power-fill"></div></div></div><kbd id="power-key">ПРОБЕЛ</kbd></section>
       </div>
       <div id="break-note" class="break-note" hidden></div>
@@ -120,7 +124,7 @@ export class GameUI {
       <div id="touch-controls" class="touch-controls" aria-label="Сенсорное управление">
         <div id="pickup-note" hidden></div>
         <div id="move-stick" class="stick move-stick" data-touch-action="move" role="group" aria-label="Левый стик — движение"><span class="stick-thumb"></span><small>ДВИЖЕНИЕ</small></div>
-        <div id="aim-stick" class="stick aim-stick" data-touch-action="aim" role="group" aria-label="Правый стик — башня и огонь"><span class="stick-thumb"></span><small>БАШНЯ · ОГОНЬ</small></div>
+        <div id="aim-stick" class="stick aim-stick" data-touch-action="aim" role="group" aria-label="Правый стик — башня и огонь"><span class="stick-thumb"></span><small id="aim-caption">БАШНЯ · ОГОНЬ</small></div>
         <div class="touch-abilities">
           <button id="touch-skill" hidden><span class="action-face"><span id="skill-icon"></span><b id="skill-time"></b><small id="skill-name"></small></span></button>
           <span class="action-halo" aria-hidden="true"></span><span class="action-pulse" aria-hidden="true"></span>
@@ -151,6 +155,7 @@ export class GameUI {
     };
     this.el['settings-name'].oninput=()=>{this.el['settings-name-error'].textContent='';this.el['settings-name'].removeAttribute('aria-invalid');};
     this.el['settings-guide'].onclick=()=>{actions.repeat();this.el['settings-note'].textContent='Подсказки появятся в следующем бою';};
+    this.el['compare-roles'].onclick=()=>this.chooseRole();
     bindRoles(this.el['hangar-role'],role=>{profile.selectRole(role);this.paintProfile();});
     this.el['skin-picker'].querySelectorAll<HTMLElement>('[data-skin]').forEach(b=>b.onclick=()=>{profile.select(Number(b.dataset.skin));this.paintProfile();});this.paintProfile();
     this.el['modal'].addEventListener('keydown', e => {
@@ -166,7 +171,12 @@ export class GameUI {
     if(!open&&this.settingsOpen)this.stopPreview?.();
     this.text('sound-result','');
     if(open)this.settingsFocus=document.activeElement as HTMLElement;this.el.settings.hidden=!open;for(const child of this.root.children)if(child instanceof HTMLElement&&child.id!=='settings'&&child.id!=='audio-retry')child.inert=open;document.body.classList.toggle('settings-open',open);if(open){this.sound();this.refreshRecords();(this.el['settings-name'] as HTMLInputElement).value=this.profile.nameConfirmed?this.profile.name:'';this.el['settings-name-error'].textContent='';this.el['settings-name'].removeAttribute('aria-invalid');this.el['settings-note'].textContent='';this.el['settings-close'].focus();}else{this.settingsFocus?.focus({preventScroll:true});this.settingsFocus=undefined;}}
-  paintProfile(){paintRole(this.el['hangar-role'],this.profile.role);this.text('career-level',String(this.profile.career.level));this.text('profile-name',this.profile.nameConfirmed?this.profile.name:'');this.el['skin-name'].textContent=SKINS[this.profile.skin].name;this.el['skin-picker'].querySelectorAll<HTMLElement>('[data-skin]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.skin)===this.profile.skin)));}
+  chooseRole(next?:()=>void){
+    compareRoles(this.profile.roleChosen?this.profile.role:undefined,role=>{
+      this.profile.selectRole(role);this.paintProfile();next?.();
+    });
+  }
+  paintProfile(){paintRole(this.el['hangar-role'],this.profile.roleChosen?this.profile.role:undefined);this.text('career-level',String(this.profile.career.level));this.text('profile-name',this.profile.nameConfirmed?this.profile.name:'');this.el['skin-name'].textContent=SKINS[this.profile.skin].name;this.el['skin-picker'].querySelectorAll<HTMLElement>('[data-skin]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.skin)===this.profile.skin)));}
   audioControls(preview:()=>Promise<boolean>,retry:()=>void,stop:()=>void){
     this.stopPreview=stop;
     this.el['audio-retry'].onclick=retry;
@@ -220,7 +230,9 @@ export class GameUI {
       if (e.type === 'power') {
         this.toastTime = 1.8;
         const role=sim?.player.role;
-        this.el['power-banner'].querySelector('small')!.textContent=role&&sim?(ultimate(sim.player,sim.wave)?.join(' · ')??ROLES[role].power.toUpperCase()+' · '+powerEffect(sim.player,sim.soloCrew)):'ДВОЙНЫЕ ПУШКИ · ЩИТ АКТИВЕН';
+        this.el['power-banner'].querySelector('small')!.textContent=role==='guardian'
+          ?'КРЕПОСТЬ · ОГОНЬ ЗАБЛОКИРОВАН · СКОРОСТЬ −'+FORTRESS_SLOW_PERCENT+'%'
+          :role&&sim?(ultimate(sim.player,sim.wave)?.join(' · ')??ROLES[role].power.toUpperCase()+' · '+powerEffect(sim.player,sim.soloCrew)):'ДВОЙНЫЕ ПУШКИ · ЩИТ АКТИВЕН';
       }
       if (e.type === 'wave') {
         const wave=Number(e.text),arena=sim?.expedition?.arena,plan=planWave(wave,arena);
@@ -451,7 +463,7 @@ export class GameUI {
     this.el['damage-flash'].style.opacity = String(playing?renderer.damageOpacity:0); this.el['shield-flash'].style.opacity = String(this.shieldFlash);
     const role=sim.player.role&&ROLES[sim.player.role];
     const dashBlocked=sim.dashCooldown>0&&!sim.player.extraDash;
-    const scoutDash=sim.player.role==='scout'?(sim.dashCooldown>0?'×1':'×2'):'';
+    const scoutDash=sim.player.role==='scout'?(sim.dashCooldown>0&&!sim.player.kit?.dodge?.spare?'×1':'×2'):'';
     const night=sim.expedition?.eclipse;
     const records=this.onlineRecords.storage;
     const best=night&&(sim.expedition?.standalone?records.challengeBest:records.eclipseBest)[night.size-1];
@@ -616,6 +628,8 @@ export class GameUI {
         this.text('skill-name',name);
       }
       const active=field&&field.until>sim.elapsed&&!sim.breakTime&&seconds>0;
+      const durability=active&&field.wall?Math.ceil(field.wall.hp):0;
+      this.text('skill-name',durability?String(durability):name);
       const state=seconds<=0?'ready':active?'active':'cooling';
       if(button.dataset.state!==state)button.dataset.state=state;
       const fraction=active?(field.until-sim.elapsed)/Math.max(.01,field.until-loadout.last)
@@ -623,20 +637,22 @@ export class GameUI {
       const arc=Math.round(Math.max(0,Math.min(1,fraction))*100)+'%';
       if(button.style.getPropertyValue('--arc')!==arc)button.style.setProperty('--arc',arc);
       this.text('skill-time',seconds>0?String(seconds):'');
-      const status=combo?'Доступно комбо ×'+combo:active?'Действует':seconds>0?'Через '+seconds+' с':'Готово';
+      const status=durability?'Прочность '+durability:combo?'Доступно комбо ×'+combo:active?'Действует':seconds>0?'Через '+seconds+' с':'Готово';
       const label=name+'. '+skillDescription(sim.player,sim.wave)+'. '+status;
       if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label);
       this.actionReady(button,seconds<=0);
-      const action=seconds>0?seconds+' с':'ПКМ / E';
+      const action=durability?durability+'/'+WALL.hp+' · '+Math.ceil(field!.until-sim.elapsed)+' с':seconds>0?seconds+' с':'ПКМ / E';
       if(combo||confirmed){
         const title=combo?'Комбо ×'+combo:'✓ Комбо ×'+loadout.combo;
-        const detail=combo?'Жми «'+name+'»':'Сила навыков +'+comboPercent(loadout.combo)+'%';
+        const peer=combo?sim.allies?.find(a=>canChain(sim.player,a,sim.elapsed)):undefined;
+        const pair=PAIRS[peer?.role?pairIndex(ability,peer.role):loadout.recentPair?.index??-1];
+        const detail=combo?'Жми «'+name+'»':(pair?.[2]??'Сила навыков')+' +'+comboPercent(loadout.combo)+'%';
         const gain=!combo&&link?.charge?'Заряд +'+link.charge:'';
         this.el['combo-note'].classList.toggle('confirmed',!combo);
         this.text('combo-title',title);
         this.text('combo-detail',detail);
         this.text('combo-gain',gain);
-        this.text('skill-state',[title,combo?name:detail,gain,action].filter(Boolean).join(' · '));
+        this.text('skill-state',[title,combo?pair?.[2]??name:detail,gain,action].filter(Boolean).join(' · '));
       }else this.text('skill-state',[sim.wave>60?'Финальная форма':branch(sim.player),name,action].filter(Boolean).join(' · '));
     }
     if(race)this.raceObjective(sim,renderer,touch);
@@ -658,11 +674,18 @@ export class GameUI {
     this.text('support-status',[supplyText,zone?`Ремонтная зона · ${Math.ceil(zone.until-sim.elapsed)} с`:null].filter(Boolean).join(' / '));this.show('support-status',compactCrew?status==='support-status':playing&&!!(delivery||zone));
     this.text('heal-status', sim.healTimer > 0 ? `${Math.ceil(sim.healTimer)} С` : 'ГОТОВ');
     const power = sim.powerTime > 0, ready = sim.charge >= C.power.max;
+    const fortress=sim.fortressActive;
+    this.show('fire-hint',!fortress);
+    this.text('aim-caption',fortress?'ПЕРИСКОП':'БАШНЯ · ОГОНЬ');
+    this.el['aim-stick'].setAttribute('aria-label',fortress?'Правый стик — поворот перископа без стрельбы':'Правый стик — башня и огонь');
     this.text('touch-dash-value', dashBlocked ? `${sim.dashCooldown.toFixed(1)} С` : 'РЫВОК'+scoutDash);
     this.actionReady(this.el['touch-dash'],playing&&alive&&!dashBlocked&&sim.dashTime<=0);
     const passing=!!intercept?.teams&&intercept.cargo.carrier===sim.localId;
     const available=passing&&!!passTarget(intercept,sim.elapsed,sim.player,sim.allies??[],sim);
     this.el['touch-power'].classList.toggle('yard-pass',passing);
+    const bonus=sim.expedition&&sim.allies?chargePercent(visibleComposition(sim.allies)):0;
+    const boost=bonus?'+'+bonus+'%':'';
+    if(this.el['touch-power-icon'].dataset.boost!==boost)this.el['touch-power-icon'].dataset.boost=boost;
     this.text('touch-power-icon',passing?'ПАС':'67');
     const special=ultimate(sim.player,sim.wave);
     const powerName=special?(sim.wave>60?'Слияние':special[0]):role?.power;
@@ -677,15 +700,16 @@ export class GameUI {
     }
     this.text('touch-power-value',passing?passHint:power ? `${sim.powerTime.toFixed(1)} С` : ready ? 'ГОТОВО' : `${sim.charge} / 67`);
     this.actionReady(this.el['touch-power'],playing&&alive&&(passing?available:ready&&!power));
-    this.el['touch-power'].style.setProperty('--charge', `${passing?(available?100:0):power ? sim.powerTime / (C.power.duration+powerBonus(sim.player)) * 100 : sim.charge / 67 * 100}%`);
+    this.el['touch-power'].style.setProperty('--charge', `${passing?(available?100:0):power ? sim.powerTime / powerDuration(sim.player) * 100 : sim.charge / 67 * 100}%`);
     const chargeMarkup = power ? `${sim.powerTime.toFixed(1)}<span>СЕК</span>` : `${sim.charge}<span>/67</span>`;
     if (this.el.charge.innerHTML!==chargeMarkup) this.el.charge.innerHTML=chargeMarkup;
-    this.el['power-fill'].style.width = `${power ? sim.powerTime / (C.power.duration+powerBonus(sim.player)) * 100 : sim.charge / 67 * 100}%`;
-    this.text('power-label', powerName?'67 / '+powerName.toUpperCase():power ? 'SIX SEVEN АКТИВЕН' : ready ? 'ГОТОВО К ХАОСУ' : 'ЗАРЯД ХАОСА');
+    this.el['power-fill'].style.width = `${power ? sim.powerTime / powerDuration(sim.player) * 100 : sim.charge / 67 * 100}%`;
+    this.text('power-label', powerName?'67 / '+powerName.toUpperCase()+(boost?' · '+boost:''):power ? 'SIX SEVEN АКТИВЕН' : ready ? 'ГОТОВО К ХАОСУ' : 'ЗАРЯД ХАОСА');
     let powerHint = race ? 'Попадай по танкам ИИ' : sim.network && !sim.pvp ? 'Рывок в момент удара даёт +7' : 'Попадания заряжают режим';
     if (sim.rapidTime>0) powerHint=`Скорострельность ×2 · ${sim.rapidTime.toFixed(1)} с`;
     if (ready) powerHint='Нажми пробел для усиления';
-    if (power) powerHint=special?special[0]:role?powerEffect(sim.player,sim.soloCrew):'Двойные пушки. Полная защита.';
+    if (fortress) powerHint='Без стрельбы · Ядро '+Math.floor(sim.player.kit?.core?.energy??0)+'/150';
+    else if (power) powerHint=special?special[0]:role?powerEffect(sim.player,sim.soloCrew):'Двойные пушки. Полная защита.';
     this.text('power-action', powerHint);
     this.el['power-panel'].classList.toggle('ready', ready || power); this.el['power-key'].classList.toggle('charged', ready);
     this.show('hint', playing && alive && sim.elapsed<15 && !(sim.moved > 8 && sim.fired >= 3));

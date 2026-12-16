@@ -7,7 +7,7 @@ export type Provider='yandex'|'vk';
 export const providers:Record<Provider,string>={yandex:'Яндекс ID',vk:'VK ID'};
 export const validCallsign=(name:string)=>/^[а-яА-ЯёЁa-zA-Z0-9_-]{3,16}$/u.test(name);
 export function snapshot(profile:GameProfile,solo:GameStorage,online:GameStorage){
-  return {version:1 as const,skin:profile.skin,role:profile.role,career:profile.career.progress(),
+  return {version:1 as const,skin:profile.skin,role:profile.role,...(!profile.roleChosen&&{rolePending:true as const}),career:profile.career.progress(),
     solo:solo.progress(),online:online.progress()};
 }
 export type Save=ReturnType<typeof snapshot>;
@@ -51,5 +51,5 @@ export function readSave(value:unknown):Save|undefined{
   }
   const career=new Career(reader(value.career),'career').progress();
   const solo=readStats(value.solo),online=readStats(value.online);
-  if(solo&&online)return {version:1,skin:value.skin,role:value.role,career,solo,online};
+  if(solo&&online)return {version:1,skin:value.skin,role:value.role,...(value.rolePending===true&&{rolePending:true as const}),career,solo,online};
 }

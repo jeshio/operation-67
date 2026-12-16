@@ -1,4 +1,5 @@
 import { paintSkills } from './skill-view';
+import type { AimArea } from './zone-view';
 import type { GameEvent, Point, Simulation } from './simulation';
 import { incident } from './living-world';
 import { streetPlan, PANEL_RADIUS, PANEL_TIME, type StreetPlan } from './world-layout';
@@ -26,7 +27,7 @@ export class StreetView {
       this.hits.push({e,t:0});
     }
   }
-  update(s:Simulation,dt:number,focus:Point,still:boolean,small:boolean,aim?:Point,preview=false){
+  update(s:Simulation,dt:number,focus:Point,still:boolean,small:boolean,aim?:AimArea){
     const l=s.life,b=this.b,night=s.expedition?.eclipse;
     this.root.visible=!!l&&s.phase!=='menu';
     if(!l||!this.root.visible)return;
@@ -38,7 +39,7 @@ export class StreetView {
     const off=(a&&a.phase>=0&&(a.kind==='outage'||a.kind==='radar'))||
       (s.sector&&sectorWeather(s.sector,s.elapsed)==='blackout');
     b.begin();
-    paintSkills(b,s,still,aim,preview);
+    paintSkills(b,s,still,aim);
     this.barriers(s,plan,a?.kind==='crane');
     if(a)districtEvent(b,a,still,small);
     for(const [i,p] of plan.props.entries()){

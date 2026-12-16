@@ -1,5 +1,5 @@
 import type { Member } from './coop';
-import { shieldRadius } from './roles';
+import { fortressRadius, shieldRadius } from './roles';
 
 export const SUPPORT = {
   guard: .15, haste: .15, chargeDelay: 1,
@@ -37,7 +37,7 @@ export function protector(crew:Iterable<Member>,target:Member){
   for(const m of crew){
     if(m.id===target.id||m.tank.role!=='guardian'||!supporting(m))continue;
     const d=Math.hypot(m.tank.x-target.tank.x,m.tank.z-target.tank.z);
-    if(d>shieldRadius(m.tank))continue;
+    if(d>(m.powerTime>0?fortressRadius(m.tank):shieldRadius(m.tank)))continue;
     if(m.powerTime>0)return m;
     if(d<distance){nearest=m;distance=d;}
   }

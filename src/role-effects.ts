@@ -1,7 +1,14 @@
+import { ScoutView } from './scout-view';
+import { FortressView } from './fortress-view';
+import { EnergyView } from './energy-view';
+import { DroneView } from './drone-view';
 import * as THREE from 'three';
-import { CONFIG } from './config';
+import { WallView } from './wall-view';
+import { sheltered } from './wall';
 import { NET } from './net/config';
-import { powerBonus, repairRadius, shieldRadius } from './roles';
+import { powerDuration, fortressRadius } from './roles';
+import { BoundaryTracker, skillSupport, supportFields } from './skill-zones';
+import { ZoneView, type AimArea } from './zone-view';
 import { roleField, personalField } from './role-fields';
 import { RoleParticles } from './role-particles';
 import type { GameEvent, Point, Tank } from './simulation';
@@ -11,97 +18,138 @@ export const powerFields={
   engineer:personalField(0x2dff9d),scout:personalField(0xb275ff),
 };
 
+type Dome={id:number|string;center:Point;r:number;left:number;duration:number;fortress:boolean};
+
+function domes(friends:Tank[],fields:ReturnType<typeof supportFields>,elapsed:number,point:(t:Tank)=>Point){
+  const result:Dome[]=[];
+  for(const t of friends){
+    const left=t.netPower??0;
+    if(t.role!=='guardian'||t.netInactive||t.hp<=0||left<=0)continue;
+    result.push({id:t.id,center:point(t),r:fortressRadius(t),left,
+      duration:powerDuration(t),fortress:true});
+  }
+  for(const f of fields){
+    if(f.kind!=='shield')continue;
+    result.push({id:f.id,center:f.center,r:f.r,left:f.until-elapsed,duration:4,fortress:false});
+  }
+  return result;
+}
+
 /** Bounded, reusable shapes. Ranges follow the same loadout as the host. */
 export class RoleEffects {
   private fields:ReturnType<typeof roleField>[]=[];
   private trail:{x:number;z:number;at:number}[]=[];
   private particles:RoleParticles;
-  private hits=new Map<number,{at:number;x:number;z:number}>();
+  private fortress:FortressView;
+  private walls:WallView;
+  private hits=new Map<Dome['id'],{at:number;x:number;z:number}>();
+  private dashUntil=new Map<number,number>();
   private last=-1;
   private cursor=0;
-  private drone=new THREE.Group();
+  private scouts:ScoutView;
+  readonly energy:EnergyView;
+  private drones:DroneView;
+  private boundary=new BoundaryTracker();
+  private guidance:ZoneView;
   constructor(scene:THREE.Scene){
+    this.fortress=new FortressView(scene);
+    this.walls=new WallView(scene);
+    this.guidance=new ZoneView(scene);
     this.particles=new RoleParticles(scene);
-    const body=new THREE.BoxGeometry(),shell=new THREE.MeshStandardMaterial({color:0x19504e});
-    const lamp=new THREE.MeshBasicMaterial({color:0x69ffba,toneMapped:false});
-    for(const [x,y,w,h,d] of [[0,0,.68,.28,.46],[-.41,0,.12,.17,.62],[.41,0,.12,.17,.62],[0,.16,.13,.06,.4],[0,.16,.4,.06,.13]]){
-      const part=new THREE.Mesh(body,y||x?lamp:shell);
-      part.position.set(x,y,0);part.scale.set(w,h,d);this.drone.add(part);
-    }
-    this.drone.visible=false;scene.add(this.drone);
-    // A squad has at most four players. Materials and geometries persist between waves.
-    for(let i=0;i<NET.players;i++)this.fields.push(roleField(scene));
+    this.scouts=new ScoutView(scene);
+    this.energy=new EnergyView(scene);
+    this.drones=new DroneView(scene);
+    // One power and one independent skill per player, reused between waves.
+    for(let i=0;i<2*NET.players;i++)this.fields.push(roleField(scene));
     this.reset();
   }
   reset(){
-    this.drone.visible=false;
-    for(const f of this.fields)f.group.visible=false;
-    this.last=-1;this.cursor=0;this.trail.length=0;this.hits.clear();
+    this.fortress.reset();this.walls.reset();this.boundary.reset();this.guidance.hide();
+    this.scouts.reset();this.energy.reset();this.drones.reset();
+    for(const f of this.fields)f.shell.visible=false;
+    this.last=-1;this.cursor=0;this.trail.length=0;this.hits.clear();this.dashUntil.clear();
     this.particles.flush();
   }
 
-  block(event:GameEvent,friends:Tank[],clock:number){
-    const target=friends.find(t=>t.id===event.actorId);
+  dash(id:number,clock:number){this.dashUntil.set(id,clock+.36);}
+
+  block(event:GameEvent,friends:Tank[],clock:number,elapsed=0){
+    if(event.weapon==='wall'||event.weapon==='wall-break'){this.walls.impact(event,clock);return;}
+    // Skill blocks identify the protected tank via target; power blocks use actorId.
+    const target=friends.find(t=>t.id===(event.target??event.actorId));
     if(!target||target.hp<=0||(target.netShield??0)>0)return;
-    for(const t of friends){
-      if(t.role!=='guardian'||t.netInactive||t.hp<=0||(t.netPower??0)<=0)continue;
-      if(t!==target&&(target.netPower??0)>0)continue;
-      const radius=shieldRadius(t);
-      const x=(event.x-t.x)/radius,z=(event.z-t.z)/radius;
-      if(x*x+z*z>1.05)continue;
-      this.hits.set(t.id,{at:clock,x,z});
-      return;
-    }
+    const active=domes(friends,supportFields(friends,elapsed),elapsed,t=>t);
+    const covers=(d:Dome)=>Math.hypot(event.x-d.center.x,event.z-d.center.z)<=d.r+.01;
+    const shield=active.find(d=>d.fortress===(event.actorId!==undefined)&&covers(d))??active.find(covers);
+    if(!shield||shield.id!==target.id&&(target.netPower??0)>0)return;
+    this.hits.set(shield.id,{at:clock,x:(event.x-shield.center.x)/shield.r,z:(event.z-shield.center.z)/shield.r});
   }
 
-  update(friends:Tank[],clock:number,reduced:boolean,solo=false,point:(t:Tank)=>Point=t=>t){
-    const pilot=friends[0];
-    this.drone.visible=solo&&pilot?.role==='engineer'&&pilot.hp>0;
-    if(this.drone.visible){
-      const p=point(pilot);
-      this.drone.position.set(p.x+1.15,1.5+(reduced?0:.14*Math.sin(clock*4)),p.z+.6);
-    }
+  private paintDomes(active:Dome[],clock:number,reduced:boolean){
     let n=0;
+    for(const d of active){
+      if(n===this.fields.length)break;
+      const {shell,uniforms:u}=this.fields[n++];
+      const age=Math.max(0,d.duration-d.left);
+      const height=d.fortress?1.08:reduced?.82:.82-.24*Math.max(0,1-age/.22)**2;
+      shell.visible=true;
+      shell.position.set(d.center.x,.075,d.center.z);
+      shell.scale.set(d.r,d.r*height,d.r);
+      u.fortress.value=d.fortress;
+      u.time.value=reduced?0:clock;
+      u.surge.value=reduced?0:Math.max(0,1-age*(d.fortress?1.6:3.6));
+      // Preserve hull contrast where fields intersect.
+      let layers=0;
+      for(const other of active){
+        if(other===d)continue;
+        const gap=Math.hypot(d.center.x-other.center.x,d.center.z-other.center.z);
+        layers+=Math.max(0,1-gap/((d.r+other.r)*.8));
+      }
+      const fade=reduced?1:d.fortress?.65+.35*Math.min(1,d.left*2):Math.min(1,d.left/.24);
+      u.strength.value=fade/(1+layers*.62);
+      const hit=this.hits.get(d.id);
+      u.age.value=hit&&!reduced?clock-hit.at:1;
+      if(hit)u.impact.value.set(hit.x,Math.sqrt(Math.max(0,1-hit.x**2-hit.z**2)),hit.z);
+    }
+    for(;n<this.fields.length;n++)this.fields[n].shell.visible=false;
+  }
+
+  update(friends:Tank[],clock:number,reduced:boolean,solo=false,point:(t:Tank)=>Point=t=>t,wave=1,elapsed=0,
+    guide?:{id:number;aim?:AimArea}){
+    this.scouts.update(friends,point);
+    this.fortress.update(friends,reduced,point);
+    this.energy.update(friends,clock,reduced,point);
+    this.drones.update(friends,clock,reduced,point,wave,elapsed);
+    const fields=supportFields(friends,elapsed);
+    const local=guide&&friends.find(t=>t.id===guide.id&&t.hp>0&&!t.netInactive);
+    this.walls.update(friends,clock,reduced,elapsed,point,local?guide?.aim:undefined);
+    const hint=this.boundary.update(fields,local,elapsed);
+    if(local)this.guidance.update(point(local),hint,guide?.aim);
+    else this.guidance.hide();
+    this.paintDomes(domes(friends,fields,elapsed,point),clock,reduced);
     const sample=!reduced&&clock-this.last>=.08;
     for(const t of friends){
       if(t.hp<=0||t.netInactive)continue;
       const p=point(t),power=t.netPower??0;
-      const protect=t.role==='guardian'&&power>0;
-      const workshop=t.role==='engineer'&&!solo&&friends.some(a=>a!==t&&a.hp>0&&a.hp<a.maxHp);
-      if((protect||workshop)&&n<this.fields.length){
-        const f=this.fields[n++],u=f.uniforms;
-        const radius=protect?shieldRadius(t):repairRadius(t);
-        f.group.visible=true;
-        f.group.position.set(p.x,.075,p.z);
-        f.group.scale.set(radius,1.08*radius,radius);
-        f.shell.visible=protect;
-        u.repair.value=!protect;
-        u.time.value=reduced?0:clock;
-        const duration=CONFIG.power.duration+powerBonus(t);
-        u.surge.value=reduced||!protect?0:THREE.MathUtils.clamp(1-(duration-power)*1.6,0,1);
-        // Preserve hull contrast when friends of the same role overlap.
-        let layers=0;
-        for(const other of friends){
-          if(t===other||other.hp<=0||other.netInactive||t.role!==other.role)continue;
-          if(protect&&(other.netPower??0)<=0)continue;
-          layers+=Math.max(0,1-Math.hypot(t.x-other.x,t.z-other.z)/(radius*1.6));
-        }
-        const fade=protect&&!reduced ? .65+.35*Math.min(1,power*2) : 1;
-        u.strength.value=fade/(1+layers*.62);
-        const hit=this.hits.get(t.id);
-        u.age.value=hit&&!reduced?clock-hit.at:1;
-        if(hit)u.impact.value.set(hit.x,Math.sqrt(Math.max(0,1-hit.x**2-hit.z**2)),hit.z);
-      }
-      if(t.netRepairing)this.particles.repair(p,clock,reduced);
+      const {shield,repair}=skillSupport(fields,t);
+      const fade=t===local&&!reduced&&hint?.afterglow?hint:undefined;
+      const guardLight=shield?1:fade?.field.kind==='shield'?fade.afterglow:0;
+      const patch=friends.some(g=>g.role==='guardian'&&g.hp>0&&!g.netInactive&&g.kit?.bonds?.some(b=>b.index===0&&b.until>elapsed)&&sheltered(g,t,elapsed));
+      const repairLight=repair||patch||t.netRepairing?1:fade?.field.kind==='repair'?fade.afterglow:0;
+      if(guardLight)this.particles.guard(p,clock,reduced,guardLight);
+      if(repairLight&&(t.netRepairing||t.hp<t.maxHp))this.particles.repair(p,clock,reduced,repairLight);
+      else if(repairLight)this.particles.cross(p,1,repairLight);
+      else if(t.role==='engineer'&&!solo&&friends.some(a=>a!==t&&!a.netInactive&&a.hp>0&&a.hp<a.maxHp))
+        this.particles.cross(p,.7);
       if(!reduced&&power>0&&t.role==='assault')this.particles.sparks(p,clock);
-      if(sample&&power>0&&t.role==='scout'){
+      if(sample&&t.role==='scout'&&(power>0||(this.dashUntil.get(t.id)??0)>clock||(t.kit?.dodge?.last??-1)>elapsed-.42)){
         const i=this.cursor++%24;
         const mark=this.trail[i]??={x:0,z:0,at:0};
         mark.x=p.x;mark.z=p.z;mark.at=clock;
       }
     }
-    for(;n<this.fields.length;n++)this.fields[n].group.visible=false;
     for(const [id,hit] of this.hits)if(clock-hit.at>.54)this.hits.delete(id);
+    for(const [id,end] of this.dashUntil)if(clock>=end)this.dashUntil.delete(id);
     if(sample)this.last=clock;
     if(!reduced)for(const p of this.trail){
       const life=1-(clock-p.at)/.46;

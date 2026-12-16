@@ -23,6 +23,7 @@ export class NorthWorld {
   readonly sun:THREE.Color;
   readonly background:THREE.Color;
   private surfaces:ReturnType<typeof ground>[];
+  get floor(){return this.surfaces[1];}
   private solids:THREE.Mesh[]=[];
   private vents:THREE.Vector3[]=[];
   private mist?:THREE.InstancedMesh<typeof cloud,THREE.MeshBasicMaterial>;

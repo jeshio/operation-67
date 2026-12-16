@@ -144,13 +144,21 @@ test('four roles chain, heal, block and migrate with live fields',()=>{
   s.updateAll(dt,new Map(members.map(m=>[m.id,skill])));
   assert(members.every(m=>m.tank.kit?.combo===4&&m.charge===8&&m.tank.kit.link?.charge===8));
   assert(a.tank.hp>50&&c.tank.kit!.repaired>0);
-  const hp=a.tank.hp;s.damageTank(a.tank,10);
+  const hp=a.tank.hp;
+  s.bullets=[{id:99,x:0,z:-5,vx:0,vz:65,owner:'enemy',life:1,damage:10,power:false}];
+  s.updateBullets(.1);
+  assert.equal(b.tank.kit!.field!.wall?.hp,190);
   assert.equal(a.tank.hp,hp);assert.equal(b.tank.kit!.saved,10);
   const cp=host.checkpoint();assert(validCheckpoint(cp,assignment));
   const other=new HostSimulation();other.load({...assignment,hostEpoch:2,host:-2,checkpoint:cp});
   for(const sim of [s,other.sim])for(let i=0;i<25;i++)sim.updateAll(dt,new Map([[a.id,skill]]));
   assert.deepEqual(s.state(),other.sim.state());
   assert(!a.tank.kit!.field);assert(validSnapshot(host.snapshot(),assignment));
+  const wall=cp.simulation.coop.members[1].tank.kit!.field!.wall!;
+  wall.hp=201;assert(!validCheckpoint(cp,assignment));
+  wall.hp=0;assert(!validCheckpoint(cp,assignment));
+  wall.hp=190;wall.angle=NaN;assert(!validCheckpoint(cp,assignment));
+  wall.angle=0;assert(validCheckpoint(cp,assignment));
   cp.simulation.coop.members[0].tank.kit!.field!.r=999;
   assert(!validCheckpoint(cp,assignment));
 });
@@ -357,13 +365,13 @@ test('manual skill point is bounded, validated and retained when a newer frame m
   assert.equal(m.tank.angle,0);
 });
 
-test('remote upgrades keep tap at the player and allow deliberate placement by dragging',()=>{
+test('remote upgrades use the default position on tap and the selected position on drag',()=>{
   for(const role of ['engineer','scout','guardian'] as const){
     const {s,members:[m]}=crew([role]);
     const k=m.tank.kit!;
     s.wave=51;k.mods={15:1,30:0,50:0};
     s.updateAll(dt,new Map([[m.id,{...skill,skillAim:'auto'}]]));
-    assert.equal(k.field!.z,m.tank.z);
+    assert.equal(k.field!.z,role==='guardian'?m.tank.z-2.15:m.tank.z);
     k.next=0;
     s.updateAll(dt,new Map([[m.id,{...skill,skillAim:{x:0,z:6}}]]));
     assert.equal(k.field!.z,6);
@@ -423,4 +431,30 @@ test('storm starts below base, ramps up for the final pulses and ends after four
   assert.equal(pulses.length,7);
   assert(pulses[0]<pulses[3]&&pulses[3]<pulses[6]);
   assert(!m.tank.kit!.field);
+});
+
+test('one intercepted rocket leaves its neighbours active across host migration',()=>{
+  const {host,s,assignment,members:[g,a]}=crew(['guardian','assault']);
+  g.tank.angle=0;a.tank.x=6;
+  abilities(s,g,{skill:true,aim:{x:0,z:8}});
+  s.launchArtillery(42,{x:0,z:4,y:1},{x:-3,z:0},{
+    style:'rocket',line:{angle:Math.PI/2,length:12},radius:1.8,duration:1,damage:20,
+  });
+  s.updateHazards(.9);
+  const frame=host.snapshot(),cp=host.checkpoint();
+  assert.equal(frame.state.hazards[0].artillery?.intercepted,1);
+  assert(validSnapshot(frame,assignment));assert(validCheckpoint(cp,assignment));
+  for(const mask of [-1,0,1.5,3,4,Infinity]){
+    frame.state.hazards[0].artillery!.intercepted=mask;
+    assert(!validSnapshot(frame,assignment));
+  }
+  const next=new HostSimulation();next.load({...assignment,hostEpoch:2,host:-2,checkpoint:cp});
+  for(const world of [s,next.sim]){
+    world.updateHazards(.11);
+    assert.equal(world.members.get(g.id)!.tank.hp,160);
+    assert.equal(world.members.get(g.id)!.tank.kit!.field!.wall!.hp,180);
+    assert.equal(world.members.get(a.id)!.tank.hp,80);
+    const blast=world.drainEvents().find(e=>e.type==='explode'&&e.artillery==='rocket')!;
+    assert.equal(blast.impacts!.length,1);assert.equal(blast.impacts![0].x,6);
+  }
 });

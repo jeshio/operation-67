@@ -72,6 +72,16 @@ test('brief collection feedback uses the actual credited amount',()=>{
   assert.equal(pickupCaption({...event,type:'rescue',actorId:-1,target:-2},-1),'');
 });
 
+test('the fortress periscope gets extra space under compact and desktop names',()=>{
+  const tag={id:1,x:150,y:180,width:55,height:18,self:true};
+  const free={left:0,right:300,top:0,bottom:280};
+  for(const compact of [true,false]){
+    const normal=placeNames([tag],free,compact)[0];
+    const raised=placeNames([{...tag,rise:28}],free,compact)[0];
+    assert.equal(raised.y,normal.y-28);
+  }
+});
+
 test('the mobile self pointer stays centered above the player when allies surround them',()=>{
   const tags=[180,146,210].map((y,id)=>({id,x:270,y,width:18,height:14,status:true,self:id===0}));
   const marks=placeNames(tags,{left:0,right:540,top:80,bottom:299},true);

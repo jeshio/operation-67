@@ -1,3 +1,4 @@
+import { advicePanel,paintAdvice } from './crew-advice';
 import { facts } from './menu-info';
 import './challenge.css';
 import { ARENAS, arenaIds } from './arenas';
@@ -45,6 +46,7 @@ export class ChallengeLobby {
     const ready=this.root.querySelector('button')!;
     ready.disabled=(room.countdown??0)<=3;
     if(ready.disabled)ready.textContent='Начинаем…';
+    if(this.root.querySelector('.crew-advice'))this.advice(room);
     const list=this.root.querySelector('output')!;
     list.replaceChildren();
     for(const p of room.players){
@@ -56,6 +58,11 @@ export class ChallengeLobby {
       row.classList.toggle('ready',!!p.plan?.ready&&p.connected);
       list.append(row);
     }
+  }
+  private advice(room:RoomInfo){
+    // Preview our local pick while the updated plan travels to the host.
+    const crew=room.players.map(p=>p.id===this.game.id?{...p,role:this.plan!.role}:p);
+    paintAdvice(this.root,crew,this.game.id,true);
   }
   private render(room:RoomInfo){
     const p=this.plan!,role=p.role,job=jobs[role];
@@ -88,7 +95,9 @@ export class ChallengeLobby {
       const roles=document.createElement('div');area.append(roles);
       for(const id of Object.keys(ROLES) as Role[])add(roles,ROLES[id].name,'',role===id,()=>{
         Object.assign(p,structuredClone(this.storage.favorites[id]??standard(id)));changed();
-      },p.ready||role===id);
+      },p.ready||role===id).dataset.role=id;
+      area.insertAdjacentHTML('beforeend',advicePanel);
+      this.advice(room);
       area.append(facts([[job[0],job[1]],['Пассивно',ROLES[role].passive],['Обе ветки',job[2]+' + '+job[4]]]));
       milestones.forEach((wave,i)=>upgrades[role][wave].forEach(([name,effect],j)=>
         pick(name,effect,p.mods[i]===j,()=>{p.mods[i]=j===0?0:1;})));

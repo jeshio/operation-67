@@ -162,6 +162,7 @@ try{
       const light=getComputedStyle(el,'::after');
       return light.backgroundImage!=='none'&&parseFloat(light.top)+parseFloat(light.height)<=0;
     }),'combo light stays outside the button');
+    assert.equal(await page.locator('#touch-power-icon').getAttribute('data-boost'),'+15%');
     assert.match(await note.innerText(),/Жми «Ремонт»/);
     await button.tap();
     await page.locator('#combo-note.confirmed').waitFor({timeout:3000});

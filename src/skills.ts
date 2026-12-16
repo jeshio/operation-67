@@ -1,3 +1,7 @@
+import type { Contribution } from './contribution';
+import { copyShield,pairUp,type Bond } from './pairings';
+import { WALL, sheltered, type Wall } from './wall';
+import { endWall, reflect } from './guardian';
 import { aimsAtGround,milestone,type Build } from './evolutions';
 import type { CoopSimulation, Member } from './coop';
 import type { Point,Tank,Simulation,Input } from './simulation';
@@ -11,16 +15,17 @@ import { canChain,comboCharge,comboPercent,COMBO_WINDOW,COMBO_NOTICE } from './c
 export const cooldowns={guardian:13,engineer:12,assault:9,scout:8,artillery:12} as const;
 export const jobs={
   assault:['Залп','Удар по группе врагов','Берсерк','В бою растёт темп огня','Ракетчик','Тройной залп'],
-  guardian:['Щит','Блокирует урон в круге на 3 с','Крепость','Радиус щита увеличен','Джаггернаут','Щит отталкивает врагов'],
-  engineer:['Ремонт','Чинит сразу и ещё 6 с в круге','Механик','Двойной ремонт станции','Роботовод','Дрон атакует врагов'],
+  guardian:['Стена',`Ловит снаряды спереди и сверху · ${WALL.hp} прочности · ${WALL.duration} с`,'Рубеж','Стена становится шире','Джаггернаут','Стена отталкивает врагов'],
+  engineer:['Ремонт','Чинит сразу и ещё 6 с','Механик','Двойной ремонт станции','Роботовод','Дроны наносят 11 урона вместо 7 и атакуют со станции'],
   scout:['Копия','Голограмма отвлекает на 4 с и отмечает врагов','Диверсант','Копия замедляет врагов','Иллюзионист','Копия действует дольше'],
   artillery:['Гроза','Бьёт по области 4 с, урон растёт','Гром','Молнии по отмеченным целям','Хозяин зимы','Лёд сковывает врагов'],
 } as const;
 export const rarity=['Обычный','Редкий','Эпический','Легендарный'];
-export type Zone=Point&{until:number;r:number};
+export type Zone=Point&{until:number;r:number;wall?:Wall};
 export type GroundCast=Zone&{damage:number}&({from:ArtilleryOrigin;echo?:never}|{echo:true;from?:never});
 export type Kit={
- mods:Build; phantom?:Zone; echo?:Zone; learned:Talent[]; mastery:[number,number,number]; spec?:0|1; ranks:number[];
+ hundredths?:number;lastAim?:Point; bonds?:Bond[];pairCounts?:number[];recentPair?:{index:number;at:number};
+ storm?:{wide:boolean;defense:number}; dodge?:import('./scout').Dodge; core?:import('./guardian').Core; flight?:import('./drones').Flight; work?:Contribution; mods:Build; phantom?:Zone; echo?:Zone; learned:Talent[]; mastery:[number,number,number]; spec?:0|1; ranks:number[];
  next:number; field?:Zone; pulse:number; power:number; last:number; combo:number;
  link?:{at:number;caster:number;charge:number};
  count:number; saved:number; repaired:number; assists:number; bonus:number;
@@ -60,6 +65,7 @@ export function skillRadius(t:Tank,wave:number){
   return Math.min(10,radius*(wave>50?1.2:1)*(1+k.mastery[0]*.05));
 }
 export function skillDescription(t:Tank,wave:number){
+  if(t.role==='guardian'&&aimsAtGround(t))return 'Неподвижная стена в точке прицела · '+WALL.hp+' прочности · '+WALL.duration+' с';
   if(t.role==='scout'&&t.kit&&unlocked(t.kit,wave,1))return 'Голограмма отвлекает на 7 с и отмечает врагов';
   return jobs[t.role!][1];
 }
@@ -67,6 +73,7 @@ export function skillDescription(t:Tank,wave:number){
 // Evaluate only on an actual tap, against the host's current, targetable enemies.
 // Salvo favours close packs, while Storm can reach across the arena for a larger one.
 function quickTarget(s:Simulation,t:Tank){
+  if(t.role==='guardian'&&aimsAtGround(t))return {x:t.x+WALL.offset*Math.sin(t.angle),z:t.z+WALL.offset*Math.cos(t.angle)};
   if(t.role!=='assault'&&t.role!=='artillery')return t;
   const r=skillRadius(t,s.wave),targets=enemies(s,t,17+r);
   let best:Point|undefined,score=-Infinity;
@@ -106,12 +113,53 @@ export function groundFire(s:Simulation,t:Tank){
   const a=t.cast;
   if(!a||s.elapsed<a.until)return;
   delete t.cast;
-  strike(s,t,a,a.r,a.damage,true);
+  const hits=strike(s,t,a,a.r,a.damage,true);
+  if(!a.echo&&hits&&t.role==='artillery')s.creditArea(t,hits);
   const k=t.kit;
   if(!a.echo&&k?.mods[50]===0&&k.field&&k.field.until>s.elapsed&&dist(a,k.field)<=k.field.r)
     strike(s,t,a,a.r*1.25,a.damage*.42);
   if(k?.mods[50]===1)chill(s,a,a.r+1,1.3);
-  if(!a.echo&&hasTalent(t,'rain'))t.cast={x:a.x,z:a.z,r:a.r,echo:true,damage:a.damage*.32,until:s.elapsed+.2};
+  const chain=!a.echo&&k&&t.role==='artillery'&&hits>=2;
+  if(chain){
+    t.cooldown*=.7;
+    const storm=k.storm??={wide:false,defense:0};
+    storm.wide=hits>=3;
+    if(hits>=4){
+      const target=enemies(s,a,8).sort((p,q)=>q.hp-p.hp)[0];
+      if(target)strike(s,t,target,1.5,32*strength(k));
+      lightning(s,t,target??a,2);
+    }
+    s.emit('achievement',t,'Целей ×'+hits+' · '+(hits>=5?'повтор':hits===4?'молния':hits===3?'радиус +30%':'ускорение'),
+      undefined,{actorId:t.id,weapon:'chain',amount:hits});
+  }
+  const repeat=(chain&&hits>=5?1:0)+(hasTalent(t,'rain')?.32:0);
+  if(!a.echo&&repeat)t.cast={x:a.x,z:a.z,r:a.r,echo:true,damage:a.damage*repeat,until:s.elapsed+.2};
+}
+
+export function primaryRadius(t:Tank){
+  return (hasTalent(t,'eye')?3.25:2.6)*(t.kit?.storm?.wide?1.3:1);
+}
+function lightning(s:Simulation,t:Tank,p:Point,radius:number){
+  s.emit('scenery',p,undefined,'event',{actorId:t.id,weapon:'lightning',blastRadius:radius,
+    impacts:enemies(s,p,radius+3).filter(e=>dist(p,e)>1).slice(0,3).map(({x,z})=>({x,z}))});
+}
+export function thunderFinale(s:CoopSimulation,m:Member){
+  const t=m.tank;
+  if(!t.kit||s.breakTime||!supporting(m))return;
+  const p=enemies(s,t,24).sort((a,b)=>b.hp-a.hp)[0]??t;
+  lightning(s,t,p,6);
+  strike(s,t,p,6,85*strength(t.kit));
+}
+function defend(s:CoopSimulation,t:Tank,k:Kit){
+  if((k.storm?.defense??0)>s.elapsed)return;
+  const close=enemies(s,t,3.8).filter(e=>ENEMY_META[e.kind].tier==='regular'&&s.lineOfSight(t,e,.05));
+  if(close.length<2)return;
+  (k.storm??={wide:false,defense:0}).defense=s.elapsed+12;
+  for(const e of close){
+    const d=dist(e,t)||1;
+    s.pushTank(t,e,{x:(e.x-t.x)/d,z:(e.z-t.z)/d},'repulse');
+  }
+  s.emit('scenery',t,undefined,'event',{actorId:t.id,weapon:'repulse',blastRadius:3.8});
 }
 function heal(owner:Kit,t:Tank,hp:number){
   const amount=Math.min(hp,t.maxHp-t.hp);
@@ -119,28 +167,30 @@ function heal(owner:Kit,t:Tank,hp:number){
 }
 export function barrier(s:CoopSimulation,t:Tank){
   for(const m of s.members.values()){
-    const b=m.tank.kit?.field;
-    if(m.tank.role==='guardian'&&supporting(m)&&b&&b.until>s.elapsed&&dist(m.tank.kit?.mods[50]===0?b:m.tank,t)<=b.r)return m;
+    const owner=copyShield(s,m,t);
+    if(owner)return owner;
   }
 }
 function allies(s:CoopSimulation,m:Member){
   return [...s.members.values()].filter(q=>q!==m&&supporting(q)&&q.tank.role&&q.tank.kit);
 }
-// Both crews build the same fields. The mirror AI decides when and where to cast.
-export function beginSkill(t:Tank,aim:Point,now:number,wave:number){
+// Mirror guardians keep their own short, radial shield.
+export function beginSkill(t:Tank,aim:Point,now:number,wave:number,mirror=false){
   const k=t.kit!,role=t.role!;
   k.next=now+cooldowns[role]/(1+Math.min(.24,k.bonus*.007)+k.mastery[1]*.05);
   const pos=limitTarget(t,aim);
   const centered=!aimsAtGround(t);
   k.field={x:centered?t.x:pos.x,z:centered?t.z:pos.z,
     r:skillRadius(t,wave),
-    until:now+({guardian:3,scout:unlocked(k,wave,1)?7:4,engineer:6,artillery:4,assault:1.4}[role])};
+    until:now+({guardian:mirror?3:WALL.duration,scout:unlocked(k,wave,1)?7:4,engineer:6,artillery:4,assault:1.4}[role])};
+  if(role==='guardian'&&!mirror)k.field.wall={hp:WALL.hp,angle:centered?t.angle:Math.atan2(pos.x-t.x,pos.z-t.z)};
 }
 function cast(s:CoopSimulation,m:Member,aim:Point){
   const t=m.tank,k=t.kit!,role=t.role!,now=s.elapsed;
   const peers=allies(s,m).filter(q=>canChain(t,q.tank,now));
   const chain=[...new Map([...peers,m].map(q=>[q.tank.role,q])).values()];
   beginSkill(t,aim,now,s.wave);
+  if(role==='assault'||role==='artillery'||role==='scout')k.lastAim={x:k.field!.x,z:k.field!.z};
   if(k.mastery[2])s.inPlayer(m,()=>s.addCharge(k.mastery[2]));
   k.last=now;k.pulse=role==='assault'?now+.34:now;k.combo=1;
   delete k.link;
@@ -153,12 +203,13 @@ function cast(s:CoopSimulation,m:Member,aim:Point){
       other.combo=chain.length;
       const gained=s.inPlayer(q,()=>{
         const before=s.charge;
-        s.addCharge(extra);
+        s.addCharge(extra,true);
         return s.charge-before;
       });
       // The HUD can recover the confirmation from the next snapshot if an event is lost.
       other.link={at:now,caster:m.id,charge:(other.link?.charge??0)+gained};
     }
+    for(const q of chain)if(q!==m)pairUp(s,m,q);
     s.emit('achievement',t,'КОМБО ОТРЯДА ×'+chain.length,undefined,{actorId:m.id,weapon:'combo',amount:chain.length});
   }
   s.emit('scenery',t,undefined,'event',{actorId:m.id,weapon:role});
@@ -217,7 +268,13 @@ function powerPulse(s:CoopSimulation,m:Member){
       }
       break;
     case 'guardian':
-      if(left)intercept(s,t,t,8,6);
+      if(left){
+        let limit=6;
+        s.bullets=s.bullets.filter(b=>{
+          if(limit<=0||b.owner!=='enemy'||dist(t,b)>8)return true;
+          limit--;reflect(s,m,b);return false;
+        });
+      }
       if(right){
         displace(s,t,6,.35);
         if(enemies(s,t,6).length)strike(s,t,t,6,16);
@@ -254,9 +311,9 @@ function areaSupport(s:CoopSimulation,m:Member,f:Zone,mode:'heal'|'dash'){
 }
 function expire(s:CoopSimulation,m:Member,f:Zone){
   const t=m.tank,k=t.kit!;
+  if(t.role==='artillery')k.lastAim={x:f.x,z:f.z};
   if(t.role==='scout'&&k.mods[15]===0)strike(s,t,f,f.r+1,60*strength(k));
-  if(t.role==='guardian'&&k.mods[50]===1)
-    for(const q of s.members.values())if(supporting(q)&&dist(q.tank,f)<=f.r)q.shield=Math.max(q.shield,1);
+  if(f.wall)return endWall(s,t);
   delete k.field;
 }
 
@@ -267,6 +324,7 @@ export function abilities(s:CoopSimulation,m:Member,input?:Pick<Input,'skill'|'s
     if(k){delete k.field;delete k.echo;delete k.phantom;}
     delete t.cast;return;
   }
+  if(role==='artillery')defend(s,t,k);
   if(k.field&&k.field.until<=now)expire(s,m,k.field);
   if(k.echo&&k.echo.until<=now){
     strike(s,t,k.echo,k.echo.r,42*strength(k));
@@ -303,11 +361,11 @@ export function abilities(s:CoopSimulation,m:Member,input?:Pick<Input,'skill'|'s
     case 'guardian':
       if(right)displace(s,f,f.r,.22);
       if(first===0)chill(s,f,f.r,.95);
-      if(first===1)areaSupport(s,m,f,'heal');
+      if(first===1)for(const q of s.targetPlayers())if(sheltered(t,q,now))heal(k,q,2);
       if(second===0)intercept(s,t,f,f.r+1,3);
       if(second===1&&nearby.length)strike(s,t,f,f.r,13*power);
       if(allies(s,m).some(q=>q.tank.role==='engineer'&&dist(q.tank,f)<7))
-        for(const q of s.targetPlayers())if(barrier(s,q)===m)heal(k,q,3);
+        for(const q of s.targetPlayers())if(sheltered(t,q,s.elapsed))heal(k,q,3);
       break;
     case 'engineer':{
       for(const q of s.targetPlayers())if(dist(q,f)<f.r){
@@ -362,19 +420,31 @@ export function decoy(s:Simulation,e:Point){
   }
 }
 export function honors(players:Member[]){
-  const awards:[string,(m:Member)=>number][]=[
-    ['Разрушитель',m=>m.damage],['Несокрушимый',m=>m.tank.kit?.saved??0],
-    ['Ангел-хранитель',m=>(m.tank.kit?.repaired??0)+35*(m.rescues??0)],
-    ['Орлиный глаз',m=>m.tank.kit?.assists??0],['Дирижёр',m=>m.tank.kit?.count??0]];
-  const scores=new Map(players.map(m=>[m,0]));
+  // Avoid awarding a full MVP category for a single point of incidental repair.
+  // A specialist can earn at most one role bonus in addition to damage and combos.
+  const awards:[string,(m:Member)=>number,number][]=[
+    ['Разрушитель',m=>m.damage,500],
+    ['Несокрушимый',m=>m.tank.kit?.saved??0,100],
+    ['Ангел-хранитель',m=>(m.tank.kit?.repaired??0)+35*(m.rescues??0),100],
+    ['Орлиный глаз',m=>m.tank.kit?.assists??0,15],
+    ['Гроза волн',m=>m.tank.kit?.work?.multi??0,4],
+    ['Охотник на боссов',m=>m.tank.kit?.work?.boss??0,25],
+    ['Дирижёр',m=>m.tank.kit?.count??0,3],
+  ];
+  const scores=players.map(()=>({common:0,role:0}));
   const lines:string[]=[];
-  for(const [name,value] of awards){
-    const best=Math.max(...players.map(value));
-    if(best<=0)continue;
-    for(const m of players)scores.set(m,scores.get(m)!+value(m)/best);
+  for(const [name,value,floor] of awards){
+    const best=Math.max(0,...players.map(value));
+    if(best<.5)continue;
+    players.forEach((m,i)=>{
+      const share=value(m)/Math.max(best,floor);
+      if(name==='Разрушитель'||name==='Дирижёр')scores[i].common+=share;
+      else scores[i].role=Math.max(scores[i].role,share);
+    });
     lines.push(name+' · '+players.filter(m=>value(m)===best).map(m=>m.name).join(', ')+' · '+Math.round(best));
   }
-  const top=Math.max(...scores.values());
-  if(top>0)lines.unshift('MVP · '+players.filter(m=>scores.get(m)===top).map(m=>m.name).join(', '));
+  const total=scores.map(s=>s.common+s.role);
+  const top=Math.max(0,...total);
+  if(top>0)lines.unshift('MVP · '+players.filter((_,i)=>total[i]===top).map(m=>m.name).join(', '));
   return lines;
 }

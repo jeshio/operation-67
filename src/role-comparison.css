@@ -1,0 +1,77 @@
+.role-guide {
+  pointer-events:auto;color:white;background:#0a2033;border:1px solid #56839a;
+  border-radius:20px;width:min(660px,96vw);padding:0 14px 14px;
+  max-height:94dvh;touch-action:pan-y;overscroll-behavior:contain;
+  scrollbar-width:thin;scrollbar-color:#517b96 transparent;
+}
+.role-guide::backdrop{background:#040f1bd6}
+.role-guide header {
+  display:flex;align-items:center;gap:10px;justify-content:space-between;
+  position:sticky;top:0;z-index:1;background:#0a2033;padding:6px 0;
+}
+.role-guide h2{font:bold clamp(18px,4vw,22px) Arial;margin:8px 2px 12px}
+.role-guide .guide-close {
+  color:white;background:#234961;border:1px solid #44677f;border-radius:50%;
+  display:grid;place-items:center;width:44px;height:44px;flex:none;
+}
+.role-guide [role=tablist]{display:flex;gap:clamp(12px,3vw,28px);border-bottom:1px solid #96c9e54d;flex:1}
+.role-guide [role=tab] {
+  font:bold clamp(16px,3.2vw,21px) Arial;color:#b7cddd;background:none;
+  min-height:48px;border:0;padding:0 3px;white-space:nowrap;
+}
+.role-guide [role=tab][aria-selected=true]{color:#86edf4;box-shadow:0 2px currentColor}
+.role-guide [role=tab] small,.pair-filters small{
+  display:inline-block;background:#87cced20;color:inherit;padding:2px 6px;border-radius:10px;
+  font:700 12px/1.2 Arial;vertical-align:middle;
+}
+.role-guide button:focus-visible{outline:2px solid #bbf7ff;outline-offset:1px}
+@media(max-width:480px) {
+  .role-guide [role=tab] span{display:none}
+  .role-guide [role=tab]::first-letter{text-transform:uppercase}
+}
+.role-guide .role-card {
+  display:grid;grid-template-columns:13% 34% 1fr;align-items:center;gap:12px;
+  text-align:left;width:100%;color:#d8eaf9;
+  background:linear-gradient(110deg,color-mix(in srgb,var(--tone) 16%,#0e2132),#102b40 70%);
+  border:1px solid #385872;border-radius:14px;margin-top:6px;padding:12px;
+  font:14px/1.28 Arial,sans-serif;letter-spacing:0;text-transform:none;touch-action:pan-y;
+}
+@media(hover:hover){.role-guide .role-card:hover{border-color:var(--tone)}}
+.role-card:is(:focus-visible,[aria-pressed=true]){border-color:var(--tone);box-shadow:inset 0 0 0 1px var(--tone)}
+.role-card>svg{width:100%;color:var(--tone)}
+.role-card strong{display:flex;align-items:center;gap:5px;color:var(--tone);font-size:18px;margin-bottom:2px}
+.role-card strong svg{width:18px;height:18px;stroke-width:3}
+.role-gauges{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px}
+.role-gauges>span{display:grid;grid-template-columns:1fr auto;gap:3px;font-size:13px;align-items:baseline}
+.role-gauges b{font-variant-numeric:tabular-nums;color:white;font-size:14px}
+.role-gauges meter {
+  appearance:none;display:block;width:100%;height:6px;grid-column:1/-1;
+  border:none;background:#385369;border-radius:2px;overflow:hidden;
+}
+.role-gauges meter::-webkit-meter-bar{background:#385369;border:none;border-radius:2px;height:6px}
+.role-gauges meter::-webkit-meter-optimum-value{background:var(--tone)}
+.role-gauges meter::-moz-meter-bar{background:var(--tone)}
+.selected-abilities{display:none}
+@media(max-width:620px) {
+  .role-guide{padding:0 8px 10px}
+  .role-guide .role-card{grid-template-columns:48px 1fr;gap:6px 10px;padding:9px;font-size:13px}
+  .role-card strong{font-size:16px}
+  .role-gauges{grid-column:1/-1;gap:6px 16px}
+  .role-gauges>span{font-size:12px;line-height:1.1}
+  .role-gauges b{font-size:13px}
+}
+@media(orientation:landscape) and (max-height:383px) {
+  .selected-abilities{display:block;padding:0 8px 8px}
+  .selected-abilities strong{color:var(--pilot-color)}
+  .selected-abilities .role-abilities{margin-top:6px;gap:5px;font-size:13px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .role-guide .pulse{animation:demo-wave 2s infinite}
+ .role-guide .burst,.role-guide .copy{animation:demo-shot 1.4s infinite}
+ .role-guide .incoming{animation:demo-shot 2s reverse infinite}
+ .role-guide .rise{animation:demo-heal 2s infinite}
+ .role-guide .flash{animation:demo-wave 1s infinite}
+}
+@keyframes demo-wave{0%{transform:scale(.55);opacity:.3}60%{transform:scale(1);opacity:1}100%{opacity:.15}}
+@keyframes demo-shot{from{transform:translateX(0);opacity:1}to{transform:translateX(36px);opacity:.25}}
+@keyframes demo-heal{from{transform:translateY(14px)}to{transform:translateY(-16px);opacity:.2}}

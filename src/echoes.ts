@@ -120,7 +120,7 @@ function cast(s:CoopSimulation,e:Enemy,t:Tank,team:Enemy[],targets:Tank[],damage
   const now=s.elapsed,k=e.kit!,role=e.role!;
   const support=role==='engineer'||role==='guardian';
   const ally=team.slice().sort((a,b)=>a.hp/a.maxHp-b.hp/b.maxHp)[0];
-  beginSkill(e,support?ally:t,now,s.wave);
+  beginSkill(e,support?ally:t,now,s.wave,true);
   k.last=k.pulse=now;k.combo=1;
   const chain=new Map(team.filter(q=>dist(q,e)<14&&now-q.kit!.last<=4).map(q=>[q.role,q]));
   chain.set(role,e);

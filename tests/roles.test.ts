@@ -67,13 +67,13 @@ test('four roles use distinct base stats, late join receives full armor and PvP 
     assert([...other.sim.members.values()].every(m=>!m.tank.role));
   }
 });
-test('Fury gains explosive twin shots, Bastion blocks within its radius only',()=>{
+test('Fury fires twin shots while Fortress stops firing and protects only nearby allies',()=>{
   const {s,members:[a,b,c,d]}=crew();
   a.charge=b.charge=67;
   const input={...emptyInput(),aim:{x:1,z:10},power:true,fire:true};
   s.updateAll(dt,new Map([[a.id,input],[b.id,input]]));
   assert.equal(s.bullets.filter(p=>p.source===a.id&&p.splash&&p.power).length,2);
-  assert.equal(s.bullets.filter(p=>p.source===b.id&&!p.power).length,1);
+  assert(!s.bullets.some(p=>p.source===b.id));
   s.damageTank(c.tank,10);assert.equal(c.tank.hp,90);
   d.tank.x=10;s.damageTank(d.tank,10);assert.equal(d.tank.hp,70);
   b.powerTime=0;s.damageTank(c.tank,10);assert.equal(c.tank.hp,81.5);
@@ -133,18 +133,18 @@ test('last two picks rotate, permanent talents and choices persist across migrat
 test('upgraded abilities show the same radius and repair amount that the host applies',()=>{
   const {s,members:[a,b,c,d]}=crew();
   b.tank.talents=['canopy','anchor'];c.tank.talents=['reboot','patch'];
-  assert.match(powerEffect(b.tank),/7 м/);assert.match(powerEffect(c.tank),/45 брони/);
+  assert.match(powerEffect(b.tank),/9 м на 11 с/);assert.match(powerEffect(c.tank),/45 брони/);
   d.tank.x=8;a.tank.hp=10;b.charge=c.charge=67;
   const power={...emptyInput(),power:true};
   s.updateAll(dt,new Map([[b.id,power],[c.id,power]]));
-  assert.equal(b.powerTime,8);assert.equal(a.tank.hp,55+2*dt);
+  assert.equal(b.powerTime,11);assert.equal(a.tank.hp,55+2*dt);
   s.damageTank(d.tank,10);assert.equal(d.tank.hp,80);
   assert.equal(d.reserve?.hp,20);
-  d.tank.x=10;s.damageTank(d.tank,30);assert.equal(d.tank.hp,70);
+  d.tank.x=11.1;s.damageTank(d.tank,30);assert.equal(d.tank.hp,70);
   assert.equal(d.reserve,undefined);
 });
 
-test('two guardians grant one reduction, one capped charge and one Bastion attack bonus',()=>{
+test('two guardians grant one reduction, one capped charge and one Fortress attack bonus',()=>{
   const {s,members:[a,b,c]}=crew(['assault','guardian','guardian']);
   s.damageTank(a.tank,20);s.damageTank(a.tank,20);
   assert.equal(a.tank.hp,66);assert.equal(b.charge,1);assert.equal(c.charge,0);
@@ -154,7 +154,7 @@ test('two guardians grant one reduction, one capped charge and one Bastion attac
   const input={...emptyInput(),fire:true};
   s.updateAll(dt,new Map([[a.id,input]]));
   assert.equal(a.tank.cooldown,tankStats(a.tank).cooldown/1.15);
-  a.tank.x=10;a.tank.cooldown=0;
+  a.tank.x=11.1;a.tank.cooldown=0;
   s.updateAll(dt,new Map([[a.id,input]]));
   assert.equal(a.tank.cooldown,tankStats(a.tank).cooldown);
   a.tank.x=0;c.connected=false;b.away=true;
@@ -225,4 +225,15 @@ test('Ghost scan respects cover, survives a new focus and host migration, reject
     assert(!validSnapshot(packet,assignment));
   }
   cp.simulation.coop.members[0].focusMark={id:e.id,until:2};assert(!validCheckpoint(cp,assignment));
+});
+
+test('editing name or paint leaves the first role choice open, explicit assault is remembered',()=>{
+  const db=new Map<string,string>();
+  const storage={getItem:(k:string)=>db.get(k)??null,setItem:(k:string,v:string)=>db.set(k,v)};
+  const p=new GameProfile(storage);
+  p.select(2);p.rename('Игрок');
+  assert.equal(new GameProfile(storage).roleChosen,false);
+  p.selectRole('assault');
+  assert.equal(new GameProfile(storage).roleChosen,true);
+  assert.equal(new GameProfile(storage).role,'assault');
 });

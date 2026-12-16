@@ -149,6 +149,34 @@ export class GameAudio {
     const night=sim.expedition?.eclipse;
     const salvos=new Set<string>();
     for (const e of events) {
+      if(e.type==='scenery'&&e.weapon==='lightning'){
+        this.tone(340,.18,'triangle',.16,50);this.tone(135,.36,'sine',.18,35,.12);continue;
+      }
+      if(e.type==='scenery'&&e.weapon==='fortress'){
+        const final=e.powered;
+        this.burst(final?.32:.21,final?.72:.42);
+        this.tone(final?168:143,.24,'triangle',.17,48);
+        this.tone(96,final?.83:.55,'sine',final?.26:.18,32,.055);
+        continue;
+      }
+      if(e.type==='scenery'&&e.weapon==='core'){
+        this.tone(180,.26,'triangle',.15,52);continue;
+      }
+      if(e.type==='scenery'&&e.weapon==='drone'){
+        if(e.actorId===sim.localId)this.tone(440,.09,'triangle',.045,680);
+        continue;
+      }
+      if(e.type==='achievement'&&e.weapon==='duty'){
+        if(e.actorId===sim.localId)this.tone(720,.09,'sine',.07,940);
+        continue;
+      }
+      if(e.type==='achievement'&&e.weapon==='pair'){
+        if((e.actorId===sim.localId||e.target===sim.localId)&&!salvos.has('pair')){
+          const note=360+Math.max(0,Math.min(9,e.amount??0))*36;
+          this.tone(note,.18,'sine',.11,note*1.5,.24);salvos.add('pair');
+        }
+        continue;
+      }
       if(e.type==='achievement'&&e.weapon==='combo'){
         const k=sim.player.kit;
         // A single rising chord for the highest step confirmed in this snapshot.

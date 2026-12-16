@@ -1,19 +1,20 @@
 import { formation,priority } from './encounters';
-import { groundFire,limitTarget,decoy } from './skills';
+import { echoPosition,echoes } from './scout';
+import { primaryRadius,groundFire,limitTarget,decoy } from './skills';
 import { aliveWorld, breakLightCover, clipScenery, damageGate, terrainSpeed, type WorldLife } from './living-world';
 import { worldKey } from './world-layout';
 import { SOUND_WAVE, isHidden, echoWaiting, type Mutation, type Shade } from './eclipse';
 import { citadelVolley, evolution, windup } from './boss-patterns';
 import { arrivalAt,FIELDS,onLand,onPad } from './arenas';
 import type { Elite, Expedition } from './expedition';
-import { hasTalent,fury, powerBonus, type Loadout } from './roles';
+import { FORTRESS_SLOW_PERCENT, hasTalent,fury, powerDuration, type Loadout } from './roles';
 import { DRILL_OPENING, vulnerability, type Choice, type Tactic } from './tactics';
 import { activeHoliday, chooseHoliday, holidayShield, holidayStrength, HOLIDAY, HOLIDAY_EFFECTS, type HolidayEffect, type HolidayState } from './holiday';
 import { inSector, SECTOR, type SectorState } from './sector';
 import { RACE, nearCart, type RaceState } from './race';
 import { cargoSpeed, INTERCEPT, type InterceptState } from './intercept';
 import { PROJECTILE, coverHitTime, enemyHitTime, enemyModelScale, obstacleClearance, obstacleHitTime, obstacleRouteClearance, raceBossHull, segmentCircle } from './tank-shape';
-import { artilleryImpacts, mortarMuzzle, playerFlightTime, playerMuzzle, type ArtilleryFlight, type ArtilleryKind, type ArtilleryOrigin, type ArtilleryStrike } from './artillery';
+import { artilleryImpacts, flightCount, mortarMuzzle, playerFlightTime, playerMuzzle, type ArtilleryFlight, type ArtilleryKind, type ArtilleryOrigin, type ArtilleryStrike } from './artillery';
 import { isRaceBossKind, makeRaceBossCombat, type RaceBossCombat } from './race-boss';
 import { advanceKnockback, RAM_PUSH, type Knockback } from './knockback';
 import { breakDuration, type Delivery, type RepairZone } from './support';
@@ -53,6 +54,7 @@ export class Simulation {
   expedition?:Expedition;
   peak=1;
   get opening(){return (this.expedition?.eclipse?.ticks??0)<0;}
+  get fortressActive(){return !!this.expedition&&this.player.role==='guardian'&&this.powerTime>0;}
   get soloCrew(){return !!this.expedition&&this.peak===1;}
   districtBonus(t:Tank){
     const id=this.expedition?.arena;
@@ -68,6 +70,8 @@ export class Simulation {
   creditDamage(_source: number | undefined, _damage:number) {}
   targetPlayers(): Tank[] { return [this.player]; }
   damageTank(t: Tank, amount: number, source?: number, weapon?: string) { if(t.id===this.player.id)this.damagePlayer(amount,source,weapon); }
+  protected comboPierce(_t:Tank){return false;}
+  creditArea(_t: Tank,_hits: number) {}
   creditHit(b: Bullet, damage: number) { if(b.owner==='roma')this.addCharge(C.power.hit); }
   phase: Phase = 'menu'; previousPhase: 'intro' | 'playing' | 'dying' = 'playing';
   player = tank(0, 0, 7, C.player.hp); lev = tank(1, 2.2, 9, 100);
@@ -259,13 +263,17 @@ export class Simulation {
       else this.emit('ready', this.lev, C.lines.ready);
     }
   }
-  activatePower() {
+  activatePower(_predict=false) {
     if (this.phase !== 'playing' || this.player.hp <= 0 || (this.pvp && !this.race) || this.charge < C.power.max || this.powerTime > 0) return false;
-    this.charge = 0; this.powerTime = C.power.duration+powerBonus(this.player); this.powerKills = 0; this.player.cooldown = 0; this.emit('power', this.player, C.lines.power, undefined, { callout: 'power' }); return true;
+    this.charge = 0; this.powerTime = powerDuration(this.player); this.powerKills = 0; this.player.cooldown = 0; this.emit('power', this.player, C.lines.power, undefined, { callout: 'power' }); return true;
   }
   activateDash(input: Input) {
     if (this.phase !== 'playing' || (this.dashCooldown>0&&(this.dashTime>0||!this.player.extraDash))) return false;
-    if(this.player.role==='scout')this.player.extraDash=this.dashCooldown<=0;
+    if(this.player.role==='scout'){
+      const dodge=this.player.kit?.dodge;
+      this.player.extraDash=this.dashCooldown<=0||!!dodge?.spare;
+      if(dodge)dodge.spare=false;
+    }
     const len = Math.hypot(input.x, input.z);
     this.dashDirection = len ? { x: input.x / len, z: input.z / len } : { x: Math.sin(this.player.bodyAngle), z: Math.cos(this.player.bodyAngle) };
     this.dashTime = B.dash.duration; if(this.dashCooldown<=0)this.dashCooldown = tankStats(this.player).dashCooldown; this.player.ramHits = []; this.emit('dash'); return true;
@@ -388,7 +396,7 @@ export class Simulation {
       if (this.bullets.length >= C.limits.bullets) break;
       if (!this.lineOfSight(t,tip,heavy?HEAVY_SHELL.radius:undefined)) { this.emit('hit', t); continue; }
       const id = this.nextId++, vx = sx * speed, vz = sz * speed;
-      this.bullets.push({ ...tip, id, vx, vz, owner, damage:impactDamage, life: BULLET_LIFETIME, power, weapon, source: t.id, pierce:hasModule(t,'pierce'), splash:hasModule(t,'splash')||(power&&t.role==='assault'), splashDamage:12*tankStats(t).damageMultiplier, hitIds:[], ...(predictionId ? {predictionId: `${predictionId}:${tip.barrel}`} : {}) });
+      this.bullets.push({ ...tip, id, vx, vz, owner, damage:impactDamage, life: BULLET_LIFETIME, power, weapon, source: t.id, pierce:hasModule(t,'pierce')||owner==='roma'&&t.role==='assault'&&this.comboPierce(t), splash:hasModule(t,'splash')||(power&&t.role==='assault'), splashDamage:12*tankStats(t).damageMultiplier, hitIds:[], ...(predictionId ? {predictionId: `${predictionId}:${tip.barrel}`} : {}) });
       shots.push({ ...tip, bulletId: id, vx, vz });
     }
     if (shots.length) { t.recoil = 1; this.emit('shot', t, undefined, owner, { source: t.id, weapon, powered: power, muzzles: shots, ...(predictionId ? {shotId: predictionId} : {}) }); }
@@ -481,6 +489,7 @@ export class Simulation {
     if (this.canDrive(e, goal, r + 0.05)) this.move(e, (goal.x - e.x) / len * Math.min(len, speed * dt), (goal.z - e.z) / len * Math.min(len, speed * dt), r);
     else { if (e.pathTimer <= 0) { e.path = this.findPath(e, goal, r + 0.05); e.pathTimer = 0.7 + (e.id % 3) * 0.08; } this.follow(e, e.path, speed, r, dt); }
   }
+  protected priorityTarget(_e:Enemy):Tank|undefined{return;}
   protected concealed(_t:Tank){return false;}
   updateEnemy(e: Enemy, dt: number, directive?: EnemyDirective) {
     const pushed=advanceKnockback(e,dt,C.enemy[e.kind].radius,(x,z,r)=>this.walkable(x,z,r));
@@ -492,7 +501,8 @@ export class Simulation {
     let target=directive?.target;
     if(!directive){
       if(locked)target=available.find(p=>p.id===e.targetId);
-      else if(regular&&e.state==='move'&&!(mode==='watch'&&e.kind==='light'&&e.id%2===0))target=decoy(this,e);
+      else target=this.priorityTarget(e);
+      if(!target&&!locked&&regular&&e.state==='move'&&!(mode==='watch'&&e.kind==='light'&&e.id%2===0))target=decoy(this,e);
       if(!target){
         const visible=available.filter(p=>!this.concealed(p));
         target=visible.sort((a,b)=>priority(e,a,visible,mode)-priority(e,b,visible,mode))[0];
@@ -608,9 +618,13 @@ export class Simulation {
       }
     } else this.emit('warning', e, undefined, 'enemy', { weapon: e.kind });
   }
+  protected blockFlight(_h:Hazard,_dt:number){return false;}
   updateHazards(dt: number) {
     for (const h of this.hazards) {
       if (this.phase !== 'playing') break;
+      if(h.artillery&&h.delay>0&&this.blockFlight(h,dt)){
+        h.delay=h.life=0;continue;
+      }
       h.delay -= dt; if (h.delay > 0) continue;
       h.life -= dt;
       if(h.ring)h.radius+=SOUND_WAVE.speed*dt;
@@ -632,6 +646,10 @@ export class Simulation {
         const dx=p.x-h.x,dz=p.z-h.z,along=dx*Math.sin(h.angle)+dz*Math.cos(h.angle),side=Math.abs(dx*Math.cos(h.angle)-dz*Math.sin(h.angle));
         const margin=h.artillery?0:C.player.radius;
         const inside=h.ring?Math.abs(distance(h,p)-h.radius)<=SOUND_WAVE.halfWidth+margin:h.kind==='circle'?distance(h,p)<=h.radius+margin:along>=0&&along<=h.length&&side<=h.radius+margin;
+        if(inside&&h.artillery?.intercepted){
+          const count=flightCount(h),index=Math.min(count-1,Math.floor(along/h.length*count));
+          if(h.artillery.intercepted&(1<<index))continue;
+        }
         if(p.hp>0 && inside && h.damage>0 && !h.hitPlayers?.includes(p.id) && (!h.blockedByCover||this.lineOfSight(h,p))) { this.damageTank(p,h.damage,h.source,h.echo??h.kind);(h.hitPlayers??=[]).push(p.id); }
       }
     }
@@ -797,7 +815,7 @@ export class Simulation {
   }
   updateControlled(dt: number,input: Input,predict=false) {
     for (const key of ['powerTime', 'healTimer', 'dashTime', 'dashCooldown', 'rapidTime'] as const) this[key] = Math.max(0, this[key] - dt);
-    if (input.power) this.activatePower(); if (input.dash) this.activateDash(input);
+    if (input.power) this.activatePower(predict); if (input.dash) this.activateDash(input);
     const stats=tankStats(this.player);
     // Shared by host and prediction. PvP jobs never grant expedition equipment.
     const pvpMatch=this.intercept??this.sector??this.race;
@@ -846,7 +864,9 @@ export class Simulation {
     const speedBonus=holiday?.effect==='blizzard'?HOLIDAY.snowSpeed-1:holiday?.effect==='tailwind'?HOLIDAY.driveBoost-1:0;
     const terrain=this.expedition?.eclipse||this.breakTime>0?1:terrainSpeed(this.life,this.player);
     const frost=this.expedition?.eclipse&&(this.player.chilled??0)>this.elapsed ? .82 : 1;
-    const drivingSpeed=stats.speed*terrain*frost*(1+speedBonus*holidayLevel)*(this.player.role==='scout'&&this.powerTime>0?1.45:1);
+    const fortress=this.fortressActive;
+    const driveFactor=fortress?1-FORTRESS_SLOW_PERCENT/100:this.player.role==='scout'&&this.powerTime>0?1.45:1;
+    const drivingSpeed=stats.speed*terrain*frost*(1+speedBonus*holidayLevel)*driveFactor;
     const norm = Math.hypot(input.x, input.z), start = { x: this.player.x, z: this.player.z };
     if (!pushed && this.dashTime > 0) this.move(this.player, this.dashDirection.x * B.dash.speed * dt, this.dashDirection.z * B.dash.speed * dt, C.player.radius);
     else if (!pushed && norm) this.move(this.player, input.x / Math.max(1, norm) * drivingSpeed * dt, input.z / Math.max(1, norm) * drivingSpeed * dt, C.player.radius);
@@ -854,22 +874,35 @@ export class Simulation {
     this.player.cooldown -= dt; this.player.recoil = Math.max(0, this.player.recoil - dt * 7);
     const artillery=(this.player.role??pvpMatch?.roles[this.player.id])==='artillery';
     if(!predict&&artillery&&!this.breakTime)groundFire(this,this.player);
-    if ((input.fire || input.firePressed) && this.player.cooldown <= 0) {
+    // The periscope still tracks aim. Leave the core's next shot armed until the hull reopens.
+    if (!fortress && (input.fire || input.firePressed) && this.player.cooldown <= 0) {
       if(artillery){
         if(this.breakTime||this.player.cast)return;
         const from=playerMuzzle(this.player);
         this.player.recoil=1;
         this.emit('shot',from,undefined,'roma',{source:this.player.id,y:from.y,artillery:'shell',weapon:'arc',shotId:input.shotId});
         this.player.cast={from,...limitTarget(this.player,input.aim),until:this.elapsed+playerFlightTime(this.pvp),
-          r:hasTalent(this.player,'eye')?3.25:2.6,damage:this.pvp?38:stats.damage*(this.soloCrew&&!this.expedition?.eclipse?3.15:2.7)};
+          r:primaryRadius(this.player),damage:this.pvp?38:stats.damage*(this.soloCrew&&!this.expedition?.eclipse?3.15:2.7)};
+        if(this.player.kit?.storm)this.player.kit.storm.wide=false;
         this.player.cooldown=Math.max(.78,stats.cooldown*4/(this.rapidTime>0?1.5:1));
         this.fired++;return;
       }
       const boosted=this.powerTime>0&&fury(this.player);
-      const shots = this.shoot(this.player, 'roma', stats.damage, boosted, 'roma', this.player.angle, input.shotId);
+      const core=this.player.kit?.core,dodge=this.player.kit?.dodge;
+      const shots = this.shoot(this.player, 'roma', stats.damage*(core?.shot||dodge?.double?2:1), boosted, 'roma', this.player.angle, input.shotId);
       const fireRate=boosted||this.rapidTime>0 ? 2 : 1+(holiday?.effect==='rapid'?(HOLIDAY.rapidBoost-1)*holidayLevel:0);
       this.player.cooldown=stats.cooldown/(fireRate*this.squadTempo());
-      if(shots)this.fired++;
+      if(shots){
+        this.fired++;if(core)core.shot=false;if(dodge)dodge.double=false;
+        if(!predict&&this.player.role==='scout'&&this.powerTime>0){
+          for(const offset of echoes){
+            const pos=echoPosition(this.player,this.player.angle,offset);
+            if(!this.walkable(pos.x,pos.z,.15)||!this.lineOfSight(this.player,pos,.05))continue;
+            const angle=Math.atan2(input.aim.x-pos.x,input.aim.z-pos.z);
+            this.shoot({...this.player,...pos,modules:[]},'roma',stats.damage*.2,false,'copy',angle);
+          }
+        }
+      }
     }
   }
   updatePickups(dt: number) {
@@ -948,6 +981,7 @@ export class Simulation {
     }
   }
 
+  protected blockProjectile(_b:Bullet,_end:Point,_before:number){return false;}
   updateBullets(dt: number) {
     const keep: Bullet[] = [];
     for (const b of this.bullets) {
@@ -973,6 +1007,11 @@ export class Simulation {
         if(b.owner!=='enemy')for(const e of this.enemies){
           if(e.hp<=0||isHidden(e)||b.hitIds?.includes(e.id))continue;const t=enemyHitTime(from,end,e);
           if(t!==undefined&&(!found||t<time)){time=t;found=true;enemy=e;player=undefined;obstacle=undefined;}
+        }
+        if(b.owner==='enemy'&&this.blockProjectile(b,end,found?time:Infinity)){
+          clipScenery(this,from,b);
+          b.life=0;
+          break;
         }
         b.x=from.x+(end.x-from.x)*time;b.z=from.z+(end.z-from.z)*time;
         clipScenery(this,from,b);

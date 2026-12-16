@@ -1,8 +1,10 @@
 import type { Simulation,Point,Enemy } from './simulation';
 import type { StreetMeshes } from './street-models';
+import type { AimArea } from './zone-view';
 import { playerFlightTime } from './artillery';
-import { limitTarget,skillRadius } from './skills';
-import { hasTalent,shieldRadius } from './roles';
+import { limitTarget,skillRadius,primaryRadius } from './skills';
+import { PAIRS } from './pairings';
+import { shieldRadius } from './roles';
 import { canChain,COMBO_RANGE } from './combo';
 
 const colors={guardian:0x58ddff,engineer:0x46ffaf,scout:0xd19aff,assault:0xff963a,artillery:0x826bff};
@@ -32,18 +34,46 @@ function paintCombo(b:StreetMeshes,s:Simulation,still:boolean){
     }
   }
 }
-export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:Point,preview=false){
+// The cursor and translucent preview must agree, including the range clamp.
+export function aimArea(s:Simulation,aim:Point,preview:boolean):AimArea{
+  const t=s.player,role=t.role,center=limitTarget(t,aim);
+  if(role==='guardian'&&t.kit?.mods[50]===0)return {center,r:skillRadius(t,s.wave),color:colors.guardian,
+    wallAngle:Math.atan2(center.x-t.x,center.z-t.z)};
+  if(role&&t.kit&&(role!=='artillery'||preview))return {center,r:skillRadius(t,s.wave),color:colors[role]};
+  return {center,r:primaryRadius(t),color:t.kit?.storm?.wide?0x9cf6ff:0xffdc68};
+}
+
+function cursor(b:StreetMeshes,p:Point,r:number,color:number){
+  for(const side of [-1,1])for(const arm of [-1,1]){
+    const x=side*(r-.16),z=arm*.18;
+    b.put('lit',color,p.x+x*.76+z*.65,.24,p.z-x*.65+z*.76,.16,.09,.56,.71+side*arm*.75);
+  }
+  for(const a of [.71,.71+Math.PI/2])b.put('lit',0xffffff,p.x,.24,p.z,.12,.08,1.05,a);
+}
+
+function repairDrone(b:StreetMeshes,p:Point,time:number,color:number){
+  // Hover beside the station so the drone stays clear of the player name.
+  const x=p.x+1.43,z=p.z-1.12,h=2.03+.12*Math.sin(time*4);
+  b.put('box',0x15344a,x,h,z,.86,.42,.78,.71);
+  for(const side of [-1,1]){
+    const sx=x+side*.43,sz=z-side*.37;
+    b.put('box',0x204457,sx,h,sz,.27,.23,.34,.71);
+    b.put('lit',color,sx,h+.15,sz,.14,.07,.66,time*13*side);
+  }
+  for(const a of [.71,.71+Math.PI/2])b.put('lit',0x86ffb9,x,h+.24,z,.19,.07,.65,a);
+  // A pair of moving pulses travels down the repair beam.
+  b.put('holo',color,x,h*.5,z,.095,h,.095);
+  for(const offset of [0,.5])b.put('lit',color,x,h*(1-(time*1.4+offset)%1),z,.15,.19,.15);
+}
+
+export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:AimArea){
   const time=still?0:s.elapsed;
   paintCombo(b,s,still);
   function circle(p:Point,r:number,c:number,h=.16){b.put('ring',c,p.x,h,p.z,r,1,r);}
-  if(aim&&!s.breakTime){
-    const p=limitTarget(s.player,aim);
-    const role=s.player.role;
-    if(role&&s.player.kit&&(role!=='artillery'||preview))circle(p,skillRadius(s.player,s.wave),colors[role]);
-    else circle(p,hasTalent(s.player,'eye')?3.25:2.6,0xffdc68);
-    for(const a of [0,Math.PI/2])b.put('lit',0xffffff,p.x,.24,p.z,.12,.08,1.3,a);
+  if(aim&&!s.breakTime&&aim.wallAngle===undefined)cursor(b,aim.center,aim.r,aim.color);
+  for(const e of s.enemies)if((e.chilled??0)>s.elapsed){
+    for(const side of [-1,1])b.put('lit',0x71ffff,e.x+side*.9,.55,e.z-side*.82,.27,1.12,.28,.71,0,-side*.29);
   }
-  for(const e of s.enemies)if((e.chilled??0)>s.elapsed)circle(e,1.12,0x71ffff);
   const players=s.allies??[s.player];
   const mirrors=s.expedition?.eclipse&&s.enemies.filter(e=>e.shade?.type==='echo');
   for(const t of mirrors?.length?[...players,...mirrors]:players){
@@ -71,13 +101,27 @@ export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:Point
       if(echo.power&&role==='guardian')circle(t,shieldRadius(t),color);
       if(k.combo>1&&s.elapsed-k.last<4)circle(t,1.32,0xff9647);
     }
-    if(k.echo)circle(k.echo,k.echo.r,0xffd075);
+    for(const link of k.bonds??[]){
+      if(link.until<=s.elapsed)continue;
+      // Support pairs are already visible on the allies receiving their effects.
+      const index=link.index;
+      if(index===0||index===2||index===4)continue;
+      const c=PAIRS[index][4],center=index===8||index===9?link:t;
+      for(const side of [-1,1]){
+        const lift=(time*1.6+(side>0?.5:0))%1;
+        b.put('lit',c,center.x+side*1.07,.45+lift*1.4,center.z-side*.91,.13,.33,.13,.71,0,-side*.24);
+      }
+    }
+    if(k.echo){
+      if(echo)circle(k.echo,k.echo.r,0xffd075);
+      else for(let i=-1;i<=1;i++)b.put('lit',0xffd075,k.echo.x+i*.55,1.8+Math.sin(time*6+i)*.4,k.echo.z,.17,.66,.17);
+    }
     if(k.phantom){
       const p=k.phantom;
-      circle(p,p.r,echo?color:0x9667ff);
+      if(echo)circle(p,p.r,color);
       for(const dx of [-.7,0,.7])b.put('lit',color,p.x+dx,dx ? .48 : 1,p.z,.46,.54,1.72);
     }
-    if((echo?.power??t.netPower??0)>0&&s.wave>20&&k.spec!==undefined){
+    if((echo||role!=='guardian')&&(echo?.power??t.netPower??0)>0&&s.wave>20&&k.spec!==undefined){
       const n=s.wave>60?6:3;
       for(let i=0;i<n;i++){
         const a=i*Math.PI*2/n+time*2;
@@ -88,16 +132,16 @@ export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:Point
     if(!f||f.until<=s.elapsed)continue;
     if(echo&&role==='assault')continue; // Actual incoming rockets own the warning circles.
     const age=s.elapsed-k.last,left=f.until-s.elapsed;
-    const edge=role==='guardian'&&left<.6&&!echo?0xffffff:color;
-    circle(f,f.r,edge);
+    if(echo)circle(f,f.r,color);
     if(role==='assault'){
-      const u=still ? .55 : Math.max(0,1-(k.pulse-s.elapsed)/.34);
+      const u=still ? .55 : Math.max(.10,1-.90*(k.pulse-s.elapsed)/.34);
       const yaw=Math.atan2(f.x-t.x,f.z-t.z);
       for(let lane=-1;lane<=1;lane++){
         for(let j=0;j<4;j++){
-          const v=Math.max(0,u-.045*j),arc=Math.sin(v*Math.PI),spread=lane*arc*1.6;
+          const v=Math.max(0,u-.045*j),arc=Math.sin(v*Math.PI),spread=lane*(.67*(1-v)+arc*1.25);
           const x=t.x+(f.x-t.x)*v+Math.cos(yaw)*spread,z=t.z+(f.z-t.z)*v-Math.sin(yaw)*spread;
-          b.put('lit',j?color:0xffffff,x,1+arc*3,z,.21-j*.04,.17,.48-j*.06,yaw);
+          const lift=1.98*(1-v)+.35*v+arc*2.9;
+          b.put('lit',j===0?0xfffaad:color,x,lift-j*.14,z,.27-j*.045,.29,.61-j*.09,yaw,-.65*(1-2*v));
         }
       }
       continue;
@@ -110,21 +154,29 @@ export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:Point
       b.put('holo',color,f.x,y+.68,f.z,1.06,.56,1.14);
       b.put('holo',color,f.x,y+.72,f.z+1,.18,.2,1.32);
       b.put('lit',echo?0xffbc8c:0xeddaff,f.x,y+.38+.5*Math.sin(time*5),f.z+.95,1.6,.06,.09);
+      // Short scan lines stay visible when the scout still covers its copy.
+      if(!echo)for(let i=0;i<3;i++){
+        const shift=(i===1?-1:1)*(1.48+.14*Math.sin(time*7+i));
+        const x=f.x+shift*.76,z=f.z-shift*.65,h=y+.15+i*.45;
+        b.put('holo',0x7224fd,x,h,z,1.06,.24,.17,.71);
+        b.put('lit',0xe5bcff,x,h+.08,z,.78,.075,.18,.71);
+      }
       continue;
     }
     if(role==='guardian'){
+      if(!echo)continue; // WallView handles the active wall and placement preview.
       const lift=still?1:Math.max(.05,Math.min(1,age*5,left*4));
       b.put('dome',color,f.x,.12,f.z,f.r,2.4*lift,f.r);
       for(let i=0;i<12;i++){
         const a=i*Math.PI/6,x=f.x+Math.sin(a)*f.r,z=f.z+Math.cos(a)*f.r;
-        b.put('lit',edge,x,.12+lift*.48,z,.08,lift*.96,.08);
+        b.put('lit',color,x,.12+lift*.48,z,.08,lift*.96,.08);
         b.put('lit',color,x,.12+lift,z,f.r*.32,.09,.09,a);
       }
       continue;
     }
     if(role==='engineer'){
-      const pulse=(age%1.3)/1.3;
-      if(!still)circle(f,f.r*(.1+.9*pulse),0x92ffce,.19);
+      if(!echo){repairDrone(b,f,time,color);continue;}
+      if(!still)circle(f,f.r*(.1+.9*(age%1.3)/1.3),0x92ffce,.19);
       const x=f.x+Math.sin(time*1.8)*1.6,z=f.z+Math.cos(time*1.8)*1.6,h=1.86+.15*Math.sin(time*4);
       b.put('box',0x15344a,x,h,z,.94,.52,.86);
       for(const side of [-1,1])b.put('lit',color,x+side*.58,h,z,.16,.13,.69);

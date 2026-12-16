@@ -2,8 +2,8 @@ import type { BattleState, Member } from './coop';
 import { CONFIG, ENEMY_META } from './config';
 import { echoWaiting, isHidden } from './eclipse';
 import type { GameRenderer } from './render';
-import { roleIcon } from './role-picker';
-import { powerBonus, ROLES } from './roles';
+import { roleIcon } from './ui-icons';
+import { powerDuration, ROLES } from './roles';
 import { markedUntil, protector, SUPPORT, supporting } from './squad-support';
 import type { Enemy } from './simulation';
 import { clamp, inside, type ViewRect } from './view';
@@ -14,8 +14,8 @@ export function signalGuide(){
   const roles=[
     ['artillery','Гроза','Гром бьёт по меткам Разведчика','Залп Штурмовика разбивает лёд и наносит на 50% больше урона.'],
     ['assault','Ярость','Двойной огонь','Пометь цель для Штурмовика или накрой его куполом.'],
-    ['guardian','Щит','Блокирует урон на 3 с','Рядом с Защитником урон по тебе −15%. Бастион ускоряет огонь на 15%.'],
-    ['engineer','Ремонт','Встань в зелёный круг','Крест означает ремонт. Запас до 20 брони действует 8 с.'],
+    ['guardian','Стена','200 прочности на 5 с','Направь прицел на врагов. Стена движется вместе с тобой. Козырёк ловит снаряды, падающие на него сверху. На 67 «Крепость» укрывает отряд куполом и ускоряет огонь союзников на 15%. Сам ты движешься медленнее и не стреляешь. Первая волна ломает укрытия. Поглощённый урон усиливает вторую волну до 150 урона.'],
+    ['engineer','Ремонт','Подъедь к ремонтному дрону','Зелёные плюсы всплывают при ремонте. Запас до 20 брони действует 8 с.'],
     ['scout','Метка','Бей по цели в скобках','Союзники наносят на 20% больше урона 3 с. Голограмма даёт ещё +10% против боссов и самому Разведчику, и союзникам.'],
   ] as const;
   return `<details id="signal-guide" name="battle-info" hidden><summary>Значки отряда</summary>
@@ -40,7 +40,7 @@ export function roleDial(m:Member){
 export function updateDial(line:HTMLElement,m:Member){
   const dial=line.firstElementChild as HTMLElement;
   const live=supporting(m),active=live&&m.powerTime>0,ready=live&&!active&&m.charge>=CONFIG.power.max;
-  const fraction=active?m.powerTime/(CONFIG.power.duration+powerBonus(m.tank)):m.charge/CONFIG.power.max;
+  const fraction=active?m.powerTime/powerDuration(m.tank):m.charge/CONFIG.power.max;
   const percent=live?Math.floor(clamp(fraction,0,1)*100):0;
   const extra=Math.ceil(m.reserve?.hp??0);
   const state=active?'active':ready?'ready':live?'charging':'inactive';
@@ -96,7 +96,7 @@ export function paintName(label:HTMLElement,text:string,m:Member,s:BattleState,c
     label.append(chip);
   };
   if(fx.fury)add('fury',roleIcon('assault'),'Ярость');
-  if(fx.guard)add(fx.dome?'dome':'guard',roleIcon('guardian'),fx.dome?'Бастион · защита и ускорение огня':'Защита союзника');
+  if(fx.guard)add(fx.dome?'dome':'guard',roleIcon('guardian'),fx.dome?'Крепость · защита и ускорение огня':'Защита союзника');
   if(fx.repair)add('repair',roleIcon('engineer'),'Идёт ремонт');
   if(fx.extra)add('extra','+'+fx.extra,'Временная броня +'+fx.extra);
 }

@@ -6,13 +6,19 @@ import { expireSupport, markedUntil, protector, resetSupport, supporting, SUPPOR
 import { FIRST_DARK, nextBlackout, seconds, echoWaiting, isHidden, advanceEclipse, eclipse, infect, shadeDeath, stage, updateShade } from './eclipse';
 import { assess, expedition, result, voting, type Expedition } from './expedition';
 import { arenaObstacles, arrivalAt, FIELDS,type ArenaId } from './arenas';
+import { composition,chargePercent } from './cohesion';
+import { advancePairs,partner,shieldFire } from './pairings';
+import { thunderFinale } from './skills';
+import { absorb,interceptFlight,interceptGuard,repel } from './guardian';
+import { flyDrones } from './drones';
+import { areaCredit,bossCredit,contribution,reward,supportCredit } from './contribution';
 import { tankStats } from './modules';
-import { talentOffer, hasTalent, burstArmor, repairRadius, type Role, type Offer } from './roles';
+import { fortressDischarge, talentOffer, hasTalent, burstArmor, repairRadius, type Role, type Offer } from './roles';
 import { CHOICE_SECONDS, tacticSeconds, talentWave, talentWindow, EVADE, RESCUE, offerAfter, validChoice, lastTacticWave } from './tactics';
 import type { SectorState } from './sector';
 import type { RaceState } from './race';
 import type { InterceptState } from './intercept';
-import { Simulation, emptyInput, type SimulationCheckpoint, type Tank, type Point, type Input, type Enemy, type Bullet, type GameEvent } from './simulation';
+import { Simulation, emptyInput, type SimulationCheckpoint, type Tank, type Point, type Input, type Enemy, type Bullet, type Hazard, type GameEvent } from './simulation';
 import { holidayShield, type HolidayState } from './holiday';
 import { FINALE, CONFIG as C, BALANCE as B, ENEMY_META, type EnemyKind } from './config';
 import { planWave, wavePacing } from './waves';
@@ -109,7 +115,7 @@ export class CoopSimulation extends Simulation {
     safe.sort((a,b)=>Math.hypot(a.x-center.x,a.z-center.z)-Math.hypot(b.x-center.x,b.z-center.z));
     // Defer an unsafe spawn until a valid patch of ground is available.
     if(!safe.length){if(near)return false;m.tank.hp=0;m.deadWave=-1;m.pendingSpawnHP=hp;return false;}
-    resetSupport(m);delete m.rescueProgress;delete m.tank.extraDash;delete m.tank.cast;delete m.tank.chilled;
+    resetSupport(m);delete m.rescueProgress;delete m.tank.extraDash;if(m.tank.kit?.dodge){m.tank.kit.dodge.spare=false;m.tank.kit.dodge.double=false;}delete m.tank.cast;delete m.tank.chilled;
     Object.assign(m.tank,safe[0],{hp,recoil:0,knockback:undefined,lastDamageAt:this.elapsed,ramHits:[],adrenaline:false,controlEpoch:(m.tank.controlEpoch??0)+1});m.shield=2;m.deadWave=-1;m.pendingSpawnHP=undefined;return true;
   }
   override start(_intro=false){
@@ -213,7 +219,7 @@ export class CoopSimulation extends Simulation {
     }
     for(const m of this.members.values()){
       delete m.rescueProgress;delete m.tank.cast;
-      if(m.tank.kit){delete m.tank.kit.field;delete m.tank.kit.phantom;delete m.tank.kit.echo;}
+      if(m.tank.kit){delete m.tank.kit.bonds;delete m.tank.kit.recentPair;delete m.tank.kit.field;delete m.tank.kit.phantom;delete m.tank.kit.echo;}
       if(m.present&&m.tank.role&&talentWave(this.wave)){
         m.offer=talentOffer(m.tank.role,m.tank.talents?.at(-1),()=>this.random());
         if(m.tank.kit)roll(m,this.wave,run?.arena??0,()=>this.random());
@@ -293,12 +299,29 @@ export class CoopSimulation extends Simulation {
     e.maxHp=e.hp;
     return e;
   }
-  override addCharge(amount:number){if(this.player.hp>0)super.addCharge(amount);}
+  override addCharge(amount:number,fixed=false){
+    if(this.player.hp<=0||this.powerTime>0||this.charge>=C.power.max)return;
+    const k=this.player.kit;
+    // Track hundredths without fractional HUD values or rounding every small hit.
+    // Combo grants have an independent, fixed 2/5/8 cap.
+    if(k&&this.expedition&&!fixed){
+      const points=(k.hundredths??0)+amount*chargePercent(composition(this.members.values()));
+      k.hundredths=points%100;
+      amount+=Math.floor(points/100);
+    }
+    super.addCharge(amount);
+    if(k&&this.charge===C.power.max)k.hundredths=0;
+  }
+  protected override comboPierce(t:Tank){return shieldFire(this,t);}
+  override creditArea(t:Tank,hits:number){
+    const m=this.members.get(t.id);
+    if(this.expedition&&m?.tank.kit)areaCredit(this,m,hits);
+  }
   protected override squadTempo(){
     const m=this.members.get(this.player.id);
     const k=this.player.kit;
     const rage=this.player.role==='assault'&&(k?.spec===0||this.wave>60)?1+Math.min(.4,this.streak*.04+(this.player.hp<this.player.maxHp*.4 ? .2:0)):1;
-    return rage*(this.expedition&&m&&(protector(this.members.values(),m)?.powerTime??0)>0?1+SUPPORT.haste:1);
+    return rage*(partner(this,this.player,7)?1.2:1)*(this.expedition&&m&&(protector(this.members.values(),m)?.powerTime??0)>0?1+SUPPORT.haste:1);
   }
   protected override squadDamage(e:Enemy,source:number|undefined,direct:boolean){
     const armor=e.shade?.type==='echo'?echoArmor(this,e):1;
@@ -309,7 +332,8 @@ export class CoopSimulation extends Simulation {
     const shooter=this.members.get(source);
     if(!shooter)return 1;
     // A hit on a shield never reaches this hook. Splash cannot move a scout's focus.
-    if(direct&&(!this.soloCrew||this.expedition.eclipse)&&shooter.tank.role==='scout'&&supporting(shooter))
+    const own=this.soloCrew&&!this.expedition.eclipse&&markedUntil(shooter,e.id)>this.elapsed;
+    if(direct&&shooter.tank.role==='scout'&&supporting(shooter))
       shooter.focusMark={id:e.id,until:this.elapsed+SUPPORT.markSeconds};
     // A hologram exposes bosses even for its owner. Multiple scouts cannot stack either bonus.
     let assist:Member|undefined, exposed=false;
@@ -320,9 +344,13 @@ export class CoopSimulation extends Simulation {
       if(!this.soloCrew&&m!==shooter)assist??=m;
     }
     if(assist?.tank.kit)assist.tank.kit.assists++;
-    return 1+(assist?SUPPORT.mark:0)+(exposed?SUPPORT.bossMark:0);
+    if(direct&&shooter.tank.role==='assault'&&shooter.tank.kit){
+      if(boss)bossCredit(this,shooter,e.id);
+      else if(shooter.tank.kit.work)shooter.tank.kit.work.chain=0;
+    }
+    return 1+(own?.15:0)+(assist?SUPPORT.mark:0)+(exposed?SUPPORT.bossMark:0);
   }
-  override activatePower(){
+  override activatePower(predict=false){
     if(!super.activatePower())return false;
     const t=this.player;
     if(t.kit&&this.wave>20){
@@ -330,7 +358,7 @@ export class CoopSimulation extends Simulation {
       if(this.wave>50)t.kit.bonus=Math.max(20,t.kit.bonus);
     }
     if(this.soloCrew&&t.role==='scout')t.hp=Math.min(t.maxHp,t.hp+20);
-    if(this.expedition&&t.role==='scout'&&(!this.soloCrew||this.expedition.eclipse)){
+    if(this.expedition&&t.role==='scout'){
       const scout=this.members.get(t.id);
       if(scout&&supporting(scout)){
         const ids=this.enemies.filter(e=>e.hp>0&&!isHidden(e)&&!echoWaiting(e)&&this.lineOfSight(t,e,.05))
@@ -339,12 +367,14 @@ export class CoopSimulation extends Simulation {
       }
     }
     if(this.soloCrew&&t.role==='guardian'&&hasTalent(t,'canopy'))this.dashCooldown=0;
+    // Client prediction only drives the player. The host owns the terrain and damage.
+    if(!predict&&this.fortressActive)repel(this,t,'deploy');
     return true;
   }
   override activateDash(input:Input){
     if(!super.activateDash(input))return false;
     const m=this.members.get(this.player.id);
-    if(m&&!this.pvp)delete m.dashRewarded;
+    if(m&&!this.pvp){delete m.dashRewarded;if(m.tank.role==='guardian')repel(this,m.tank,'dash');}
     return true;
   }
   override damagePlayer(amount:number,source?:number,weapon?:string){this.damageTank(this.player,amount,source,weapon);}
@@ -353,6 +383,16 @@ export class CoopSimulation extends Simulation {
     const gift=holidayShield(this.holiday.event??undefined,this.elapsed,t);
     if(!this.pvp&&m.dashTime>0&&!m.dashRewarded&&m.powerTime<=0&&m.shield<=0&&gift!==1){
       m.dashRewarded=true;
+      if(t.role==='scout'&&t.kit){
+        const d=t.kit.dodge??={ready:0,double:false,spare:false,count:0,streak:0,last:0};
+        d.count++;d.double=true;
+        d.streak=this.elapsed-d.last<=5?Math.min(4,d.streak+1):1;
+        d.last=this.elapsed;
+        this.score+=25*(d.streak-1);
+        if(d.ready<=this.elapsed){
+          d.spare=!!t.extraDash;t.extraDash=true;d.ready=this.elapsed+3;
+        }
+      }
       this.inPlayer(m,()=>{
         const before=this.charge;
         this.addCharge(EVADE.charge+(hasTalent(t,'reflex')?5:0));
@@ -363,11 +403,12 @@ export class CoopSimulation extends Simulation {
     const guard=this.expedition?protector(this.members.values(),m):undefined;
     const bubble=this.expedition&&barrier(this,t);
     if(bubble?.tank.kit&&m.shield<=0&&m.powerTime<=0&&m.dashTime<=0){
-      bubble.tank.kit.saved+=amount;
+      absorb(bubble,amount);
       this.emit('shield',t,undefined,'roma',{target:t.id,source});return;
     }
-    if(guard?.tank.kit&&m.shield<=0&&m.powerTime<=0&&m.dashTime<=0)guard.tank.kit.saved+=amount*(guard.powerTime>0?1:SUPPORT.guard);
-    if(m.shield>0||m.powerTime>0||m.dashTime>0||gift===1||(guard?.powerTime??0)>0){this.emit('shield',t,undefined,'roma',{actorId:t.id,source,target:t.id,damage:0,weapon});return;}
+    if(guard?.tank.kit&&m.shield<=0&&m.powerTime<=0&&m.dashTime<=0)absorb(guard,amount*(guard.powerTime>0?1:SUPPORT.guard));
+    const fortress=this.expedition&&t.role==='guardian'&&m.powerTime>0;
+    if(m.shield>0||m.powerTime>0&&!fortress||m.dashTime>0||gift===1||(guard?.powerTime??0)>0){this.emit('shield',t,undefined,'roma',{actorId:t.id,source,target:t.id,damage:0,weapon});return;}
     if(guard&&this.elapsed>=(guard.guardReadyAt??0)){
       guard.guardReadyAt=this.elapsed+SUPPORT.chargeDelay;
       this.inPlayer(guard,()=>this.addCharge(1));
@@ -375,12 +416,14 @@ export class CoopSimulation extends Simulation {
     if(this.expedition?.eclipse&&source!==undefined&&source>0)
       amount=echoHit(this,t,source,weapon,amount);
     let incoming=amount*(1-gift)*(guard?1-SUPPORT.guard:1)*(this.districtBonus(t)===7?.75:1)*(hasTalent(t,'plating')?.88:1)*(t.tactic==='guard'?.8:1);
+    if(fortress){absorb(m,incoming*.9);incoming*=.1;}
     if(m.reserve&&m.reserve.until>this.elapsed){
       const absorbed=Math.min(incoming,m.reserve.hp);
       incoming-=absorbed;m.reserve.hp-=absorbed;
       if(m.reserve.hp<=0)delete m.reserve;
       if(!incoming){this.emit('shield',t,undefined,'roma',{actorId:t.id,source,target:t.id,damage:0,weapon});return;}
     }
+    if(t.kit?.dodge)t.kit.dodge.streak=0;
     const damage=Math.min(t.hp,incoming);t.hp-=damage;t.lastDamageAt=this.elapsed;m.streak=0;
     this.emit('hit',t,undefined,'roma',{actorId:t.id,source,target:t.id,damage,weapon,hpAfter:t.hp,maxHp:t.maxHp});
     if(t.hp===0){
@@ -394,12 +437,18 @@ export class CoopSimulation extends Simulation {
         }
       }
       if(!this.pvp&&m.rescuedWave!==this.wave)m.rescueProgress=0;
+      if(t.kit)t.kit.hundredths=0;
       resetSupport(m);t.adrenaline=false;t.controlEpoch=(t.controlEpoch??0)+1;this.deaths.add(t.id);m.deadWave=this.wave;m.powerTime=m.charge=m.rapidTime=m.dashTime=m.powerKills=0;this.emit('explode',t,undefined,'roma',{actorId:t.id,target:t.id,tier:'mini'});}
   }
   override creditHit(b:Bullet,damage:number){const m=this.members.get(b.source??0);if(m){m.damage+=damage;this.inPlayer(m,()=>this.addCharge(1));}}
   override killEnemy(e:Enemy,owner:'roma'|'lev'='roma',source?:number){
     if(!this.enemies.includes(e)||rescueEcho(this,e))return;
     const m=this.members.get(source??this.player.id);
+    if(this.expedition&&m){
+      for(const q of this.members.values())if(q!==m&&q.tank.kit&&markedUntil(q,e.id)>this.elapsed){
+        contribution(q).marked++;reward(this,q,2);break;
+      }
+    }
     if(e.elite==='unstable')this.addHazard(e,e,2.7,1.15,20);
     if(m)this.inPlayer(m,()=>{
       super.killEnemy(e,owner,source);m.kills++;
@@ -455,6 +504,22 @@ export class CoopSimulation extends Simulation {
     if(this.expedition?.eclipse)this.expedition.eclipse.saves++;
     for(const ally of this.members.values())ally.tank.adrenaline=false;
     this.emit('rescue',m.tank,undefined,undefined,{actorId:helper.id,target:m.id,amount:RESCUE.hp});
+  }
+  protected override blockFlight(h:Hazard,dt:number){
+    return !!this.expedition&&interceptFlight(this,h,dt);
+  }
+  protected override blockProjectile(b:Bullet,end:Point,before:number){
+    return !!this.expedition&&interceptGuard(this,b,end,before);
+  }
+  protected override priorityTarget(e:Enemy){
+    if(!this.expedition||ENEMY_META[e.kind].tier!=='regular')return;
+    let nearest:Tank|undefined,range=16;
+    for(const m of this.members.values()){
+      if(m.tank.role!=='guardian'||m.powerTime<=0||!supporting(m))continue;
+      const d=Math.hypot(m.tank.x-e.x,m.tank.z-e.z);
+      if(d<range&&this.lineOfSight(e,m.tank,.05)){nearest=m.tank;range=d;}
+    }
+    return nearest;
   }
   protected override concealed(t:Tank){
     if(t.role==='scout'&&(this.members.get(t.id)?.powerTime??0)>0)return true;
@@ -520,7 +585,9 @@ export class CoopSimulation extends Simulation {
     this.advanceSupport(dt);this.advanceLoot(dt);
     if(this.targetPlayers().length!==1)for(const t of this.lootParticipants())t.adrenaline=false;
     let burst:Member|undefined;
+    const accelerated=this.expedition&&composition(this.members.values())===4;
     for(const m of this.members.values())if(m.present){
+      if(accelerated&&m.tank.kit&&m.tank.kit.next>this.elapsed)m.tank.kit.next-=dt*.05;
       expireSupport(m,this.elapsed);m.shield=Math.max(0,m.shield-dt);
       const choice=inputs.get(m.id)?.tactic;
       if(!this.pvp&&this.breakTime>0&&m.connected&&!m.away&&validChoice(choice)&&choice.wave===this.wave){
@@ -532,13 +599,21 @@ export class CoopSimulation extends Simulation {
         }
         else if(!ballot&&!talents)m.nextTactic=choice.slot;
       }
+      const discharge=this.expedition&&m.tank.role==='guardian'&&fortressDischarge(m.powerTime,m.powerTime-dt)&&supporting(m);
+      const finale=m.tank.role==='artillery'&&m.powerTime>0&&m.powerTime<=dt;
       const canTrigger=m.tank.role==='engineer'&&m.powerTime<=dt;
       if(m.tank.hp>0)this.inPlayer(m,()=>{this.updateControlled(dt,inputs.get(m.id)??{...emptyInput(),aim:{x:m.tank.x+Math.sin(m.tank.angle),z:m.tank.z+Math.cos(m.tank.angle)}});this.updatePickups(0);});
       else{m.dashCooldown=Math.max(0,m.dashCooldown-dt);if(m.deadWave<0)this.spawn(m,m.pendingSpawnHP??50);}
+      if(finale)thunderFinale(this,m);
+      if(discharge)repel(this,m.tank,'fortress');
       if(!this.pvp&&m.tank.kit)abilities(this,m,inputs.get(m.id));
       if(canTrigger&&m.powerTime>0&&(!burst||hasTalent(m.tank,'reboot')))burst=m;
     }
-    if(!this.pvp)this.advanceRepairs(dt,burst);
+    if(!this.pvp){
+      this.advanceRepairs(dt,burst);
+      for(const m of this.members.values())if(m.present&&m.tank.kit?.bonds)advancePairs(this,m);
+      for(const m of this.members.values())if(m.present&&m.tank.role==='engineer')flyDrones(this,m);
+    }
     this.refreshLootRights();
     if(this.targetPlayers().length!==1)for(const t of this.lootParticipants())t.adrenaline=false;
     if(this.breakTime>0){this.updateBullets(dt);this.advanceBreak(dt);return;}
@@ -551,6 +626,8 @@ export class CoopSimulation extends Simulation {
     }
     for(const e of this.enemies)for(const q of this.enemies)if(q.id<e.id){const d=Math.hypot(e.x-q.x,e.z-q.z);if(d<C.enemy[e.kind].radius+C.enemy[q.kind].radius)this.move(e,(e.x-q.x||.1)/Math.max(d,.1)*dt*2,(e.z-q.z)/Math.max(d,.1)*dt*2,C.enemy[e.kind].radius);}
     this.updateBullets(dt);this.updateHazards(dt);
+    for(const m of this.members.values())if(m.tank.role==='guardian'&&m.powerTime<=0&&supporting(m))repel(this,m.tank,'wave');
+    for(const m of this.members.values())if(m.present)supportCredit(this,m);
     if(!this.targetPlayers().length){this.deaths.clear();this.phase='dying';this.stopSupport();this.deathTime=.8;return;}
     const alive=this.targetPlayers();
     if(alive.length===1&&this.lastStandWave!==this.wave&&[...this.deaths].some(id=>this.members.get(id)?.present)){

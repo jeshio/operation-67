@@ -7,7 +7,9 @@ import { CHOICE_SECONDS, talentWindow } from './tactics';
 import { voting } from './expedition';
 import './style.css';import './hangar.css';import './battle-ui.css';
 import './phone-hud.css';
-import { isRole } from './roles';
+import { isRole, fortressDischarge, fortressRadius, powerDuration } from './roles';
+import { advanceFortressFronts } from './living-world';
+import { repel } from './guardian';
 import { GuideView } from './guide-view';
 import { abilities } from './skills';
 import { CoopSimulation } from './coop';import { GameRenderer } from './render';import { GameUI } from './ui';import { OnlineUI } from './online-ui';import type { NetworkGame } from './network';import { GameStorage } from './storage';import { BattleRecords } from './records';import { GameProfile } from './profile';import { MODULES,type ModuleId } from './modules';import { Controls } from './input';
@@ -208,6 +210,48 @@ if(mode==='combo'){
   s.charge=team[0].charge=37;
   s.drainEvents();
 }
+if(mode==='load'){
+  const role=params.get('role');
+  s.wave=61;s.breakTime=0;s.obstacles=[];s.elapsed=30;
+  s.enemies=Array.from({length:12},(_,i)=>s.createEnemy('drill',{x:i%6*3-7,z:-3-Math.floor(i/6)*3}));
+  for(const [i,m] of [...s.members.values()].entries()){
+    s.assignRole(m,isRole(role)?role:(['guardian','engineer','scout','artillery'] as const)[i]);
+    const t=m.tank,k=t.kit!;
+    Object.assign(t,{x:i*3-5,z:2,hp:t.maxHp-5,netPower:5});
+    m.powerTime=5;k.spec=1;
+    abilities(s,m,{skill:true,aim:{x:0,z:-3}});
+    if(t.role==='engineer')k.flight={next:s.elapsed+1.2,kills:0,blocks:0,
+      beams:Array.from({length:6},(_,unit)=>({unit,kind:'arc',x:s.enemies[unit].x,z:-3}))};
+    if(t.role==='guardian')k.core={energy:145,shot:true,dash:true,waves:1,reflected:1};
+    if(t.role==='scout')k.dodge={double:true,spare:true,count:2,streak:2,ready:32,last:29.9};
+    if(t.role==='artillery'||role==='mixed')s.emit('scenery',t,undefined,'event',{weapon:'lightning',actorId:t.id,blastRadius:4});
+  }
+  s.bullets=Array.from({length:160},(_,i)=>({id:500+i,x:i%20*.8-8,z:Math.floor(i/20)-4,
+    vx:0,vz:10,owner:'enemy',damage:10,power:false,life:2}));
+  s.hazards=Array.from({length:36},(_,i)=>({id:700+i,x:i%6*3-7,z:Math.floor(i/6)*2-5,
+    source:s.enemies[0].id,kind:'circle',angle:0,radius:1,length:0,delay:.4,life:1,damage:10,hit:false,blockedByCover:false}));
+  r.handle(s.drainEvents(),s);
+}
+if(mode==='evolution'){
+  const own=s.members.get(s.localId)!,role=params.get('role');
+  for(const m of s.members.values())m.present=m===own;
+  s.allies=[own.tank];s.peak=1;s.assignRole(own,isRole(role)?role:'engineer');
+  s.wave=61;s.breakTime=0;s.obstacles=[];s.spawnTimer=999;s.remainingToSpawn=1;
+  s.enemies=[-3,0,3].map(x=>s.createEnemy('drill',{x,z:-3}));
+  own.shield=0;own.charge=s.charge=67;
+  s.player.kit!.spec=1;
+  for(let i=0;i<67;i++)s.updateAll(1/60,new Map([[s.localId,{x:0,z:0,aim:{x:0,z:-3},skill:i===0,power:i===0,fire:false}]]));
+  s.player.netPower=own.powerTime=s.powerTime;
+  if(role==='artillery'){
+    s.player.kit!.storm={wide:true,defense:0};
+    own.powerTime=s.powerTime=.001;s.updateAll(1/60,new Map());s.player.netPower=0;
+  }
+  if(role==='guardian'){
+    s.player.kit!.core={energy:120,shot:true,dash:true,waves:1,reflected:1};
+    s.emit('shield',s.player,undefined,'roma',{weapon:'reflect',impacts:[{x:0,z:-3}]});
+  }
+  r.handle(s.drainEvents(),s);
+}
 if(mode==='skill'){
   const own=s.members.get(s.localId)!,role=params.get('role');
   for(const m of s.members.values())m.present=m===own;
@@ -250,6 +294,82 @@ if(mode==='break')s.scheduleDelivery('boss',5,0);
 if(params.has('stress')){s.player.adrenaline=true;s.scheduleDelivery('boss',5,0);}
 // Loop a real attack against a stationary driver. 'at' freezes the host clock for frame comparisons.
 let previewShot:((dt:number)=>void)|undefined;
+if(mode==='fortress'){
+  const driver=s.members.get(s.localId)!;
+  for(const m of s.members.values())m.present=m===driver;
+  s.assignRole(driver,'guardian');
+  const t=driver.tank,duration=powerDuration(t);
+  s.wave=16;s.breakTime=0;s.capture=null;s.player=t;s.allies=[t];
+  Object.assign(t,{x:3,z:3.4,angle:.36,bodyAngle:.36,hp:t.maxHp});
+  driver.shield=0;
+  const scenery=structuredClone(s.life);
+  let age=-.65;
+  r.aimAllowed=r.aiming=true;
+  previewShot=dt=>{
+    const previous=age;
+    age=location.hash?Number(location.hash.slice(1))||0:age+dt;
+    if(age>duration+2.6)age=-.65;
+    s.elapsed=30+age;
+    if(age<previous){
+      t.hp=t.maxHp;delete t.kit!.core;
+      s.obstacles=arenaObstacles(s.expedition!.arena);s.life=structuredClone(scenery);s.pickups=[];
+    }
+    t.netPower=driver.powerTime=s.powerTime=age<0?0:Math.max(0,duration-age);
+    advanceFortressFronts(s,Math.max(0,age-previous));
+    if(previous<0&&age>=0)repel(s,t,'deploy');
+    // Three sample hits exercise the same armour, charge and discharge as a live match.
+    if(driver.powerTime>0){
+      for(const at of [2,4,6])if((previous<at||age<previous)&&age>=at)s.damageTank(t,60);
+    }
+    if(previous>=0&&fortressDischarge(duration-previous,driver.powerTime))repel(s,t,'fortress');
+    if(s.events.length)r.handle(s.drainEvents(),s);
+    driver.charge=s.charge=age<0?67:0;
+    t.angle=.36+.85*Math.sin(Math.max(0,Math.min(1,(age-1.5)/(duration-3)))*4*Math.PI);
+  };
+}
+// 1–5 step through a real support cast: inside, approaching, outside, far, aim.
+if(mode==='zones'){
+  const driver=s.members.get(s.localId)!,source=s.members.get(-3)!;
+  const repair=params.get('role')==='engineer';
+  s.wave=16;s.elapsed=30;s.breakTime=0;s.capture=null;
+  for(const m of s.members.values())m.present=m===driver||m===source;
+  s.allies=[driver.tank,source.tank];
+  s.assignRole(source,repair?'engineer':'guardian');
+  s.assignRole(driver,repair?'guardian':'engineer');
+  if(repair){source.tank.kit!.spec=0;source.tank.kit!.mastery[0]=4;}
+  driver.tank.kit!.mods[repair?50:15]=repair?0:1;
+  const angle=params.has('side')?-.94:params.has('front')?.32:params.has('impact')?-2.05:-1.62;
+  Object.assign(source.tank,{x:-4.8,z:4.8,angle,bodyAngle:angle});
+  const fortress=!repair&&params.has('fortress');
+  if(fortress){
+    source.tank.kit!.core={energy:120,shot:true,dash:true,waves:0,reflected:3};
+    source.tank.netPower=source.powerTime=5;
+  }else abilities(s,source,{skill:true,aim:source.tank});
+  const {x,z}=source.tank;
+  const radius=fortress?fortressRadius(source.tank):source.tank.kit!.field!.r;
+  if(repair)source.tank.x-=2.8;
+  s.elapsed+=.85;s.drainEvents();
+  if(params.has('impact')&&source.tank.kit?.field?.wall){
+    s.launchArtillery(42,{x:x+5*Math.sin(angle),z:z+5*Math.cos(angle),y:1},source.tank,
+      {style:'shell',radius:1.8,duration:1.2,damage:28});
+    s.drainEvents();
+    for(let i=0;i<72&&s.hazards.length;i++)s.updateHazards(1/60);
+    r.handle(s.drainEvents(),s);
+  }
+  let step=1,advance=0;
+  window.addEventListener('keydown',e=>{
+    if(!/^[1-5]$/.test(e.key))return;
+    step=Number(e.key);advance=step===3?.34:0;
+  });
+  previewShot=dt=>{
+    const d=!repair&&step===1?2.7:radius+[0,-2.67,-1.88,1.15,4.6,-2.67][step];
+    Object.assign(s.player,{x:x+d,z:z+(!repair&&step===1?-2.04:0),angle:-1.62,bodyAngle:-1.62});
+    const tick=Math.min(advance,dt);
+    s.elapsed+=tick;advance-=tick;
+    r.aimAllowed=true;
+    r.skillPreview=step===5?{x:s.player.x+5.2,z:s.player.z-1.75}:undefined;
+  };
+}
 if(marksman){
   const watcher=mode==='watcher';
   s.breakTime=0;
@@ -282,8 +402,8 @@ if(marksman){
   }else previewShot=advance;
 }
 const nav=document.createElement('details');nav.style.cssText='position:fixed;z-index:60;bottom:0;left:0;background:#123849;color:white;font:10px Arial';nav.innerHTML='<summary>QA</summary>'+['choices','talent','sniper','watcher','break','tactic','victory','final','drone','night','shades','echoes','lost','rescue','opening','boss','upgrade','capture','gallery','detail'].map(c=>`<a style="color:white;padding:5px" href="?case=${c}">${c}</a>`).join('')+Object.keys(MODULES).map(id=>`<a style="color:white;padding:5px" href="?case=detail&module=${id}">${id}</a>`).join('')+'<button id="qa-menu">Меню отряда</button><pre id="layout-report"></pre>';app.append(nav);document.getElementById('qa-menu')!.onclick=()=>online.toggle();
-window.addEventListener('resize',()=>r.resize());let last=performance.now();
-function frame(now:number){const dt=Math.min(.05,(now-last)/1000);last=now;previewShot?.(dt);
+window.addEventListener('resize',()=>r.resize());let last=performance.now(),previewAge=0;
+function frame(now:number){const dt=Math.max(0,Math.min(.05,(now-last)/1000));last=now;previewShot?.(dt);
  const input=livePhone?controls.read(s.player):undefined;
  if(input){
    r.aimAllowed=true;r.skillAim=input.aim;
@@ -291,8 +411,11 @@ function frame(now:number){const dt=Math.min(.05,(now-last)/1000);last=now;previ
      if(input.skill)abilities(s,s.members.get(s.localId)!,input);
      if(!params.has('freeze'))s.elapsed+=dt;
    }else if(mode!=='skill'||input.skill||input.dash||input.power||s.player.kit?.field&&!params.has('freeze'))s.updateAll(dt,new Map([[s.localId,input]]));
-   if(mode==='skill'&&input.skill&&params.has('freeze')){
-     for(let i=0;i<12;i++)s.updateAll(1/60,new Map());
+   if(mode==='skill'&&(input.skill||input.power)&&params.has('freeze')){
+     for(let i=0;i<(input.power?30:12);i++)s.updateAll(1/60,new Map());
+   }
+   if(mode==='skill'&&s.player.role==='guardian'){
+     s.player.netPower=s.members.get(s.localId)!.powerTime=s.powerTime;
    }
    guide?.handle(s.drainEvents(),s);
  }
@@ -303,7 +426,9 @@ function frame(now:number){const dt=Math.min(.05,(now-last)/1000);last=now;previ
    s.advanceBreak(dt);
  }
  if(params.has('gift')&&s.expedition?.won)records.awardEclipse(game.room!.matchId+':'+game.room!.round,s.phase);
- game.state=s.state();r.render(s,dt,1,game.state.players);ui.update(s,mode==='upgrade'||guide?0:dt,r);online.update([],r);
+ game.state=s.state();
+ const renderStep=mode==='evolution'||mode==='load'||mode==='zones'&&params.has('impact')?Math.min(.095-previewAge,dt):dt;
+ previewAge+=renderStep;r.render(s,renderStep,1,game.state.players);ui.update(s,mode==='upgrade'||guide?0:dt,r);online.update([],r);
  guide?.update(s,dt,r,!ui.noticeBusy&&!online.controlsBlocked);ui.arrange(s,r);
  document.getElementById('layout-report')!.textContent=JSON.stringify({input,free:r.layout.free,player:r.screen(s.player),stats:r.stats(),preview:r.skillPreview,cursor:r.skillPreview&&r.screen(r.skillPreview),field:s.player.kit?.field});requestAnimationFrame(frame);}
 requestAnimationFrame(frame);

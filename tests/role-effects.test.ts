@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { FortressWaves } from '../src/fortress-waves';
+import { fortressPhase, stowTurret } from '../src/fortress-view';
 import { RoleEffects } from '../src/role-effects';
+import { aimArea, paintSkills } from '../src/skill-view';
+import { BoundaryTracker, skillSupport, supportFields } from '../src/skill-zones';
+import { StreetMeshes } from '../src/street-models';
+import { beginSkill } from '../src/skills';
 import { CoopSimulation } from '../src/coop';
 import { NET } from '../src/net/config';
 
@@ -17,24 +23,267 @@ function party(){
   });
   const fields=scene.children.filter(g=>g.name==='squad-field');
   const motes=scene.getObjectByName('role-particles') as THREE.Mesh<THREE.InstancedBufferGeometry>;
-  const surface=(i:number)=>(fields[i].children[1] as THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>);
+  const surface=(i:number)=>(fields[i] as THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>);
   return {s,members,friends,scene,effects,fields,motes,surface};
 }
 
-test('Bastion follows the displayed hull and host radius, ripples on blocks, then clears on reset',()=>{
+test('skills and aim leave the ground clear while incoming attacks keep their warnings',()=>{
+  const {s,friends}=party();
+  s.player=friends[0];s.allies=friends;s.breakTime=0;s.elapsed=10;
+  const b=new StreetMeshes();
+  for(const t of friends){
+    t.kit!.last=s.elapsed;
+    beginSkill(t,{x:7,z:3},s.elapsed,s.wave);
+  }
+  const draw=()=>{
+    b.begin();paintSkills(b,s,true,aimArea(s,{x:1,z:1},true));b.end();
+    return b.root.children.filter(m=>m.visible&&(m as THREE.Mesh).geometry.type==='RingGeometry') as THREE.InstancedMesh[];
+  };
+  assert.deepEqual(draw(),[]);
+  friends[1].cast={x:4,z:2,r:3,until:10.2,damage:30,echo:true};
+  assert.equal(draw()[0]?.count,2);
+  delete friends[1].cast;
+  assert.deepEqual(draw(),[]);
+});
+
+test('walls do not grant radial protection, unlike a shielded copy',()=>{
+  const {friends,effects,motes}=party();
+  const [guard,engineer,scout,target]=friends;
+  beginSkill(guard,guard,9,1);
+  engineer.kit!.field={x:2,z:0,r:4,until:16};
+  const read=()=>skillSupport(supportFields(friends,10),target);
+  assert.deepEqual(read(),{shield:false,repair:false});
+  target.x=4;
+  assert.deepEqual(read(),{shield:false,repair:true});
+  guard.x=-4;
+  assert.deepEqual(read(),{shield:false,repair:true});
+  guard.kit!.mods[50]=0;
+  assert.deepEqual(read(),{shield:false,repair:true});
+  target.x=10;
+  scout.kit!.bonds=[2,4].map(index=>({index,mate:index===2?guard.id:engineer.id,x:10,z:0,until:12,next:11}));
+  assert.deepEqual(read(),{shield:true,repair:true});
+  scout.netInactive=true;
+  assert.deepEqual(read(),{shield:false,repair:false});
+  const draw=(now:number)=>effects.update(friends,now,true,false,t=>t,1,now);
+  draw(10);assert(motes.visible);
+  draw(16);assert(!motes.visible);
+});
+
+test('boundary hints need proximity and a live crossing before pointing back',()=>{
+  const {friends}=party();
+  const [guard,driver]=friends;
+  guard.role='engineer';
+  const station=guard.kit!.field={x:0,z:0,r:5.5,until:13};
+  const tracker=new BoundaryTracker();
+  const at=(x:number,now:number)=>{
+    driver.x=x;return tracker.update(supportFields(friends,now),driver,now);
+  };
+  assert.equal(at(6,8)?.arrow,0); // first snapshot already outside
+  assert.equal(at(1,9),undefined);
+  assert.equal(at(4,10)?.opacity,1);
+  assert.equal(at(5.49,10.1)?.arrow,0);
+  assert.equal(at(5.6,10.2)?.arrow,1);
+  const fading=at(6,10.3)!;
+  assert(fading.afterglow>0&&fading.afterglow<1);
+  assert.equal(at(6,10.5)?.afterglow,0);
+  assert.equal(at(6,11.4)?.arrow,0);
+  assert.equal(at(4,11.6)?.arrow,0);
+  station.x=-2; // the moving station can cross a stationary driver
+  assert.equal(at(4,11.7)?.arrow,1);
+  assert.equal(at(9,11.8),undefined);
+  assert.equal(at(2,12)?.arrow,0);
+  assert.equal(at(4,13),undefined);
+});
+
+test('overlapping repair stations hide internal seams and cancel a return on re-entry',()=>{
+  const {friends}=party(),tracker=new BoundaryTracker();
+  const [other,engineer,driver]=friends;
+  other.role='engineer';
+  other.kit!.field={x:0,z:0,r:4,until:16};
+  engineer.kit!.field={x:5,z:0,r:4,until:16};
+  const at=(x:number,now:number)=>{
+    driver.x=x;return tracker.update(supportFields(friends,now),driver,now);
+  };
+  assert.equal(at(3.6,10),undefined);
+  assert.equal(at(4.4,10.1),undefined);
+  assert.equal(at(8,11)?.arrow,0);
+  assert.equal(at(9,11.1)?.arrow,1);
+  assert.equal(at(8.9,11.2)?.arrow,0);
+  assert.equal(at(9.1,11.3)?.arrow,1);
+  tracker.reset();
+  assert.equal(at(9.1,11.4)?.arrow,0);
+  driver.hp=0;
+  assert.equal(at(9.1,11.5),undefined);
+});
+
+test('ground preview and local cues share one reusable mesh, clear on cancel and respect the aim clamp',()=>{
+  const {s,friends,effects,scene}=party(),[guard,driver]=friends;
+  s.player=driver;guard.role='engineer';guard.kit!.field={x:0,z:0,r:4,until:20};
+  const mesh=scene.getObjectByName('skill-guidance') as THREE.Mesh;
+  const draw=(preview=false)=>effects.update(friends,10,true,false,t=>t,1,10,
+    {id:driver.id,aim:preview?aimArea(s,{x:102,z:0},true):undefined});
+  const initial=scene.children.length;
+  draw();assert(mesh.visible);assert.equal(mesh.position.x,2);
+  draw(true);assert.equal(mesh.position.x,19);assert.equal(mesh.scale.x,4);
+  driver.x=0;draw();assert(!mesh.visible);
+  draw(true);effects.reset();assert(!mesh.visible);
+  assert.equal(scene.children.length,initial);
+});
+
+test('the outpost preview shares the curved wall surface and vanishes on cast or cancel',()=>{
+  const {s,friends,scene,effects}=party(),[guard]=friends;
+  s.player=guard;guard.kit!.mods[50]=0;
+  const preview=scene.getObjectByName('energy-wall-preview') as THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
+  const wall=scene.getObjectByName('energy-wall') as typeof preview;
+  const target={x:10,z:3},aim=aimArea(s,target,true);
+  const draw=(show:boolean)=>effects.update(friends,1,true,false,t=>t,1,1,{id:guard.id,aim:show?aim:undefined});
+  draw(true);assert(preview.visible&&!wall.visible);
+  assert.equal(preview.geometry,wall.geometry);
+  assert.equal(preview.material.fragmentShader,wall.material.fragmentShader);
+  assert(preview.material.uniforms.fade.value<1);
+  draw(false);assert(!preview.visible);
+  draw(true);beginSkill(guard,target,0,1);draw(false);
+  assert(wall.visible&&!preview.visible);
+  assert.deepEqual(wall.position,preview.position);
+  assert.equal(wall.rotation.y,preview.rotation.y);
+  assert.equal(wall.scale.x,preview.scale.x);
+});
+
+test('the wall tracks aim, flashes, shatters once and resets without leaving a dome',()=>{
+  const {friends,effects,scene,fields}=party(),[guard]=friends;
+  guard.angle=0;beginSkill(guard,{x:0,z:5},0,1);
+  const wall=scene.getObjectByName('energy-wall') as THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
+  const pieces=scene.getObjectByName('wall-fragments') as THREE.InstancedMesh;
+  const draw=(now:number,reduced=false)=>effects.update(friends,now,reduced,false,t=>({x:t.x+.25,z:t.z}),1,now);
+  draw(1);
+  assert(wall.visible);assert.equal(wall.position.x,.25);assert.equal(wall.position.z,2.15);
+  assert(fields.every(f=>!f.visible));
+  guard.angle=Math.PI/2;draw(1.2);assert.equal(wall.position.x,2.4);
+  const hit={type:'shield' as const,x:2.15,z:0,actorId:guard.id,weapon:'wall'};
+  effects.block(hit,friends,1.25);draw(1.5);
+  assert.equal(wall.material.uniforms.age.value,.25);
+  draw(1.51,true);assert.equal(wall.material.uniforms.age.value,1);
+  delete guard.kit!.field;
+  effects.block({...hit,weapon:'wall-break',impacts:[{x:2,z:-4},{x:2,z:4}]},friends,2);
+  draw(2.1);assert(!wall.visible);assert(pieces.visible&&pieces.count>0);
+  draw(2.6);assert(!pieces.visible);
+  beginSkill(guard,guard,3,1);
+  draw(7.9);assert(wall.material.uniforms.fade.value<1);
+  draw(8);assert(!wall.visible);
+});
+
+test('a deployed wall, fortress and copy coexist with exactly two domes',()=>{
+  const {friends,effects,fields,surface}=party();
+  const [guard,,scout]=friends;
+  guard.netPower=4;
+  beginSkill(guard,guard,0,1);
+  const draw=()=>effects.update(friends,1,false,false,t=>t,1,1);
+  draw();
+  assert.equal(fields.filter(f=>f.visible).length,1);
+  assert.equal(surface(0).material.uniforms.fortress.value,true);
+  guard.kit!.mods[50]=0;
+  guard.x=8;
+  scout.kit!.bonds=[{index:2,x:10,z:-3,until:4,next:2,mate:guard.id}];
+  draw();
+  assert.deepEqual(fields.filter(f=>f.visible).map(f=>[f.position.x,f.scale.x]),[[8,7],[10,2.5]]);
+  assert.equal(surface(1).material.uniforms.fortress.value,false);
+  guard.netInactive=true;scout.hp=0;
+  draw();assert(fields.every(f=>!f.visible));
+});
+
+test('Fortress raises the actual arena floor, releases fragments and leaves the original mesh intact',()=>{
+  const scene=new THREE.Scene(),waves=new FortressWaves(scene);
+  const flat=new THREE.PlaneGeometry(),floor=new THREE.Mesh(flat);
+  floor.scale.set(44,32,1);
+  const blasts=Array.from({length:NET.players},(_,x)=>({x,z:0,at:1,final:true,reach:11}));
+  const rocks=scene.getObjectByName('fortress-rubble') as THREE.InstancedMesh;
+  const fronts=scene.children.filter(m=>m.name==='fortress-shock');
+  waves.update(blasts,1.32,false,false,floor);
+  assert.equal(fronts.filter(m=>m.visible).length,NET.players);
+  assert(rocks.count>0&&rocks.count<=rocks.instanceMatrix.count);
+  assert.notEqual(floor.geometry,flat);
+  const pos=floor.geometry.attributes.position;
+  assert(Array.from({length:pos.count},(_,i)=>pos.getZ(i)).some(z=>z>1));
+  waves.update(undefined,4,false,false,floor);
+  assert.equal(floor.geometry,flat);
+  assert(!rocks.visible&&fronts.every(m=>!m.visible));
+  waves.update(blasts,1.3,true,true,floor);
+  assert.equal(floor.geometry,flat);assert(!rocks.visible);
+  assert(fronts.some(m=>m.visible));
+  waves.reset();assert(fronts.every(m=>!m.visible));
+});
+
+test('Fortress reverses its hinged plates before expiry and follows the extended power timer',()=>{
+  const {friends,effects,scene}=party(),guard=friends[0];
+  guard.talents=['anchor'];
+  const part=(name:string)=>scene.getObjectByName('fortress-'+name) as THREE.InstancedMesh;
+  const draw=(left:number,reduced=false)=>{
+    guard.netPower=left;
+    effects.update(friends,13,reduced);
+  };
+  const pose=(partName:string)=>new THREE.Matrix4().fromArray(part(partName).instanceMatrix.array);
+  draw(11);
+  assert(!part('plates').visible);
+  assert.equal(stowTurret(fortressPhase(guard,false)),0);
+  draw(10.9);
+  assert.equal(part('plates').count,2);
+  draw(11-1.35*.5);
+  assert.equal(part('plates').count,8);
+  assert.equal(part('roof').count,8);
+  const half=pose('roof');
+  assert(!part('eye').visible);
+  draw(11-1.94);
+  assert(!half.equals(pose('roof')));
+  assert.equal(stowTurret(fortressPhase(guard,false)),1);
+  assert(part('eye').visible&&part('lens').visible&&part('glow').visible);
+  const eye=pose('eye'),plate=pose('plates');
+  guard.angle+=1;
+  draw(11-2.4);
+  assert(!eye.equals(pose('eye')));
+  assert(plate.equals(pose('plates')));
+  assert(!part('glow').visible);
+  draw(1.05*.5);
+  assert(half.equals(pose('roof')));
+  assert(!part('eye').visible);
+  draw(0);
+  assert(!part('plates').visible&&!part('roof').visible&&!part('beacon').visible);
+});
+
+test('Fortress can stay fully deployed without blinking, and clears on disconnect or reset',()=>{
+  const {friends,effects,scene}=party();
+  const part=(name:string)=>scene.getObjectByName('fortress-'+name) as THREE.InstancedMesh;
+  const draw=(left:number)=>{
+    for(const t of friends){t.role='guardian';t.netPower=left;}
+    effects.update(friends,1,true);
+  };
+  draw(10);
+  assert.equal(part('plates').count,NET.players*8);
+  assert.equal(part('glow').count,NET.players);
+  const start=part('beacon').instanceColor!.array.slice();
+  draw(.01);
+  assert.deepEqual(part('beacon').instanceColor!.array,start);
+  friends[0].netInactive=true;friends[1].hp=0;
+  draw(5);
+  assert.equal(part('plates').count,16);
+  assert.equal(part('glow').count,2);
+  effects.reset();
+  assert(scene.children.filter(m=>m.name.startsWith('fortress-')).every(m=>!m.visible));
+});
+
+test('Fortress follows the displayed hull and host radius, ripples on blocks, then clears on reset',()=>{
   const {s,members,friends,effects,fields,surface}=party();
   const [guard,engineer]=friends;
   guard.talents=['canopy'];guard.netPower=members[0].powerTime=7;
   effects.update(friends,1,false,false,t=>({x:t.x+.1,z:t.z-.1}));
   assert.equal(fields[0].position.x,.1);
-  assert.equal(fields[0].scale.x,7);assert.equal(fields[0].scale.z,7);
+  assert.equal(fields[0].scale.x,9);assert.equal(fields[0].scale.z,9);
   assert(surface(0).visible);assert(!surface(0).material.depthWrite);
   s.damageTank(engineer,5);
   const blocked=s.drainEvents().find(e=>e.type==='shield')!;
   effects.block(blocked,friends,1);
   effects.update(friends,1.25,false);
   const u=surface(0).material.uniforms;
-  assert.equal(u.age.value,.25);assert.equal(u.impact.value.x,2/7);
+  assert.equal(u.age.value,.25);assert.equal(u.impact.value.x,2/9);
   effects.update(friends,1.3,true);
   assert.equal(u.time.value,0);assert.equal(u.age.value,1);assert.equal(u.surge.value,0);
   effects.reset();
@@ -45,16 +294,16 @@ test('Bastion follows the displayed hull and host radius, ripples on blocks, the
   assert(fields.every(g=>!g.visible));
 });
 
-test('repair range, actual healing, and reduced motion are distinct signals',()=>{
-  const {friends,effects,fields,motes,surface}=party();
+test('workshop and actual healing are distinct signals even with reduced motion',()=>{
+  const {friends,effects,fields,motes}=party();
   const [patient,engineer,scout,attacker]=friends;
   patient.hp-=1;engineer.talents=['field'];
   effects.update(friends,1,false);
-  assert(fields[0].visible);assert.equal(fields[0].scale.x,6.5);
-  assert(!surface(0).visible);assert(!motes.visible);
+  assert(!fields[0].visible);
+  assert.equal(motes.geometry.instanceCount,1);
   patient.netRepairing=true;
   effects.update(friends,2,true);
-  assert.equal(motes.geometry.instanceCount,3);
+  assert.equal(motes.geometry.instanceCount,4);
   patient.netRepairing=false;patient.hp=patient.maxHp;
   scout.netPower=attacker.netPower=6;
   effects.update(friends,3,false);
@@ -78,4 +327,54 @@ test('overlapping domes attenuate without growing the scene or leaving stale par
   assert.equal(scene.children.length,initial);
   assert(motes.visible);assert(motes.geometry.instanceCount<=24);
   effects.reset();assert(!motes.visible);assert(fields.every(g=>!g.visible));
+});
+
+test('four powered engineers and four scouts fit the shared meshes at maximum level',()=>{
+  const {scene,friends,effects}=party(),initial=scene.children.length;
+  const mesh=(name:string)=>scene.getObjectByName(name) as THREE.InstancedMesh;
+  for(const t of friends){
+    t.role='engineer';t.netPower=5;
+    t.kit!.flight={next:11.2,blocks:0,kills:0,beams:Array.from({length:6},(_,unit)=>({unit,x:unit,z:4,kind:'arc'}))};
+  }
+  effects.update(friends,1,false,false,t=>t,61,10);
+  const hulls=mesh('drone-hulls'),lights=mesh('drone-lights');
+  assert.equal(hulls.count,24*4);
+  assert.equal(lights.count,24*5);
+  assert(lights.count<=lights.instanceMatrix.count);
+  for(const t of friends)t.role='scout';
+  effects.update(friends,2,false);
+  assert(!lights.visible&&!hulls.visible);
+  const ghosts=mesh('ghost-crew');
+  assert.equal(ghosts.count,12*5);
+  assert(ghosts.count<=ghosts.instanceMatrix.count);
+  effects.reset();
+  assert(!ghosts.visible);
+  assert.equal(scene.children.length,initial);
+});
+
+test('scout dash leaves a brief trail even without a perfect evade',()=>{
+  const {friends,effects,motes}=party();
+  effects.dash(friends[2].id,1);
+  effects.update(friends,1.1,false);
+  assert(motes.visible);
+  effects.update(friends,2,false);
+  assert(!motes.visible);
+  effects.dash(friends[2].id,3);
+  effects.update(friends,3.1,true);
+  assert(!motes.visible);
+});
+
+test('Guardian third light stays visible during the discharge, then shows the reset counter',()=>{
+  const {friends,scene,effects}=party();
+  const light=scene.getObjectByName('core-charge') as THREE.InstancedMesh;
+  const color=new THREE.Color();
+  const third=(at:number)=>{
+    effects.update(friends,at,false);
+    light.getColorAt(2,color);
+    return color.getHex();
+  };
+  const off=third(1);
+  effects.energy.event({x:0,z:0,type:'scenery',weapon:'core',actorId:friends[0].id,blastRadius:6},1);
+  assert.notEqual(third(1.2),off);
+  assert.equal(third(1.5),off);
 });

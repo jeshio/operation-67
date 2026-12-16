@@ -22,7 +22,7 @@ try{
   await panel.getByText('Вход в аккаунт на этом сервере',{exact:false}).waitFor();
   await click('Продолжить гостем');
   await page.evaluate(()=>{
-    localStorage.setItem('roma-online-profile',JSON.stringify({name:'Рома',nameConfirmed:true,skin:2}));
+    localStorage.setItem('roma-online-profile',JSON.stringify({name:'Рома',role:'guardian',nameConfirmed:true,skin:2}));
     localStorage.setItem('roma-online-profile-career-v1',JSON.stringify({xp:414}));
   });
   const first={id:'00000000-0000-4000-8000-000000000001',provider:'yandex',name:null,save:null,revision:0};
@@ -136,6 +136,7 @@ try{
   },{times:1});
   try{
     await page.locator('#quick-entry').click();
+    await page.locator('.role-guide [data-choice=guardian]').click();
     await page.locator('[data-screen=loading] #net-joining').waitFor();
     assert.ok(await page.locator('#net-heading').innerText());
     assert.equal(await page.locator('#net-room, #lobby-role, #net-start, #net-back').filter({visible:true}).count(),0);

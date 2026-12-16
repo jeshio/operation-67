@@ -33,6 +33,37 @@ function hostFor(battleMode:NonNullable<HostAssignment['battleMode']>,map:Yard=0
   return {h,s:h.sim,assignment};
 }
 
+test('Fortress sweeps scenery from a fixed centre across host migration without premature debris',()=>{
+  const {h,s,assignment}=hostFor('coop');
+  const m=s.members.get(-1)!;
+  s.assignRole(m,'guardian');m.charge=67;
+  Object.assign(m.tank,{x:3,z:3.4});
+  s.spawnTimer=999;
+  const near=streetPlan(0).props.findIndex(p=>Math.hypot(p.x-3,p.z-3.4)<5.6);
+  assert(near>=0);
+  s.inPlayer(m,()=>s.activatePower());
+  assert(!s.life!.fallen.includes(near));
+  assert(!s.events.some(e=>e.type==='crate'||e.owner==='prop'));
+  for(let i=0;i<12;i++)h.step(i*1000/60);
+  const intact=(sim:CoopSimulation)=>sim.obstacles.filter(o=>o.x===3&&o.kind==='crate').length;
+  assert.equal(intact(s),2);
+  const packet=h.snapshot(),cp=h.checkpoint();
+  assert(validSnapshot(packet,assignment));assert(validCheckpoint(cp,assignment));
+  packet.state.life!.fronts![0].reach=100;
+  assert(!validSnapshot(packet,assignment));
+  const copy=new CoopSimulation();copy.importCheckpoint(cp.simulation);
+  copy.members.get(-1)!.tank.x=12;
+  // On tick 25 the crest is at 4.67 m, just short of the first edge at 4.75 m.
+  for(let i=0;i<13;i++)copy.updateAll(dt,new Map());
+  assert.equal(intact(copy),2);
+  copy.updateAll(dt,new Map());
+  assert.equal(intact(copy),1);
+  for(let i=0;i<40;i++)copy.updateAll(dt,new Map());
+  assert.equal(intact(copy),0);
+  assert(copy.life!.fallen.includes(near));
+  assert.equal(copy.drainEvents().filter(e=>e.type==='crate'&&e.x===3).length,2);
+});
+
 test('all 24 fields retain the permanent cover and have reachable controls clear of the tracks',()=>{
   for(let key=0;key<24;key++){
     const map=(key-9)%5 as Yard;

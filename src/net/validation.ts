@@ -1,3 +1,7 @@
+import { frontLifetime, maxFronts } from '../fortress-front';
+import { flightCount } from '../artillery';
+import { WALL } from '../wall';
+import { PAIRS } from '../pairings';
 import { paired } from '../evolutions';
 import { COMBO_WINDOW,comboCharge } from '../combo';
 import { PANEL_TIME, streetPlan } from '../world-layout';
@@ -200,10 +204,27 @@ function tank(v:unknown):boolean {
     &&(z.echo===true?z.from===undefined:z.echo===undefined&&artilleryOrigin(z.from)))
   &&optional(v.trialUntil,time)&&optional(v.chilled,time)&&optional(v.trial,x=>x===1||x===2)
   &&optional(v.kit,k=>isRole(v.role)&&obj(k)&&nums(k,'next pulse power last combo count saved repaired assists bonus')
+    &&optional(k.hundredths,n=>integer(n)&&n>=0&&n<100)
+    &&optional(k.lastAim,p=>['assault','artillery','scout'].includes(v.role)&&point(p))
+    &&optional(k.bonds,a=>list(a,b=>point(b)&&integer(b.index)&&PAIRS[b.index]?.[0]===v.role&&playerId(b.mate)&&time(b.until)&&time(b.next),4)
+      &&new Set(a.map((b:Data)=>b.index)).size===a.length)
+    &&optional(k.pairCounts,a=>list(a,n=>integer(n)&&n>=0,PAIRS.length)&&a.length===PAIRS.length)
+    &&optional(k.recentPair,b=>obj(b)&&integer(b.index)&&!!PAIRS[b.index]&&time(b.at))
+    &&optional(k.storm,c=>v.role==='artillery'&&obj(c)&&typeof c.wide==='boolean'&&time(c.defense))
+    &&optional(k.dodge,d=>v.role==='scout'&&obj(d)&&time(d.last)&&time(d.ready)&&typeof d.double==='boolean'&&typeof d.spare==='boolean'
+      &&integer(d.streak)&&d.streak>=0&&d.streak<=4&&integer(d.count)&&d.count>=0)
+    &&optional(k.core,c=>v.role==='guardian'&&obj(c)&&time(c.energy)&&c.energy<=150&&typeof c.shot==='boolean'&&typeof c.dash==='boolean'
+      &&integer(c.waves)&&c.waves>=0&&integer(c.reflected)&&c.reflected>=0)
+    &&optional(k.flight,f=>v.role==='engineer'&&obj(f)&&time(f.next)&&integer(f.kills)&&f.kills>=0&&integer(f.blocks)&&f.blocks>=0
+      &&list(f.beams,b=>point(b)&&integer(b.unit)&&b.unit>=0&&b.unit<6&&['repair','arc','catch'].includes(b.kind),6))
+    &&optional(k.work,w=>obj(w)&&['earned','threshold','marked','multi','record','boss','chain','target'].every(key=>integer(w[key])&&w[key]>=0)
+      &&w.chain<4&&w.record<=128&&time(w.ready)&&time(w.lastHit))
     &&obj(k.mods)&&Object.entries(k.mods).every(([wave,side])=>['15','30','50'].includes(wave)&&(side===0||side===1))
     &&optional(k.phantom,z=>v.role==='scout'&&zone(z))&&optional(k.echo,z=>v.role==='assault'&&zone(z))
     &&list(k.mastery,x=>integer(x)&&x>=0&&x<=13,3)&&k.mastery.length===3
-    &&optional(k.spec,x=>x===0||x===1)&&optional(k.field,zone)
+    &&optional(k.spec,x=>x===0||x===1)&&optional(k.field,f=>zone(f)&&(v.role==='guardian'&&v.id<0
+      ?obj(f.wall)&&time(f.wall.hp)&&f.wall.hp>0&&f.wall.hp<=WALL.hp&&finite(f.wall.angle)&&Math.abs(f.wall.angle)<=Math.PI
+      :f.wall===undefined))
     &&list(k.ranks,x=>integer(x)&&x>=0&&x<=3,3)&&integer(k.combo)&&k.combo>=0&&k.combo<=4&&k.bonus>=0&&k.bonus<=60
     &&optional(k.link,l=>obj(l)&&k.combo>=2&&playerId(l.caster)&&time(l.at)&&l.at>=k.last&&l.at-k.last<=COMBO_WINDOW
       &&integer(l.charge)&&l.charge>=0&&l.charge<=comboCharge(k.combo))
@@ -306,6 +327,9 @@ function districtState(v:Data) {
  const terminal=(id:number)=>plan.panels.some(t=>t.gate===id);
  const closed=(id:number)=>v.race?v.race.crossings[id-3000]>0:v.obstacles.some((o:Data)=>o.id===id);
  return unique(l.fallen,plan.props.length,i=>i>=0&&i<plan.props.length)
+   &&optional(l.fronts,fronts=>!!v.expedition&&list(fronts,f=>point(f)&&onLand(l.key,f.x,f.z)
+     &&typeof f.final==='boolean'&&(f.final?f.reach===11||f.reach===13:f.reach===7||f.reach===9)
+     &&time(f.at)&&f.at<=v.elapsed&&v.elapsed-f.at<=frontLifetime(f.final)+.01,maxFronts))
    &&unique(l.damaged,48,i=>plan.blocks.some(o=>o.id===i))
    &&unique(l.opened,12,id=>terminal(id)&&!closed(id))
    &&list(l.holds,h=>obj(h)&&terminal(h.gate)&&closed(h.gate)&&time(h.time)&&h.time<=PANEL_TIME,4)
@@ -321,7 +345,10 @@ function world(v:unknown,players:unknown,context:BattleContext):boolean {
    const t=m.tank;
    if(t.chilled!==undefined&&(!v.expedition?.eclipse||t.chilled>v.elapsed+1.31))return false;
    if(t.cast&&(t.role??(v.intercept??v.sector??v.race)?.roles?.[m.id])!=='artillery')return false;
-   if(t.kit&&(t.kit.last>v.elapsed||t.kit.link?.at>v.elapsed||t.kit.next>v.elapsed+14||t.kit.field?.until>v.elapsed+8))return false;
+   if(t.kit?.field?.wall&&t.kit.field.until>v.elapsed+WALL.duration+.001)return false;
+   if(t.kit?.bonds?.some((b:Data)=>b.mate===m.id||b.until>v.elapsed+COMBO_WINDOW+.001||b.next>v.elapsed+1.001)
+     ||t.kit?.recentPair?.at>v.elapsed)return false;
+   if(t.kit&&((t.kit.storm?.defense??0)>v.elapsed+12.001||(t.kit.dodge?.ready??0)>v.elapsed+3.001||(t.kit.dodge?.last??0)>v.elapsed||(t.kit.flight?.next??0)>v.elapsed+1.201||(t.kit.work?.ready??0)>v.elapsed+1.001||(t.kit.work?.lastHit??0)>v.elapsed||t.kit.last>v.elapsed||t.kit.link?.at>v.elapsed||t.kit.next>v.elapsed+14||t.kit.field?.until>v.elapsed+8))return false;
    if(!validSupport(m,v.elapsed,!!v.expedition&&(!context.battleMode||(context.battleMode==='coop'||context.battleMode==='eclipse'))))return false;
    if(m.vote!==undefined&&!v.expedition?.fork||m.droneUsed!==undefined&&!v.expedition)return false;
    if(context.battleMode&&context.battleMode!=='coop'&&context.battleMode!=='eclipse'&&(t.role||t.talents||m.offer))return false;
@@ -347,6 +374,7 @@ function world(v:unknown,players:unknown,context:BattleContext):boolean {
    &&optional(h.sniper,k=>k===true&&h.kind==='line'&&h.blockedByCover===true&&!h.artillery)
    &&optional(h.ring,k=>night&&k===true&&h.kind==='circle'&&h.radius>0&&h.radius<=52&&h.life<=6)
    &&optional(h.artillery,a=>obj(a)&&artilleryOrigin(a.from)&&artilleryKind(a.style)&&time(a.duration)&&a.duration>0&&a.duration<=5
+    &&optional(a.intercepted,n=>!!v.expedition&&h.kind==='line'&&h.length>0&&integer(n)&&n>0&&n<(1<<flightCount({kind:h.kind,length:h.length}))-1)
     &&h.radius>0&&h.radius<=16&&h.length>=0&&h.length<=64&&h.delay<=a.duration))
   &&list(v.pickups,p=>point(p)&&nums(p,'id life')&&['heal','charge','rapid','module'].includes(p.kind)&&(p.kind!=='module'||Object.hasOwn(MODULES,p.module))&&optional(p.flight,f=>obj(f)&&point(f.from)&&nums(f,'remaining delay')))
   &&optional(v.deliveries,d=>list(d,p=>point(p)&&nums(p,'id count startAt')&&['boss','emergency','intercept'].includes(p.source)&&typeof p.landed==='boolean',128))

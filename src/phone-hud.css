@@ -246,3 +246,6 @@ body.touch-mode.crew-hud #battle-stack{
     height:18px;padding:1px 5px 2px;
   }
 }
+#touch-power-icon[data-boost]:not([data-boost=""])::after{
+  content:attr(data-boost);color:#8affdf;font:700 9px/1 Arial;vertical-align:top;margin-left:2px
+}

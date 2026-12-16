@@ -1,4 +1,6 @@
 @import './career.css';
+@import './role-stats.css';
+@import './pair-guide.css';
 /* The canvas is transparent around the turntable. */
 body[data-phase=menu] #arena {
   background:linear-gradient(90deg,transparent 28%,#081c319c 57%,#061628e6 82%),url('./hangar-sky.svg') center / cover;
@@ -310,18 +312,11 @@ body[data-phase=menu] #vignette {background:linear-gradient(#04142577,transparen
   .role-picker button svg {width:19px;height:19px}
 }
 @container(max-width:270px) {
-  .role-picker button span {display:none}
+  #lobby-role button span {display:none}
   .role-info strong {display:inline}
-}
-@media (orientation:portrait),(max-height:660px) {
-  #hangar-role {padding:6px;border-radius:14px}
-  #hangar-role button {min-height:48px;gap:3px}
-  #hangar-role .role-info {padding-top:5px}
 }
 @media (max-height:550px) and (orientation:landscape) {
   .hangar-actions {gap:6px}
-  #hangar-role button {min-height:42px}
-  #hangar-role .role-info {font-size:10px;line-height:1.2}
   .hangar-actions:has(#resume-entry:not([hidden])) :is(h1,.squad-record) {display:none}
 }
 @media (max-height:410px) and (orientation:landscape) {
@@ -332,7 +327,6 @@ body[data-phase=menu] #vignette {background:linear-gradient(#04142577,transparen
     max-height:100%;grid-auto-rows:max-content;overflow-y:auto;overscroll-behavior:contain;
     pointer-events:auto;touch-action:pan-y;scrollbar-width:thin;
   }
-  #hangar-role {padding:4px}
   #quick-entry {min-height:48px;padding-block:4px}
   .hangar-rooms button {min-height:44px}
 }
@@ -353,20 +347,32 @@ body[data-phase=menu] #vignette {background:linear-gradient(#04142577,transparen
   .hangar-actions {gap:4px}
   #quick-entry small {display:none}
   #quick-entry {min-height:44px}
-  #hangar-role .role-info {text-wrap:pretty}
   .hangar-rooms button {flex-direction:row;gap:4px;padding:4px}
   .hangar-rooms button svg {width:16px;height:16px}
 }
-@media (orientation:landscape) and (max-height:340px) and (min-width:520px) {
+@media (orientation:landscape) and (max-height:735px) and (min-width:520px) {
   .hangar-body {position:relative}
-  .hangar-body:has(#resume-entry:not([hidden])) .hangar-display {padding-bottom:50px}
-  #resume-entry {position:absolute;bottom:0;left:0;width:48%;font-size:14px;gap:6px}
+  .hangar-body:has(#resume-entry:not([hidden])) .hangar-display {padding-bottom:56px}
+  #resume-entry {position:absolute;bottom:0;left:24%;translate:-50% 0;width:min(48%,410px);font-size:14px;gap:6px}
+  @media (min-width:981px){#resume-entry{left:26%}}
 }
 @container(max-width:490px){
-  .role-picker button span{display:none}
+  #lobby-role button span{display:none}
   .role-info strong{display:inline}
 }
 @media(prefers-reduced-motion:no-preference){
  .role-picker[data-job] button[aria-pressed=true] svg{animation:pilotPulse 2.4s ease-in-out infinite}
  @keyframes pilotPulse{50%{filter:drop-shadow(0 0 5px currentColor);transform:translateY(-2px)}}
 }
+
+#lobby-role button{position:relative}
+#lobby-role [data-taken]::after{
+ content:attr(data-taken);position:absolute;right:3px;top:3px;
+ background:var(--role);color:#102235;border-radius:50%;width:16px;line-height:16px;font-size:11px
+}
+#lobby-role button.vacant{border-style:dashed;border-color:#84b9d477}
+#lobby-role button.suggested{border-color:#ffcf86;background:#38404b}
+.crew-advice{color:#d6e7f1;font:12px/1.35 Arial,sans-serif;text-wrap:balance;margin-top:6px}
+.crew-advice strong{color:#8af6d5}
+.crew-advice p{font:inherit;color:inherit;margin:2px 0}
+.crew-advice summary{color:#ffcf86;cursor:pointer;padding:4px}

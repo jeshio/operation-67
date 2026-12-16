@@ -4,7 +4,10 @@ import { aimsAtGround,milestones,upgrades,ultimate } from './evolutions';
 import { branch,jobs,skillDescription } from './skills';
 import { ARENAS, DISTRICTS } from './arenas';
 import { ChoiceDialog } from './choice-dialog';
-import { powerEffect, talentEffect, ROLES, TALENTS } from './roles';
+import { cohesionText,composition } from './cohesion';
+import { droneCount } from './drones';
+import { duties } from './contribution';
+import { fortressBlast, fortressRadius, fortressReach, powerEffect, talentEffect, ROLES, TALENTS } from './roles';
 import { RESCUE, TACTICS, lastTacticWave } from './tactics';
 import type { BattleState, Member } from './coop';
 import type { GameRenderer } from './render';
@@ -43,13 +46,20 @@ export class SquadActions {
       const skills:Fact[]=[],boosts:Fact[]=[],district:Fact[]=[];
       const power='Мощь +'+(me?.tank.kit?.bonus??0);
       if(role&&me){
-        skills.push([jobs[role][0],skillDescription(me.tank,s.wave)]);
+        skills.push([role==='guardian'?'Энергетическая стена':jobs[role][0],skillDescription(me.tank,s.wave)]);
         if(document.body.classList.contains('touch-mode')){
-          if(aimsAtGround(me.tank))skills.push(['Касание','Автоцель'],['Прицел','Потяни и отпусти. Для отмены верни палец в центр.']);
-          else skills.push(['Касание','Применить рядом с собой']);
+          if(aimsAtGround(me.tank))skills.push(['Касание',role==='guardian'?'Поставить стену перед танком':'Автоцель'],['Прицел','Потяни и отпусти. Для отмены верни палец в центр.']);
+          else skills.push(['Касание',role==='guardian'?'Стена следует за прицелом':'Применить рядом с собой']);
         }else skills.push(['Управление','Правая кнопка мыши или E']);
-        skills.push(['67 · '+ROLES[role].power,powerEffect(me.tank,s.peak===1)]);
+        if(role==='artillery')skills.push(['Цепная реакция','2 цели — ускорение, 3 — радиус +30%, 4 — молния, 5 — повтор. Ближний импульс раз в 12 с. В конце «67» — финальный разряд.']);
+        if(role==='scout')skills.push(['Уклонение','Двойной урон следующего выстрела и возврат рывка раз в 3 с. «Призрак» добавляет три копии по 20% урона.'+(s.peak===1&&!endless?' В одиночку +15% по отмеченным целям.':'')]);
+        if(role==='guardian')skills.push(['Ядро · '+Math.floor(me.tank.kit?.core?.energy??0)+'/150','50 — двойной выстрел, 100 — рывок отталкивает врагов, 150 — ударная волна. «Крепость» отвлекает врагов и отражает снаряды. Поглощённый урон заряжает ядро. Первая волна наносит '+fortressBlast.opening+' урона в радиусе '+fortressRadius(me.tank)+' м. Финальная — от '+fortressBlast.minimum+' до '+fortressBlast.maximum+' в радиусе '+fortressReach(me.tank)+' м. Обе ломают ящики и ворота.']);
+        if(role==='engineer')skills.push(['Дроны ×'+droneCount(s.wave,me.powerTime>0),'Чинят напарника в 7 м или атакуют в 11 м. После 20, 50 и 60 волн добавляется дрон, после 30 доступен перехват. Во время «67» ещё два дрона.']);
+        skills.push(['Заряд за роль',duties[role][1]+' · раз в секунду']);
+        skills.push(['67 · '+ROLES[role].power,powerEffect(me.tank,s.peak===1)+
+          (role==='guardian'&&s.peak>1?'. Союзники под куполом защищены и стреляют на 15% быстрее.':'')]);
         if(s.peak>1){
+          skills.push(['Слаженность',cohesionText(composition(s.players))]);
           skills.push([ROLES[role].name,ROLES[role].passive],
             ['Комбо','После навыка другой роли подойди ближе '+COMBO_RANGE+' м и примени свой за '+COMBO_WINDOW+' с.'],
             ['Бонус','Растут урон навыков и ремонт станции. Заряд идёт на «67».']);

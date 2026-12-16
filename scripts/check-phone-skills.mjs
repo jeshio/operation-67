@@ -12,7 +12,7 @@ try{
   const page=await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:390,height:645},deviceScaleFactor:1});
   const errors=[];
   page.on('pageerror',err=>errors.push(err.message));
-  const buttons={assault:'Залп',guardian:'Щит',engineer:'Ремонт',scout:'Копия',artillery:'Гроза'};
+  const buttons={assault:'Залп',guardian:'Стена',engineer:'Ремонт',scout:'Копия',artillery:'Гроза'};
   const shot=async label=>page.screenshot({path:'test-artifacts/skill-'+engine.name()+'-'+label+'.png'});
   await page.goto(url+'/?qa&touch');
   await page.addStyleTag({content:'#qa-multiplayer,#qa-panel{display:none!important}'});
@@ -104,9 +104,13 @@ try{
     const ranged=role==='assault'||role==='artillery';
     assert.equal(field.x,ranged?5:0);
     assert.equal(field.z,ranged?-2:4);
+    if(role==='guardian'){
+      assert.equal(field.wall.hp,200);
+      assert.equal(await skill.locator('small').innerText(),'200');
+    }
     await shot(role);
   }
-  for(const role of ['assault','artillery','engineer&remote']){
+  for(const role of ['assault','artillery','engineer&remote','guardian&remote']){
     await load(role);
     const stick=async(selector,pointerId,type)=>page.locator(selector).evaluate((el,{pointerId,type})=>{
       const r=el.getBoundingClientRect();

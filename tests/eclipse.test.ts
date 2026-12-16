@@ -64,13 +64,16 @@ test('survival stays one wave, with escalating formations, supplies and bounded 
   let deliveries=0;
   run.ticks=0;
   for(let i=1;i<=720*60;i++){
+    // Drones can free slots between pulses. Already-open reinforcement
+    // portals may then precede the formation scheduled on this exact tick.
+    const prior=i%(PULSE*60)===0?new Set(s.portals.map(p=>p.id)):undefined;
     for(const m of s.members.values())m.shield=10;
     s.updateAll(1/60,new Map());
     deliveries+=s.drainEvents().filter(e=>e.type==='supply').length;
     assert.equal(s.wave,68);assert.equal(s.breakTime,0);assert.equal(s.capture,null);
     assert(s.enemies.length+s.portals.length<=12&&s.bullets.length<=160&&s.hazards.length<=36);
-    if(i%(PULSE*60)===0&&stage(run)>1){
-      assert.deepEqual(s.portals.map(p=>p.shade).filter(Boolean).slice(0,arrivals(stage(run)).length),arrivals(stage(run)));
+    if(prior&&stage(run)>1){
+      assert.deepEqual(s.portals.filter(p=>!prior.has(p.id)).map(p=>p.shade).slice(0,arrivals(stage(run)).length),arrivals(stage(run)));
     }
     if(i%300===0)assert(validCheckpoint(h.checkpoint(),assignment),'invalid at '+i/60);
   }
@@ -194,8 +197,9 @@ test('Eclipse awards 4 per kill and 2 for the capacitor only to the finisher, th
   check(10,3);
 });
 
-test('Eclipse keeps hit and evade rewards, the 67 cap and seven seconds without charging',()=>{
-  const {s,run}=setup(4),m=s.members.get(-4)!;
+for(const size of [1,4])test('Eclipse hit and evade rewards, 67 cap and no charge during the role power, crew '+size,()=>{
+  const {s,run}=setup(size),m=s.members.get(-size)!;
+  m.charge=0;
   run.ticks=0;s.obstacles=[];m.shield=0;
   m.tank.modules=['capacitor'];m.tank.x=m.tank.z=0;
   const hit=()=>{
@@ -205,13 +209,15 @@ test('Eclipse keeps hit and evade rewards, the 67 cap and seven seconds without 
     assert.equal(e.hp,e.maxHp-1);
     s.killEnemy(e,'roma',m.id);
   };
-  hit();assert.equal(m.charge,7); // 1 direct hit + 4 per kill + 2 from the module
+  hit();assert.equal(m.charge,size===4?8:7); // 1 hit + 4 kill + 2 module, plus 15% for four roles
+  assert.equal(m.tank.kit!.hundredths,size===4?5:0);
   s.inPlayer(m,()=>assert(s.activateDash({...emptyInput(),z:1})));
   s.damageTank(m.tank,10);s.damageTank(m.tank,10);
-  assert.equal(m.charge,14);
+  assert.equal(m.charge,size===4?16:14);
+  assert.equal(m.tank.kit!.hundredths,size===4?10:0);
   m.charge=65;hit();assert.equal(m.charge,67);
   s.inPlayer(m,()=>assert(s.activatePower()));
-  assert.equal(m.powerTime,7);hit();assert.equal(m.charge,0);
+  assert.equal(m.powerTime,m.tank.role==='guardian'?10:7);hit();assert.equal(m.charge,0);
 });
 
 test('one blackout plan survives serialization, host migration and the next draw',()=>{

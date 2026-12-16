@@ -4,7 +4,7 @@ import type { Member } from './coop';
 import { isHidden, type darkness } from './eclipse';
 import { eyeTexture } from './eclipse-world';
 import { NET } from './net/config';
-import { repairRadius, shieldRadius } from './roles';
+import { repairRadius, fortressRadius } from './roles';
 import type { Enemy, Point, Tank } from './simulation';
 import { markedUntil } from './squad-support';
 import { enemyModelScale } from './tank-shape';
@@ -120,7 +120,7 @@ export class EclipseDarkness {
       const {x,z}=v.root.position,a=v.turret.rotation.y,dx=Math.sin(a),dz=Math.cos(a);
       if(t===pilot)u.beam.value.set(x,z,dx,dz);
       const dome=t.role==='guardian'&&(t.netPower??0)>0,repair=t.role==='engineer';
-      const radius=dome?shieldRadius(t)+.55:repair?repairRadius(t):t===pilot?(still?4.6:3.55):2.55;
+      const radius=dome?fortressRadius(t)+.55:repair?repairRadius(t):t===pilot?(still?4.6:3.55):2.55;
       const i=u.crew.value++;
       u.pools.value[i].set(x,z,radius,repair?2:dome?1:0);
       if(t.recoil>0)this.litAt.set(t.id,elapsed);

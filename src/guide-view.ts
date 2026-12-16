@@ -49,7 +49,7 @@ export class GuideView {
       const button=document.querySelector<HTMLElement>('#touch-'+id)!;
       button.classList.add('teaching');
       const prompt=next==='engineer'?'Нажми для ремонта':next==='scout'?'Отвлеки врагов копией':
-        next==='guardian'?'Нажми для защиты на 3 с':next==='assault'?'Тап — залп по группе':
+        next==='guardian'?'Стена на 5 с по направлению прицела':next==='assault'?'Тап — залп по группе':
         next==='artillery'?'Тап — гроза на 4 с':next==='dash'?'Рывок защищает от удара':
         '67 · '+(t.role?ROLES[t.role].power:'Защита');
       const hint=prompt+(isRole(next)&&aimsAtGround(t)?'\nПотяни для прицела':'');
