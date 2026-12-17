@@ -1,3 +1,4 @@
+import { paintAdvice } from './crew-advice';
 import { stats,type Fact } from './menu-info';
 import { presentEclipseGift } from './eclipse-gift';
 import { ARENAS } from './arenas';
@@ -7,6 +8,7 @@ import { signalGuide, paintName, roleDial, SquadSignals, updateDial } from './sq
 import { SquadActions } from './squad-actions';
 import { rolePicker,bindRoles,paintRole } from './role-picker';
 import { ROLES } from './roles';
+import { rescueProgress,SHOP } from './workshop';
 import { RESCUE } from './tactics';
 import { icon } from './ui-icons';
 import { BATTLE_MODES, isBattleMode, minPlayers } from './battle-mode';
@@ -30,6 +32,7 @@ import type { GameRenderer } from './render';
 const roomModes=Object.keys(BATTLE_MODES).filter(isBattleMode).filter(mode=>mode!=='eclipse');
 const entryTitles={create:'Создать комнату',code:'Войти по коду',eclipse:'Затмение'};
 
+import { personalStats } from './contribution';
 import { honors } from './skills';
 export class OnlineUI {
   private challenge:ChallengeLobby;
@@ -358,7 +361,9 @@ export class OnlineUI {
       const t=g.view.allies?.find(t=>t.id===p.id)??p.tank;
       const point=renderer.screen(t);
       label.hidden=!playing||overlayOpen||p.tank.hp<=0||!inside(point,field);
-      if(!label.hidden)tags.push({...point,id:p.id,label,width:0,height:0,self:own,status:compactCrew||own||label.childElementCount>1});
+      const rise=t.role==='guardian'&&(t.netPower??0)>0
+        ?Math.max(0,point.y-renderer.screen(t,4.55).y+5-(compactCrew?25:38)):0;
+      if(!label.hidden)tags.push({...point,rise,id:p.id,label,width:0,height:0,self:own,status:compactCrew||own||label.childElementCount>1});
     }
     // Finish the visibility and text changes before measuring the squad in one layout pass.
     for(const tag of tags){tag.width=tag.label.offsetWidth;tag.height=tag.label.offsetHeight;}
@@ -421,6 +426,7 @@ export class OnlineUI {
     picker.hidden=(!squad&&!yard)||playing||room.stage!=='running'||g.recovering;
     const roles=overlayOpen&&(squad||yard||challenge)?new Map(room.players.map(p=>[p.id,(playing?s.players.find(m=>m.id===p.id)?.tank.role:undefined)??p.role??'assault'])):undefined;
     if(!picker.hidden)paintRole(picker,roles?.get(g.id)??this.profile.role,mode);
+    if(!picker.hidden)paintAdvice(picker,room.players,g.id,squad);
     const team=this.get('net-team');
     const order=(member:Member)=>Number(teams?.sides[member.id]==='orange');
     const members=teams?[...s.players].sort((a,b)=>order(a)-order(b)):s.players;
@@ -468,6 +474,13 @@ export class OnlineUI {
     if(dead&&night){
       this.text('net-observe-note',self?.rescueProgress!==undefined?'Тебя может спасти напарник':'Спасение откроется на следующем витке');
       if(!self?.rescueProgress)this.text('net-progress','Время выживания · '+clockText(seconds(night)));
+    }
+    if(dead&&self?.rescueProgress!==undefined){
+      const flight=rescueProgress(s.players.map(p=>p.tank),self.id,s.elapsed);
+      if(flight!==undefined){
+        this.text('net-observe-note','Спасательные дроны уже летят');
+        this.text('net-progress','До возвращения · '+Math.ceil((1-flight)*SHOP.rescue*10)/10+' с');
+      }
     }
     const guide=this.get<HTMLDetailsElement>('signal-guide');
     guide.hidden=pvp||s.phase!=='playing'||s.peak<=1;
@@ -549,9 +562,7 @@ export class OnlineUI {
           const item=document.createElement('p');item.className='award-row';item.textContent=award;results.append(item);
         }
         const label=document.createElement('h4');label.textContent='Личный вклад';results.append(label);
-        for(const p of s.players)results.append(stats(p.name,[
-          ['Уничтожено',p.kills],['Урон',Math.round(p.damage)],['Серия',p.bestStreak],['Спасено',p.rescues??0],
-        ]));
+        for(const p of s.players)results.append(stats(p.name,personalStats(p)));
       }
     }
     results.hidden=preparing||s.phase!=='over';

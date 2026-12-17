@@ -1,9 +1,11 @@
+import { CONFIG } from './config';
+
 export const ROLES = {
-  artillery:{name:'Артиллерист',hp:85,speed:90,passive:'Удар по области · удерживай прицел',power:'Небесный гром',effect:'Серия грозовых ударов по врагам',color:'#ff827b'},
-  assault: { name:'Штурмовик', hp:100, speed:100, passive:'Урон +20%', power:'Ярость', effect:'Двойной темп и взрывные попадания', color:'#ffae68' },
-  guardian: { name:'Защитник', hp:160, speed:85, passive:'Союзники рядом получают на 15% меньше урона', power:'Бастион', color:'#78cdff' },
-  engineer: { name:'Инженер', hp:90, speed:100, passive:'Чинит союзников и спасает за 1,6 с', power:'Реанимация', color:'#74e6bd' },
-  scout: { name:'Разведчик', hp:80, speed:130, passive:'Два рывка. Метка при попадании · союзникам +20% урона', power:'Призрак', effect:'Ускорение, маскировка и метки на видимых врагах', color:'#ccb0ff' },
+  artillery:{name:'Артиллерист',hp:85,speed:90,passive:'Удар по области · удерживай прицел',power:'Небесный гром',effect:'Молнии и разряд между точками попаданий',color:'#ff827b'},
+  assault: { name:'Штурмовик', hp:100, speed:100, passive:'До +30% вблизи. Крепкий лоб, уязвимая корма', power:'Ярость', effect:'Двойной огонь. Попадания заряжают форсаж', color:'#ffae68' },
+  guardian: { name:'Защитник', hp:160, speed:85, passive:'Союзники рядом получают на 15% меньше урона', power:'Крепость', color:'#78cdff' },
+  engineer: { name:'Инженер', hp:90, speed:100, passive:'Дрон атакует и чинит · спасение за 1,6 с', power:'Реанимация', color:'#74e6bd' },
+  scout: { name:'Разведчик', hp:80, speed:130, passive:'Два рывка. Метка при попадании · союзникам +20% урона', power:'Призрак', effect:'Маскировка, ускорение и три копии. Две выбирают цели по меткам', color:'#ccb0ff' },
 } as const;
 export type Role=keyof typeof ROLES;
 export const isRole=(value:unknown):value is Role=>typeof value==='string'&&Object.hasOwn(ROLES,value);
@@ -15,7 +17,7 @@ export const TALENTS = {
   precision:{name:'Прицел',effect:'Снаряды +30% скорости',role:'assault'},
   momentum:{name:'Разгон',effect:'+2 заряда за врага',role:'assault'},
   canopy:{name:'Свод',effect:'Радиус купола +2 м',role:'guardian'},
-  anchor:{name:'Опора',effect:'Бастион +1 с',role:'guardian'},
+  anchor:{name:'Опора',effect:'Крепость +1 с',role:'guardian'},
   plating:{name:'Обшивка',effect:'Урон по тебе −12%',role:'guardian'},
   field:{name:'Мастерская',effect:'Радиус ремонта +2 м',role:'engineer'},
   patch:{name:'Заплатка',effect:'Ремонт +1 брони/с',role:'engineer'},
@@ -32,23 +34,40 @@ export type Offer=[Talent,Talent,Talent];
 export interface Loadout {role?:Role; talents?:Talent[]; kit?:import('./skills').Kit}
 export const hasTalent=(t:Loadout,id:Talent)=>!!t.talents?.includes(id)||!!t.kit?.learned.includes(id);
 export const shieldRadius=(t:Loadout)=>hasTalent(t,'canopy')?7:5;
+export const FORTRESS_SLOW_PERCENT=40;
+export const fortressRadius=(t:Loadout)=>shieldRadius(t)+2;
+export const fortressBlast={
+  opening:{center:80,edge:50},empty:{center:50,edge:20},full:{center:350,edge:70},
+  capacity:150,extraRange:4,lead:.7,
+} as const;
+export function fortressDamage(energy:number){
+  const {empty,full,capacity}=fortressBlast;
+  const fraction=Math.min(1,Math.max(0,energy/capacity));
+  return {
+    center:empty.center+(full.center-empty.center)*fraction,
+    edge:empty.edge+(full.edge-empty.edge)*fraction,
+  };
+}
+// The roof opens while the plates are still upright. The host timer survives migration.
+export const fortressDischarge=(before:number,after:number)=>before>fortressBlast.lead&&after<=fortressBlast.lead;
+export const fortressReach=(t:Loadout)=>fortressRadius(t)+fortressBlast.extraRange;
 export const burstArmor=(t:Loadout)=>hasTalent(t,'reboot')?45:25;
 export const repairRadius=(t:Loadout)=>hasTalent(t,'field')?6.5:4.5;
 export function talentEffect(id:Talent,solo:boolean){
   if(solo&&id==='field')return 'Дрон чинит уже через 1 с';
-  if(solo&&id==='canopy')return 'Бастион сразу возвращает рывок';
+  if(solo&&id==='canopy')return 'Крепость сразу возвращает рывок';
   return TALENTS[id].effect;
 }
 export function powerEffect(t:Loadout,solo=false){
-  if(solo&&t.role==='guardian')return hasTalent(t,'canopy')?'Личный щит и возврат рывка':'Личный щит';
-  if(solo&&t.role==='scout')return 'Маскировка, ускорение и +20 брони';
-  if(solo&&t.role==='engineer')return 'Восстановление до '+burstArmor(t)+' брони';
-  if(t.role==='guardian')return 'Купол '+shieldRadius(t)+' м · защита и +15% к темпу огня союзников';
-  if(t.role==='engineer')return '+'+burstArmor(t)+' брони, спасение и до 20 временной брони';
+  if(solo&&t.role==='scout')return 'Три копии, маскировка, ускорение и +20 брони';
+  if(solo&&t.role==='engineer')return 'До '+burstArmor(t)+' брони. Ещё раз — запас брони';
+  if(t.role==='guardian')return 'Купол '+fortressRadius(t)+' м на '+powerDuration(t)+' с · без стрельбы · скорость −'+FORTRESS_SLOW_PERCENT+'% · урон по тебе −90% · две волны';
+  if(t.role==='engineer')return '+'+burstArmor(t)+' брони и спасение. Ещё раз — вылет за напарником';
   return ROLES[t.role??'assault'].effect;
 }
 export const fury=(t:Loadout)=>!t.role||t.role==='assault';
 export const powerBonus=(t:Loadout)=>hasTalent(t,'ghost')?2:hasTalent(t,'demolition')||hasTalent(t,'anchor')?1:0;
+export const powerDuration=(t:Loadout)=>(t.role==='guardian'?10:CONFIG.power.duration)+powerBonus(t);
 export const isTalent=(id:unknown):id is Talent=>typeof id==='string'&&Object.hasOwn(TALENTS,id);
 export function talentOffer(role:Role,active:Talent|undefined,random:()=>number):Offer {
   const keys=(Object.keys(TALENTS) as Talent[]).filter(key=>key!==active);

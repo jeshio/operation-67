@@ -1,4 +1,5 @@
 import type { GameEvent, Simulation } from './simulation';
+import { rescueFlight } from './workshop';
 import { MODULES } from './modules';
 import type { HolidayEffect } from './holiday';
 
@@ -9,10 +10,11 @@ export const bonusLabel:Record<HolidayEffect,string>={
 export function rescueName(s:Simulation){
   let nearest, distance=Infinity;
   for(const t of s.rescueSites){
+    if(rescueFlight(s.allies??[],t.id))continue;
     const d=Math.hypot(s.player.x-t.x,s.player.z-t.z);
     if(d<distance){nearest=t;distance=d;}
   }
-  return nearest?.displayName||'Напарник';
+  return nearest?(nearest.displayName||'Напарник'):'';
 }
 
 interface PhoneNotices {

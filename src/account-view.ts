@@ -1,6 +1,6 @@
 import { stats } from './menu-info';
 import {AccountClient} from './account-client';
-import {localSave,providers,validCallsign,type Save} from './account';
+import {guestImprovement,localSave,providers,validCallsign,type Save} from './account';
 import {icon} from './ui-icons';
 import type {GameProfile} from './profile';
 import './account.css';
@@ -124,13 +124,16 @@ export function mountAccount(client:AccountClient,profile:GameProfile,guest:Stor
         action('Сохранить эту вкладку',()=>replace(capture(),latest.revision));
       }else if(client.error==='SESSION'){
         login();
-      }else if(!client.active||client.returned){
+      }else if(!client.active||(client.returned&&!client.dirty)){
         const local=localSave(guest);
+        const improvement=guestImprovement(user.save,local);
         body.append(summary('В облаке',user.save));
-        body.append(summary('У гостя',local));
-        line('Гостевая копия останется в браузере при любом выборе.');
+        if(improvement){
+          body.append(summary('У гостя '+improvement,local));
+          line('Гостевая копия останется в браузере при любом выборе.');
+        }
         action('Продолжить из облака',()=>client.useCloud(),'accent');
-        action('Заменить облачную копию гостевой',()=>replace(local,user.revision));
+        if(improvement)action('Заменить облачную копию гостевой',()=>replace(local,user.revision),'warning');
       }else{
         line(client.dirty?'Изменения ждут отправки в облако.':'Прогресс сохранён в облаке.');
         if(client.dirty)action('Синхронизировать',async()=>{await client.flush();await render();},'accent');

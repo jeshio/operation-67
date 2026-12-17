@@ -1,5 +1,5 @@
 import type { Member } from './coop';
-import { shieldRadius } from './roles';
+import { fortressRadius, shieldRadius } from './roles';
 
 export const SUPPORT = {
   guard: .15, haste: .15, chargeDelay: 1,
@@ -33,11 +33,14 @@ export const supporting=(m:Member)=>m.present&&m.connected&&!m.away&&m.tank.hp>0
 
 // Both the host and the HUD select a single dome or the nearest passive protector.
 export function protector(crew:Iterable<Member>,target:Member){
+  const inFortress=target.tank.role==='guardian'&&target.powerTime>0;
   let nearest:Member|undefined,distance=Infinity;
   for(const m of crew){
     if(m.id===target.id||m.tank.role!=='guardian'||!supporting(m))continue;
+    // Overlapping domes cannot make their owners immune to incoming damage.
+    if(inFortress&&m.powerTime>0)continue;
     const d=Math.hypot(m.tank.x-target.tank.x,m.tank.z-target.tank.z);
-    if(d>shieldRadius(m.tank))continue;
+    if(d>(m.powerTime>0?fortressRadius(m.tank):shieldRadius(m.tank)))continue;
     if(m.powerTime>0)return m;
     if(d<distance){nearest=m;distance=d;}
   }

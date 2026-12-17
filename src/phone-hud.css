@@ -122,6 +122,9 @@ body.touch-mode.crew-hud #battle-stack{
   --fill:linear-gradient(to top,#705433 var(--charge),#193644 0);
 }
 .crew-hud #touch-power.ready{--fill:#583d1d;color:#fff0c1}
+#touch-power.release #touch-power-icon{font-size:11px;line-height:20px}
+.crew-hud #touch-controls #touch-power.release small{font-size:9px}
+.crew-hud #touch-power.release{--fill:linear-gradient(to top,#705433 var(--charge),#193644 0)}
 .crew-hud #touch-controls .touch-abilities button[aria-disabled=true]{--rim:#8aa7b0b3}
 .crew-hud #touch-controls #touch-skill[data-state=cooling]{
   --fill:conic-gradient(#102633 var(--arc),#244755 0);
@@ -246,3 +249,20 @@ body.touch-mode.crew-hud #battle-stack{
     height:18px;padding:1px 5px 2px;
   }
 }
+#touch-power-icon[data-boost]:not([data-boost=""])::after{
+  content:attr(data-boost);color:#8affdf;font:700 9px/1 Arial;vertical-align:top;margin-left:2px
+}
+.crew-hud #touch-controls #touch-skill.swap.ready{--fill:#39236b;--rim:conic-gradient(#95fffa var(--arc),#6c52a2 0)}
+.crew-hud #touch-skill.swap.ready .ui-icon{color:#aafffa}
+.crew-hud #touch-skill.swap:not(.ready) .action-face{opacity:.72}
+.crew-hud #touch-controls #touch-skill.swap:not(.ready) small{font-size:9px}
+.crew-hud #touch-controls #touch-skill.dispatch.ready{--fill:#09453d;--rim:conic-gradient(#85ffd4 var(--arc),#4d8087 0)}
+.crew-hud #touch-controls #touch-skill.shift.ready{--fill:#402578;--rim:conic-gradient(#dacbff var(--arc),#635881 0)}
+.crew-hud #touch-controls #touch-skill.charging.ready{--fill:#793510;--rim:conic-gradient(#ffda73 var(--arc),#a45629 0)}
+.crew-hud #touch-controls #touch-skill.charging #skill-time{display:block;font-size:14px;color:#fff4d1}
+.crew-hud #touch-controls #touch-skill.charging #skill-icon{display:none}
+.crew-hud #touch-controls #touch-dash.rally{--rim:#ffcf75;--fill:#753216}
+.crew-hud #touch-dash.rally small{color:#fff0ac}
+.crew-hud #move-stick.overheated #move-caption{display:block;color:#ffce8a;white-space:nowrap;text-shadow:0 1px 3px #271600,0 0 4px #271600}
+.crew-hud #touch-power.redeploy.ready{--rim:#ffdf81;--fill:linear-gradient(to top,#836328 var(--charge),#354759 0)}
+#touch-power.redeploy #touch-power-icon{font-size:11px;line-height:20px}

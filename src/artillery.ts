@@ -3,15 +3,24 @@ import { ARTILLERY_GUN, GUN, MORTAR_GUN } from './weapons';
 
 export type ArtilleryKind = 'shell' | 'rocket';
 export type ArtilleryOrigin = Point & { y: number };
-export interface ArtilleryFlight { from: ArtilleryOrigin; duration: number; style: ArtilleryKind; }
+export interface ArtilleryFlight { from: ArtilleryOrigin; duration: number; style: ArtilleryKind; intercepted?:number; }
 export interface ArtilleryStrike {
   style: ArtilleryKind; radius: number; duration: number; damage: number;
   line?: { angle:number; length:number }; blockedByCover?: boolean; linger?: number;
 }
 
-export function artilleryImpacts(hazard: Pick<Hazard,'kind'|'x'|'z'|'angle'|'length'>): Point[] {
+type Route=Pick<Hazard,'kind'|'x'|'z'|'angle'|'length'>;
+export const flightCount=(h:Pick<Hazard,'kind'|'length'>)=>h.kind==='circle'?1:h.length>=32?4:h.length>=16?3:2;
+
+// Each rocket owns a fixed part of the warning strip. Preserve its index
+// even if a wall intercepts a neighbour earlier in the flight.
+export function artilleryImpacts(hazard:Route&Pick<Hazard,'artillery'>){
+  const targets=flightTargets(hazard),mask=hazard.artillery?.intercepted;
+  return mask?targets.filter((_,i)=>!(mask&(1<<i))):targets;
+}
+export function flightTargets(hazard:Route):Point[] {
   if(hazard.kind==='circle')return [{x:hazard.x,z:hazard.z}];
-  const count=hazard.length>=32?4:hazard.length>=16?3:2;
+  const count=flightCount(hazard);
   return Array.from({length:count},(_,i)=>{
     const along=(i+.5)*hazard.length/count;
     return {x:hazard.x+Math.sin(hazard.angle)*along,z:hazard.z+Math.cos(hazard.angle)*along};
@@ -35,4 +44,6 @@ function elevatedTip(t:Pose,gun:typeof MORTAR_GUN|typeof ARTILLERY_GUN,recoil:nu
 }
 export const mortarMuzzle=(enemy:Pose)=>elevatedTip(enemy,MORTAR_GUN,0);
 export const playerMuzzle=(t:Pose)=>elevatedTip(t,ARTILLERY_GUN,ARTILLERY_GUN.recoil);
+export const shellDamage=(base:number,solo:boolean)=>base*(solo?3.15:2.7);
+export const shellCooldown=(base:number,rapid:boolean)=>Math.max(.78,base*4/(rapid?1.5:1));
 export const playerFlightTime=(pvp:boolean)=>pvp ? .75 : .46;

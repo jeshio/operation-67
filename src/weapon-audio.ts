@@ -1,3 +1,5 @@
+import { fortressSound } from './fortress-audio';
+
 // Short, pre-rendered reports keep each shot to one Web Audio voice.
 const profiles = {
   eclipse: { duration:.48, crack:.34, body:.52, boom:.21, tail:.16, pitch:335, floor:55 },
@@ -6,7 +8,7 @@ const profiles = {
   mortar: { duration:.37, crack:.48, body:.52, boom:.40, tail:.24, pitch:106, floor:57 },
   rocket: { duration:.74, crack:.64, body:.46, boom:.31, tail:.48, pitch:198, floor:80 },
 } as const;
-export type WeaponReport = keyof typeof profiles|'toll'|'armor';
+export type WeaponReport = keyof typeof profiles|'toll'|'armor'|'deploy'|'rupture';
 
 // Short metallic attack and a dull knock, mixed once for small speakers.
 function armorImpact(context:BaseAudioContext,rate:number){
@@ -41,6 +43,8 @@ export function buildWeaponReports(context:BaseAudioContext) {
   const envelope=(time:number,attack:number,decay:number)=>(1-Math.exp(-time/attack))*Math.exp(-time/decay);
   reports.toll=toll(context,rate);
   reports.armor=armorImpact(context,rate);
+  reports.deploy=fortressSound(context,rate,false);
+  reports.rupture=fortressSound(context,rate,true);
   for(const name of Object.keys(profiles) as (keyof typeof profiles)[]){
     const profile=profiles[name], rocket=name==='rocket';
     const buffer=context.createBuffer(1,Math.ceil(rate*profile.duration),rate), samples=buffer.getChannelData(0);

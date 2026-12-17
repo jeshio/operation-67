@@ -1,4 +1,5 @@
 // Local, static fixtures using the real UI/renderer. Excluded from the production entry.
+import type { InstancedMesh } from 'three';
 import { MIRRORS, infect, shadeKind, type Shade } from './eclipse';
 import {isArena,arenaObstacles} from './arenas';
 import { RaceSimulation } from './race-simulation';
@@ -7,7 +8,9 @@ import { CHOICE_SECONDS, talentWindow } from './tactics';
 import { voting } from './expedition';
 import './style.css';import './hangar.css';import './battle-ui.css';
 import './phone-hud.css';
-import { isRole } from './roles';
+import { isRole, fortressDischarge, fortressRadius, powerDuration } from './roles';
+import { advanceFortressFronts } from './living-world';
+import { repel } from './guardian';
 import { GuideView } from './guide-view';
 import { abilities } from './skills';
 import { CoopSimulation } from './coop';import { GameRenderer } from './render';import { GameUI } from './ui';import { OnlineUI } from './online-ui';import type { NetworkGame } from './network';import { GameStorage } from './storage';import { BattleRecords } from './records';import { GameProfile } from './profile';import { MODULES,type ModuleId } from './modules';import { Controls } from './input';
@@ -208,6 +211,128 @@ if(mode==='combo'){
   s.charge=team[0].charge=37;
   s.drainEvents();
 }
+if(mode==='load'){
+  const role=params.get('role');
+  s.wave=61;s.breakTime=0;s.obstacles=[];s.elapsed=30;
+  s.enemies=Array.from({length:12},(_,i)=>s.createEnemy('drill',{x:i%6*3-7,z:-3-Math.floor(i/6)*3}));
+  for(const [i,m] of [...s.members.values()].entries()){
+    s.assignRole(m,isRole(role)?role:(['guardian','engineer','scout','artillery'] as const)[i]);
+    const t=m.tank,k=t.kit!;
+    Object.assign(t,{x:i*3-5,z:2,hp:t.maxHp-5,netPower:5});
+    m.powerTime=5;k.spec=1;
+    abilities(s,m,{skill:true,aim:{x:0,z:-3}});
+    if(t.role==='engineer')k.flight={next:s.elapsed+1.2,kills:0,blocks:0,
+      beams:Array.from({length:6},(_,unit)=>({unit,kind:'arc',x:s.enemies[unit].x,z:-3}))};
+    if(t.role==='guardian')k.core={energy:145,shot:true,dash:true,waves:1,reflected:1};
+    if(t.role==='scout')k.dodge={double:true,spare:true,count:2,streak:2,ready:32,last:29.9};
+    if(t.role==='assault'){
+      k.heat={hits:24,spent:true};k.rallyUntil=k.sprintUntil=s.elapsed+2.9;
+    }
+    if(t.role==='artillery'){
+      k.circuit={rods:[-6,0,6].map((x,j)=>({x,z:-5+i*2,at:27+j}))};
+      k.last-=3.2;k.field!.until-=3.2;
+      s.emit('scenery',t,undefined,'event',{weapon:'discharge',actorId:t.id,impacts:k.circuit.rods});
+    }
+    if(t.role==='artillery'||role==='mixed')s.emit('scenery',t,undefined,'event',{weapon:'lightning',actorId:t.id,blastRadius:4});
+  }
+  s.bullets=Array.from({length:160},(_,i)=>({id:500+i,x:i%20*.8-8,z:Math.floor(i/20)-4,
+    vx:0,vz:10,owner:'enemy',damage:10,power:false,life:2}));
+  s.hazards=Array.from({length:36},(_,i)=>({id:700+i,x:i%6*3-7,z:Math.floor(i/6)*2-5,
+    source:s.enemies[0].id,kind:'circle',angle:0,radius:1,length:0,delay:.4,life:1,damage:10,hit:false,blockedByCover:false}));
+  r.handle(s.drainEvents(),s);
+}
+if(mode==='evolution'){
+  const own=s.members.get(s.localId)!,role=params.get('role');
+  for(const m of s.members.values())m.present=m===own;
+  s.allies=[own.tank];s.peak=1;s.assignRole(own,isRole(role)?role:'engineer');
+  s.wave=61;s.breakTime=0;s.obstacles=[];s.spawnTimer=999;s.remainingToSpawn=1;
+  s.enemies=[-3,0,3].map(x=>s.createEnemy('drill',{x,z:-3}));
+  own.shield=0;own.charge=s.charge=67;
+  s.player.kit!.spec=1;
+  if(role==='assault'){
+    const precision=params.has('precision'),cool=params.has('cool');
+    const hot=params.has('overheat'),impact=params.has('impact'),ally=s.members.get(-2)!;
+    s.wave=12;s.capture=null;
+    own.name=own.tank.displayName='Рысь';
+    ally.present=true;s.assignRole(ally,cool?'engineer':'scout');ally.shield=0;
+    ally.name=ally.tank.displayName='Искра';
+    Object.assign(ally.tank,{x:7,z:8.7,angle:Math.PI,bodyAngle:2.7});
+    s.peak=2;s.allies=[own.tank,ally.tank];
+    const aim={x:7.4,z:-2.6};
+    const angle=Math.atan2(aim.x+1,aim.z-6.5);
+    Object.assign(own.tank,{x:-1,z:6.5,cooldown:0,angle,bodyAngle:angle});
+    own.tank.kit!.spec=0;
+    s.player={...own.tank};
+    s.enemies=[Object.assign(s.createEnemy('drill',aim),{state:'recover' as const,stateTime:6}),
+      ...[-2,11].map(x=>s.createEnemy('shooter',{x,z:-7}))];
+    const frames=cool?218:precision||hot?219:impact?290:243;
+    if(cool){
+      Object.assign(ally.tank,{x:3,z:5.5});
+      ally.tank.kit!.flight={next:s.elapsed+208/60,beams:[],kills:0,blocks:0};
+    }
+    for(let i=0;i<frames;i++){
+      if(precision&&i===189)ally.focusMark={id:s.enemies[0].id,until:s.elapsed+3};
+      if(i===frames-7)s.drainEvents();
+      s.updateAll(1/60,new Map([[own.id,{x:0,z:0,aim,skill:i===150||(precision||hot||cool)&&i===190,
+        skillAim:aim,power:i===0,fire:i<144}]]));
+    }
+    s.player=own.tank;s.powerTime=own.powerTime;s.charge=own.charge;
+    s.dashCooldown=own.dashCooldown;s.dashTime=own.dashTime;
+  }else if(role==='artillery'){
+    const move=params.has('shift'),release=params.has('discharge');
+    s.wave=12;s.capture=null;
+    own.name=own.tank.displayName='Гром';
+    Object.assign(own.tank,{x:1,z:8,cooldown:0});
+    own.tank.kit!.spec=move?1:0;
+    s.player={...own.tank};
+    const points=[{x:-6,z:3.3},{x:1,z:-1},{x:6,z:4}];
+    s.enemies=points.map((p,i)=>Object.assign(s.createEnemy(i===1?'drill':'shooter',
+      {x:p.x-1.45,z:p.z-1.65}),{state:'recover' as const,stateTime:6}));
+    for(const x of [-9,7])s.enemies.push(s.createEnemy('shooter',{x,z:-4}));
+    for(let i=0;i<226;i++){
+      if(i===215)s.drainEvents();
+      const aim=points[Math.min(2,Math.floor(i/85))];
+      s.updateAll(1/60,new Map([[own.id,{x:0,z:0,aim,skill:i===102||move&&i===211,
+        skillAim:i===102?points[0]:points[2],power:i===0||release&&i===222,fire:i%85===0}]]));
+    }
+    s.player=own.tank;s.powerTime=own.powerTime;s.charge=own.charge;
+  }else if(role==='engineer'){
+    const ally=s.members.get(-2)!,rescue=params.has('rescue'),delivery=params.has('delivery');
+    ally.present=true;ally.shield=0;s.assignRole(ally,'guardian');
+    s.wave=18;s.capture=null;s.peak=2;s.allies=[own.tank,ally.tank];
+    own.name=own.tank.displayName='Искра';ally.name=ally.tank.displayName='Барс';
+    own.tank.kit!.mods[15]=1;
+    Object.assign(own.tank,{x:-1.7,z:7,hp:34});
+    Object.assign(ally.tank,{x:delivery||rescue?5.7:2.5,z:delivery||rescue?-.6:2.3,hp:34});
+    s.enemies=[-3,4].map(x=>s.createEnemy('shooter',{x,z:-7}));
+    s.player={...own.tank};
+    for(let i=0;i<(rescue?84:delivery?78:65);i++){
+      if(i===38&&rescue){ally.shield=0;s.damageTank(ally.tank,500);}
+      s.updateAll(1/60,new Map([[own.id,{x:0,z:0,aim:{x:2,z:-5},
+        skill:(!rescue&&i===0)||delivery&&i===60,skillAim:{x:-.4,z:4},power:!delivery&&i===0||rescue&&i===57,fire:false}]]));
+    }
+    s.player=own.tank;s.powerTime=own.powerTime;s.charge=own.charge;
+    if(rescue)s.rescueSites=[ally.tank];
+  }else if(role==='scout'){
+    const swap=params.has('swap');
+    s.wave=12;s.capture=null;
+    // Simulate with the same separate host and member timers as a live room.
+    Object.assign(own.tank,{x:-6,z:1});
+    s.player={...own.tank};
+    s.enemies=[-8,-1,6].map(x=>s.createEnemy('shooter',{x,z:-6}));
+    for(let i=0;i<113;i++)s.updateAll(1/60,new Map([[s.localId,{
+      x:i>0&&i<48?1:0,z:0,aim:{x:-1,z:-6},skill:i===0||swap&&i===98,power:!swap&&i===50,fire:!swap&&i===107,
+    }]]));
+    s.player=own.tank;s.powerTime=own.powerTime;s.charge=own.charge;
+    if(!swap&&!s.player.kit?.wing)throw Error('Missing active Scout wing');
+  }else for(let i=0;i<67;i++)s.updateAll(1/60,new Map([[s.localId,{x:0,z:0,aim:{x:0,z:-3},skill:i===0,power:i===0,fire:false}]]));
+  s.player.netPower=own.powerTime=s.powerTime;
+  if(role==='guardian'){
+    s.player.kit!.core={energy:120,shot:true,dash:true,waves:1,reflected:1};
+    s.emit('shield',s.player,undefined,'roma',{weapon:'reflect',impacts:[{x:0,z:-3}]});
+  }
+  r.handle(s.drainEvents(),s);
+}
 if(mode==='skill'){
   const own=s.members.get(s.localId)!,role=params.get('role');
   for(const m of s.members.values())m.present=m===own;
@@ -217,7 +342,24 @@ if(mode==='skill'){
   s.enemies=[s.createEnemy('light',{x:5,z:-2})];
   s.player.hp=50;
   if(params.has('charged'))own.charge=s.charge=67;
+  if(role==='assault'&&params.has('heat')){
+    s.powerTime=own.powerTime=s.player.netPower=4;
+    s.player.kit!.heat={hits:24};
+  }
+  if(role==='artillery'&&params.has('shift')){
+    abilities(s,own,{skill:true,aim:{x:-5,z:4}});
+    s.elapsed+=.6;
+  }
+  if(role==='artillery'&&params.has('rod')){
+    s.powerTime=own.powerTime=s.player.netPower=4;
+    s.player.kit!.circuit={rods:[{x:4,z:-2,at:s.elapsed}]};
+    s.elapsed+=.6;
+  }
   if(params.has('remote'))s.player.kit!.mods={15:1,30:0,50:0};
+  if(params.has('swap')&&role==='scout'){
+    abilities(s,own,{skill:true,aim:s.player});
+    s.player.x=6;s.elapsed+=1;
+  }
   if(params.has('bonus'))s.holiday.event={effect:'tailwind',from:s.elapsed-1,until:s.elapsed+9};
   guide!.handle([{type:'shot',actorId:s.localId,x:0,z:0}],s);
 }
@@ -250,6 +392,83 @@ if(mode==='break')s.scheduleDelivery('boss',5,0);
 if(params.has('stress')){s.player.adrenaline=true;s.scheduleDelivery('boss',5,0);}
 // Loop a real attack against a stationary driver. 'at' freezes the host clock for frame comparisons.
 let previewShot:((dt:number)=>void)|undefined;
+if(mode==='fortress'){
+  const driver=s.members.get(s.localId)!;
+  for(const m of s.members.values())m.present=m===driver;
+  s.assignRole(driver,'guardian');
+  const t=driver.tank,duration=powerDuration(t);
+  const hitDamage=params.get('core')==='empty'?0:params.get('core')==='half'?25/.9:60;
+  s.wave=16;s.breakTime=0;s.capture=null;s.player=t;s.allies=[t];
+  Object.assign(t,{x:3,z:3.4,angle:.36,bodyAngle:.36,hp:t.maxHp});
+  driver.shield=0;
+  const scenery=structuredClone(s.life);
+  let age=-.65;
+  r.aimAllowed=r.aiming=true;
+  previewShot=dt=>{
+    const previous=age;
+    age=location.hash?Number(location.hash.slice(1))||0:age+dt;
+    if(age>duration+2.6)age=-.65;
+    s.elapsed=30+age;
+    if(age<previous){
+      t.hp=t.maxHp;delete t.kit!.core;
+      s.obstacles=arenaObstacles(s.expedition!.arena);s.life=structuredClone(scenery);s.pickups=[];
+    }
+    t.netPower=driver.powerTime=s.powerTime=age<0?0:Math.max(0,duration-age);
+    advanceFortressFronts(s,Math.max(0,age-previous));
+    if(previous<0&&age>=0)repel(s,t,'deploy');
+    // Three sample hits exercise the same armour, charge and discharge as a live match.
+    if(driver.powerTime>0){
+      for(const at of [2,4,6])if(hitDamage&&(previous<at||age<previous)&&age>=at)s.damageTank(t,hitDamage);
+    }
+    if(previous>=0&&fortressDischarge(duration-previous,driver.powerTime))repel(s,t,'fortress');
+    if(s.events.length)r.handle(s.drainEvents(),s);
+    driver.charge=s.charge=age<0?67:0;
+    t.angle=.36+.85*Math.sin(Math.max(0,Math.min(1,(age-1.5)/(duration-3)))*4*Math.PI);
+  };
+}
+// 1–5 step through a real support cast: inside, approaching, outside, far, aim.
+if(mode==='zones'){
+  const driver=s.members.get(s.localId)!,source=s.members.get(-3)!;
+  const repair=params.get('role')==='engineer';
+  s.wave=16;s.elapsed=30;s.breakTime=0;s.capture=null;
+  for(const m of s.members.values())m.present=m===driver||m===source;
+  s.allies=[driver.tank,source.tank];
+  s.assignRole(source,repair?'engineer':'guardian');
+  s.assignRole(driver,repair?'guardian':'engineer');
+  if(repair){source.tank.kit!.spec=0;source.tank.kit!.mastery[0]=4;}
+  driver.tank.kit!.mods[repair?50:15]=repair?0:1;
+  const angle=params.has('side') ? -0.94 : params.has('front') ? 0.32 : params.has('impact') ? -2.05 : -1.62;
+  Object.assign(source.tank,{x:-4.8,z:4.8,angle,bodyAngle:angle});
+  const fortress=!repair&&params.has('fortress');
+  if(fortress){
+    source.tank.kit!.core={energy:120,shot:true,dash:true,waves:0,reflected:3};
+    source.tank.netPower=source.powerTime=5;
+  }else abilities(s,source,{skill:true,aim:source.tank});
+  const {x,z}=source.tank;
+  const radius=fortress?fortressRadius(source.tank):source.tank.kit!.field!.r;
+  if(repair)source.tank.x-=2.8;
+  s.elapsed+=.85;s.drainEvents();
+  if(params.has('impact')&&source.tank.kit?.field?.wall){
+    s.launchArtillery(42,{x:x+5*Math.sin(angle),z:z+5*Math.cos(angle),y:1},source.tank,
+      {style:'shell',radius:1.8,duration:1.2,damage:28});
+    s.drainEvents();
+    for(let i=0;i<72&&s.hazards.length;i++)s.updateHazards(1/60);
+    r.handle(s.drainEvents(),s);
+  }
+  let step=1,advance=0;
+  window.addEventListener('keydown',e=>{
+    if(!/^[1-5]$/.test(e.key))return;
+    step=Number(e.key);advance=step===3 ? 0.34 : 0;
+  });
+  previewShot=dt=>{
+    const d=!repair&&step===1?2.7:radius+[0,-2.67,-1.88,1.15,4.6,-2.67][step];
+    Object.assign(s.player,{x:x+d,z:z+(!repair&&step===1?-2.04:0),angle:-1.62,bodyAngle:-1.62});
+    const tick=Math.min(advance,dt);
+    s.elapsed+=tick;advance-=tick;
+    r.aimAllowed=true;
+    r.skillPreview=step===5?{x:s.player.x+5.2,z:s.player.z-1.75}:undefined;
+  };
+}
 if(marksman){
   const watcher=mode==='watcher';
   s.breakTime=0;
@@ -282,8 +501,39 @@ if(marksman){
   }else previewShot=advance;
 }
 const nav=document.createElement('details');nav.style.cssText='position:fixed;z-index:60;bottom:0;left:0;background:#123849;color:white;font:10px Arial';nav.innerHTML='<summary>QA</summary>'+['choices','talent','sniper','watcher','break','tactic','victory','final','drone','night','shades','echoes','lost','rescue','opening','boss','upgrade','capture','gallery','detail'].map(c=>`<a style="color:white;padding:5px" href="?case=${c}">${c}</a>`).join('')+Object.keys(MODULES).map(id=>`<a style="color:white;padding:5px" href="?case=detail&module=${id}">${id}</a>`).join('')+'<button id="qa-menu">Меню отряда</button><pre id="layout-report"></pre>';app.append(nav);document.getElementById('qa-menu')!.onclick=()=>online.toggle();
-window.addEventListener('resize',()=>r.resize());let last=performance.now();
-function frame(now:number){const dt=Math.min(.05,(now-last)/1000);last=now;previewShot?.(dt);
+window.addEventListener('resize',()=>r.resize());let last=performance.now(),previewAge=0;
+const rotation=mode==='evolution'&&params.has('turn')?{frames:0,lag:0,error:0}:undefined;
+function sampleTurn(){
+  const chassis=r.scene.getObjectByName('tank-chassis-'+s.localId)!;
+  const parts=r.scene.getObjectByName(s.player.role==='assault'?'assault-vanes':'scout-projectors') as InstancedMesh;
+  if(!rotation||!parts.visible||!parts.count)throw Error('Missing powered chassis');
+  // Compare the actual line between the two mounts with the rendered axle.
+  const m=parts.instanceMatrix.array;
+  let a=0,b=parts.count/2*16;
+  if(s.player.role==='assault'){
+    // Both fixed bases are 0.37 m high. The gun and vents share this batch.
+    const bases=[];
+    for(let i=0;i<parts.count*16;i+=16)if(Math.abs(m[i+5]-.37)<1e-6&&Math.abs(Math.hypot(m[i+8],m[i+10])-1.22)<1e-6)bases.push(i);
+    if(bases.length!==2)throw Error('Missing reactor bases');
+    [a,b]=bases;
+  }
+  const yaw=Math.atan2(m[a+14]-m[b+14],m[b+12]-m[a+12]);
+  const gap=(a:number)=>Math.abs(Math.atan2(Math.sin(a-chassis.rotation.y),Math.cos(a-chassis.rotation.y)));
+  rotation.error=Math.max(rotation.error,gap(yaw));
+  rotation.lag=Math.max(rotation.lag,gap(s.player.bodyAngle));
+  rotation.frames++;
+}
+function frame(now:number){const dt=Math.max(0,Math.min(.05,(now-last)/1000));last=now;previewShot?.(dt);
+ const turning=rotation&&rotation.frames<60;
+ if(turning){
+   const own=s.members.get(s.localId)!,i=rotation.frames;
+   const heading=[0,Math.PI/2,-Math.PI/2,Math.PI,-.7,2.9][Math.floor(i/10)];
+   const aim={x:own.tank.x+8*Math.sin(i*.26),z:own.tank.z+8*Math.cos(i*.26)};
+   s.player={...own.tank};
+   s.updateAll(1/60,new Map([[own.id,{x:Math.sin(heading),z:Math.cos(heading),aim,fire:false,power:false}]]));
+   s.player=own.tank;s.powerTime=s.player.netPower=own.powerTime;
+   r.handle(s.drainEvents(),s);
+ }
  const input=livePhone?controls.read(s.player):undefined;
  if(input){
    r.aimAllowed=true;r.skillAim=input.aim;
@@ -291,8 +541,15 @@ function frame(now:number){const dt=Math.min(.05,(now-last)/1000);last=now;previ
      if(input.skill)abilities(s,s.members.get(s.localId)!,input);
      if(!params.has('freeze'))s.elapsed+=dt;
    }else if(mode!=='skill'||input.skill||input.dash||input.power||s.player.kit?.field&&!params.has('freeze'))s.updateAll(dt,new Map([[s.localId,input]]));
-   if(mode==='skill'&&input.skill&&params.has('freeze')){
-     for(let i=0;i<12;i++)s.updateAll(1/60,new Map());
+   if(mode==='skill'&&(s.player.role==='engineer'||s.player.role==='artillery')&&input.power)s.members.get(s.localId)!.powerTime=s.powerTime;
+   if(mode==='skill'&&(input.skill||input.power)&&params.has('freeze')){
+     for(let i=0;i<(input.power?30:s.player.role==='artillery'&&params.has('shift')?31:s.player.role==='engineer'&&params.has('dispatch')?25:12);i++){
+       s.updateAll(1/60,new Map());
+       if(s.player.role==='engineer')s.members.get(s.localId)!.powerTime=s.powerTime;
+     }
+   }
+   if(mode==='skill'&&(s.player.role==='guardian'||s.player.role==='engineer'||s.player.role==='artillery')){
+     s.player.netPower=s.members.get(s.localId)!.powerTime=s.powerTime;
    }
    guide?.handle(s.drainEvents(),s);
  }
@@ -303,7 +560,13 @@ function frame(now:number){const dt=Math.min(.05,(now-last)/1000);last=now;previ
    s.advanceBreak(dt);
  }
  if(params.has('gift')&&s.expedition?.won)records.awardEclipse(game.room!.matchId+':'+game.room!.round,s.phase);
- game.state=s.state();r.render(s,dt,1,game.state.players);ui.update(s,mode==='upgrade'||guide?0:dt,r);online.update([],r);
+ game.state=s.state();
+ const renderStep=rotation?(turning?1/60:0):mode==='evolution'||mode==='load'||mode==='zones'&&params.has('impact')?Math.min(.095-previewAge,dt):dt;
+ previewAge+=renderStep;r.render(s,renderStep,1,game.state.players);ui.update(s,mode==='upgrade'||guide?0:dt,r);online.update([],r);
+ if(turning)sampleTurn();
  guide?.update(s,dt,r,!ui.noticeBusy&&!online.controlsBlocked);ui.arrange(s,r);
- document.getElementById('layout-report')!.textContent=JSON.stringify({input,free:r.layout.free,player:r.screen(s.player),stats:r.stats(),preview:r.skillPreview,cursor:r.skillPreview&&r.screen(r.skillPreview),field:s.player.kit?.field});requestAnimationFrame(frame);}
+ const kit=s.player.kit;
+ document.getElementById('layout-report')!.textContent=JSON.stringify({input,rotation,free:r.layout.free,player:r.screen(s.player),stats:r.stats(),preview:r.skillPreview,cursor:r.skillPreview&&r.screen(r.skillPreview),
+   field:kit?.field,circuit:kit?.circuit,delivery:kit?.delivery,airlift:kit?.airlift,reserve:s.members.get(s.localId)?.reserve,
+   slug:kit?.slug,plate:s.enemies.find(e=>e.plate)?.plate,overheat:kit?.overheatUntil,cooled:kit?.cooledAt,heat:kit?.heat,sprint:kit?.sprintUntil,rally:s.members.get(-2)?.tank.kit?.rallyUntil,dash:s.dashCooldown});requestAnimationFrame(frame);}
 requestAnimationFrame(frame);

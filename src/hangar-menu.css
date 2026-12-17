@@ -1,0 +1,345 @@
+/* The 3D turntable is drawn by the single game renderer, behind these controls. */
+body[data-phase=menu] #arena{
+  background:linear-gradient(0deg,#061527 0%,#06152755 29%,transparent 60%,#08172a8a 100%),
+    linear-gradient(90deg,#051426e8 0%,#051426ba 12%,transparent 34%,transparent 58%,#051426ab 78%,#051426f5 100%),
+    url('./hangar-sky.svg') center / cover;
+}
+body[data-phase=menu] #vignette{background:none}
+.hangar-menu{
+  --pad:clamp(28px,3.6vw,76px);--line:#bde9ff30;
+  --left:max(var(--pad),env(safe-area-inset-left));--right:max(var(--pad),env(safe-area-inset-right));
+  position:absolute;inset:0;z-index:12;display:grid;grid-template-rows:auto minmax(0,1fr) auto;
+  margin-inline:auto;max-width:1700px;pointer-events:none;
+  color:#f5fbff;font:16px/1.3 Arial,Helvetica,sans-serif;-webkit-font-smoothing:antialiased;
+}
+.hangar-menu :is(h1,h2,p){margin:0}
+.hangar-menu button,.hangar-header,.hangar-logo,.combo-heading,.hangar-actions,.hangar-mode,
+#skin-picker,.hangar-menu i,.chapter-mark,.pilot-mark,.combo-art,.hangar-rooms{display:flex;align-items:center}
+.hangar-menu button{
+  pointer-events:auto;touch-action:manipulation;padding:0;background:none;border:none;color:inherit;
+  min-height:44px;gap:9px;justify-content:center;font-weight:bold;-webkit-tap-highlight-color:transparent;
+}
+.hangar-menu button:focus-visible{outline:3px solid #bcf5ff;outline-offset:1px}
+.hangar-menu i{font-style:normal;line-height:0}
+.hangar-menu small{display:block;font-weight:400;color:#bdd5e5;line-height:1.35}
+.hangar-header{
+  justify-content:space-between;border-bottom:1px solid var(--line);margin:env(safe-area-inset-top) var(--right) 0 var(--left);
+  height:clamp(76px,11vh,102px);
+}
+.hangar-logo{gap:12px}
+.hangar-logo .brand-mark{width:56px;height:56px}
+.hangar-logo strong{font:1000 clamp(20px,2.05vw,34px)/1 'Arial Black',Arial,sans-serif;letter-spacing:-.045em;
+  white-space:nowrap;transform:skew(-9deg);text-shadow:0 3px #214461}
+.hangar-logo em{font-style:normal;color:#ffbb58;text-shadow:0 3px #8c4826}
+.hangar-logo span{font-size:18px;font-weight:bold;color:#c3dbed;border-left:1px solid var(--line);padding-left:24px;margin-left:12px}
+.hangar-tools button{background:#0d273dd4;border:1px solid #93d2ee42;border-radius:13px;min-width:44px}
+#profile-name{overflow:hidden;white-space:nowrap;max-width:min(11vw,14ch);text-overflow:ellipsis;font-size:14px}
+#profile-name:empty{display:none}
+#compare-roles{color:#142d3e;background:#8de8ed;padding:0 17px;font-size:15px;box-shadow:inset 0 1px #fff8}
+.hangar-body{
+  display:grid;align-items:center;grid-template-columns:clamp(205px,19vw,300px) minmax(0,1fr) clamp(296px,25vw,398px);
+  grid-template-rows:minmax(0,1fr);padding:26px var(--right) 26px var(--left);gap:1.5vw;
+}
+.hangar-body h2{font-weight:800;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:#a7cbdf;margin-bottom:15px}
+#hangar-role,.hangar-topics,.hangar-display{min-width:0}
+.role-heading label{cursor:pointer;pointer-events:auto}
+.pilot-list{display:grid;gap:9px}
+.hangar-menu [data-role]{position:relative;min-height:clamp(66px,9.4vh,88px);gap:13px;
+  padding:11px clamp(10px,1.08vw,20px);border:1px solid #97cfe323;border-radius:14px;text-align:left;justify-content:flex-start;background:#0d273dd4}
+.hangar-menu [data-role][aria-pressed=true]{border-color:var(--role);background:linear-gradient(115deg,color-mix(in srgb,var(--role) 27%,#10263b),#0b253c 90%);box-shadow:inset 3px 0 var(--role),0 7px 30px #07132147}
+.pilot-mark{justify-content:center;color:var(--role);background:color-mix(in srgb,var(--role) 11%,#0c2236);width:clamp(34px,3.3vw,52px);aspect-ratio:1;border-radius:12px;flex:none}
+.pilot-mark svg{width:62%;height:auto}
+.pilot-label{font-size:clamp(16px,1.35vw,21px);letter-spacing:-.017em}
+.pilot-label small{font-size:clamp(12px,1vw,15px);margin-top:3px;letter-spacing:0}
+.hangar-menu [data-role] i{display:none;margin-left:auto;color:var(--role)}
+.hangar-menu [data-role][aria-pressed=true] i{display:flex}
+.hangar-menu [data-role][aria-pressed=true] .pilot-label{color:var(--role)}
+#hangar-role i svg{width:17px}
+.hangar-display{display:grid;grid-template-rows:auto minmax(0,1fr) auto;align-self:center;justify-items:center;
+  width:100%;height:min(100%,max(530px,69vh));min-height:0;isolation:isolate}
+.role-heading{text-align:center;text-wrap:balance}
+.hangar-menu .role-heading h1 strong{display:block;font:1000 clamp(38px,4.1vw,67px)/1.07 'Arial Black',Arial,sans-serif;letter-spacing:-.05em;
+  transform:skew(-8deg);text-transform:uppercase;text-shadow:0 5px 0 #203d56,0 9px 26px #03142a66}
+.hangar-menu .role-heading p{font-size:clamp(16px,1.34vw,21px);font-weight:500;line-height:1.4;margin:12px auto 0;max-width:24em;color:#e8fcff;text-shadow:0 2px 7px #001422}
+#hangar-preview{width:106%;height:100%;min-height:0}
+
+#skin-picker{align-self:end;gap:3px;padding:3px 12px;border-radius:28px;background:#0b2035ec;border:1px solid var(--line);box-shadow:0 5px 24px #0715274d}
+#skin-picker>.ui-icon{color:#9dbed3;margin:0 8px 0 4px}
+#skin-picker button{background:transparent;width:40px}
+#skin-picker i{display:grid;place-items:center;width:28px;height:28px;border-radius:9px;background:var(--paint);box-shadow:inset 0 -3px #0002,inset 0 2px #fff4}
+#skin-picker i svg{width:17px;height:17px;opacity:0;stroke-width:3}
+#skin-picker [aria-pressed=true] i{outline:2px solid white;outline-offset:3px}
+#skin-picker [aria-pressed=true] svg{opacity:1;color:#102539}
+#skin-picker [data-skin="0"] svg,#skin-picker [data-skin="5"] svg{color:white}
+.tank-chapters{display:grid}
+.hangar-menu .hangar-topics button{justify-content:flex-start;gap:14px;text-align:left;border:1px solid var(--line);
+  background:#0c253bf5;padding:14px 17px;min-height:clamp(66px,9.8vh,84px);border-radius:14px;position:relative}
+.hangar-menu .tank-chapters button{border:0;border-radius:0;background:none}
+.tank-chapters{background:#0c243be8;border:1px solid var(--line);border-radius:18px}
+.hangar-menu .tank-chapters button+button{border-top:1px solid var(--line)}
+.hangar-menu .tank-chapters button:first-child{border-radius:17px 17px 0 0}
+.hangar-menu .tank-chapters button:last-child{border-radius:0 0 17px 17px}
+.chapter-mark{justify-content:center;width:32px;flex:none;color:#a8f4f7}
+.chapter-mark svg{width:25px;height:25px}
+.hangar-topics b{display:block;font-size:clamp(16px,1.34vw,22px)}
+.tank-chapters .compact{display:none}
+.hangar-topics button small{margin-top:3px;font-size:clamp(12.5px,1.02vw,15px)}
+.hangar-topics button i{margin-left:auto;color:#a8e8f1;display:flex}
+.hangar-topics i svg{width:18px}
+.hangar-menu .hangar-topics .tank-combo{width:100%;display:grid;grid-template-columns:1fr;gap:8px;margin-top:14px;overflow:hidden;
+  border-color:color-mix(in srgb,var(--mate) 49%,#173959);border-radius:18px;
+  background:radial-gradient(ellipse at 5% 45%,color-mix(in srgb,var(--tone) 17%,transparent),transparent 70%),
+    radial-gradient(ellipse at 95% 45%,color-mix(in srgb,var(--mate) 17%,transparent),transparent 70%),#0a2036}
+.combo-heading{gap:9px;font-size:clamp(16px,1.45vw,23px)}
+.combo-heading>.ui-icon{color:#a7e5ed}
+.hangar-menu .combo-heading small{margin:0;background:#7ee1f029;border-radius:6px;padding:1px 7px;color:#bdf6ff;font-weight:800}
+.combo-art{justify-content:center;gap:8px}
+.combo-art svg{width:42%;height:clamp(60px,9.5vh,94px);color:var(--tone);filter:drop-shadow(0 5px 5px #02132366)}
+.combo-art svg:last-child{color:var(--mate);transform:scaleX(-1)}
+.hangar-menu .combo-art i{margin:0;font-weight:500;font-size:24px;color:#d8faff}
+.combo-example b{font-size:clamp(15px,1.2vw,19px);color:#fff}
+.hangar-menu .combo-example small{color:#d3e4f3;line-height:1.3;min-height:2.6em;text-wrap:pretty}
+.hangar-actions{
+  padding:clamp(15px,2.6vh,32px) var(--right) max(20px,2.6vh,env(safe-area-inset-bottom)) var(--left);
+  background:#071729bd;border-top:1px solid var(--line);gap:12px;justify-content:flex-end;
+}
+.hangar-mode{gap:14px;margin-right:auto}
+.hangar-mode svg{color:#8be7ee;width:32px;height:32px}
+.hangar-mode b{font-size:19px}
+.hangar-mode small{font-size:14px;margin-top:2px}
+.hangar-mode .squad-record{font-size:12px;color:#ffda9b}
+.hangar-rooms{gap:inherit}
+.hangar-actions button{
+  min-height:62px;font-size:clamp(14px,1.2vw,18px);
+  padding:0 18px;background:#112f46;border:1px solid #80bedb54;border-radius:14px;
+}
+.hangar-rooms svg{color:#9ae7ee}
+#resume-entry{color:#9dfce6;border-color:#64d6c98a;margin-right:auto}
+.hangar-actions:has(#resume-entry:not([hidden])) .hangar-mode{display:none}
+#quick-entry{color:#112237;border-radius:15px;gap:12px;font-size:clamp(22px,1.85vw,30px);font-weight:900;
+  padding:0 24px;min-width:clamp(310px,27vw,450px);background:linear-gradient(115deg,#ffd478,#ffab44);
+  border:0;box-shadow:inset 0 2px #ffeaa873,0 4px #b46129}
+#quick-entry>svg{width:1.2em;height:1.2em}
+#quick-entry i{margin-left:auto}
+#quick-entry i svg{width:1em;height:1em;stroke-width:3}
+#quick-entry i svg:first-child{opacity:.5;margin-right:-.48em}
+.hangar-menu button:active{transform:translateY(1px)}
+@media(hover:hover){
+ .hangar-menu [data-role]:hover,.hangar-menu .hangar-topics button:hover,.hangar-rooms button:hover{background-color:#193e56}
+ .hangar-menu button:hover{filter:brightness(1.14)}
+}
+@media(max-width:1150px){
+ .hangar-menu{--pad:24px}
+ .hangar-menu [data-role],.hangar-menu .hangar-topics button{gap:8px;padding-inline:11px}
+ #hangar-role i{position:absolute;right:7px}
+ .hangar-menu .role-heading h1 strong{font-size:3.6vw}
+ .hangar-menu .role-heading p{font-size:15px}
+ .hangar-actions button{padding-inline:10px}
+ #quick-entry{min-width:248px}
+ .hangar-logo span,.hangar-mode .squad-record,#resume-entry span span{display:none}
+ .hangar-tools #account-open>span,.hangar-tools #career-open .career-label{display:none}
+ .hangar-actions:has(#eclipse-entry:not([hidden])) .hangar-mode{display:none}
+ .hangar-actions:has(#eclipse-entry:not([hidden])) .hangar-rooms{flex:auto}
+ .hangar-rooms button{flex:auto}
+}
+@media(min-width:921px) and (max-height:735px){
+ .hangar-body{padding-block:12px}
+ .hangar-body h2{margin-bottom:10px}
+ .pilot-list{gap:6px}
+ .hangar-menu .hangar-topics button,.hangar-menu [data-role]{min-height:60px;padding-block:9px}
+ .hangar-menu .hangar-topics .tank-combo{gap:5px;margin-top:10px}
+ .hangar-menu .role-heading h1 strong{font-size:clamp(33px,3.6vw,52px)}
+ .hangar-menu .role-heading p{margin-top:7px}
+ .hangar-header{height:68px}
+ .hangar-actions{padding-block:14px max(14px,env(safe-area-inset-bottom))}
+ .hangar-actions button{min-height:54px}
+}
+@media(max-width:920px),(max-height:580px){
+ .hangar-logo{gap:6px}
+ .hangar-logo .brand-mark{width:44px;height:44px}
+ .hangar-logo strong{font-size:clamp(16px,4vw,24px)}
+ .hangar-logo span,#compare-roles span span,.hangar-menu [data-role] i,.hangar-menu [data-role][aria-pressed=true] i,
+ .hangar-menu .pilot-label small,.hangar-body h2,.hangar-mode,.hangar-menu .tank-chapters small{display:none}
+ .hangar-tools{gap:5px}
+ #compare-roles{padding:0 10px;border-radius:11px;font-size:14px;gap:5px}
+ .hangar-tools .ui-icon{width:20px;height:20px}
+ .hangar-tools #career-open,.hangar-tools #account-open,.hangar-tools #menu-screen{padding:0 8px}
+ .hangar-tools #menu-screen span{display:none}
+ .pilot-mark{width:25px;background:none}
+ .pilot-mark svg{width:23px}
+ .hangar-display{height:100%}
+ #hangar-preview{width:100%}
+ #skin-picker{padding:0 10px;gap:2px}
+ #skin-picker button{width:36px}
+ #skin-picker i{width:24px;height:24px;border-radius:7px}
+ #skin-picker>.ui-icon{width:18px}
+ .chapter-mark svg{width:22px;height:22px}
+ .combo-heading{font-size:15px}
+ .combo-heading>.ui-icon{width:19px;height:19px}
+ .hangar-menu .combo-heading small{font-size:12px}
+ .combo-example b{font-size:14px;color:var(--mate)}
+ .hangar-menu .combo-example small{font-size:12px;min-height:auto;margin-top:2px}
+ .combo-art{gap:1px}
+ .combo-art svg{width:clamp(42px,13vw,82px);height:auto}
+ .hangar-menu .combo-art i{font-size:14px}
+ .hangar-actions button{min-height:44px;font-size:clamp(12px,3.44vw,16px);gap:5px;padding:0 4px;border-radius:12px}
+ .hangar-actions :is(#resume-entry,.hangar-rooms) svg{width:17px}
+ .hangar-rooms button{height:100%}
+ .hangar-actions:has(#eclipse-entry:not([hidden])) .hangar-rooms button{font-size:13px;line-height:1.1}
+}
+@media(max-width:600px){
+ .hangar-logo strong,.hangar-tools #career-level{display:none}
+ .hangar-tools #career-open,.hangar-tools #account-open{width:44px}
+}
+@media(max-width:395px){
+ .hangar-tools:has(#menu-screen:not([hidden])) #compare-roles svg{display:none}
+}
+@media(max-width:365px){
+ .hangar-tools{gap:3px}
+ .hangar-logo .brand-mark{width:40px;height:40px}
+ #compare-roles{padding:0 6px;font-size:13px}
+ #compare-roles svg{display:none}
+ .hangar-tools #career-open,.hangar-tools #account-open,.hangar-tools #menu-screen{padding:0}
+}
+
+/* Portrait phones, installed web app and smaller tablets. */
+@media(max-width:920px) and (min-height:626px),(max-width:530px),(orientation:portrait) and (max-width:920px){
+ .hangar-menu{--pad:clamp(10px,4vw,30px);max-width:640px}
+ body[data-phase=menu] #arena{background:linear-gradient(#06182b,#06182b55 12%,transparent 31%,#07192ee0 65%,#071628 84%),url('./hangar-sky.svg') 33% 42% / cover}
+ .hangar-header{height:55px;margin-top:max(14px,env(safe-area-inset-top));align-items:flex-start}
+ .hangar-body{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr) auto;gap:clamp(8px,1.4vh,18px);padding-block:12px}
+ .pilot-list{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+ .hangar-menu [data-role]{flex-direction:column;gap:3px;padding:6px 0;border-radius:10px;min-height:56px;background:#091f37c9}
+ .hangar-menu [data-role][aria-pressed=true]{box-shadow:inset 0 -2px var(--role)}
+ .pilot-label{font-size:clamp(9px,2.5vw,13px);letter-spacing:-.025em}
+ .hangar-menu .role-heading h1 strong{font-size:clamp(28px,8.55vw,48px);text-shadow:0 3px #123454}
+ .hangar-menu .role-heading p{font-size:clamp(14px,3.7vw,18px);margin-top:6px;max-width:24em;line-height:1.28}
+ .tank-chapters{grid-template-columns:repeat(3,minmax(0,1fr));border:none;background:transparent;gap:6px}
+ .tank-chapters b:first-child{display:none}
+ .tank-chapters .compact{display:block;font-size:clamp(12px,3.5vw,16px);letter-spacing:-.02em}
+ .hangar-menu .hangar-topics .tank-chapters button{
+   min-height:66px;flex-direction:column;justify-content:center;gap:5px;padding:8px 0;
+   background:#12344e;border:1px solid #75cce360;border-radius:12px;text-align:center;
+ }
+ .hangar-menu .tank-chapters i{position:absolute;top:7px;right:5px}
+ .tank-chapters i svg{width:14px;height:14px}
+ .hangar-menu .hangar-topics .tank-combo{
+   min-height:94px;grid-template-columns:1fr auto;gap:5px 8px;padding:11px 13px;margin-top:9px;border-radius:14px;
+ }
+ .combo-heading{grid-column:1/-1}
+ .combo-example{grid-column:1;grid-row:2}
+ .combo-art{grid-column:2;grid-row:2}
+ .hangar-actions{
+   background:none;border:0;display:grid;grid-template-columns:1fr 1fr;gap:11px 8px;
+   padding-block:0 max(12px,env(safe-area-inset-bottom));
+ }
+ .hangar-rooms{grid-row:2;grid-column:1/-1;display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
+ .hangar-rooms:has(#eclipse-entry:not([hidden])) button svg{display:none}
+ #quick-entry{grid-row:1;grid-column:1/-1;font-size:21px;min-height:52px;padding:0 18px;border-radius:13px;min-width:0}
+ #resume-entry{grid-row:1;width:100%;height:100%}
+ .hangar-actions:has(#resume-entry:not([hidden])) #quick-entry{grid-column:2;font-size:clamp(15px,4vw,20px);padding-inline:4px;gap:5px}
+ .hangar-actions:has(#resume-entry:not([hidden])) #quick-entry i{display:none}
+}
+@media(max-width:920px) and (max-height:760px){
+ .hangar-menu{--pad:10px}
+ .hangar-header{height:50px;margin-top:max(5px,env(safe-area-inset-top))}
+ .hangar-body{gap:7px;padding-block:8px}
+ .hangar-menu [data-role]{min-height:44px}
+ .hangar-menu .role-heading h1 strong{font-size:26px}
+ .hangar-menu .role-heading p{font-size:13px;margin-top:4px}
+ .hangar-menu .hangar-topics .tank-chapters button{min-height:55px;padding-block:6px}
+ .hangar-menu .hangar-topics .tank-combo{padding:7px 10px;margin-top:6px;gap:3px 6px}
+ .combo-art svg{width:42px}
+ .hangar-actions{gap:9px}
+ #quick-entry{min-height:46px}
+}
+@media(max-width:365px),(max-height:630px){
+ .hangar-menu{--pad:6px}
+ .hangar-menu .combo-example small,.combo-art,#skin-picker>.ui-icon{display:none}
+ .hangar-menu .hangar-topics .tank-combo{display:flex;min-height:46px;justify-content:space-between;gap:4px}
+ .combo-example b,.combo-heading{font-size:12px}
+ .combo-heading{gap:4px}
+ .combo-heading>.ui-icon{display:none}
+ .hangar-menu .role-heading p{font-size:12px}
+ .hangar-rooms button svg{display:none}
+}
+@media(max-height:575px){
+ .hangar-menu .pilot-label{display:none}
+}
+/* Landscape phones. Keep the active commands on one line, even with a saved room. */
+@media(orientation:landscape) and (max-height:625px) and (min-width:531px){
+ .hangar-menu{--pad:12px;max-width:100%}
+ body[data-phase=menu] #arena{background:linear-gradient(#08182a33,#0821393d 35%,#07172bec 97%),url('./hangar-sky.svg') center/cover}
+ .hangar-body{grid-template-columns:23% minmax(0,1fr) 30%;gap:10px;padding-block:5px}
+ .hangar-header{height:50px;margin-top:env(safe-area-inset-top)}
+ .hangar-logo .brand-mark{width:44px;height:44px}
+ .hangar-logo strong{font-size:18px}
+ .hangar-body h2,.hangar-menu .pilot-label small,.hangar-menu .tank-chapters small,
+ .hangar-menu [data-role][aria-pressed=true] i,.hangar-mode,.combo-art,#skin-picker>.ui-icon{display:none}
+ .pilot-list{grid-template-columns:1fr;gap:4px}
+ .hangar-menu [data-role],.hangar-menu [data-role][aria-pressed=true]{
+   padding:0 8px;min-height:44px;flex-direction:row;gap:7px;border-radius:10px;box-shadow:none;
+ }
+ .hangar-menu .pilot-label{display:block;font-size:clamp(13px,1.7vw,17px)}
+ .pilot-mark{width:24px}
+ .pilot-mark svg{width:22px}
+ .hangar-display{height:100%}
+ .hangar-menu .role-heading h1 strong{font-size:clamp(20px,3.65vw,36px)}
+ .hangar-menu .role-heading p{margin-top:5px;font-size:clamp(12px,1.47vw,16px);line-height:1.25}
+ #skin-picker{padding:0 6px;gap:2px}
+ #skin-picker i{width:21px;height:21px}
+ #skin-picker button{width:30px;min-height:36px}
+ .tank-chapters{grid-template-columns:1fr;gap:4px;background:none;border:none}
+ .hangar-menu .hangar-topics .tank-chapters button{justify-content:flex-start;padding:0 10px;gap:7px;min-height:44px;border:1px solid var(--line);background:#0d283fed;border-radius:10px}
+ .tank-chapters b:first-child{display:block;font-size:14px}
+ .chapter-mark{width:21px}
+ .chapter-mark svg{width:19px}
+ .hangar-menu .hangar-topics .tank-combo{margin-top:6px;padding:8px 10px;display:grid;gap:4px;min-height:86px}
+ .combo-heading{font-size:14px;gap:6px}
+ .combo-heading>.ui-icon{display:block}
+ .combo-example b{color:var(--mate);text-align:left}
+ .hangar-menu .combo-example small{display:block;font-size:12px;line-height:1.2;white-space:normal}
+ .hangar-actions{display:flex;align-items:center;justify-content:center;gap:8px;padding-block:6px max(10px,env(safe-area-inset-bottom))}
+ .hangar-actions button,#quick-entry{font-size:clamp(12px,1.8vw,17px);min-height:44px;flex:1;min-width:0;padding:0 6px}
+ .hangar-rooms,.hangar-actions:has(#eclipse-entry:not([hidden])) .hangar-rooms{flex:2}
+ .hangar-actions:has(#eclipse-entry:not([hidden])) .hangar-rooms{flex:3}
+ #quick-entry{flex:1.35;font-size:clamp(15px,2.2vw,20px);gap:6px;padding:0 10px}
+ .hangar-actions:has(#resume-entry:not([hidden])) #quick-entry i{display:none}
+}
+@media(orientation:landscape) and (max-height:395px) and (min-width:531px){
+ .hangar-menu{--pad:8px}
+ .hangar-header{height:46px}
+ .hangar-body{grid-template-columns:22% minmax(0,1fr) 32%;gap:6px}
+ .hangar-menu .combo-example small,#quick-entry i,.hangar-rooms button svg{display:none}
+ .hangar-menu .hangar-topics .tank-combo{min-height:48px;padding:5px 9px;gap:2px}
+ .hangar-actions{padding-block:4px max(8px,env(safe-area-inset-bottom));gap:6px}
+ .pilot-list{gap:2px}
+}
+@media(orientation:landscape) and (max-width:720px) and (min-width:531px){
+ .hangar-menu [data-role]{padding-inline:5px;gap:4px}
+ .hangar-menu .pilot-label{font-size:12px}
+ .hangar-menu .hangar-topics .tank-chapters button{padding-inline:7px;gap:4px}
+ .tank-chapters b:first-child{display:none}
+ .tank-chapters .compact{display:block;font-size:14px}
+ .hangar-topics .combo-heading{font-size:13px}
+ .hangar-actions:has(#resume-entry:not([hidden])) #quick-entry svg{display:none}
+ .hangar-actions #resume-entry svg{display:none}
+}
+@media(orientation:landscape) and (max-height:350px) and (min-width:531px){
+ .hangar-body{grid-template-columns:minmax(100px,18%) minmax(0,1fr) 30%}
+ .pilot-list{grid-template-columns:1fr 1fr;gap:5px}
+ .pilot-list button:last-child{grid-column:1/-1}
+ .hangar-menu .pilot-list [data-role]{justify-content:center}
+ .hangar-menu .pilot-label{display:none}
+ .hangar-menu .role-heading h1 strong{font-size:22px}
+ .hangar-menu .role-heading p{margin-top:3px}
+ .hangar-menu .combo-example{display:none}
+ .hangar-menu .hangar-topics .tank-combo{min-height:44px;margin-top:4px}
+ .hangar-topics .combo-heading{gap:4px}
+ .hangar-topics .combo-heading small{display:none}
+}
+@media(orientation:landscape) and (max-height:310px) and (min-width:531px){
+ .hangar-menu .hangar-topics .tank-chapters button,.hangar-menu .hangar-topics .tank-combo{min-height:37px}
+ .hangar-body{padding-block:0}
+ .hangar-menu .role-heading p{display:none}
+}

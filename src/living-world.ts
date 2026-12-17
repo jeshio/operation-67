@@ -1,6 +1,7 @@
 import { CONFIG, ENEMY_META, type Obstacle } from './config';
 import type { Simulation, Point, GameEvent, Tank } from './simulation';
 import { segmentCircle } from './tank-shape';
+import { frontLifetime, frontRadius, maxFronts, travelTime, type FortressFront } from './fortress-front';
 import { nearBlock, PANEL_RADIUS, PANEL_TIME, streetPlan } from './world-layout';
 
 export type WorldLife={
@@ -8,6 +9,7 @@ export type WorldLife={
   fallen:number[];damaged:number[];opened:number[];
   holds:{gate:number;time:number}[];
   traces:(Point&{at:number;wreck:boolean})[];
+  fronts?:FortressFront[];
   alarm:number;
 };
 export function aliveWorld(key:number,seed:number):WorldLife {
@@ -70,7 +72,7 @@ export function clipScenery(s:Simulation,from:Point,to:Point){
     if(segmentCircle(from,to,p,r)!==undefined)dislodge(s,i);
   }
 }
-export function damageGate(s:Simulation,o:Obstacle,amount:number,opened=false){
+export function damageGate(s:Simulation,o:Obstacle,amount:number,opened=false,weapon?:string){
   if(o.kind!=='crate'||o.hp<=0)return;
   o.hp=Math.max(0,o.hp-amount);
   if(s.race&&o.id>=3000)s.race.crossings[o.id-3000]=o.hp;
@@ -82,7 +84,7 @@ export function damageGate(s:Simulation,o:Obstacle,amount:number,opened=false){
     if(opened)s.life.opened.push(o.id);
   }
   if(opened)s.emit('scenery',o,undefined,'gate',{target:o.id});
-  else s.emit('crate',o,undefined,undefined,{target:o.id});
+  else s.emit('crate',o,undefined,undefined,{target:o.id,weapon});
   if(!s.pvp&&!opened&&o.id<3000)s.dropCrateBonus(o);
 }
 
@@ -90,18 +92,42 @@ export function breakLightCover(s:Simulation,p:Point,r:number){
   if(!s.life)return;
   for(const b of s.obstacles)if(b.kind==='crate'&&nearBlock(p,b,r))damageGate(s,b,b.hp);
 }
-function scatter(s:Simulation,p:Point,r:number,facades:boolean){
+function scatter(s:Simulation,p:Point,r:number,facades:boolean,facadeReach=r*.63){
   const l=s.life!,plan=streetPlan(l.key);
   for(const [i,t] of plan.props.entries())if(d2(p,t)<r*r)dislodge(s,i);
   if(!facades)return;
-  for(const b of plan.blocks)if(nearBlock(p,b,r*.63)&&!l.damaged.includes(b.id)&&l.damaged.length<48){
+  for(const b of plan.blocks)if(nearBlock(p,b,facadeReach)&&!l.damaged.includes(b.id)&&l.damaged.length<48){
     l.damaged.push(b.id);s.emit('scenery',b,undefined,'facade',{target:b.id});
   }
 }
+// Sweep the district from the original impact point, even if the Guardian moves.
+// Keep spent fronts briefly so late snapshots can still draw the fading cracks.
+export function advanceFortressFronts(s:Simulation,dt:number){
+  const l=s.life;
+  if(!l?.fronts)return;
+  for(let i=l.fronts.length-1;i>=0;i--){
+    const front=l.fronts[i],age=s.elapsed-front.at;
+    if(age-dt<=travelTime(front.final)){
+      const radius=frontRadius(front,age);
+      breakLightCover(s,front,radius);
+      scatter(s,front,radius,true,Math.min(radius,front.reach*.63));
+    }
+    if(age>=frontLifetime(front.final))l.fronts.splice(i,1);
+  }
+  if(!l.fronts.length)delete l.fronts;
+}
 export function react(s:Simulation,e:GameEvent){
   const l=s.life;
-  if(!l||e.type==='scenery')return;
-  if(e.type==='power')scatter(s,e,5.6,false);
+  if(!l)return;
+  if(e.type==='scenery'){
+    if(e.weapon==='fortress'&&e.blastRadius){
+      const fronts=l.fronts??=[];
+      if(fronts.length>=maxFronts)fronts.shift();
+      fronts.push({x:e.x,z:e.z,at:s.elapsed,reach:e.blastRadius,final:!!e.powered,peak:e.damage});
+    }
+    return;
+  }
+  if(e.type==='power'&&s.player.role!=='guardian')scatter(s,e,5.6,false);
   if(e.type==='phase'&&e.weapon==='citadel'){
     scatter(s,e,13,true);breakLightCover(s,e,9);
   }
@@ -131,6 +157,7 @@ function panels(s:Simulation,players:Tank[],dt:number){
 export function animateDistrict(s:Simulation,players:Tank[],dt:number){
   const l=s.life;
   if(!l||s.opening)return;
+  advanceFortressFronts(s,dt);
   if(s.breakTime>0){l.holds.length=0;return;}
   const was=l.age;
   l.age+=dt;

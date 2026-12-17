@@ -60,6 +60,31 @@ test('phone crates need no text sprites or leaders, while desktop labels remain 
   }
 });
 
+test('landscape loot keeps a fixed footprint relative to the tank through rotation and zoom',()=>{
+  for(const kind of ['heal','rapid','charge','module'] as const){
+    const p:Pickup={kind,id:1,x:3,z:4,life:5,...(kind==='module'&&{module:'armor' as const})};
+    const root=makePickup(p);
+    const body=root.getObjectByName('pickup-body')!,shadow=root.getObjectByName('pickup-shadow')!;
+    const size=kind==='module'?1.15:.8;
+    for(const units of [21/390,21/320,41/390]){
+      for(let step=0;step<=16;step++){
+        updatePickup(root,p,step/2,units,true,false,0,true);
+        assert.equal(body.scale.x,size);
+        assert.equal(shadow.scale.x,size);
+        if(kind!=='module'){
+          const angle=body.rotation.y;
+          const width=1.5*size*(Math.abs(Math.sin(angle))+Math.abs(Math.cos(angle)));
+          assert.ok(width<1.7);
+        }
+      }
+    }
+    updatePickup(root,p,0,24/360,true,true);
+    assert.ok(body.scale.x*1.4/(24/360)>=(kind==='module'?36:28)-1e-8);
+    updatePickup(root,p,0,41/720,false,true);
+    assert.equal(body.scale.x,1);
+  }
+});
+
 test('brief collection feedback uses the actual credited amount',()=>{
   const event={type:'pickup',x:0,z:0} as const;
   assert.equal(pickupCaption({...event,pickupKind:'heal',amount:3}),'+3 брони');
@@ -70,6 +95,16 @@ test('brief collection feedback uses the actual credited amount',()=>{
   assert.equal(pickupCaption({...event,type:'zoneRepair',actorId:-1,amount:2.5},-1),'+2.5 брони');
   assert.equal(pickupCaption({...event,type:'rescue',actorId:-2,target:0},-1),'Снова в бою!');
   assert.equal(pickupCaption({...event,type:'rescue',actorId:-1,target:-2},-1),'');
+});
+
+test('the fortress periscope gets extra space under compact and desktop names',()=>{
+  const tag={id:1,x:150,y:180,width:55,height:18,self:true};
+  const free={left:0,right:300,top:0,bottom:280};
+  for(const compact of [true,false]){
+    const normal=placeNames([tag],free,compact)[0];
+    const raised=placeNames([{...tag,rise:28}],free,compact)[0];
+    assert.equal(raised.y,normal.y-28);
+  }
 });
 
 test('the mobile self pointer stays centered above the player when allies surround them',()=>{

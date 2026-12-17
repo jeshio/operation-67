@@ -101,7 +101,16 @@ export class HostSimulation {
           input.tactic=action.input.tactic;
           d.tacticSeq=seq;
         }
-        if(now-action.at<=NET.inputExpiryMs){if(action.input.firePressed)input.shotId=action.input.shotId;input.firePressed ||= action.input.firePressed;input.power ||= action.input.power;input.dash ||= action.input.dash;if(action.input.skill){input.skill=true;input.skillAim=action.input.skillAim??action.input.aim;}}
+        if(now-action.at<=NET.inputExpiryMs){
+          if(action.input.firePressed){
+            input.shotId=action.input.shotId;
+            // A later neutral frame can already have moved the cursor. Keep
+            // the tapped ground position for this launch only.
+            if(m.tank.role==='artillery'&&this.sim.expedition)input.aim=action.input.aim;
+          }
+          input.firePressed ||= action.input.firePressed;input.power ||= action.input.power;input.dash ||= action.input.dash;
+          if(action.input.skill){input.skill=true;input.skillAim=action.input.skillAim??action.input.aim;}
+        }
       }
       while(d.seen.size>128)d.seen.delete(d.seen.values().next().value!);
       inputs.set(m.id,input);

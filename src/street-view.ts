@@ -1,4 +1,5 @@
 import { paintSkills } from './skill-view';
+import type { AimArea } from './zone-view';
 import type { GameEvent, Point, Simulation } from './simulation';
 import { incident } from './living-world';
 import { streetPlan, PANEL_RADIUS, PANEL_TIME, type StreetPlan } from './world-layout';
@@ -26,7 +27,7 @@ export class StreetView {
       this.hits.push({e,t:0});
     }
   }
-  update(s:Simulation,dt:number,focus:Point,still:boolean,small:boolean,aim?:Point,preview=false){
+  update(s:Simulation,dt:number,focus:Point,still:boolean,small:boolean,aim?:AimArea){
     const l=s.life,b=this.b,night=s.expedition?.eclipse;
     this.root.visible=!!l&&s.phase!=='menu';
     if(!l||!this.root.visible)return;
@@ -38,7 +39,7 @@ export class StreetView {
     const off=(a&&a.phase>=0&&(a.kind==='outage'||a.kind==='radar'))||
       (s.sector&&sectorWeather(s.sector,s.elapsed)==='blackout');
     b.begin();
-    paintSkills(b,s,still,aim,preview);
+    paintSkills(b,s,still,aim);
     this.barriers(s,plan,a?.kind==='crane');
     if(a)districtEvent(b,a,still,small);
     for(const [i,p] of plan.props.entries()){
@@ -186,13 +187,7 @@ export class StreetView {
     const b=this.b;
     for(const {e,t} of this.hits){
       if(!close(e,focus)||e.owner==='gate'||e.type==='dash')continue;
-      if(e.weapon==='storm'&&t<.23){
-        const width=.22*(1-t/.24);
-        for(let i=0;i<6;i++){
-          const dx=Math.sin(i*2.7+e.x)*.55,offset=i?Math.sin((i-1)*2.7+e.x)*.55:0;
-          b.put('lit',i%2?white:0x9fe5ff,e.x+(dx+offset)/2,i+1,e.z,width,Math.hypot(1,dx-offset)+.08,width,0,0,Math.atan(offset-dx));
-        }
-      }
+      if(e.weapon==='storm'||e.weapon==='lightning')continue;
       if(e.type==='power'&&t<.53)b.put('ring',0xffd782,e.x,.19,e.z,t*11,1,t*11);
       if((e.tier==='boss'||e.owner==='alarm'||e.type==='power')&&!small){
         for(let j=0;j<5;j++)for(const side of [-1,1])

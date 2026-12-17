@@ -4,7 +4,11 @@ import { aimsAtGround,milestones,upgrades,ultimate } from './evolutions';
 import { branch,jobs,skillDescription } from './skills';
 import { ARENAS, DISTRICTS } from './arenas';
 import { ChoiceDialog } from './choice-dialog';
-import { powerEffect, talentEffect, ROLES, TALENTS } from './roles';
+import { cohesionText,composition } from './cohesion';
+import { rescueProgress } from './workshop';
+import { droneCount } from './drones';
+import { duties } from './contribution';
+import { fortressBlast, fortressRadius, fortressReach, powerEffect, talentEffect, ROLES, TALENTS } from './roles';
 import { RESCUE, TACTICS, lastTacticWave } from './tactics';
 import type { BattleState, Member } from './coop';
 import type { GameRenderer } from './render';
@@ -43,13 +47,32 @@ export class SquadActions {
       const skills:Fact[]=[],boosts:Fact[]=[],district:Fact[]=[];
       const power='Мощь +'+(me?.tank.kit?.bonus??0);
       if(role&&me){
-        skills.push([jobs[role][0],skillDescription(me.tank,s.wave)]);
+        skills.push([role==='guardian'?'Энергетическая стена':jobs[role][0],skillDescription(me.tank,s.wave)]);
+        if(role==='assault')skills.push(['Пробой','Снаряд проходит до 24 м, пробивает врагов, ящики и ворота. Урон от 55 до 180. Стены и фронтальные щиты его останавливают. Перегрев на 2 с снижает скорость на 25%, темп огня на 30%. Дрон Инженера может охладить танк.'],
+          ['Уязвимая сторона','У мини-босса и босса отлетает бронеплита. Бей со стороны раскалённых механизмов, чтобы нанести на 35% больше урона в течение 2–5 с.'],
+          ['Точное уничтожение','Выстрел по метке Разведчика наносит на 25% больше урона, перегрев 1 с.'],
+          ['Ближний бой','Урон пушки до 5 м +30%, затем +15% и +5%, с 15 м без бонуса. Попадания в лоб наносят на 10% меньше урона, в корму на 30% больше.'],
+          ['Форсаж','В «Ярости» темп огня удваивается, попадания взрываются. За 4, 12 и 24 прямых попадания получишь 1, 2 или 3 с форсажа. Нажми «67» ещё раз или дождись конца. Твой танк едет на 20% быстрее. Рывок восстанавливается у тебя вдвое быстрее, у напарников в 1,5 раза быстрее.']);
+        if(role==='engineer')skills.push(['Охлаждение','Ремонтный дрон сразу снимает перегрев Штурмовика в пределах 7 м по прямой видимости. Сначала дрон помогает раненым.']);
+        if(role==='scout')skills.push(['Точное уничтожение','Отметь цель для Штурмовика. Попадание «Разрушителем брони» по метке даёт ещё 25% урона и вдвое сокращает перегрев.']);
         if(document.body.classList.contains('touch-mode')){
-          if(aimsAtGround(me.tank))skills.push(['Касание','Автоцель'],['Прицел','Потяни и отпусти. Для отмены верни палец в центр.']);
-          else skills.push(['Касание','Применить рядом с собой']);
+          if(aimsAtGround(me.tank))skills.push(['Касание',role==='guardian'?'Поставить стену перед танком':'Автоцель'],['Прицел','Потяни и отпусти. Для отмены верни палец в центр.']);
+          else skills.push(['Касание',role==='guardian'?'Стена следует за прицелом':'Применить рядом с собой']);
         }else skills.push(['Управление','Правая кнопка мыши или E']);
-        skills.push(['67 · '+ROLES[role].power,powerEffect(me.tank,s.peak===1)]);
+        if(role==='artillery')skills.push(['Сдвиг','Повторное нажатие переносит грозу к прицелу один раз. Сила и время действия сохраняются.'],
+          ['Цепная реакция','2 цели — ускорение, 3 — радиус +30%, 4 — молния, 5 — повтор. Ближний импульс раз в 12 с.'],
+          ['Громоотводы','Во время «67» попадания основной атакой ставят до трёх громоотводов на расстоянии от 3 м друг от друга. Ещё раз нажми «67» для разряда или дождись конца. Базовый урон 30 / 45 / 60. Финальная молния ударит в любом случае.']);
+        if(role==='scout')skills.push(['Уклонение','Двойной урон следующего выстрела и возврат рывка раз в 3 с. «Призрак» даёт три копии по 20% урона. Две ищут отмеченных врагов, третья бьёт по прицелу.'+(s.peak===1&&!endless?' В одиночку +15% по отмеченным целям.':'')]);
+        if(role==='guardian')skills.push(['Ядро · '+Math.floor(me.tank.kit?.core?.energy??0)+'/150','50 — двойной выстрел, 100 — рывок отталкивает врагов, 150 — ударная волна. «Крепость» отвлекает врагов и отражает снаряды. Поглощённый урон заряжает ядро. Первая волна бьёт на '+fortressRadius(me.tank)+' м и наносит '+fortressBlast.opening.center+' урона в центре и '+fortressBlast.opening.edge+' на краю. Вторая бьёт на '+fortressReach(me.tank)+' м. Чем больше заряд, тем сильнее удар — от '+fortressBlast.empty.center+' до '+fortressBlast.full.center+' в центре и от '+fortressBlast.empty.edge+' до '+fortressBlast.full.edge+' на краю. Обе ломают ящики и ворота.']);
+        if(role==='engineer')skills.push(['Вылет','Сверни станцию повторным нажатием. Остаток ремонта получит танк с наименьшей долей брони в 12 м от станции.'],
+          ['Повторное «67»',s.peak===1?'Обменяй двух дронов на 20 временной брони. Запас действует 8 с.':'Если после активации подбили напарника, отправь двух дронов за ним. Вылет займёт 0,9 с. Спасти каждого можно раз за волну.'],
+          ['Дроны ×'+droneCount(s.wave,me.powerTime>0&&!me.tank.kit?.airlift),'Чинят напарника в 7 м или атакуют в 11 м. После 20, 50 и 60 волн добавляется дрон, после 30 доступен перехват. «67» даёт двух дронов до повторного нажатия.']);
+        skills.push(['Заряд за роль',duties[role][1]+' · раз в секунду']);
+        skills.push(['67 · '+ROLES[role].power,powerEffect(me.tank,s.peak===1)+
+          (role==='guardian'?'. Вторая волна сработает сама. Нажми «67» ещё раз, чтобы раскрыться раньше с текущим зарядом.'+
+            (s.peak>1?' Союзники под куполом защищены и стреляют на 15% быстрее. Пока твоя «Крепость» активна, чужой купол тебя не защищает.':''):'')]);
         if(s.peak>1){
+          skills.push(['Слаженность',cohesionText(composition(s.players))]);
           skills.push([ROLES[role].name,ROLES[role].passive],
             ['Комбо','После навыка другой роли подойди ближе '+COMBO_RANGE+' м и примени свой за '+COMBO_WINDOW+' с.'],
             ['Бонус','Растут урон навыков и ремонт станции. Заряд идёт на «67».']);
@@ -89,14 +112,14 @@ export class SquadActions {
       if(!visible||!me||me.tank.hp<=0||!s.players.some(p=>p.id===id&&this.eligible(p))){el.remove();this.markers.delete(id);}
     }
     if(!visible||!me||me.tank.hp<=0)return;
-    for(const m of s.players)if(this.eligible(m))this.marker(m,me,renderer);
+    for(const m of s.players)if(this.eligible(m))this.marker(m,me,renderer,rescueProgress(s.players.map(p=>p.tank),m.id,s.elapsed));
   }
 
   private eligible(p:Member){
     return p.rescueProgress!==undefined&&p.tank.hp<=0&&p.connected&&!p.away;
   }
 
-  private marker(m:Member,me:Member,renderer:GameRenderer){
+  private marker(m:Member,me:Member,renderer:GameRenderer,flight?:number){
     let el=this.markers.get(m.id);
     if(!el){
       el=document.createElement('div');
@@ -113,9 +136,9 @@ export class SquadActions {
       :{left:58,right:width-58,top:Math.min(height*.32,100),bottom:height-44};
     const outside=!inside(target,rect);
     const point=outside?edgePoint(target,origin,rect):target;
-    const fraction=(m.rescueProgress??0)/RESCUE.seconds;
+    const fraction=Math.max(flight??0,(m.rescueProgress??0)/RESCUE.seconds);
     const name=el.querySelector('b')!,hint=el.querySelector('span')!;
-    const text=outside?'К напарнику':fraction>0?'Ремонт '+Math.floor(fraction*100)+'%':'Встань в круг';
+    const text=flight!==undefined?'Дроны '+Math.floor(flight*100)+'%':outside?'К напарнику':fraction>0?'Ремонт '+Math.floor(fraction*100)+'%':'Встань в круг';
     const title='+ '+m.name;
     if(name.textContent!==title)name.textContent=title;
     if(hint.textContent!==text)hint.textContent=text;

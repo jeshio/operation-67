@@ -105,7 +105,7 @@ export class AccountClient {
     if(!this.active||!save||!user)return guest;
     const device=new GameStorage(guest);
     const data:Record<string,unknown>={
-      [profileKey]:{name:user.name,skin:save.skin,role:save.role,nameConfirmed:true},
+      [profileKey]:{name:user.name,skin:save.skin,role:save.rolePending?undefined:save.role,nameConfirmed:true},
       [profileKey+'-career-v1']:save.career,
       [soloKey]:{...save.solo,...prefs(device)},'roma-online-v1':save.online,
     };

@@ -1,140 +1,22 @@
 @import './career.css';
-/* The canvas is transparent around the turntable. */
-body[data-phase=menu] #arena {
-  background:linear-gradient(90deg,transparent 28%,#081c319c 57%,#061628e6 82%),url('./hangar-sky.svg') center / cover;
-}
+@import './role-stats.css';
+@import './pair-guide.css';
+@import './hangar-menu.css';
 body[data-phase=menu] .topbar {display:none}
-body[data-phase=menu] #vignette {background:linear-gradient(#04142577,transparent 25%,transparent 60%,#041425c9)}
 .ui-icon {width:22px;height:22px;flex-shrink:0;vertical-align:middle}
-.hangar-menu {
-  position:absolute;inset:0;z-index:12;display:flex;flex-direction:column;pointer-events:none;
-  padding:max(24px,env(safe-area-inset-top)) max(4.5vw,env(safe-area-inset-right)) max(32px,env(safe-area-inset-bottom)) max(4.5vw,env(safe-area-inset-left));
-  color:#f3f9ff;
-}
-.hangar-header,.hangar-logo,.skin-heading,.squad-record,.hangar-menu button {display:flex;align-items:center}
-.hangar-header,.skin-heading {justify-content:space-between}
-.hangar-logo {gap:12px;font-size:17px;font-weight:900;letter-spacing:1.2px;text-shadow:0 2px 6px #041e33}
-.hangar-logo .brand-mark {width:56px;height:56px}
-.hangar-logo small {display:block;margin-top:5px;font-size:10px;color:#c1dfeb;letter-spacing:2px}
-.hangar-menu button,.gear-button {
+.gear-button {
   pointer-events:auto;justify-content:center;gap:10px;color:inherit;
   background:#102f45e6;border:1px solid #9bcee551;border-radius:14px;min-height:48px;
   font-weight:700;transition:background .15s,transform .15s,border-color .15s;
 }
-#menu-settings {padding:0 14px;min-width:48px;background:#0d2439b5}
-#profile-name {overflow:hidden;white-space:nowrap;max-width:min(23vw,16ch);text-overflow:ellipsis;font-size:15px}
-#profile-name:empty {display:none}
-.hangar-body {display:grid;grid-template-columns:52% 42%;gap:6%;width:min(100%,1290px);margin:auto;min-height:0;flex:1}
-.hangar-display {min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
-#hangar-preview {width:100%;flex:0 1 555px;min-height:0;position:relative}
-.hangar-skins {width:min(100%,410px);padding:16px 20px 15px;border-radius:20px;border:1px solid #93d2ee42;background:#0b2238ed;box-shadow:0 14px 32px #05142348}
-.skin-heading {margin:0 3px 8px;gap:8px;font-size:14px;color:#c3dce7}
-.skin-heading b {font-weight:700;color:white}
-#skin-picker {display:grid;grid-template-columns:repeat(6,1fr);gap:5px}
-#skin-picker button {background:none;border:0;padding:4px;min-height:46px}
-.skin-swatch {display:grid;place-items:center;width:100%;height:36px;border-radius:9px;background:var(--paint);box-shadow:inset 0 2px 0 #ffffff46,inset 0 -4px 0 #07141f33;transform:skewX(-6deg)}
-.skin-swatch svg {visibility:hidden;filter:drop-shadow(0 2px 1px #0005);stroke-width:3}
-[data-skin="1"] svg,[data-skin="2"] svg,[data-skin="4"] svg {color:#14344d;filter:none}
-[aria-pressed=true] .skin-swatch {outline:2px solid #e8faff;outline-offset:3px}
-[aria-pressed=true] .skin-swatch svg {visibility:visible}
-.hangar-actions {align-self:center;display:grid;gap:15px;width:100%;max-width:500px;min-width:0}
-.hangar-actions h1 {
-  margin:0 0 18px;font:1000 clamp(34px,4.14vw,60px)/1.07 'Arial Black',Arial,sans-serif;
-  letter-spacing:-.055em;transform:skew(-9deg);white-space:nowrap;color:#f9fcff;
-  text-shadow:0 5px 0 #254765,0 9px 24px #06182885;
-}
-.hangar-actions h1 em {font-style:normal;color:#ffbd55;text-shadow:0 5px 0 #aa5520}
-#quick-entry,.net-card .primary-button {
+.net-card .primary-button {
   background:linear-gradient(105deg,#ffcc68,#ffa741);color:#152739;border:none;
   border-radius:15px;box-shadow:inset 0 2px 0 #fff6c570,0 4px 0 #c76a23,0 12px 28px #02152455;
 }
-#quick-entry {min-height:86px;padding:12px 25px;justify-content:flex-start;gap:17px;margin-bottom:4px;text-align:left;font-size:25px;font-weight:900}
-#quick-entry .ui-icon {width:34px;height:34px}
-#quick-entry small {display:block;font-size:14px;margin-top:4px;color:#573914;font-weight:600}
-#quick-entry i {margin-left:auto;display:flex;gap:1px;padding-right:6px}
-#quick-entry i:before,#quick-entry i:after {content:"";width:13px;height:13px;transform:rotate(45deg);border:solid currentColor;border-width:4px 4px 0 0}
-#quick-entry i:before {opacity:.4}
-.hangar-rooms {display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.hangar-rooms button {min-height:68px;font-size:clamp(14px,1.3vw,17px)}
-.hangar-rooms svg {color:#92e9ed}
-#resume-entry {color:#a7f9ec;border-color:#64d6c98a}
-.squad-record {gap:9px;font-size:14px;color:#c3d9e8;padding:10px 3px 0;font-variant-numeric:tabular-nums}
-.squad-record svg {color:#ffc463;width:19px}
-.squad-record b {margin-left:auto;text-align:right;color:white}
 @media (hover:hover) {
-  .hangar-menu button:hover,.gear-button:hover,.net-card button:hover {filter:brightness(1.13);transform:translateY(-2px);border-color:#a6e4ff}
+  .gear-button:hover,.net-card button:hover {filter:brightness(1.13);transform:translateY(-2px);border-color:#a6e4ff}
 }
-.hangar-menu button:active,.net-card button:active {transform:translateY(2px)}
-@media(max-width:980px){
-  .hangar-body {grid-template-columns:48% 48%;gap:4%}
-  .hangar-rooms button {flex-direction:column;gap:6px}
-}
-@media(orientation:portrait),(max-width:590px) and (min-height:490px) {
-  body[data-phase=menu] #arena {background:linear-gradient(0deg,#07192c 0%,#07192ca6 32%,transparent 67%),url('./hangar-sky.svg') 26% center / cover}
-  .hangar-menu {padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
-  .hangar-logo {font-size:14px;gap:8px}.hangar-logo small{font-size:9px;letter-spacing:1.4px}
-  .hangar-logo .brand-mark {width:44px;height:44px}
-  #menu-settings {padding:0 11px;min-height:44px;min-width:44px}
-  .hangar-body {display:flex;flex-direction:column;width:min(100%,490px);gap:14px}
-  .hangar-display {flex:1;gap:0}
-  .hangar-skins {width:100%;padding:12px 14px;border-radius:16px}
-  .skin-heading {font-size:13px;margin-bottom:5px}
-  .hangar-actions {gap:12px}
-  .hangar-actions h1 {position:absolute;top:calc(max(14px,env(safe-area-inset-top)) + 64px);left:0;right:0;font-size:clamp(32px,10vw,50px);text-align:center}
-  .hangar-header {margin-bottom:clamp(60px,10vh,90px)}
-  #quick-entry {min-height:72px;font-size:21px;padding:10px 19px;gap:10px}
-  #quick-entry small {font-size:13px}
-  .hangar-rooms button {min-height:64px;font-size:14px;gap:5px}
-  .squad-record {padding:4px 0 0;font-size:12px}
-}
-@media(max-height:690px) and (orientation:portrait){
-  .hangar-header {margin-bottom:52px}
-  .hangar-actions h1 {top:calc(max(14px,env(safe-area-inset-top)) + 49px);font-size:32px}
-  .hangar-skins {padding:7px 10px}.hangar-actions,.hangar-body{gap:9px}
-  #quick-entry{min-height:62px;padding:7px 16px}
-  .skin-swatch {height:30px}
-  .hangar-rooms button{min-height:56px;font-size:13px}
-}
-@media(max-height:550px){
-  .hangar-menu {padding:max(8px,env(safe-area-inset-top)) max(15px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(15px,env(safe-area-inset-left))}
-  .hangar-logo {font-size:13px}.hangar-logo .brand-mark{width:44px;height:44px}.hangar-logo small{font-size:9px}
-  .hangar-body {gap:3%}
-  .hangar-actions {gap:9px}
-  .hangar-actions h1 {font-size:30px;margin:0 0 5px}
-  .hangar-skins {padding:7px}
-  #quick-entry {min-height:55px;padding:7px 14px;font-size:19px}
-  #quick-entry small {font-size:12px;margin-top:1px}
-  #menu-settings,#resume-entry {min-height:44px}
-  .hangar-rooms {gap:8px}.hangar-rooms button{min-height:54px;font-size:13px;gap:3px}
-  .squad-record {padding:0;font-size:12px}
-  .skin-heading {display:none}
-}
-@media(max-height:355px),(orientation:portrait) and (max-height:510px){
-  .hangar-actions h1 {display:none}.hangar-header{margin-bottom:0}
-  .squad-record {display:none}
-}
-
-@media (max-width:760px) and (orientation:landscape) {
-  #quick-entry i {display:none}
-  #quick-entry {font-size:18px;gap:8px;padding:8px 12px}
-  #quick-entry .ui-icon {width:24px}
-  #quick-entry small {font-size:12px}
-  .hangar-actions h1 {font-size:clamp(23px,4vw,30px)}
-  .hangar-rooms button {font-size:13px}
-}
-@media (max-width:600px) and (orientation:landscape) {
-  .hangar-rooms button {padding:4px 2px;font-size:12px}
-}
-@media (max-width:335px) {
-  .hangar-logo {font-size:12px}
-  #menu-settings {gap:6px;padding:0 7px}
-  .hangar-rooms {gap:7px}
-  .hangar-rooms button {font-size:13px}
-  #quick-entry i {display:none}
-  #skin-picker {gap:2px}
-  #skin-picker button {min-width:0}
-}
-
+.net-card button:active {transform:translateY(2px)}
 /* Lobby, access forms and sound settings. */
 .settings-backdrop,#net-overlay {
   position:absolute;inset:0;display:grid;place-items:center;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);
@@ -248,16 +130,16 @@ body[data-phase=menu] #vignette {background:linear-gradient(#04142577,transparen
 }
 @media(prefers-reduced-motion:reduce){.settings-channels i:after,.hangar-menu button {transition:none}}
 
-/* The role selector is shared by the hangar and the squad roster. */
+/* Role selection inside the squad lobby. */
 .role-picker {min-width:0;border-radius:17px;border:1px solid #93d2ee42;background:#0b2238ed;padding:9px;container-type:inline-size}
 .role-picker>div[role] {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
-:is(#hangar-role,#lobby-role) button {
+#lobby-role button {
   display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;min-height:64px;
   min-width:0;padding:4px 0;-webkit-tap-highlight-color:transparent;color:#d4e5ef;background:#18384f;border:1px solid #89c8ee25;border-radius:10px;
   font:700 clamp(10px,3.2cqw,14px)/1.1 Arial,sans-serif;letter-spacing:0;text-transform:none;
 }
 .role-picker button svg {width:23px;height:23px;color:var(--role)}
-:is(#hangar-role,#lobby-role) button[aria-pressed=true] {
+#lobby-role button[aria-pressed=true] {
   border-color:var(--role);box-shadow:inset 0 0 0 1px var(--role);color:white;
   background:color-mix(in srgb,var(--role) 23%,#102839)
 }
@@ -310,63 +192,26 @@ body[data-phase=menu] #vignette {background:linear-gradient(#04142577,transparen
   .role-picker button svg {width:19px;height:19px}
 }
 @container(max-width:270px) {
-  .role-picker button span {display:none}
+  #lobby-role button span {display:none}
   .role-info strong {display:inline}
 }
-@media (orientation:portrait),(max-height:660px) {
-  #hangar-role {padding:6px;border-radius:14px}
-  #hangar-role button {min-height:48px;gap:3px}
-  #hangar-role .role-info {padding-top:5px}
-}
-@media (max-height:550px) and (orientation:landscape) {
-  .hangar-actions {gap:6px}
-  #hangar-role button {min-height:42px}
-  #hangar-role .role-info {font-size:10px;line-height:1.2}
-  .hangar-actions:has(#resume-entry:not([hidden])) :is(h1,.squad-record) {display:none}
-}
-@media (max-height:410px) and (orientation:landscape) {
-  .hangar-actions h1,.hangar-actions .squad-record {display:none}
-  /* An extra resume row must not push the role picker over the screen controls. */
-  .hangar-body {grid-template-rows:minmax(0,1fr)}
-  .hangar-actions {
-    max-height:100%;grid-auto-rows:max-content;overflow-y:auto;overscroll-behavior:contain;
-    pointer-events:auto;touch-action:pan-y;scrollbar-width:thin;
-  }
-  #hangar-role {padding:4px}
-  #quick-entry {min-height:48px;padding-block:4px}
-  .hangar-rooms button {min-height:44px}
-}
-@media (orientation:portrait) and (max-height:630px) {
-  .hangar-header {margin-bottom:43px}
-  .hangar-skins {padding:4px 8px}
-  .skin-heading,#quick-entry small {display:none}
-  .hangar-body,.hangar-actions {gap:7px}
-  .hangar-rooms button {min-height:48px}
-  #quick-entry {min-height:50px;padding:6px 16px}
-  .hangar-actions:has(#resume-entry:not([hidden])) .squad-record {display:none}
-}
-@media (orientation:portrait) and (max-height:540px) {
-  .hangar-actions h1,.squad-record {display:none}
-  .hangar-header {margin-bottom:0}
-}
-@media (orientation:landscape) and (max-height:340px) {
-  .hangar-actions {gap:4px}
-  #quick-entry small {display:none}
-  #quick-entry {min-height:44px}
-  #hangar-role .role-info {text-wrap:pretty}
-  .hangar-rooms button {flex-direction:row;gap:4px;padding:4px}
-  .hangar-rooms button svg {width:16px;height:16px}
-}
-@media (orientation:landscape) and (max-height:340px) and (min-width:520px) {
-  .hangar-body {position:relative}
-  .hangar-body:has(#resume-entry:not([hidden])) .hangar-display {padding-bottom:50px}
-  #resume-entry {position:absolute;bottom:0;left:0;width:48%;font-size:14px;gap:6px}
-}
 @container(max-width:490px){
-  .role-picker button span{display:none}
+  #lobby-role button span{display:none}
   .role-info strong{display:inline}
 }
 @media(prefers-reduced-motion:no-preference){
  .role-picker[data-job] button[aria-pressed=true] svg{animation:pilotPulse 2.4s ease-in-out infinite}
  @keyframes pilotPulse{50%{filter:drop-shadow(0 0 5px currentColor);transform:translateY(-2px)}}
 }
+
+#lobby-role button{position:relative}
+#lobby-role [data-taken]::after{
+ content:attr(data-taken);position:absolute;right:3px;top:3px;
+ background:var(--role);color:#102235;border-radius:50%;width:16px;line-height:16px;font-size:11px
+}
+#lobby-role button.vacant{border-style:dashed;border-color:#84b9d477}
+#lobby-role button.suggested{border-color:#ffcf86;background:#38404b}
+.crew-advice{color:#d6e7f1;font:12px/1.35 Arial,sans-serif;text-wrap:balance;margin-top:6px}
+.crew-advice strong{color:#8af6d5}
+.crew-advice p{font:inherit;color:inherit;margin:2px 0}
+.crew-advice summary{color:#ffcf86;cursor:pointer;padding:4px}

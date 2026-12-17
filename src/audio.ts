@@ -5,6 +5,7 @@ import { BattleMusic } from './music';
 import { AnnouncerGate, CALLOUTS, type Callout } from './announcer';
 import type { GameEvent, Simulation } from './simulation';
 import { isHeavyShell } from './weapons';
+import { chargeFromPeak } from './fortress-front';
 import { buildWeaponReports, type WeaponReport } from './weapon-audio';
 export interface AudioOptions { muted: boolean; musicMuted: boolean; narratorMuted: boolean; }
 type Bus = 'sfx' | 'music' | 'voice';
@@ -148,7 +149,63 @@ export class GameAudio {
     if(this.ctx?.state!=='running'||sim.opening)return;
     const night=sim.expedition?.eclipse;
     const salvos=new Set<string>();
+    let alliedWaves=0;
     for (const e of events) {
+      if(e.type==='scenery'&&e.weapon==='heat'&&e.actorId===sim.localId){
+        const pitch=260+110*(e.amount??1);
+        this.tone(pitch,.12,'triangle',.082,pitch*1.35);continue;
+      }
+      if(e.type==='scenery'&&e.weapon==='overdrive'){
+        const gain=e.actorId===sim.localId?.16:.062;
+        this.tone(92,.34,'triangle',gain,320);this.tone(195,.53,'sine',gain,46,.15);
+        continue;
+      }
+      if(e.type==='scenery'&&e.weapon==='assault'&&e.actorId===sim.localId){
+        this.burst(.17,.13);this.tone(83,.24,'triangle',.17,265);continue;
+      }
+      if(e.type==='scenery'&&e.weapon==='rod'&&e.actorId===sim.localId){
+        const pitch=380+110*(e.amount??1);
+        this.tone(pitch,.16,'sine',.09,pitch*1.5);continue;
+      }
+      if(e.type==='scenery'&&e.weapon==='shift'&&e.actorId===sim.localId){
+        this.tone(155,.41,'triangle',.08,510);continue;
+      }
+      if(e.type==='scenery'&&e.weapon==='discharge'){
+        const gain=e.actorId===sim.localId?.19:.08;
+        this.burst(.13,gain);this.tone(740,.18,'triangle',gain,82);
+        this.tone(115,.64,'sine',gain,32,.075);continue;
+      }
+      if(e.type==='scenery'&&e.weapon==='lightning'){
+        this.tone(340,.18,'triangle',.16,50);this.tone(135,.36,'sine',.18,35,.12);continue;
+      }
+      if(e.type==='scenery'&&e.weapon==='dispatch'){
+        const gain=e.actorId===sim.localId||e.target===sim.localId?.1:.04;
+        this.tone(260,.18,'triangle',gain,620);this.tone(620,.15,'sine',gain,910,.12);
+        continue;
+      }
+      if(e.type==='scenery'&&e.weapon==='swap'){
+        const gain=e.actorId===sim.localId?.12:.045;
+        this.tone(960,.13,'sine',gain,180);this.tone(270,.21,'triangle',gain,1120,.075);
+        continue;
+      }
+      if(e.type==='scenery'&&e.weapon==='core'){
+        this.tone(180,.26,'triangle',.15,52);continue;
+      }
+      if(e.type==='scenery'&&e.weapon==='drone'){
+        if(e.actorId===sim.localId)this.tone(440,.09,'triangle',.045,680);
+        continue;
+      }
+      if(e.type==='achievement'&&e.weapon==='duty'){
+        if(e.actorId===sim.localId)this.tone(720,.09,'sine',.07,940);
+        continue;
+      }
+      if(e.type==='achievement'&&e.weapon==='pair'){
+        if((e.actorId===sim.localId||e.target===sim.localId)&&!salvos.has('pair')){
+          const note=360+Math.max(0,Math.min(9,e.amount??0))*36;
+          this.tone(note,.18,'sine',.11,note*1.5,.24);salvos.add('pair');
+        }
+        continue;
+      }
       if(e.type==='achievement'&&e.weapon==='combo'){
         const k=sim.player.kit;
         // A single rising chord for the highest step confirmed in this snapshot.
@@ -170,7 +227,28 @@ export class GameAudio {
       const pan = ((e.x - sim.player.x) * 0.76 - (e.z - sim.player.z) * 0.65) / 16;
       const volume = 1 / (1 + Math.hypot(e.x - sim.player.x, e.z - sim.player.z) * 0.07);
       if(e.type==='scenery'){
-        if(e.owner==='alarm'){
+        if(e.weapon==='plate'){
+          this.burst(.16*volume,.21,pan);
+          for(const f of [306,515,822])this.tone(f,.22,'triangle',.067*volume,f*.46,.018,pan);
+        }else if(e.weapon==='breaker'){
+          const local=e.actorId===sim.localId,level=local?1:.54*volume;
+          this.weaponReport('heavy',(.81+.52*(e.amount??0))*level,local?0:pan,1-.32*(e.amount??0));
+          this.tone(117,.39,'sine',.34*level,31,0,local?0:pan);
+        }else if(e.weapon==='coolant'){
+          this.burst(.085*volume,.28,pan);
+        }else if(e.weapon==='fortress'){
+          const local=e.actorId===sim.localId;
+          // Several Guardians can release on the same frame. Make room for
+          // the local impact and the announcer without dropping distant waves.
+          if(!local&&!alliedWaves){
+            alliedWaves=events.filter(f=>f.type==='scenery'&&f.weapon==='fortress'&&f.actorId!==sim.localId).length;
+          }
+          const level=local ? 1 : .72*volume/Math.sqrt(alliedWaves);
+          if(e.powered){
+            const charge=chargeFromPeak(e.damage);
+            this.weaponReport('rupture',level*(.57+.87*charge),local?0:pan,1.14-.22*charge);
+          }else this.weaponReport('deploy',level*1.08,local?0:pan);
+        }else if(e.owner==='alarm'){
           for(const at of [0,.38])this.tone(236,.36,'triangle',.14,520,at);
         }else if(e.owner==='gate'){
           this.burst(.085*volume,.24,pan);
@@ -261,6 +339,8 @@ export class GameAudio {
       else if (e.type === 'power') {
         const local = !sim.race || e.actorId===sim.localId;
         if(local)this.duckUntil = sim.elapsed + 1.8;
+        // The deploying Fortress has its own cue. Keep the announcer below.
+        if(events.some(f=>f.type==='scenery'&&f.weapon==='fortress'&&!f.powered&&f.actorId===e.actorId&&f.tick===e.tick))continue;
         [196, 294, 392, 587, 784].forEach((f, i) => this.tone(f, 0.22, 'square', 0.17*(local?1:volume), f, i * 0.1,local?0:pan));
       }
       else if(e.type==='holiday'){

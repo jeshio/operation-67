@@ -24,6 +24,7 @@ try{
   },{i});
   const page=await context.newPage();pages.push(page);page.on('pageerror',e=>errors.push(e.message));page.on('worker',w=>workers.push(w.url()));page.on('response',r=>{if(r.url().endsWith('.wav'))audioResponses.push(r.status());});
   const response=await page.goto(base);assert(response.headers()['content-security-policy'].includes("worker-src 'self' blob:"));
+  await page.locator('#hangar-role [data-role="'+(i?'guardian':'assault')+'"]').click();
   await page.locator(i===0?'#online-entry':'#code-entry').click();
   if(i===0){await page.locator('#net-confirm-create').click();}
   else{const code=[...app.rooms.rooms.values()][0].coordinator.info.code;await page.locator('#net-code').fill(code);await page.locator('#net-join').click();}

@@ -1,21 +1,8 @@
-.hangar-rooms:has(#eclipse-entry:not([hidden])) {
-  grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(5px,1vw,10px)
-}
-.hangar-rooms:has(#eclipse-entry:not([hidden])) button {
-  flex-direction:column;gap:4px;padding:4px 2px;font-size:clamp(12px,1.15vw,15px);line-height:1.13;
-}
 #eclipse-entry {
   color:#ffe3b2;border-color:#ed9168;
   background:radial-gradient(ellipse at 50% 0,#bb4148,transparent 71%),linear-gradient(#47162b,#251626)
 }
 #eclipse-entry svg {color:#ffd995}
-@media (max-height:410px) and (orientation:landscape),(max-width:660px) {
-  .hangar-rooms:has(#eclipse-entry:not([hidden])) svg {width:17px;height:17px}
-}
-@media(max-height:410px) and (orientation:landscape) {
-  .hangar-rooms:has(#eclipse-entry:not([hidden])) button {gap:2px;min-height:44px}
-  .hangar-rooms:has(#eclipse-entry:not([hidden])) button:not(#eclipse-entry) svg {display:none}
-}
 
 #eclipse-gift {
   width:min(520px,calc(100vw - 28px));max-width:none;max-height:calc(100dvh - 28px);

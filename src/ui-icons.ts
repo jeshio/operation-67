@@ -1,4 +1,28 @@
+import type { Role } from './roles';
+
+export const rolePaths:Record<Role,string>={
+  assault:'M3 12 12 4l9 8M3 20l9-8 9 8',
+  guardian:'M12 2 3 6v5c0 5 5 9 9 11 4-2 9-6 9-11V6Z M12 7v9',
+  engineer:'M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z',
+  artillery:'M12 2v5m0 10v5M2 12h5m10 0h5M4 12a8 8 0 1 1 16 0 8 8 0 1 1-16 0',
+  scout:'m3 20 9-17 9 17-9-5Z',
+};
+export function roleIcon(role:Role){
+  return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><path d="${rolePaths[role]}"/></svg>`;
+}
+
 const paths = {
+  forward:'<path d="M9 5l7 7-7 7"/>',
+  chart:'<path d="M4 20V12h3v8zM11 20V4h3v16zM18 20V9h3v11z"/>',
+  branch:'<path d="M12 21v-7l-7-5V3m7 11 7-5V3M2 6l3-3 3 3m8 0 3-3 3 3"/>',
+  link:'<path d="M4 13a4 4 0 0 0 6 6l4-4a4 4 0 0 0 0-6m6 2a4 4 0 0 0-6-6l-4 4a4 4 0 0 0 0 6"/>',
+  palette:'<path d="M8 20a10 10 0 1 1 13-10c0 4-2 5-6 5-2 0-2 1-1 3 1 3-3 4-6 2M7 10v.5M11 6.5V7M16 8v.5M7 15v.5"/>',
+  info:'<circle cx="12" cy="12" r="9.5"/><path d="M11 11h1v6m-1 0h2M12 7v.35"/>',
+  frost:'<path d="M12 2v20M3 7l18 10M3 17 21 7M9 4l3 3 3-3M9 20l3-3 3 3M3 11l4-1-1-4M21 13l-4 1 1 4M3 13l4 1-1 4M21 11l-4-1 1-4"/>',
+  support:'<path d="M12 21 3.8 13a5.9 5.9 0 0 1 8.2-8.5A5.9 5.9 0 0 1 20.2 13Z M9 11h6m-3-3v6"/>',
+  compare:'<path d="M3 7h17l-4-4M21 17H4l4 4"/>',
+  speed:'<path d="M3 18a10 10 0 1 1 18 0H3ZM12 14l5-6"/><circle cx="12" cy="14" r="1.5"/>',
+  cooldown:'<circle cx="12" cy="13.5" r="8"/><path d="M10 2h4m-2 0v3m0 8.5 3-4M18 7l2-2"/>',
   shield:'<path d="M12 2 21 5v6q0 7-9 11Q3 18 3 11V5Z"/>',
   flame:'<path d="M12 22c-5 0-8-3-8-7 0-3 2-6 4-8l1 5q6-5 4-10c5 3 7 8 7 12q0 8-8 8Z"/>',
   bolt:'<path d="M13 2 4 14h7l-1 8 10-13h-8Z"/>',
@@ -8,6 +32,9 @@ const paths = {
   assault:'<path d="M7 14 12 6Q15 2 22 2Q22 9 18 12L10 17ZM8 12H3l4-5h5m0 9v5l5-4v-5M3 21l4-4M2 17l2-2m3 7 2-2"/><circle cx="16" cy="8" r="1.6"/>',
   guardian:'<path d="m12 2 9 4v5q0 7-9 11Q3 18 3 11V6Z"/><path d="M12 6v11q5-3 5-7V8Z" fill="currentColor" stroke="none"/>',
   engineer:'<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z"/><path d="M12 9v6M9 12h6"/>',
+  swap:'<path d="M3 8h17l-4-4m5 12H4l4 4"/>',
+  shift:'<path d="M3 8h9m-6 4h15l-5-5m5 5-5 5M3 16h7"/>',
+  breaker:'<path d="M4 13 15 2h5v5L9 18zM4 17l-2 2m5 1-2 2M1 14l2-2"/>',
   scout:'<path stroke-dasharray="3 3" d="M8 3H4Q2 3 2 5v10q0 2 2 2h2M9 3h6v3"/><path d="m14 7 8 4v7l-8 4-7-4v-7Zm-7 4 7 4 8-4m-8 4v7"/>',
   artillery:'<path d="M6 15a4.5 4.5 0 0 1-.2-9A7 7 0 0 1 19 8a3.6 3.6 0 0 1 0 7"/><path d="m13 8-5 7h4l-2 7 7-9h-5Z" fill="currentColor" stroke-width="1.4"/>',
   drone:'<path d="M7 9h10v7H7ZM3 6h5m8 0h5M5 6v6h2m12-6v6h-2M9 19h6M12 16v3"/>',
