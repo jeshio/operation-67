@@ -342,7 +342,7 @@ export function updateShade(s:CoopSimulation,e:Enemy,dt:number,targets:Tank[]){
   }
   if(e.cooldown>0||!sight||d>(close?2.3:14))return;
   e.cooldown=Math.max(.55,(close?1.15:cfg.cooldown)/pace);
-  if(close){s.damageTank(t,damage*(1+(m.growth??0)*.24),e.id,e.kind);return;}
+  if(close){s.damageTank(t,damage*(1+(m.growth??0)*.24),e.id,e.kind,{x:e.x-t.x,z:e.z-t.z});return;}
   if(m.type==='mourner'||m.type==='bell'||m.type==='hive')return;
   s.shoot(e,'enemy',damage,false,e.kind);
 }

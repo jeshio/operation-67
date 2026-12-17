@@ -1,4 +1,4 @@
-import { PAIRS } from './pairings';
+import { PAIRS, PRECISION } from './pairings';
 import { pairLabel, pairRule, pairView } from './pair-view';
 import { ROLES, type Role } from './roles';
 import { jobs } from './skills';
@@ -7,7 +7,7 @@ import { icon, rolePaths } from './ui-icons';
 const emblems:Record<typeof PAIRS[number][2],Parameters<typeof icon>[0]>={
   'Ремонтный рубеж':'support','Электрополе':'bolt','Щит копии':'shield','Грозовые дроны':'drone',
   'Ремонтная копия':'engineer','Цепная молния':'artillery','Пробитие':'assault',
-  'Ускорение':'speed','Взрыв метки':'flame','Раскол льда':'frost',
+  'Ускорение':'speed','Точное уничтожение':'flame','Раскол льда':'frost',
 };
 
 // A small vector version of the hangar turntable, with the role insignia on top.
@@ -78,6 +78,8 @@ export function buildPairGuide(panel:HTMLElement,current?:Role){
   function select(index:number){
     selected=index;
     art.innerHTML=preview(index,current);
+    panel.querySelector('.pair-rule')!.textContent=index===PRECISION?
+      'Разведчик отмечает цель. Штурмовик попадает по ней из «Разрушителя брони».':pairRule;
     for(const b of list.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.pair===String(index)));
   }
   function show(onlyMine:boolean){

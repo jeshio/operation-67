@@ -72,7 +72,7 @@ export function clipScenery(s:Simulation,from:Point,to:Point){
     if(segmentCircle(from,to,p,r)!==undefined)dislodge(s,i);
   }
 }
-export function damageGate(s:Simulation,o:Obstacle,amount:number,opened=false){
+export function damageGate(s:Simulation,o:Obstacle,amount:number,opened=false,weapon?:string){
   if(o.kind!=='crate'||o.hp<=0)return;
   o.hp=Math.max(0,o.hp-amount);
   if(s.race&&o.id>=3000)s.race.crossings[o.id-3000]=o.hp;
@@ -84,7 +84,7 @@ export function damageGate(s:Simulation,o:Obstacle,amount:number,opened=false){
     if(opened)s.life.opened.push(o.id);
   }
   if(opened)s.emit('scenery',o,undefined,'gate',{target:o.id});
-  else s.emit('crate',o,undefined,undefined,{target:o.id});
+  else s.emit('crate',o,undefined,undefined,{target:o.id,weapon});
   if(!s.pvp&&!opened&&o.id<3000)s.dropCrateBonus(o);
 }
 

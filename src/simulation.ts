@@ -1,5 +1,5 @@
 import { formation,priority } from './encounters';
-import { ASSAULT,rallying,sprinting,runStep,startRun } from './assault';
+import { ASSAULT,assaultShotFactor,dashRecovery,overheatLeft,sprinting,type Plate } from './assault';
 import type { Ghost } from './scout';
 import { primaryRadius,groundFire,limitTarget,decoy } from './skills';
 import { aliveWorld, breakLightCover, clipScenery, damageGate, terrainSpeed, type WorldLife } from './living-world';
@@ -28,10 +28,10 @@ export type Phase = 'menu' | 'intro' | 'playing' | 'paused' | 'dying' | 'over';
 export interface Point { x: number; z: number; }
 export interface Input { skill?:boolean; skillAim?:Point|'auto'; tactic?:Choice; x: number; z: number; aim: Point; fire: boolean; firePressed?: boolean; power: boolean; dash?: boolean; shotId?: string; }
 export interface Tank extends Point, Loadout { chilled?:number; cast?:import('./skills').GroundCast; extraDash?:boolean; tactic?:Tactic; id: number; angle: number; bodyAngle: number; hp: number; maxHp: number; cooldown: number; recoil: number; displayName?: string; skin?: number; netInactive?: boolean; netRepairing?: boolean; netPower?: number; netShield?: number; modules?: ModuleId[]; lastDamageAt?: number; ramHits?: number[]; adrenaline?: boolean; controlEpoch?: number; knockback?:Knockback; }
-export interface Enemy extends Tank { trial?:1|2; trialUntil?:number; shade?:Mutation; elite?:Elite; kind: EnemyKind; shotDelay: number; path: Point[]; pathTimer: number; state: 'move' | 'windup' | 'execute' | 'recover'; stateTime: number; target: Point; attack: number; attackHit: boolean; enraged: boolean; burst: number; hitPlayers?: number[]; targetId?: number; lane?: number; raceBoss?: RaceBossCombat; }
+export interface Enemy extends Tank { plate?:Plate; trial?:1|2; trialUntil?:number; shade?:Mutation; elite?:Elite; kind: EnemyKind; shotDelay: number; path: Point[]; pathTimer: number; state: 'move' | 'windup' | 'execute' | 'recover'; stateTime: number; target: Point; attack: number; attackHit: boolean; enraged: boolean; burst: number; hitPlayers?: number[]; targetId?: number; lane?: number; raceBoss?: RaceBossCombat; }
 interface EnemyDirective { target?: Tank; waypoint: Point; speed: number; attackRange: number; approach?: number; }
 
-export interface Bullet extends Point { id: number; vx: number; vz: number; owner: 'roma' | 'lev' | 'enemy'; damage: number; life: number; power: boolean; weapon?: string; source?: number; y?: number; barrel?: number; hitIds?: number[]; pierce?: boolean; splash?: boolean; splashDamage?: number; predictionId?: string; }
+export interface Bullet extends Point { id: number; vx: number; vz: number; owner: 'roma' | 'lev' | 'enemy'; damage: number; life: number; power: boolean; weapon?: string; source?: number; y?: number; barrel?: number; hitIds?: number[]; pierce?: boolean; splash?: boolean; splashDamage?: number; assaultOrigin?: Point; predictionId?: string; }
 export interface Portal extends Point { shade?:Shade; id: number; remaining: number; kind: EnemyKind; lane?: number; }
 export interface Hazard extends Point { echo?:'salvo'|'ice'|'storm'|'drain'; ring?:boolean; sniper?:true; id: number; source: number; kind: 'circle' | 'line'; angle: number; radius: number; length: number; delay: number; life: number; damage: number; hit: boolean; blockedByCover: boolean; hitPlayers?: number[]; artillery?: ArtilleryFlight; }
 export interface Pickup extends Point { id: number; kind: 'heal' | 'charge' | 'rapid' | 'module'; life: number; module?: ModuleId; flight?: { from: Point; remaining: number; delay: number }; landedAt?: number; batchId?: number; deliveryId?:number; reward?:'mini'|'boss'|'emergency'; }
@@ -67,11 +67,12 @@ export class Simulation {
   lootParticipants(): Tank[] { return [this.player]; }
   lootBatch: LootBatch | null = null;
   deliveries:Delivery[]=[]; repairZone:RepairZone|null=null; emergencyReadyAt=0; private bossWarned=false;
+  markingScout(_id:number):Tank|undefined{return;}
   protected squadTempo(){return 1;}
-  protected squadDamage(_enemy:Enemy,_source:number|undefined,_direct:boolean){return 1;}
+  protected squadDamage(_enemy:Enemy,_source:number|undefined,_direct:boolean,_bullet?:Bullet,_origin?:Point){return 1;}
   creditDamage(_source: number | undefined, _damage:number) {}
   targetPlayers(): Tank[] { return [this.player]; }
-  damageTank(t: Tank, amount: number, source?: number, weapon?: string) { if(t.id===this.player.id)this.damagePlayer(amount,source,weapon); }
+  damageTank(t: Tank, amount: number, source?: number, weapon?: string, _incoming?:Point) { if(t.id===this.player.id)this.damagePlayer(amount,source,weapon); }
   protected scoutWing(_dt:number,_aim:Point):Ghost[]{return [];}
   protected comboPierce(_t:Tank){return false;}
   creditArea(_t: Tank,_hits: number) {}
@@ -272,7 +273,6 @@ export class Simulation {
   }
   activateDash(input: Input) {
     if (this.phase !== 'playing' || (this.dashCooldown>0&&(this.dashTime>0||!this.player.extraDash))) return false;
-    if(this.player.kit?.run)delete this.player.kit.run;
     if(this.player.role==='scout'){
       const dodge=this.player.kit?.dodge;
       this.player.extraDash=this.dashCooldown<=0||!!dodge?.spare;
@@ -392,6 +392,7 @@ export class Simulation {
     const heavy=isHeavyShell({owner,weapon});
     const sx=Math.sin(angle),sz=Math.cos(angle);
     const speed=heavy?HEAVY_SHELL.speed:owner==='enemy'?(enemyTip?.speed??(enemyTip?15:10)):tankStats(t).bulletSpeed;
+    const assaultOrigin=this.expedition&&owner==='roma'&&weapon==='roma'&&t.role==='assault'?{x:t.x,z:t.z}:undefined;
     const impactDamage=heavy?damage*HEAVY_SHELL.damageMultiplier:damage;
     const tips = owner === 'enemy' ? [enemyTip??{ x: t.x + sx * 1.25, z: t.z + sz * 1.25, y: .75, barrel: 0 }]
       : muzzles({ ...t, angle, recoil: 1 }, power, owner === 'lev' ? GUN.levScale : 1);
@@ -400,7 +401,7 @@ export class Simulation {
       if (this.bullets.length >= C.limits.bullets) break;
       if (!this.lineOfSight(t,tip,heavy?HEAVY_SHELL.radius:undefined)) { this.emit('hit', t); continue; }
       const id = this.nextId++, vx = sx * speed, vz = sz * speed;
-      this.bullets.push({ ...tip, id, vx, vz, owner, damage:impactDamage, life: BULLET_LIFETIME, power, weapon, source: t.id, pierce:hasModule(t,'pierce')||owner==='roma'&&t.role==='assault'&&this.comboPierce(t), splash:hasModule(t,'splash')||(power&&t.role==='assault'), splashDamage:12*tankStats(t).damageMultiplier, hitIds:[], ...(predictionId ? {predictionId: `${predictionId}:${tip.barrel}`} : {}) });
+      this.bullets.push({ ...tip, id, vx, vz, owner, ...(assaultOrigin?{assaultOrigin}:{}), damage:impactDamage, life: BULLET_LIFETIME, power, weapon, source: t.id, pierce:hasModule(t,'pierce')||owner==='roma'&&t.role==='assault'&&this.comboPierce(t), splash:hasModule(t,'splash')||(power&&t.role==='assault'), splashDamage:12*tankStats(t).damageMultiplier, hitIds:[], ...(predictionId ? {predictionId: `${predictionId}:${tip.barrel}`} : {}) });
       shots.push({ ...tip, bulletId: id, vx, vz });
     }
     if (shots.length) { t.recoil = 1; this.emit('shot', t, undefined, owner, { source: t.id, weapon, powered: power, muzzles: shots, ...(predictionId ? {shotId: predictionId} : {}) }); }
@@ -544,7 +545,7 @@ export class Simulation {
           if(p.hp<=0||distance(e,p)>=cfg.radius+radius+.15||!this.lineOfSight(e,p,.05))continue;
           if(available.some(t=>t.id===p.id)&&!e.hitPlayers?.includes(p.id)){
             const hp=p.hp;
-            this.damageTank(p,damage,e.id,e.kind);
+            this.damageTank(p,damage,e.id,e.kind,{x:e.x-p.x,z:e.z-p.z});
             e.attackHit ||= p.hp<hp;
             (e.hitPlayers??=[]).push(p.id);
           }
@@ -654,7 +655,7 @@ export class Simulation {
           const count=flightCount(h),index=Math.min(count-1,Math.floor(along/h.length*count));
           if(h.artillery.intercepted&(1<<index))continue;
         }
-        if(p.hp>0 && inside && h.damage>0 && !h.hitPlayers?.includes(p.id) && (!h.blockedByCover||this.lineOfSight(h,p))) { this.damageTank(p,h.damage,h.source,h.echo??h.kind);(h.hitPlayers??=[]).push(p.id); }
+        if(p.hp>0 && inside && h.damage>0 && !h.hitPlayers?.includes(p.id) && (!h.blockedByCover||this.lineOfSight(h,p))) { this.damageTank(p,h.damage,h.source,h.echo??h.kind,h.kind==='line'&&!h.artillery?{x:-Math.sin(h.angle),z:-Math.cos(h.angle)}:undefined);(h.hitPlayers??=[]).push(p.id); }
       }
     }
     this.hazards = this.hazards.filter(h => h.delay > 0 || h.life > 0);
@@ -818,16 +819,15 @@ export class Simulation {
     this.emit('knockback',target,undefined,undefined,{source:source.id,target:target.id,weapon});
   }
   updateControlled(dt: number,input: Input,predict=false) {
-    for (const key of ['powerTime', 'healTimer', 'dashTime', 'dashCooldown', 'rapidTime'] as const) this[key] = Math.max(0, this[key] - dt);
-    if(rallying(this.player,this.elapsed))this.dashCooldown=Math.max(0,this.dashCooldown-dt);
+    for (const key of ['powerTime', 'healTimer', 'dashTime', 'rapidTime'] as const) this[key] = Math.max(0, this[key] - dt);
+    this.dashCooldown=Math.max(0,this.dashCooldown-dt*dashRecovery(this.player,this.elapsed));
     if(input.power){
       // Skip to the normal retraction on both host and client. Only the host emits the wave.
       if(this.canReleaseFortress)this.powerTime=fortressBlast.lead;
       else this.activatePower(predict);
     }
     if (input.dash) this.activateDash(input);
-    else if(input.skill&&this.player.role==='assault')startRun(this);
-    const stats=tankStats(this.player);
+    const stats=tankStats(this.player,!!this.expedition);
     // Shared by host and prediction. PvP jobs never grant expedition equipment.
     const pvpMatch=this.intercept??this.sector??this.race;
     if(pvpMatch){
@@ -878,14 +878,15 @@ export class Simulation {
     const fortress=this.fortressActive;
     const driveFactor=fortress?1-FORTRESS_SLOW_PERCENT/100:this.player.role==='scout'&&this.powerTime>0?1.45:
       sprinting(this.player,this.elapsed)?ASSAULT.boost:1;
-    const drivingSpeed=stats.speed*terrain*frost*(1+speedBonus*holidayLevel)*driveFactor;
+    const heatFactor=overheatLeft(this.player,this.elapsed)>0?ASSAULT.hotSpeed:1;
+    const drivingSpeed=stats.speed*terrain*frost*(1+speedBonus*holidayLevel)*driveFactor*heatFactor;
     const norm = Math.hypot(input.x, input.z), start = { x: this.player.x, z: this.player.z };
     if (!pushed && this.dashTime > 0) {
-      if(!runStep(this,dt,this.dashDirection))this.move(this.player, this.dashDirection.x * B.dash.speed * dt, this.dashDirection.z * B.dash.speed * dt, C.player.radius);
+      this.move(this.player, this.dashDirection.x * B.dash.speed * dt, this.dashDirection.z * B.dash.speed * dt, C.player.radius);
     }
     else if (!pushed && norm) this.move(this.player, input.x / Math.max(1, norm) * drivingSpeed * dt, input.z / Math.max(1, norm) * drivingSpeed * dt, C.player.radius);
     this.moved += distance(start, this.player); this.player.angle = Math.atan2(input.aim.x - this.player.x, input.aim.z - this.player.z);
-    this.player.cooldown -= dt; this.player.recoil = Math.max(0, this.player.recoil - dt * 7);
+    this.player.cooldown -= dt*(overheatLeft(this.player,this.elapsed)>0?ASSAULT.hotRate:1); this.player.recoil = Math.max(0, this.player.recoil - dt * 7);
     const wing=!predict&&this.player.role==='scout'&&this.powerTime>0?this.scoutWing(dt,input.aim):undefined;
     const artillery=(this.player.role??pvpMatch?.roles[this.player.id])==='artillery';
     if(!predict&&artillery&&!this.breakTime)groundFire(this,this.player);
@@ -956,16 +957,19 @@ export class Simulation {
     const kind=(['heal','charge','rapid'] as const)[Math.floor(this.random()*3)];
     this.launchPickup(at,kind);
   }
-  hurtEnemy(e:Enemy,amount:number,from:Point,owner:'roma'|'lev',source:number|undefined,weapon:string|undefined,direct:boolean,b?:Bullet) {
+  blocksHit(e:Enemy,from:Point,b?:Bullet) {
     const dx=e.x-from.x,dz=e.z-from.z,len=Math.hypot(dx,dz);
     const front=b?(b.vx*Math.sin(e.angle)+b.vz*Math.cos(e.angle))/Math.hypot(b.vx,b.vz):(dx*Math.sin(e.angle)+dz*Math.cos(e.angle))/Math.max(.001,len);
-    if(e.kind==='barrier'&&e.state!=='recover'&&front<-.45){this.emit('shield',e,undefined,'enemy');return false;}
-    if(e.shade){
-      if(isHidden(e)||echoWaiting(e))return false;
-      if(e.role==='guardian'&&e.shade.power){this.emit('shield',e,undefined,'enemy');return false;}
+    return (e.kind==='barrier'&&e.state!=='recover'&&front<-.45)
+      ||!!e.shade&&(isHidden(e)||echoWaiting(e)||e.role==='guardian'&&!!e.shade.power);
+  }
+  hurtEnemy(e:Enemy,amount:number,from:Point,owner:'roma'|'lev',source:number|undefined,weapon:string|undefined,direct:boolean,b?:Bullet) {
+    if(this.blocksHit(e,from,b)){
+      if(!isHidden(e)&&!echoWaiting(e))this.emit('shield',e,undefined,'enemy');
+      return false;
     }
     const previous=e.kind==='citadel'&&!e.shade?evolution(this.wave,e):0;
-    const damage=Math.min(e.hp,amount*vulnerability(e)*this.squadDamage(e,source,direct&&weapon!=='copy'));e.hp-=damage;
+    const damage=Math.min(e.hp,amount*vulnerability(e)*this.squadDamage(e,source,direct&&weapon!=='copy',b,weapon==='breaker'?from:undefined));e.hp-=damage;
     if(previous&&e.hp>0&&evolution(this.wave,e)>previous){
       e.enraged=true;
       this.emit('phase',e,'ЦИТАДЕЛЬ · ФАЗА '+evolution(this.wave,e),'enemy',{tier:'boss',weapon:e.kind});
@@ -1034,9 +1038,10 @@ export class Simulation {
           b.x=from.x+(end.x-from.x)*Math.max(0,time-1e-6);b.z=from.z+(end.z-from.z)*Math.max(0,time-1e-6);
         }else if(player){
           directTarget=player.id;
-          this.damageTank(player,b.damage,b.source,b.weapon);
+          this.damageTank(player,b.damage,b.source,b.weapon,{x:-b.vx,z:-b.vz});
         }else if(enemy){
-          const damaged=this.hurtEnemy(enemy,b.damage,b,b.owner as 'roma'|'lev',b.source,b.weapon,true,b);
+          const scale=b.assaultOrigin?assaultShotFactor(distance(b.assaultOrigin,enemy)):1;
+          const damaged=this.hurtEnemy(enemy,b.damage*scale,b,b.owner as 'roma'|'lev',b.source,b.weapon,true,b);
           (b.hitIds??=[]).push(enemy.id);
           if(damaged&&b.pierce&&b.hitIds.length===1){hit=false;b.damage*=.5;}
         }

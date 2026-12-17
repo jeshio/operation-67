@@ -56,5 +56,5 @@ export function paintAdvice(picker:HTMLElement,players:readonly Participant[],se
     const index=pairIndex(a,b);
     if(index>=0)pairs.push(`<div>${pairLabel(index,a)}<span class="crew-effect">${PAIRS[index][3]}</span></div>`);
   }
-  details.querySelector('.crew-pairs')!.innerHTML=pairs.join('')+pairRule;
+  details.querySelector('.crew-pairs')!.innerHTML=pairs.join('')+pairRule+(info.unique.has('scout')&&info.unique.has('assault')?' Для «Точного уничтожения» нужен выстрел «Разрушителя брони» по активной метке.':'');
 }

@@ -1,7 +1,7 @@
 import { sheltered } from './wall';
 import type {Role} from './roles';
 import type {CoopSimulation,Member} from './coop';
-import type {Point,Tank} from './simulation';
+import type {Point,Simulation,Tank} from './simulation';
 import {supporting,markedUntil} from './squad-support';
 import {isHidden,echoWaiting} from './eclipse';
 import {COMBO_WINDOW} from './combo';
@@ -17,31 +17,36 @@ export const PAIRS=[
   ['artillery','scout','Цепная молния','Разряды по отмеченным врагам',0xd79eff],
   ['assault','guardian','Пробитие','Из-за стены можно пробить две цели',0x5fbbff],
   ['assault','engineer','Ускорение','Темп огня Штурмовика +20%',0xffe379],
-  ['assault','scout','Взрыв метки','Залп взрывает метку',0xff80b8],
-  ['assault','artillery','Раскол льда','Гроза замораживает цели для залпа',0x8bfff8],
+  ['assault','scout','Точное уничтожение','Выстрел по метке +25%, перегрев 1 с',0xb58aff],
+  ['assault','artillery','Раскол льда','«Разрушитель брони» раскалывает лёд',0x8bfff8],
 ] as const satisfies readonly (readonly [Role,Role,string,string,number])[];
 export type Bond=Point&{index:number;mate:number;until:number;next:number};
 export function pairIndex(a:Role,b:Role){
   return PAIRS.findIndex(([x,y])=>x===a&&y===b||x===b&&y===a);
 }
+export const PRECISION=8;
+export function recordPair(s:Simulation,owner:Tank,mate:Tank,index:number){
+  for(const kit of [owner.kit!,mate.kit!]){
+    (kit.pairCounts??=Array(PAIRS.length).fill(0))[index]++;
+    kit.recentPair={index,at:s.elapsed};
+  }
+  s.emit('achievement',owner,PAIRS[index][2],undefined,{actorId:owner.id,target:mate.id,weapon:'pair',amount:index});
+}
 export function pairUp(s:CoopSimulation,a:Member,b:Member){
   const index=pairIndex(a.tank.role!,b.tank.role!);
-  if(index<0)return;
-  const [role,,name]=PAIRS[index];
+  // Precision is credited when the breaker hits a marked enemy.
+  if(index<0||index===PRECISION)return;
+  const [role]=PAIRS[index];
   const [owner,mate]=a.tank.role===role?[a,b]:[b,a];
   const k=owner.tank.kit!,other=mate.tank.kit!;
   // The four-second combo window includes the tick when a field expires.
   const anchor=index===1||index===9?other:k;
   const center=anchor.field??anchor.lastAim??owner.tank;
   k.bonds=(k.bonds??[]).filter(x=>x.index!==index&&x.until>s.elapsed);
-  k.bonds.push({index,mate:mate.id,x:center.x,z:center.z,until:s.elapsed+COMBO_WINDOW,next:s.elapsed+(index===8?.3:.35)});
-  for(const kit of [k,other]){
-    (kit.pairCounts??=Array(PAIRS.length).fill(0))[index]++;
-    kit.recentPair={index,at:s.elapsed};
-  }
-  s.emit('achievement',owner.tank,name,undefined,{actorId:owner.id,target:mate.id,weapon:'pair',amount:index});
+  k.bonds.push({index,mate:mate.id,x:center.x,z:center.z,until:s.elapsed+COMBO_WINDOW,next:s.elapsed+.35});
+  recordPair(s,owner.tank,mate.tank,index);
   if(index===9){
-    // If Salvo landed first, give the incoming Storm its own shatter pulse.
+    // If the breaker fired first, give the incoming Storm its own shatter pulse.
     for(const e of s.enemies.slice())if(e.hp>0&&!isHidden(e)&&!echoWaiting(e)&&near(center,e,other.field?.r??4)){
       e.chilled=Math.max(e.chilled??0,s.elapsed+1.5);
       if(!k.field)s.hurtEnemy(e,24,center,'roma',owner.id,'ice',false);
@@ -102,12 +107,6 @@ export function advancePairs(s:CoopSimulation,m:Member){
       for(const e of targets)hit(e,1,12);
       if(targets.length)s.emit('scenery',targets[0],undefined,'event',{weapon:'lightning',actorId:t.id,
         blastRadius:1.2,impacts:targets.slice(1).map(({x,z})=>({x,z}))});
-    }else if(b.index===8){
-      const target=enemies.find(e=>near(b,e,3)&&markedUntil(other,e.id)>s.elapsed);
-      if(target){
-        hit(target,3,35);b.until=s.elapsed;
-        s.emit('explode',target,undefined,'splash',{source:t.id,weapon:'pair',blastRadius:3});
-      }
     }
   }
   if(!k.bonds.length)delete k.bonds;

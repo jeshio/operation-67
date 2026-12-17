@@ -227,8 +227,6 @@ if(mode==='load'){
     if(t.role==='scout')k.dodge={double:true,spare:true,count:2,streak:2,ready:32,last:29.9};
     if(t.role==='assault'){
       k.heat={hits:24,spent:true};k.rallyUntil=k.sprintUntil=s.elapsed+2.9;
-      k.breach={x:t.x,z:-3,at:29.6,spent:true};
-      k.run={x:t.x,z:7,at:29.83,to:{x:t.x,z:1}};
     }
     if(t.role==='artillery'){
       k.circuit={rods:[-6,0,6].map((x,j)=>({x,z:-5+i*2,at:27+j}))};
@@ -252,25 +250,31 @@ if(mode==='evolution'){
   own.shield=0;own.charge=s.charge=67;
   s.player.kit!.spec=1;
   if(role==='assault'){
-    const rush=params.has('rush'),salvo=params.has('salvo'),ally=s.members.get(-2)!;
+    const precision=params.has('precision'),cool=params.has('cool');
+    const hot=params.has('overheat'),impact=params.has('impact'),ally=s.members.get(-2)!;
     s.wave=12;s.capture=null;
     own.name=own.tank.displayName='Рысь';
-    ally.present=true;s.assignRole(ally,'scout');ally.shield=0;
+    ally.present=true;s.assignRole(ally,cool?'engineer':'scout');ally.shield=0;
     ally.name=ally.tank.displayName='Искра';
     Object.assign(ally.tank,{x:7,z:8.7,angle:Math.PI,bodyAngle:2.7});
     s.peak=2;s.allies=[own.tank,ally.tank];
     const aim={x:7.4,z:-2.6};
     const angle=Math.atan2(aim.x+1,aim.z-6.5);
     Object.assign(own.tank,{x:-1,z:6.5,cooldown:0,angle,bodyAngle:angle});
-    own.tank.kit!.spec=salvo?1:0;
+    own.tank.kit!.spec=0;
     s.player={...own.tank};
     s.enemies=[Object.assign(s.createEnemy('drill',aim),{state:'recover' as const,stateTime:6}),
       ...[-2,11].map(x=>s.createEnemy('shooter',{x,z:-7}))];
-    const frames=salvo?163:rush?201:188;
+    const frames=cool?218:precision||hot?219:impact?290:243;
+    if(cool){
+      Object.assign(ally.tank,{x:3,z:5.5});
+      ally.tank.kit!.flight={next:s.elapsed+208/60,beams:[],kills:0,blocks:0};
+    }
     for(let i=0;i<frames;i++){
+      if(precision&&i===189)ally.focusMark={id:s.enemies[0].id,until:s.elapsed+3};
       if(i===frames-7)s.drainEvents();
-      s.updateAll(1/60,new Map([[own.id,{x:0,z:0,aim,skill:i===150||rush&&i===190,
-        skillAim:aim,power:i===0||rush&&i===190,fire:i<144}]]));
+      s.updateAll(1/60,new Map([[own.id,{x:0,z:0,aim,skill:i===150||(precision||hot||cool)&&i===190,
+        skillAim:aim,power:i===0,fire:i<144}]]));
     }
     s.player=own.tank;s.powerTime=own.powerTime;s.charge=own.charge;
     s.dashCooldown=own.dashCooldown;s.dashTime=own.dashTime;
@@ -338,12 +342,6 @@ if(mode==='skill'){
   s.enemies=[s.createEnemy('light',{x:5,z:-2})];
   s.player.hp=50;
   if(params.has('charged'))own.charge=s.charge=67;
-  if(role==='assault'&&params.has('rush')){
-    s.player.kit!.next=s.elapsed+9;
-    s.player.kit!.last=s.elapsed;
-    s.player.kit!.breach={x:8,z:4,at:s.elapsed};
-    s.elapsed+=.65;
-  }
   if(role==='assault'&&params.has('heat')){
     s.powerTime=own.powerTime=s.player.netPower=4;
     s.player.kit!.heat={hits:24};
@@ -510,8 +508,16 @@ function sampleTurn(){
   const parts=r.scene.getObjectByName(s.player.role==='assault'?'assault-vanes':'scout-projectors') as InstancedMesh;
   if(!rotation||!parts.visible||!parts.count)throw Error('Missing powered chassis');
   // Compare the actual line between the two mounts with the rendered axle.
-  const m=parts.instanceMatrix.array,i=parts.count/2*16;
-  const yaw=Math.atan2(m[14]-m[i+14],m[i+12]-m[12]);
+  const m=parts.instanceMatrix.array;
+  let a=0,b=parts.count/2*16;
+  if(s.player.role==='assault'){
+    // Both fixed bases are 0.37 m high. The gun and vents share this batch.
+    const bases=[];
+    for(let i=0;i<parts.count*16;i+=16)if(Math.abs(m[i+5]-.37)<1e-6&&Math.abs(Math.hypot(m[i+8],m[i+10])-1.22)<1e-6)bases.push(i);
+    if(bases.length!==2)throw Error('Missing reactor bases');
+    [a,b]=bases;
+  }
+  const yaw=Math.atan2(m[a+14]-m[b+14],m[b+12]-m[a+12]);
   const gap=(a:number)=>Math.abs(Math.atan2(Math.sin(a-chassis.rotation.y),Math.cos(a-chassis.rotation.y)));
   rotation.error=Math.max(rotation.error,gap(yaw));
   rotation.lag=Math.max(rotation.lag,gap(s.player.bodyAngle));
@@ -562,5 +568,5 @@ function frame(now:number){const dt=Math.max(0,Math.min(.05,(now-last)/1000));la
  const kit=s.player.kit;
  document.getElementById('layout-report')!.textContent=JSON.stringify({input,rotation,free:r.layout.free,player:r.screen(s.player),stats:r.stats(),preview:r.skillPreview,cursor:r.skillPreview&&r.screen(r.skillPreview),
    field:kit?.field,circuit:kit?.circuit,delivery:kit?.delivery,airlift:kit?.airlift,reserve:s.members.get(s.localId)?.reserve,
-   breach:kit?.breach,run:kit?.run,heat:kit?.heat,sprint:kit?.sprintUntil,rally:s.members.get(-2)?.tank.kit?.rallyUntil,dash:s.dashCooldown});requestAnimationFrame(frame);}
+   slug:kit?.slug,plate:s.enemies.find(e=>e.plate)?.plate,overheat:kit?.overheatUntil,cooled:kit?.cooledAt,heat:kit?.heat,sprint:kit?.sprintUntil,rally:s.members.get(-2)?.tank.kit?.rallyUntil,dash:s.dashCooldown});requestAnimationFrame(frame);}
 requestAnimationFrame(frame);

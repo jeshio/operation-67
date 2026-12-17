@@ -1,5 +1,5 @@
 import { SHOP,canDispatch,dispatch,type Delivery,type Airlift } from './workshop';
-import { ASSAULT,clearAssault,type Heat,type Breach,type Run } from './assault';
+import { ASSAULT,advanceBreaker,cannonAngle,clearRange,fireBreaker,clearAssault,type Heat,type Slug } from './assault';
 import { TEMPEST,canShift,shift,drift,plant,discharge,readyRods,type Drift,type Circuit } from './tempest';
 import { swapCopy,swapWindow,type Swap,type Wing } from './scout';
 import type { Contribution } from './contribution';
@@ -16,19 +16,19 @@ import { isHidden,echoWaiting } from './eclipse';
 import { markedUntil,supporting,SUPPORT } from './squad-support';
 import { canChain,comboCharge,comboPercent,COMBO_WINDOW,COMBO_NOTICE } from './combo';
 
-export const cooldowns={guardian:13,engineer:12,assault:9,scout:8,artillery:12} as const;
+export const cooldowns={guardian:13,engineer:12,assault:10,scout:8,artillery:12} as const;
 export const jobs={
-  assault:['Залп','После попадания — рывок к цели','Берсерк','В бою растёт темп огня','Ракетчик','Тройной залп'],
+  assault:['Разрушитель брони','Заряд до 2 с. Нажми ещё раз для выстрела','Берсерк','В бою растёт темп огня','Пробойник','Снаряд сохраняет урон при сквозном пробитии'],
   guardian:['Стена',`Ловит снаряды спереди и сверху · ${WALL.hp} прочности · ${WALL.duration} с`,'Рубеж','Стена становится шире','Джаггернаут','Стена отталкивает врагов'],
   engineer:['Ремонт','Ремонт на 6 с. Ещё раз — вылет','Механик','Двойной ремонт станции','Роботовод','Дроны наносят 11 урона вместо 7 и атакуют со станции'],
   scout:['Копия','Отвлекает на 4 с и отмечает врагов. Нажми ещё раз для обмена местами','Диверсант','Копия замедляет врагов','Иллюзионист','Копия действует дольше'],
   artillery:['Гроза','Урон растёт 4 с. Ещё раз — перенос','Гром','Молнии по отмеченным целям','Хозяин зимы','Лёд сковывает врагов'],
 } as const;
 export const rarity=['Обычный','Редкий','Эпический','Легендарный'];
-export type Zone=Point&{until:number;r:number;wall?:Wall;swap?:Swap;parts?:number;drift?:Drift;launch?:Point};
+export type Zone=Point&{until:number;r:number;wall?:Wall;swap?:Swap;parts?:number;drift?:Drift;targeting?:'auto'|'fixed'};
 export type GroundCast=Zone&{damage:number}&({from:ArtilleryOrigin;echo?:never}|{echo:true;from?:never});
 export type Kit={
- breach?:Breach;run?:Run;heat?:Heat;sprintUntil?:number;rallyUntil?:number;
+ slug?:Slug;overheatUntil?:number;cooledAt?:number;heat?:Heat;sprintUntil?:number;rallyUntil?:number;
  circuit?:Circuit;
  delivery?:Delivery;airlift?:Airlift;wing?:Wing;hundredths?:number;lastAim?:Point; bonds?:Bond[];pairCounts?:number[];recentPair?:{index:number;at:number};
  storm?:{wide:boolean;defense:number}; dodge?:import('./scout').Dodge; core?:import('./guardian').Core; flight?:import('./drones').Flight; work?:Contribution; mods:Build; phantom?:Zone; echo?:Zone; learned:Talent[]; mastery:[number,number,number]; spec?:0|1; ranks:number[];
@@ -76,11 +76,21 @@ export function skillDescription(t:Tank,wave:number){
   return jobs[t.role!][1];
 }
 
-// Evaluate only on an actual tap, against the host's current, targetable enemies.
-// Salvo favours close packs, while Storm can reach across the arena for a larger one.
+// Auto aim tracks live targets throughout a charge. Other skills choose on tap.
+// The cannon follows its chosen lane independently of the primary turret.
 function quickTarget(s:Simulation,t:Tank,from?:Point){
   if(t.role==='guardian'&&aimsAtGround(t))return {x:t.x+WALL.offset*Math.sin(t.angle),z:t.z+WALL.offset*Math.cos(t.angle)};
-  if(t.role!=='assault'&&t.role!=='artillery')return t;
+  if(t.role==='assault'){
+    let best:Point|undefined,score=-Infinity;
+    for(const e of enemies(s,t,ASSAULT.range)){
+      const d=dist(t,e);
+      if(d>clearRange(s,t,cannonAngle(t,e)))continue;
+      const value=(ENEMY_META[e.kind].tier!=='regular'?30:0)+(s.markingScout(e.id)?12:0)-d;
+      if(value>score){best=e;score=value;}
+    }
+    return best??from??{x:t.x+Math.sin(t.angle)*8,z:t.z+Math.cos(t.angle)*8};
+  }
+  if(t.role!=='artillery')return t;
   const r=skillRadius(t,s.wave),targets=enemies(s,t,17+r);
   let best:Point|undefined,score=-Infinity;
   for(const enemy of targets){
@@ -88,7 +98,7 @@ function quickTarget(s:Simulation,t:Tank,from?:Point){
     if(from&&dist(p,from)<TEMPEST.minShift)continue;
     let count=0;
     for(const q of targets)if((p.x-q.x)**2+(p.z-q.z)**2<=r*r)count++;
-    const value=count-dist(t,p)/(t.role==='assault'?9:20);
+    const value=count-dist(t,p)/20;
     if(value>score){best=p;score=value;}
   }
   return best??from??{x:t.x+Math.sin(t.angle)*6,z:t.z+Math.cos(t.angle)*6};
@@ -193,7 +203,7 @@ export function beginSkill(t:Tank,aim:Point,now:number,wave:number,mirror=false)
   const centered=!aimsAtGround(t);
   k.field={x:centered?t.x:pos.x,z:centered?t.z:pos.z,
     r:skillRadius(t,wave),
-    until:now+({guardian:mirror?3:WALL.duration,scout:unlocked(k,wave,1)?7:4,engineer:6,artillery:4,assault:1.4}[role])};
+    until:now+({guardian:mirror?3:WALL.duration,scout:unlocked(k,wave,1)?7:4,engineer:6,artillery:4,assault:mirror?1.4:ASSAULT.charge}[role])};
   if(role==='engineer'&&!mirror)k.field.parts=SHOP.pulses;
   if(role==='guardian'&&!mirror)k.field.wall={hp:WALL.hp,angle:centered?t.angle:Math.atan2(pos.x-t.x,pos.z-t.z)};
 }
@@ -202,13 +212,9 @@ function cast(s:CoopSimulation,m:Member,aim:Point){
   const peers=allies(s,m).filter(q=>canChain(t,q.tank,now));
   const chain=[...new Map([...peers,m].map(q=>[q.tank.role,q])).values()];
   beginSkill(t,aim,now,s.wave);
-  if(role==='assault'){
-    delete k.breach;
-    k.field!.launch={x:t.x,z:t.z};
-  }
   if(role==='assault'||role==='artillery'||role==='scout')k.lastAim={x:k.field!.x,z:k.field!.z};
   if(k.mastery[2])s.inPlayer(m,()=>s.addCharge(k.mastery[2]));
-  k.last=now;k.pulse=role==='assault'?now+.34:now;k.combo=1;
+  k.last=now;k.pulse=role==='assault'?now+ASSAULT.charge:now;k.combo=1;
   delete k.link;
   if(chain.length>1){
     for(const q of chain){
@@ -340,12 +346,24 @@ export function abilities(s:CoopSimulation,m:Member,input?:Pick<Input,'skill'|'s
     if(k){delete k.field;delete k.echo;delete k.phantom;delete k.wing;delete k.circuit;clearAssault(k);}
     delete t.cast;return;
   }
-  if(k.run&&now-k.run.at>.8)delete k.run;
-  if(k.breach&&!k.run&&now-k.breach.at>=ASSAULT.window)delete k.breach;
+  if(k.slug)advanceBreaker(s,t,(e,firstHit)=>{
+    const b=k.slug!,r=skillRadius(t,s.wave);
+    const p={x:e.x,z:e.z};
+    if(k.mods[30]===0&&b.hits.length<=3)heal(k,t,4);
+    if(!firstHit)return;
+    if(k.mods[15]===0)displace(s,p,r+2,-.33);
+    if(k.mods[15]===1)arcs(s,t,p,0,r+4,2,18*b.power);
+    if(k.mods[30]===1)chill(s,p,r+2,1.8);
+    if(k.mods[50]===0)for(let i=1;i<=3;i++)
+      strike(s,t,{x:b.x+(p.x-b.x)*i/4,z:b.z+(p.z-b.z)*i/4},1.6,17*b.power);
+    if(k.mods[50]===1)k.echo={...p,r,until:now+.75};
+  });
+  if(k.overheatUntil!==undefined&&now>=k.overheatUntil)delete k.overheatUntil;
+  if(k.cooledAt!==undefined&&now-k.cooledAt>ASSAULT.coolingPlume)delete k.cooledAt;
   if(k.rallyUntil!==undefined&&now>=k.rallyUntil)delete k.rallyUntil;
   if(k.sprintUntil!==undefined&&now>=k.sprintUntil)delete k.sprintUntil;
   if(role==='artillery')defend(s,t,k);
-  if(k.field&&k.field.until<=now)expire(s,m,k.field);
+  if(role!=='assault'&&k.field&&k.field.until<=now)expire(s,m,k.field);
   if(k.echo&&k.echo.until<=now){
     strike(s,t,k.echo,k.echo.r,42*strength(k));
     delete k.echo;
@@ -354,16 +372,28 @@ export function abilities(s:CoopSimulation,m:Member,input?:Pick<Input,'skill'|'s
   if(role==='artillery'&&active&&input?.power&&readyRods(t,now))discharge(s,t,strength(k));
   const left=unlocked(k,s.wave,0),right=unlocked(k,s.wave,1);
   const multiplier=()=>strength(k)*(active?1.35:1)*(1+comboPercent(k.combo)/100);
-  if(input?.skill){
+  if(role==='assault'&&k.field){
+    const f=k.field;
+    const manual=input?.skill&&input.skillAim!=='auto'?(input.skillAim??input.aim):undefined;
+    const target=manual??(f.targeting==='auto'?quickTarget(s,t,f):f.targeting==='fixed'?f:input?.aim);
+    if(target)Object.assign(f,limitTarget(t,target));
+    if(input?.skill||now+1e-8>=f.until)fireBreaker(s,t,multiplier());
+  }else if(input?.skill){
     if(swapWindow(t,now))swapCopy(s,m);
     else if(canDispatch(t,now))dispatch(s,m,(left?4:2)*multiplier());
     else if(canShift(t,now))shift(s,t,input.skillAim==='auto'?quickTarget(s,t,k.field):limitTarget(t,input.skillAim??input.aim));
-    else if(now>=k.next)cast(s,m,input.skillAim==='auto'?quickTarget(s,t):input.skillAim??input.aim);
+    else if(now>=k.next&&(!k.slug||k.slug.stopped!==undefined)){
+      cast(s,m,input.skillAim==='auto'?quickTarget(s,t):input.skillAim??input.aim);
+      if(role==='assault'&&k.field){
+        if(input.skillAim==='auto')k.field.targeting='auto';
+        else if(input.skillAim&&dist(input.skillAim,input.aim)>.001)k.field.targeting='fixed';
+      }
+    }
   }
   if(!active){delete k.phantom;delete k.wing;delete k.circuit;}
   else if(now>=k.power)powerPulse(s,m);
   const f=k.field;
-  if(!f)return;
+  if(!f||role==='assault')return;
   const moving=role==='artillery'&&drift(f,now);
   const {15:first,30:second,50:legend}=k.mods;
   if(role==='guardian'&&legend!==0||role==='engineer'&&first===0){f.x=t.x;f.z=t.z;}
@@ -372,24 +402,6 @@ export function abilities(s:CoopSimulation,m:Member,input?:Pick<Input,'skill'|'s
   k.pulse=now+SHOP.interval;
   const nearby=enemies(s,f,f.r);
   switch(role){
-    case 'assault':{
-      const hits=strike(s,t,f,f.r,(right?39:83)*power);
-      if(hits&&s.expedition&&!k.breach)k.breach={x:f.x,z:f.z,at:now};
-      if(first===0)displace(s,f,f.r+2,-.33);
-      if(first===1)arcs(s,t,f,f.r,f.r+4,2,right?8:18);
-      if(second===0)heal(k,t,Math.min(3,hits)*(right?2:4));
-      if(second===1)chill(s,f,f.r+2,1.8);
-      if(!right||now>=k.last+.92){
-        if(legend===0)for(let i=1;i<=3;i++)
-          strike(s,t,{x:t.x+(f.x-t.x)*i/4,z:t.z+(f.z-t.z)*i/4},1.6,17*power);
-        if(legend===1)k.echo={x:f.x,z:f.z,r:f.r,until:now+.75};
-        delete k.field;
-      }else{
-        f.launch={x:t.x,z:t.z};
-        k.pulse=now+.31;
-      }
-      break;
-    }
     case 'guardian':
       if(right)displace(s,f,f.r,.22);
       if(first===0)chill(s,f,f.r,.95);

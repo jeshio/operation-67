@@ -258,8 +258,11 @@ body.touch-mode.crew-hud #battle-stack{
 .crew-hud #touch-controls #touch-skill.swap:not(.ready) small{font-size:9px}
 .crew-hud #touch-controls #touch-skill.dispatch.ready{--fill:#09453d;--rim:conic-gradient(#85ffd4 var(--arc),#4d8087 0)}
 .crew-hud #touch-controls #touch-skill.shift.ready{--fill:#402578;--rim:conic-gradient(#dacbff var(--arc),#635881 0)}
-.crew-hud #touch-controls #touch-skill.rush.ready{--fill:#793510;--rim:conic-gradient(#ffda73 var(--arc),#a45629 0)}
+.crew-hud #touch-controls #touch-skill.charging.ready{--fill:#793510;--rim:conic-gradient(#ffda73 var(--arc),#a45629 0)}
+.crew-hud #touch-controls #touch-skill.charging #skill-time{display:block;font-size:14px;color:#fff4d1}
+.crew-hud #touch-controls #touch-skill.charging #skill-icon{display:none}
 .crew-hud #touch-controls #touch-dash.rally{--rim:#ffcf75;--fill:#753216}
 .crew-hud #touch-dash.rally small{color:#fff0ac}
+.crew-hud #move-stick.overheated #move-caption{display:block;color:#ffce8a;white-space:nowrap;text-shadow:0 1px 3px #271600,0 0 4px #271600}
 .crew-hud #touch-power.redeploy.ready{--rim:#ffdf81;--fill:linear-gradient(to top,#836328 var(--charge),#354759 0)}
 #touch-power.redeploy #touch-power-icon{font-size:11px;line-height:20px}

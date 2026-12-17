@@ -1,5 +1,5 @@
 import { serviceDrones } from './workshop';
-import { clearAssault,recordHeat,overdrive } from './assault';
+import { ASSAULT,exposedSide,hullFactor,clearAssault,recordHeat,overdrive } from './assault';
 import { advanceWing } from './scout';
 import { echoArmor, echoHit, rescueEcho } from './echoes';
 import { trial } from './encounters';
@@ -326,17 +326,20 @@ export class CoopSimulation extends Simulation {
     const m=this.members.get(t.id);
     if(this.expedition&&m?.tank.kit)areaCredit(this,m,hits);
   }
+  override markingScout(id:number){
+    for(const m of this.members.values())if(markedUntil(m,id)>this.elapsed)return m.tank;
+  }
   protected override squadTempo(){
     const m=this.members.get(this.player.id);
     const k=this.player.kit;
     const rage=this.player.role==='assault'&&(k?.spec===0||this.wave>60)?1+Math.min(.4,this.streak*.04+(this.player.hp<this.player.maxHp*.4 ? .2:0)):1;
     return rage*(partner(this,this.player,7)?1.2:1)*(this.expedition&&m&&(protector(this.members.values(),m)?.powerTime??0)>0?1+SUPPORT.haste:1);
   }
-  protected override squadDamage(e:Enemy,source:number|undefined,direct:boolean){
+  protected override squadDamage(e:Enemy,source:number|undefined,direct:boolean,bullet?:Bullet,origin?:Point){
     const armor=e.shade?.type==='echo'?echoArmor(this,e):1;
-    return armor*this.markBonus(e,source,direct);
+    return armor*this.markBonus(e,source,direct,bullet,origin);
   }
-  private markBonus(e:Enemy,source:number|undefined,direct:boolean){
+  private markBonus(e:Enemy,source:number|undefined,direct:boolean,bullet?:Bullet,origin?:Point){
     if(!this.expedition||source===undefined)return 1;
     const shooter=this.members.get(source);
     if(!shooter)return 1;
@@ -357,7 +360,7 @@ export class CoopSimulation extends Simulation {
       if(boss)bossCredit(this,shooter,e.id);
       else if(shooter.tank.kit.work)shooter.tank.kit.work.chain=0;
     }
-    return 1+(own?.15:0)+(assist?SUPPORT.mark:0)+(exposed?SUPPORT.bossMark:0);
+    return 1+(exposedSide(e,origin??shooter.tank,this.elapsed,bullet)?ASSAULT.bonus:0)+(own?.15:0)+(assist?SUPPORT.mark:0)+(exposed?SUPPORT.bossMark:0);
   }
   override activatePower(predict=false){
     if(!super.activatePower())return false;
@@ -388,7 +391,7 @@ export class CoopSimulation extends Simulation {
     return true;
   }
   override damagePlayer(amount:number,source?:number,weapon?:string){this.damageTank(this.player,amount,source,weapon);}
-  override damageTank(t:Tank,amount:number,source?:number,weapon?:string){
+  override damageTank(t:Tank,amount:number,source?:number,weapon?:string,incomingFrom?:Point){
     const m=this.members.get(t.id);if(!m||!m.present||t.hp<=0||amount<=0||this.phase!=='playing')return;
     const gift=holidayShield(this.holiday.event??undefined,this.elapsed,t);
     if(!this.pvp&&m.dashTime>0&&!m.dashRewarded&&m.powerTime<=0&&m.shield<=0&&gift!==1){
@@ -426,6 +429,7 @@ export class CoopSimulation extends Simulation {
     if(this.expedition?.eclipse&&source!==undefined&&source>0)
       amount=echoHit(this,t,source,weapon,amount);
     let incoming=amount*(1-gift)*(guard?1-SUPPORT.guard:1)*(this.districtBonus(t)===7?.75:1)*(hasTalent(t,'plating')?.88:1)*(t.tactic==='guard'?.8:1);
+    if(incomingFrom&&this.expedition&&t.role==='assault')incoming*=hullFactor(t.bodyAngle,incomingFrom.x,incomingFrom.z);
     if(fortress){absorb(m,incoming*.9);incoming*=.1;}
     if(m.reserve&&m.reserve.until>this.elapsed){
       const absorbed=Math.min(incoming,m.reserve.hp);
@@ -447,7 +451,7 @@ export class CoopSimulation extends Simulation {
         }
       }
       if(!this.pvp&&m.rescuedWave!==this.wave)m.rescueProgress=0;
-      if(t.kit){t.kit.hundredths=0;clearAssault(t.kit);}
+      if(t.kit){t.kit.hundredths=0;if(t.role==='assault')delete t.kit.field;clearAssault(t.kit);}
       resetSupport(m);t.adrenaline=false;t.controlEpoch=(t.controlEpoch??0)+1;this.deaths.add(t.id);m.deadWave=this.wave;m.powerTime=m.charge=m.rapidTime=m.dashTime=m.powerKills=0;this.emit('explode',t,undefined,'roma',{actorId:t.id,target:t.id,tier:'mini'});}
   }
   override creditHit(b:Bullet,damage:number){

@@ -28,7 +28,7 @@ const paths = {
   engineer:'<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z"/><path d="M12 9v6M9 12h6"/>',
   swap:'<path d="M3 8h17l-4-4m5 12H4l4 4"/>',
   shift:'<path d="M3 8h9m-6 4h15l-5-5m5 5-5 5M3 16h7"/>',
-  rush:'<path d="m4 5 7 7-7 7M12 5l7 7-7 7" stroke-width="3"/>',
+  breaker:'<path d="M4 13 15 2h5v5L9 18zM4 17l-2 2m5 1-2 2M1 14l2-2"/>',
   scout:'<path stroke-dasharray="3 3" d="M8 3H4Q2 3 2 5v10q0 2 2 2h2M9 3h6v3"/><path d="m14 7 8 4v7l-8 4-7-4v-7Zm-7 4 7 4 8-4m-8 4v7"/>',
   artillery:'<path d="M6 15a4.5 4.5 0 0 1-.2-9A7 7 0 0 1 19 8a3.6 3.6 0 0 1 0 7"/><path d="m13 8-5 7h4l-2 7 7-9h-5Z" fill="currentColor" stroke-width="1.4"/>',
   drone:'<path d="M7 9h10v7H7ZM3 6h5m8 0h5M5 6v6h2m12-6v6h-2M9 19h6M12 16v3"/>',

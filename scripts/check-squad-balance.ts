@@ -2,8 +2,8 @@
 // --middle and --late use practice equipment at waves 31 and 61.
 // --coordinated collects loot, follows the Guardian and alternates shields.
 // --tempest enables both Artillery decisions. --shift or --discharge isolates one of them.
-// --rush enables Assault follow-ups and shares full heat when a dash is cooling.
-import { route,stages } from '../src/assault';
+// --rush shares full heat when a dash is cooling.
+import { stages } from '../src/assault';
 // --control and --assaults start full campaigns unless a practice flag is set.
 import { canRedeploy,canDispatch,patient,SHOP } from '../src/workshop';
 import { canShift,energized,readyRods } from '../src/tempest';
@@ -93,7 +93,7 @@ for(const seed of seeds)for(const roles of squads){
   let peakEnemies=0,peakBullets=0,peakHazards=0;
   let swaps=0,deliveries=0,reserve=0,rescues=0;
   let shifts=0,rods=0,discharges=0,manual=0,full=0;
-  let breaches=0,boosts=0,early=0,maxBoost=0;
+  let breakerShots=0,boosts=0,early=0,maxBoost=0;
   let downs=0,peak=0,wait=0,stuck=0;
   const inputs=new Map<number,Input>();
   while(sim.phase==='playing'&&sim.elapsed<(night?192:5400)){
@@ -169,17 +169,9 @@ for(const seed of seeds)for(const roles of squads){
             i.power=hits>=2||n===3&&hits>=1;
           }
         }
-        let rush=false;
-        if(t.role==='assault'&&args.includes('--rush')){
-          if(m.powerTime>0)i.power=stages(t)===3&&[...sim.members.values()].some(q=>q.tank.hp>0&&q.dashCooldown>1);
-          const end=!i.dash&&m.dashCooldown<=0&&route(sim,t);
-          if(end){
-            const guarded=m.powerTime>.6||m.shield>.6;
-            rush=(guarded||threats(end)<threats(t))&&
-              (dist(end,i.aim)<d||threats(end)<threats(t));
-          }
-        }
-        const skill=rush||shift||dispatch||!!escape||!swapping&&(team?!!sim.enemies.length&&d<17&&!(t.role==='guardian'&&(m.powerTime>0||i.power)):fire&&d<16)&&sim.elapsed>=t.kit!.next;
+        if(t.role==='assault'&&args.includes('--rush')&&m.powerTime>0)
+          i.power=stages(t)===3&&[...sim.members.values()].some(q=>q.tank.hp>0&&q.dashCooldown>1);
+        const skill=shift||dispatch||!!escape||!swapping&&(team?!!sim.enemies.length&&d<17&&!(t.role==='guardian'&&(m.powerTime>0||i.power)):fire&&d<16)&&sim.elapsed>=t.kit!.next;
         inputs.set(m.id,{...i,aim:{x:i.aim.x,z:i.aim.z},fire,skill,...(skill&&touch?{skillAim:'auto' as const}:{})});
       }else inputs.delete(m.id);
     }
@@ -199,7 +191,7 @@ for(const seed of seeds)for(const roles of squads){
       if(e.type==='explode'&&e.owner==='roma'&&e.target!==undefined&&e.target<0)downs++;
       if(e.weapon==='swap')swaps++;
       if(e.weapon==='shift')shifts++;
-      if(e.weapon==='breach')breaches++;
+      if(e.type==='scenery'&&e.weapon==='breaker')breakerShots++;
       if(e.weapon==='overdrive'){boosts++;if(e.powered)early++;if(e.amount===3)maxBoost++;}
       if(e.weapon==='rod')rods++;
       if(e.weapon==='discharge'){
@@ -214,6 +206,6 @@ for(const seed of seeds)for(const roles of squads){
   }
   if(args.includes('--require-win')&&!sim.expedition?.won)process.exitCode=1;
   console.log(JSON.stringify({seed,roles,late,night,team,middle,evade,touch,peakEnemies,peakBullets,peakHazards,at:sim.wave,won:!!sim.expedition?.won,downs,swaps,deliveries,reserve,rescues,
-    shifts,rods,discharges,manual,full,breaches,boosts,early,maxBoost,
+    shifts,rods,discharges,manual,full,breakerShots,boosts,early,maxBoost,
     result:sim.phase==='playing'?(night?'survived':'timeout'):sim.phase,seconds:Math.round(sim.elapsed),wait:Math.round(wait/60)}));
 }

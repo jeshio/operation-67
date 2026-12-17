@@ -132,7 +132,7 @@ export class DroneView{
           this.beam(x,y,z,goal,lamp);
         }else{
           const beam=f&&f.next-elapsed>=.89&&f.beams.find(b=>b.unit===i);
-          if(beam)this.beam(x,y,z,beam,beam.kind==='repair'?0x4eff99:beam.kind==='arc'?0xffb063:0x82eaff);
+          if(beam)this.beam(x,y,z,beam,beam.kind==='cool'?0x49cdff:beam.kind==='repair'?0x4eff99:beam.kind==='arc'?0xffb063:0x82eaff);
         }
         this.craft(x,y,z,yaw,medic?1.25:1,medic?0xffaf37:0xa2e4ef,phase,tilt,lamp);
       }

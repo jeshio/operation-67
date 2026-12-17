@@ -215,11 +215,13 @@ function tank(v:unknown):boolean {
     &&optional(k.hundredths,n=>integer(n)&&n>=0&&n<100)
     &&optional(k.heat,h=>v.role==='assault'&&playerId(v.id)&&obj(h)&&integer(h.hits)&&h.hits>=1&&h.hits<=ASSAULT.thresholds.at(-1)!
       &&optional(h.spent,x=>x===true&&h.hits>=ASSAULT.thresholds[0]))
-    &&optional(k.breach,b=>v.role==='assault'&&playerId(v.id)&&point(b)&&time(b.at)&&b.at>=k.last&&b.at<=k.last+1.4
-      &&optional(b.spent,x=>x===true))
-    &&optional(k.run,r=>v.role==='assault'&&playerId(v.id)&&point(r)&&point(r.to)&&time(r.at)
-      &&(r.at<k.last||k.breach?.spent&&r.at>=k.breach.at&&r.at<k.breach.at+ASSAULT.window)
-      &&Math.hypot(r.x-r.to.x,r.z-r.to.z)<=ASSAULT.range+1e-6&&Math.hypot(r.x-r.to.x,r.z-r.to.z)>=ASSAULT.min-1e-6)
+    &&optional(k.slug,b=>v.role==='assault'&&playerId(v.id)&&point(b)&&time(b.at)&&finite(b.angle)&&Math.abs(b.angle)<=Math.PI
+      &&time(b.charge)&&b.charge<=1&&time(b.distance)&&b.distance<=ASSAULT.range
+      &&finite(b.power)&&b.power>=1&&b.power<=3&&optional(b.precision,x=>x===true)
+      &&optional(b.stopped,n=>time(n)&&n>=b.at&&n<=b.at+ASSAULT.range/ASSAULT.speed+.05)
+      &&list(b.hits,n=>integer(n)&&n>0,32)&&new Set(b.hits).size===b.hits.length)
+    &&optional(k.cooledAt,r=>v.role==='assault'&&playerId(v.id)&&time(r))
+    &&optional(k.overheatUntil,r=>v.role==='assault'&&playerId(v.id)&&time(r))
     &&optional(k.rallyUntil,r=>playerId(v.id)&&time(r))
     &&optional(k.sprintUntil,r=>v.role==='assault'&&playerId(v.id)&&time(r)&&k.rallyUntil>=r)
     &&optional(k.lastAim,p=>['assault','artillery','scout'].includes(v.role)&&point(p))
@@ -244,14 +246,14 @@ function tank(v:unknown):boolean {
       p.mode==='rescue'&&p.to!==v.id&&Math.abs(p.until-p.start-SHOP.rescue)<1e-6||
       p.mode==='plates'&&p.to===v.id&&Math.abs(p.until-p.start-SHOP.plates)<1e-6))
     &&optional(k.flight,f=>v.role==='engineer'&&obj(f)&&time(f.next)&&integer(f.kills)&&f.kills>=0&&integer(f.blocks)&&f.blocks>=0
-      &&list(f.beams,b=>point(b)&&integer(b.unit)&&b.unit>=0&&b.unit<6&&['repair','arc','catch'].includes(b.kind),6))
+      &&list(f.beams,b=>point(b)&&integer(b.unit)&&b.unit>=0&&b.unit<6&&['repair','cool','arc','catch'].includes(b.kind),6))
     &&optional(k.work,w=>obj(w)&&['earned','threshold','marked','multi','record','boss','chain','target'].every(key=>integer(w[key])&&w[key]>=0)
       &&w.chain<4&&w.record<=128&&time(w.ready)&&time(w.lastHit))
     &&obj(k.mods)&&Object.entries(k.mods).every(([wave,side])=>['15','30','50'].includes(wave)&&(side===0||side===1))
     &&optional(k.phantom,z=>v.role==='scout'&&zone(z))&&optional(k.echo,z=>v.role==='assault'&&zone(z))
     &&list(k.mastery,x=>integer(x)&&x>=0&&x<=13,3)&&k.mastery.length===3
     &&optional(k.spec,x=>x===0||x===1)&&optional(k.field,f=>zone(f)
-      &&optional(f.launch,p=>v.role==='assault'&&playerId(v.id)&&point(p))
+      &&optional(f.targeting,x=>v.role==='assault'&&playerId(v.id)&&(x==='auto'||x==='fixed'))
       &&optional(f.parts,n=>v.role==='engineer'&&playerId(v.id)&&integer(n)&&n>=0&&n<=SHOP.pulses)
       &&optional(f.drift,d=>v.role==='artillery'&&playerId(v.id)&&point(d)&&point(d.to)
         &&time(d.at)&&d.at>=k.last+TEMPEST.arm-1e-8&&d.at+TEMPEST.travel<=f.until
@@ -383,9 +385,16 @@ function world(v:unknown,players:unknown,context:BattleContext):boolean {
    if(t.chilled!==undefined&&(!v.expedition?.eclipse||t.chilled>v.elapsed+1.31))return false;
    if(t.cast&&(t.role??(v.intercept??v.sector??v.race)?.roles?.[m.id])!=='artillery')return false;
    const airlift=t.kit?.airlift;
-   const breach=t.kit?.breach,run=t.kit?.run;
-   if(breach?.at>v.elapsed||run&&(run.at>v.elapsed||v.elapsed-run.at>.801)||t.kit?.rallyUntil>v.elapsed+ASSAULT.thresholds.length+.001)return false;
-   if(t.kit?.heat&&m.powerTime<=0||!v.expedition&&(breach||run||t.kit?.heat||t.kit?.rallyUntil!==undefined))return false;
+   const slug=t.kit?.slug,hot=t.kit?.overheatUntil,cooled=t.kit?.cooledAt;
+   if(slug&&(!v.expedition||slug.at>v.elapsed||slug.stopped>v.elapsed||v.elapsed-slug.at>.65
+     ||slug.distance>(v.elapsed-slug.at)*ASSAULT.speed+.001
+     ||slug.stopped===undefined&&Math.abs(slug.distance-(v.elapsed-slug.at)*ASSAULT.speed)>.001))return false;
+   if(t.role==='assault'&&t.kit?.field&&(!v.expedition||t.kit.field.until!==t.kit.last+ASSAULT.charge
+     ||t.kit.field.until<v.elapsed-.001))return false;
+   if(hot!==undefined&&(!v.expedition||hot>v.elapsed+ASSAULT.overheat+.001))return false;
+   if(cooled!==undefined&&(!v.expedition||hot!==undefined||cooled>v.elapsed||v.elapsed-cooled>ASSAULT.coolingPlume+.001))return false;
+   if(t.kit?.rallyUntil>v.elapsed+ASSAULT.thresholds.length+.001)return false;
+   if(t.kit?.heat&&m.powerTime<=0||!v.expedition&&(t.kit?.heat||t.kit?.rallyUntil!==undefined))return false;
    const circuit=t.kit?.circuit,drift=t.kit?.field?.drift;
    if(circuit&&(!v.expedition||m.powerTime<=0||circuit.rods.some((r:Data)=>r.at>v.elapsed)))return false;
    if(drift&&(!v.expedition||drift.at>v.elapsed||drift.arrived&&drift.at+TEMPEST.travel>v.elapsed+1e-8))return false;
@@ -409,9 +418,15 @@ function world(v:unknown,players:unknown,context:BattleContext):boolean {
  const night=!!v.expedition?.eclipse;
  const allowedKind=(k:unknown)=>kind(k)&&(k!=='citadel'||night||v.wave===FINALE&&!!v.expedition);
  return list(v.enemies,e=>tank(e)&&allowedKind(e.kind)&&mutation(e,night,v.expedition?.arena,v.elapsed)
+  &&optional(e.plate,p=>!!v.expedition&&ENEMY_META[e.kind as EnemyKind].tier!=='regular'&&obj(p)
+    &&integer(p.side)&&p.side>=0&&p.side<4&&time(p.at)&&p.at<=v.elapsed&&time(p.until)
+    &&p.until>=p.at+2&&p.until<=p.at+ASSAULT.exposure+.001)
   &&optional(e.elite,k=>!!v.expedition&&v.wave>=6&&ENEMY_META[e.kind as EnemyKind].tier==='regular'&&typeof k==='string'&&Object.hasOwn(ELITES,k))
   &&bossCombat(e)&&optional(e.lane,lane)&&typeof e.attackHit==='boolean'&&point(e.target)&&list(e.path,point,1024)&&nums(e,'shotDelay pathTimer stateTime attack burst')&&['move','windup','execute','recover'].includes(e.state))
-  &&list(v.bullets,b=>point(b)&&nums(b,'id vx vz damage life')&&['roma','lev','enemy'].includes(b.owner)&&typeof b.power==='boolean')
+  &&list(v.bullets,b=>point(b)&&nums(b,'id vx vz damage life')&&['roma','lev','enemy'].includes(b.owner)&&typeof b.power==='boolean'
+    &&optional(b.assaultOrigin,o=>!!v.expedition&&b.owner==='roma'&&b.weapon==='roma'&&playerId(b.source)
+      &&point(o)&&Math.abs(o.x)<=NET.aimLimit&&Math.abs(o.z)<=NET.aimLimit
+      &&(players as Data[]).some(m=>m.id===b.source&&m.tank.role==='assault')))
   &&list(v.portals,p=>point(p)&&nums(p,'id remaining')&&allowedKind(p.kind)&&optional(p.lane,lane)
     &&optional(p.shade,k=>night&&k!=='echo'&&shadeType(k,p.kind)))
   &&list(v.obstacles,o=>point(o)&&nums(o,'id w d')&&optional(o.yaw,finite)&&(finite(o.hp)||o.hp===Infinity)&&['cover','crate'].includes(o.kind))

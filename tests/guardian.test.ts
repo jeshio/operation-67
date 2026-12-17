@@ -244,18 +244,18 @@ test('a wall stops front crossings only, tracks aim, and expires on the host clo
 test('cover and exposed allies are hit first, a broken wall cannot stop the next hit',()=>{
   const {s,m,k}=setup();
   const ally=s.addMember(-2,'A',1);s.assignRole(ally,'assault');ally.shield=0;
-  Object.assign(ally.tank,{x:0,z:4,hp:100});
+  Object.assign(ally.tank,{x:0,z:4,hp:100,bodyAngle:Math.PI});
   m.tank.angle=0;abilities(s,m,{skill:true,aim:{x:0,z:8}});
   s.obstacles=[{id:1,x:0,z:5.5,w:1,d:.2,hp:50,kind:'crate'}];
   s.bullets=[incoming()];s.updateBullets(.1);
   assert.equal(ally.tank.hp,100);assert.equal(k.field?.wall?.hp,200);
   s.obstacles=[];s.bullets=[incoming()];s.updateBullets(.1);
-  assert.equal(ally.tank.hp,83);assert.equal(k.field?.wall?.hp,200);
+  assert.equal(ally.tank.hp,100-20*.85*1.3);assert.equal(k.field?.wall?.hp,200);
   Object.assign(ally.tank,{x:2,z:0});
   s.bullets=[incoming(190),incoming(30),incoming(10)].map((b,id)=>({...b,x:2,id}));
   s.updateBullets(.1);
   assert(!k.field);assert.equal(k.saved,204.5);
-  assert.equal(ally.tank.hp,74.5);
+  assert.equal(ally.tank.hp,100-20*.85*1.3-10*.85*1.3);
   const events=s.drainEvents().filter(e=>e.weapon==='wall-break');
   assert.equal(events.length,1);assert.equal(events[0].impacts?.length,2);
 });

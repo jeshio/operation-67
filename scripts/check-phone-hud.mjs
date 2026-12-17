@@ -128,7 +128,8 @@ try{
   assert.match(await page.locator('#crew-rescue').innerText(),/Рома/);
   assert.ok(await page.locator('.rescue-marker').isVisible());
   assert.ok(await page.locator('#touch-power.burst').isVisible());
-  assert.ok(await page.locator('#touch-power + .action-halo').isHidden(),'Active power cannot be used again');
+  assert.equal(await page.locator('#touch-power-icon').innerText(),'СПАСТИ');
+  assert.ok(await page.locator('#touch-power + .action-halo').isVisible(),'Engineer can rescue the fallen ally');
   assert.equal(await page.locator('#power-banner:visible,#achievement:visible,#support-status:visible').count(),0);
   assert.ok(await page.locator('#battle-stack').evaluate(el=>el.offsetHeight<=36));
   await page.locator('#pause').tap();
@@ -223,7 +224,7 @@ try{
   assert.ok(await page.locator('#holiday-banner').isVisible());
   assert.ok(await skill.isVisible()&&await skill.isDisabled());
   assert.ok(await skillHalo.isHidden());
-  assert.equal(await skill.locator('small').innerText(),'Залп');
+  assert.equal(await skill.locator('small').innerText(),'Пробой');
   assert.ok(await page.evaluate(()=>document.querySelector('#break-note strong').textContent.includes(
     document.getElementById('skill-time').textContent+' с')));
   const [x,y,w,h]=duringBreak[0];
@@ -232,6 +233,10 @@ try{
   await page.locator('#break-note').waitFor({state:'hidden'});
   assert.deepEqual(await positions(),duringBreak,'Wave change shifted the touch targets');
   assert.ok(await skill.isEnabled()&&await page.locator('#touch-skill.ready').isVisible());
+  assert.ok(await skillHalo.isVisible());
+  await tapSkill();
+  await page.locator('#touch-skill.charging').waitFor({timeout:3000});
+  assert.equal(await skill.locator('small').innerText(),'Выстрел');
   assert.ok(await skillHalo.isVisible());
   await tapSkill();
   await page.locator('#touch-skill[aria-disabled=true]').waitFor({timeout:3000});

@@ -61,7 +61,12 @@ try{
     await guide.evaluate(el=>el.scrollTop=0);
     await shot(width+'-all');
     await check();
+    await guide.locator('[data-pair="8"]').tap();
+    assert.match(await guide.locator('.pair-scene').innerText(),/Точное уничтожение/);
+    assert.match(await guide.locator('.pair-rule').innerText(),/Разрушителя брони/);
+    await check();
     await guide.locator('[data-pair="3"]').tap();
+    assert.match(await guide.locator('.pair-rule').innerText(),/14 м/);
     assert.match(await guide.locator('.pair-scene').innerText(),/Грозовые дроны/);
     await shot(width+'-storm');
     await guide.locator('[data-filter=mine]').tap();

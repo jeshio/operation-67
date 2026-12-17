@@ -3,7 +3,7 @@ import type { Point } from './simulation';
 
 // One instanced draw for shield plates, repair crosses, sparks and Ghost afterimages.
 // Quad dimensions are world units, so they follow the same zoom as the tank.
-const maxSprites=96;
+const maxSprites=128;
 const vertexShader=`
 attribute vec3 centre;
 attribute vec4 style;
@@ -40,6 +40,17 @@ void main(){
     float streak=1.-smoothstep(.0,.38,q.x+.23*q.y);
     color=mix(vec3(.47,.06,1.),vec3(.95,.83,1.),streak);
     alpha=glow*(.77+.68*streak);
+  }else if(effect.x>=6.){
+    float mist=1.-smoothstep(.12,1.,length(coord+.1*sin(coord.yx*7.+effect.x*8.)));
+    color=mix(vec3(.01,.62,.97),vec3(.92,1.,1.),mist);
+    alpha=mist;
+  }else if(effect.x>=5.){
+    // A cool rim keeps the white exhaust readable against snow.
+    float age=effect.x-5.;
+    vec2 uv=coord+age*.11*sin(coord.yx*6.+age*7.);
+    float mist=1.-smoothstep(.17,1.,length(uv));
+    color=mix(vec3(.32,.51,.65),vec3(.98,1.,1.),smoothstep(.18,.75,mist+.1*coord.y));
+    alpha=mist;
   }else{
     // Mirrored, bevelled armour plates. Keep the hull visible through the glass.
     float x=coord.x*(effect.x<3.5?-1.:1.), y=coord.y;
@@ -103,6 +114,28 @@ export class RoleParticles {
       const a=i*2.4+age*.35,r=1.1+age*.73;
       this.add(p.x+r*Math.sin(a),.22+age*(1.6+i%3*.45),p.z+r*Math.cos(a),
         .22,.54,1,Math.min(1,(1-age)*3));
+    }
+  }
+  steam(p:Point,yaw:number,age:number,left:number,extended:boolean){
+    const sin=Math.sin(yaw),cos=Math.cos(yaw);
+    for(const side of [-1,1])for(let i=0;i<5;i++){
+      const phase=age*1.75+i/5;
+      const u=phase%1,offset=side>0?.5:0;
+      const lateral=side*((extended?1.38:.83)+u*.51)+Math.sin(phase*4+offset)*.13;
+      const back=(extended?1.43:1.05)+u*1.18;
+      const size=.42+u*1.18;
+      this.add(p.x+cos*lateral-sin*back,(extended?1.1:.85)+u*u*1.72,p.z-sin*lateral-cos*back,
+        size,size*1.16,5+u,.87*Math.min(1,age*10,left*3.6,u*9)*(1-u*u));
+    }
+  }
+  coolant(p:Point,yaw:number,age:number){
+    const sin=Math.sin(yaw),cos=Math.cos(yaw);
+    for(const side of [-1,1])for(let i=0;i<6;i++){
+      const u=Math.max(0,Math.min(1,age*1.38-i*.076));
+      const span=side*(.8+1.4*u),back=1+u*(1+.6*Math.cos(i*4));
+      const size=.25+1.45*u;
+      this.add(p.x+cos*span-sin*back,.85+u*u*(1+i*.28),p.z-sin*span-cos*back,
+        size,size,6+u,.95*(1-u*u));
     }
   }
   ghost(p:Point,life:number){

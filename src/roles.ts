@@ -2,7 +2,7 @@ import { CONFIG } from './config';
 
 export const ROLES = {
   artillery:{name:'Артиллерист',hp:85,speed:90,passive:'Удар по области · удерживай прицел',power:'Небесный гром',effect:'Молнии и разряд между точками попаданий',color:'#ff827b'},
-  assault: { name:'Штурмовик', hp:100, speed:100, passive:'Урон +20%', power:'Ярость', effect:'Двойной огонь. Попадания заряжают форсаж', color:'#ffae68' },
+  assault: { name:'Штурмовик', hp:100, speed:100, passive:'До +30% вблизи. Крепкий лоб, уязвимая корма', power:'Ярость', effect:'Двойной огонь. Попадания заряжают форсаж', color:'#ffae68' },
   guardian: { name:'Защитник', hp:160, speed:85, passive:'Союзники рядом получают на 15% меньше урона', power:'Крепость', color:'#78cdff' },
   engineer: { name:'Инженер', hp:90, speed:100, passive:'Дрон атакует и чинит · спасение за 1,6 с', power:'Реанимация', color:'#74e6bd' },
   scout: { name:'Разведчик', hp:80, speed:130, passive:'Два рывка. Метка при попадании · союзникам +20% урона', power:'Призрак', effect:'Маскировка, ускорение и три копии. Две выбирают цели по меткам', color:'#ccb0ff' },

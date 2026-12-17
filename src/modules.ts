@@ -23,9 +23,9 @@ export function moduleEffect(id:ModuleId,eclipse:boolean){
 export type BigBoss = typeof MODULES[ModuleId]['boss'];
 export interface Equipped extends Loadout { tactic?:Tactic; modules?: ModuleId[]; adrenaline?: boolean; }
 export const hasModule = (t: Equipped, id: ModuleId) => !!t.modules?.includes(id);
-export function tankStats(t: Equipped) {
+export function tankStats(t: Equipped,expedition=false) {
   const role=t.role&&ROLES[t.role];
-  return { maxHp:(role?.hp??C.player.hp)+(hasModule(t,'armor')?30:0), damageMultiplier:t.adrenaline?1.3:1, damage:C.player.damage*(t.role==='assault'?1.2:1)*(hasModule(t,'cannon')?1.2:1)*(t.adrenaline?1.3:1),
+  return { maxHp:(role?.hp??C.player.hp)+(hasModule(t,'armor')?30:0), damageMultiplier:t.adrenaline?1.3:1, damage:C.player.damage*(t.role==='assault'&&!expedition?1.2:1)*(hasModule(t,'cannon')?1.2:1)*(t.adrenaline?1.3:1),
     speed:C.player.speed*((role?.speed??100)/100)*(hasTalent(t,'drive')?1.1:1)*(hasModule(t,'tracks')?1.15:1)*(t.adrenaline?1.25:1)*(t.tactic==='mobility'?1.2:1), cooldown:C.player.cooldown/(hasTalent(t,'haste')?1.1:1)/(hasModule(t,'loader')?1.15:1)/(t.tactic==='tempo'?1.2:1),
     dashCooldown:(hasTalent(t,'drift')?.8:1)*(hasModule(t,'turbo')?3:B.dash.cooldown)*(t.tactic==='sprint'?.75:1), bulletSpeed:24*(hasTalent(t,'precision')?1.3:1)*(hasModule(t,'ballistics')?1.25:1), pickupRadius:(hasModule(t,'magnet')?2.2:B.pickups.radius)+(hasTalent(t,'reach')?1:0) };
 }

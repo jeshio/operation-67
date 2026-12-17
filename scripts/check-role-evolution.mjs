@@ -53,14 +53,28 @@ try{
       if(role.startsWith('assault')){
         const sample=await page.evaluate(()=>JSON.parse(document.querySelector('#layout-report').textContent));
         assert.equal(sample.heat?.hits,24,JSON.stringify(sample.heat));
-        if(role==='assault-salvo')assert(sample.field&&!sample.breach);
+        if(role==='assault-impact'){
+          assert(sample.slug.charge>.99&&sample.plate&&sample.dash===0);
+        }
         if(role==='assault'){
-          assert.equal(await page.locator('#skill-name').textContent(),'Прорыв');
+          assert(sample.field&&!sample.slug);
+          assert.equal(await page.locator('#skill-name').textContent(),'Выстрел');
           assert.equal(await page.locator('#touch-power-icon').textContent(),'ФОРСАЖ');
         }
-        if(role==='assault-rush'){
-          assert(sample.breach.spent&&sample.run&&sample.dash>0&&sample.heat.spent);
-          assert(sample.rally&&sample.sprint===sample.rally);
+        if(role==='assault-precision'){
+          assert(sample.slug.precision);assert.equal(sample.overheat,sample.slug.at+1);
+          const label=page.locator(width===390?'#combo-detail':'#skill-state');
+          assert.match(await label.innerText(),/Точное уничтожение/);assert(await label.isVisible());
+        }
+        if(role==='assault-cool'){
+          assert(sample.cooled>=sample.slug.at&&!sample.overheat);
+          assert(!await page.locator('#move-stick').evaluate(el=>el.classList.contains('overheated')));
+        }
+        if(role==='assault-overheat'){
+          assert.equal(sample.overheat,sample.slug.at+2);
+          const label=page.locator(width===390?'#move-caption':'#power-action');
+          assert.match(await label.innerText(),/перегрев/i);
+          assert(await label.isVisible());
         }
       }
       if(role.startsWith('artillery')){

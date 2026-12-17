@@ -160,7 +160,7 @@ test('a guest can move a mature storm and discharge once without ending Heavenly
   }finally{f.cleanup();}
 });
 
-test('both clients see the guest rush to the impact once, and share the same dash recovery timer',async()=>{
+test('both clients see the guest hit, overheat and share the rally expiry',async()=>{
   const f=await multiplayer({lag:45});
   try{
     const guest=f.clients[1];
@@ -174,23 +174,26 @@ test('both clients see the guest rush to the impact once, and share the same das
     s.enemies=[Object.assign(s.createEnemy('drill',aim),{state:'recover' as const,stateTime:9})];
     const tap=(shoot:boolean)=>{
       let pressed=false;
-      f.run(shoot?1.1:.65,g=>{
+      f.run(shoot?1.1:.44,g=>{
         if(g!==guest)return emptyInput();
         const once=!pressed;pressed=true;
         return {...emptyInput(),aim,fire:shoot,power:once,skill:once};
       });
     };
     tap(true);
-    assert(m.tank.kit!.breach);assert(m.tank.kit!.heat!.hits>=4);
+    assert(m.tank.kit!.field);assert(m.tank.kit!.heat!.hits>=4);
     const next=m.tank.kit!.next;
     tap(false);
-    assert.equal(m.tank.x,6);assert.equal(m.tank.kit!.next,next);
-    assert(mate.dashCooldown<2);
+    assert.equal(m.tank.x,0);assert.equal(m.tank.kit!.next,next);
+    assert(mate.dashCooldown<2.5);
     for(const g of f.clients){
       const t=g.view.allies!.find(t=>t.id===guest.id)!;
       const ally=g.view.allies!.find(t=>t.id===mate.id)!;
-      assert.equal(t.x,6);assert(t.kit?.heat?.spent);
-      assert.equal(t.kit.run?.to.x,6);
+      assert.equal(t.x,0);assert(t.kit?.heat?.spent);
+      assert(t.kit.slug&&t.kit.slug.charge>.5&&t.kit.slug.charge<.6);
+      assert(t.kit.slug.hits.includes(g.view.enemies[0].id));
+      assert.equal(t.kit.overheatUntil,t.kit.slug.at+2);assert(!ally.kit?.overheatUntil);
+      assert((g.view.enemies[0]?.plate?.until??0)>g.view.elapsed);
       assert(t.kit.sprintUntil&&t.kit.sprintUntil===ally.kit?.rallyUntil);
       assert(t.netPower!>4);
     }

@@ -158,7 +158,7 @@ export class GameAudio {
         this.tone(92,.34,'triangle',gain,320);this.tone(195,.53,'sine',gain,46,.15);
         continue;
       }
-      if(e.type==='scenery'&&e.weapon==='breach'&&e.actorId===sim.localId){
+      if(e.type==='scenery'&&e.weapon==='assault'&&e.actorId===sim.localId){
         this.burst(.17,.13);this.tone(83,.24,'triangle',.17,265);continue;
       }
       if(e.type==='scenery'&&e.weapon==='rod'&&e.actorId===sim.localId){
@@ -232,7 +232,16 @@ export class GameAudio {
       const pan = ((e.x - sim.player.x) * 0.76 - (e.z - sim.player.z) * 0.65) / 16;
       const volume = 1 / (1 + Math.hypot(e.x - sim.player.x, e.z - sim.player.z) * 0.07);
       if(e.type==='scenery'){
-        if(e.owner==='alarm'){
+        if(e.weapon==='plate'){
+          this.burst(.16*volume,.21,pan);
+          for(const f of [306,515,822])this.tone(f,.22,'triangle',.067*volume,f*.46,.018,pan);
+        }else if(e.weapon==='breaker'){
+          const local=e.actorId===sim.localId,level=local?1:.54*volume;
+          this.weaponReport('heavy',(.81+.52*(e.amount??0))*level,local?0:pan,1-.32*(e.amount??0));
+          this.tone(117,.39,'sine',.34*level,31,0,local?0:pan);
+        }else if(e.weapon==='coolant'){
+          this.burst(.085*volume,.28,pan);
+        }else if(e.owner==='alarm'){
           for(const at of [0,.38])this.tone(236,.36,'triangle',.14,520,at);
         }else if(e.owner==='gate'){
           this.burst(.085*volume,.24,pan);

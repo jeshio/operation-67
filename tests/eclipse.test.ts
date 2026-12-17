@@ -206,7 +206,7 @@ for(const size of [1,4])test('Eclipse hit and evade rewards, 67 cap and no charg
     const e=s.createEnemy('shooter',{x:0,z:4});
     s.enemies.push(e);
     s.shoot(m.tank,'roma',1,false,'roma',0);s.updateBullets(.2);
-    assert.equal(e.hp,e.maxHp-1);
+    assert.equal(e.hp,e.maxHp-(m.tank.role==='assault'?1.3:1));
     s.killEnemy(e,'roma',m.id);
   };
   hit();assert.equal(m.charge,size===4?8:7); // 1 hit + 4 kill + 2 module, plus 15% for four roles

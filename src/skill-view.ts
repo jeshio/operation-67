@@ -1,5 +1,5 @@
 import { landing,swapWindow,SWAP } from './scout';
-import { previewRun } from './assault';
+import { cannonAngle,chargeLevel,clearRange } from './assault';
 import type { Simulation,Point,Enemy } from './simulation';
 import type { StreetMeshes } from './street-models';
 import type { AimArea } from './zone-view';
@@ -56,24 +56,21 @@ function cursor(b:StreetMeshes,p:Point,r:number,color:number){
 export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:AimArea){
   const time=still?0:s.elapsed;
   paintCombo(b,s,still);
-  // Only the driver sees the available route. The last arrow is the actual
-  // stopping point, which may be short of the explosion or a solid obstacle.
-  const end=previewRun(s);
-  if(end){
-    const p=s.player,dx=end.x-p.x,dz=end.z-p.z;
-    const yaw=Math.atan2(dx,dz),steps=Math.max(1,Math.floor(Math.hypot(dx,dz)/1.23));
-    for(let i=1;i<=steps;i++){
-      const lit=still?i===steps:i===1+Math.floor(time*6)%steps;
-      for(const side of [-1,1]){
-        const x=p.x+dx*i/steps+.23*side*Math.cos(yaw);
-        const z=p.z+dz*i/steps-.23*side*Math.sin(yaw);
-        b.put('lit',0x8d3613,x,.18,z,.29,.07,.84,yaw-side*.91);
-        b.put('lit',lit?0xfffee3:0xffbf39,x,.245,z,.17,.069,.68,yaw-side*.91);
-      }
+  const p=s.player;
+  if(p.role==='assault'&&!s.breakTime&&p.kit&&(p.kit.field||aim)){
+    const yaw=cannonAngle(p,aim?.center??p.kit.field!);
+    const range=clearRange(s,p,yaw,true),sin=Math.sin(yaw),cos=Math.cos(yaw);
+    const charge=p.kit.field?chargeLevel(p.kit.last,s.elapsed):0;
+    const col=charge>.8?0xffef90:0xff973c;
+    for(let d=2.7;d<range-.18;d+=.88){
+      b.put('lit',col,p.x+sin*d,.24,p.z+cos*d,.059+.05*charge,.046,Math.min(.51,(range-d)*2),yaw);
+    }
+    for(const side of [-1,1]){
+      b.put('lit',col,p.x+sin*range+side*.26*cos,.26,p.z+cos*range-side*.26*sin,.11,.08,.64,yaw+side*.99);
     }
   }
   function circle(p:Point,r:number,c:number,h=.16){b.put('ring',c,p.x,h,p.z,r,1,r);}
-  if(aim&&!s.breakTime&&aim.wallAngle===undefined)cursor(b,aim.center,aim.r,aim.color);
+  if(aim&&s.player.role!=='assault'&&!s.breakTime&&aim.wallAngle===undefined)cursor(b,aim.center,aim.r,aim.color);
   for(const e of s.enemies)if((e.chilled??0)>s.elapsed){
     for(const side of [-1,1])b.put('lit',0x71ffff,e.x+side*.9,.55,e.z-side*.82,.27,1.12,.28,.71,0,-side*.29);
   }
@@ -118,8 +115,8 @@ export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:AimAr
       if(link.until<=s.elapsed)continue;
       // Support pairs are already visible on the allies receiving their effects.
       const index=link.index;
-      if(index===0||index===2||index===4)continue;
-      const c=PAIRS[index][4],center=index===8||index===9?link:t;
+      if(index===0||index===2||index===4||index===8)continue;
+      const c=PAIRS[index][4],center=index===9?link:t;
       for(const side of [-1,1]){
         const lift=(time*1.6+(side>0?.5:0))%1;
         b.put('lit',c,center.x+side*1.07,.45+lift*1.4,center.z-side*.91,.13,.33,.13,.71,0,-side*.24);
@@ -146,27 +143,7 @@ export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:AimAr
     if(echo&&role==='assault')continue; // Actual incoming rockets own the warning circles.
     const age=s.elapsed-k.last,left=f.until-s.elapsed;
     if(echo)circle(f,f.r,color);
-    if(role==='assault'){
-      // Each arc keeps its launch point while the driver moves. Later salvos
-      // start at their own origin, including after the first hit unlocks a rush.
-      const start=f.launch??t,dx=f.x-start.x,dz=f.z-start.z;
-      const u=still?.55:Math.max(.06,Math.min(1,1-(k.pulse-s.elapsed)/(age<.34?.34:.31)));
-      const yaw=Math.atan2(dx,dz),range=Math.hypot(dx,dz);
-      const height=Math.min(3.6,1.25+range*.18);
-      for(let lane=-1;lane<=1;lane++){
-        for(let j=0;j<8;j++){
-          const v=u-j*.039;
-          if(v<0)break;
-          const arc=4*v*(1-v),spread=lane*(.72*(1-v)+arc*1.37);
-          const x=start.x+dx*v+Math.cos(yaw)*spread,z=start.z+dz*v-Math.sin(yaw)*spread;
-          const lift=1.65*(1-v)+.28*v+arc*height;
-          const pitch=Math.atan2(1.37-4*height*(1-2*v),Math.max(2,range));
-          const width=.31-j*.035;
-          b.put('lit',j===0?0xffffda:j<3?0xffcc51:0xff7229,x,lift,z,width,width,.42+range*.019,yaw,pitch);
-        }
-      }
-      continue;
-    }
+    if(role==='assault')continue;
     if(role==='scout'){
       if(!echo){
         // A pair of opposing traces only while exchanging places. No permanent tether.

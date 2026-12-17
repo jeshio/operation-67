@@ -487,11 +487,15 @@ export class GameRenderer {
     this.particles.push(particle);
     return particle;
   }
-  private blast(at: Point & {y?:number}, scale: number) {
+  private blast(at: Point & {y?:number}, scale: number,quick=false) {
     if((at.y??0)<1.4)this.marks.add(at,scale);
-    this.particle(at, 'fire', scale * 0.8, 0.3); this.particle({x:at.x,z:at.z}, 'ring', scale, 0.65);
+    this.particle(at, 'fire', scale * 0.8, 0.3);
+    if(!quick)this.particle({x:at.x,z:at.z}, 'ring', scale, 0.65);
     for (let i = 0; i < (this.reducedMotion?0:this.mobile?4:7); i++) this.particle(at, 'debris', scale * (0.08 + Math.random() * 0.16), 0.8 + Math.random() * 0.5);
-    for (let i = 0; i < (this.reducedMotion?1:this.mobile?3:5); i++) this.particle({ x: at.x + (Math.random() - 0.5) * scale, y:at.y, z: at.z + (Math.random() - 0.5) * scale }, 'smoke', scale * 0.4, 1 + Math.random());
+    // Keep the shot and the exposed plate visible through impact debris.
+    for (let i = 0; i < (this.reducedMotion?1:quick?2:this.mobile?3:5); i++)
+      this.particle({ x: at.x + (Math.random() - 0.5) * scale, y:at.y, z: at.z + (Math.random() - 0.5) * scale },
+        'smoke',scale*(quick?.24:.4),quick?.32+Math.random()*.16:1+Math.random());
   }
   private heavyMuzzle(tip:NonNullable<GameEvent['muzzles']>[number]) {
     this.particle(tip,'fire',.66,.15);
@@ -524,6 +528,14 @@ export class GameRenderer {
         const rocket=e.artillery==='rocket';
         this.particle(e,'fire',rocket ? 0.59 : .42,rocket ? 0.19 : .14);
         this.particle(e,'smoke',rocket ? 0.58 : .42,.54);
+      }
+      if(!this.reducedMotion&&(e.type==='scenery'&&e.weapon==='plate'||
+        (e.type==='hit'||e.type==='crate')&&e.weapon==='breaker')){
+        if(e.actorId===sim?.localId)this.shake=Math.max(this.shake,e.type==='scenery'?.16:.075);
+        for(let i=0;i<(this.mobile?6:12);i++){
+          const spark=this.particle({...e,y:.76},'spark',.16,.27+.017*i);
+          spark.vx=Math.cos(2.4*i)*9;spark.vz=Math.sin(2.4*i)*9;spark.vy=2+(i%5)*1.65;
+        }
       }
       if(e.type==='scenery'&&e.weapon==='fortress'&&e.blastRadius){
         if(!this.reducedMotion){
@@ -573,7 +585,8 @@ export class GameRenderer {
       if (e.type === 'explode' || e.type === 'crate') {
         const scale=e.blastRadius!==undefined?Math.min(3.1,.75+e.blastRadius*.56)
           :e.tier==='boss'?2.2:e.tier==='mini'?1.4:e.owner==='hazard' ? 0.65 : .9;
-        for(const impact of e.impacts??[e])this.blast(impact,scale);
+        const quick=e.weapon==='breaker'||e.weapon==='arc'&&sim?.allies?.some(t=>t.id===e.source&&t.role==='assault');
+        for(const impact of e.impacts??[e])this.blast(impact,scale,quick);
         if (e.tier === 'boss') { this.shake = .28; for (let i = 1; i <= 4; i++) this.delayedBlasts.push({ at: { x: e.x + (Math.random() - 0.5) * 3, z: e.z + (Math.random() - 0.5) * 3 }, delay: i * 0.16 }); }
       }
       const count = e.type === 'power' ? 30 : e.type === 'heal' || e.type === 'pickup' ? 12 : e.type === 'hit' ? 4 : e.type === 'shield' || e.type === 'dash' ? 10 : 0;
@@ -806,7 +819,7 @@ export class GameRenderer {
       this.eclipseShots.reset();this.eclipseHazards.reset();
       this.eclipseWorld.root.visible=false;this.sky.color.setHex(0xccefff);this.sky.intensity=2.4;
     }
-    const ready=aimsAtGround(sim.player)&&(sim.elapsed>=(sim.player.kit?.next??Infinity)||canShift(sim.player,sim.elapsed));
+    const ready=aimsAtGround(sim.player)&&(sim.elapsed>=(sim.player.kit?.next??Infinity)||canShift(sim.player,sim.elapsed)||sim.player.role==='assault'&&!!sim.player.kit?.field);
     const preview=this.aimAllowed&&ready?this.skillPreview:undefined;
     const cursor=this.aimAllowed&&(tactical||!this.mobile&&ready&&this.aiming)?this.skillAim:undefined;
     const target=preview??cursor;
@@ -849,7 +862,7 @@ export class GameRenderer {
         v.health.position.y=2.54;
       }
       v.condition.update(t,this.clock,this.reducedMotion,(this.installFlash.get(t.id)??0)>this.clock,
-        t.id===sim.player.id?this.damagePulse.armor:0);
+        t.id===sim.player.id?this.damagePulse.armor:0,sim.elapsed);
       v.body.rotation.y = t.id > 1 ? pose.bodyAngle! : turn(v.body.rotation.y,pose.bodyAngle!,1-Math.exp(-delta/.065));
       v.turret.rotation.y=pose.angle!;
       v.gun.position.z = -t.recoil * (t.role==='artillery'?ARTILLERY_GUN.recoil:GUN.normalRecoil); v.powerGuns.position.z = -t.recoil * GUN.powerRecoil;
@@ -893,7 +906,7 @@ export class GameRenderer {
     });
     const guide=sim.phase==='playing'&&!sim.breakTime&&!sim.opening&&sim.player.hp>0
       ?{id:sim.localId,aim:preview||this.aiming?area:undefined}:undefined;
-    this.roleEffects.update(displayed,this.clock,this.reducedMotion,sim.soloCrew&&friends.length===1,t=>this.motion.point(t),sim.wave,sim.elapsed,guide,members);
+    this.roleEffects.update(displayed,this.clock,this.reducedMotion,sim.soloCrew&&friends.length===1,t=>this.motion.point(t),sim.wave,sim.elapsed,guide,members,sim);
     const bossIds=new Set<number>();
     for(const enemy of sim.enemies){
       if(!isRaceBossKind(enemy.kind)){updateTank(enemy,enemy.kind);continue;}

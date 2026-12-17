@@ -5,6 +5,7 @@ import type { Member } from './coop';
 import { WorkshopView } from './workshop-view';
 import { TempestView } from './tempest-view';
 import { AssaultView } from './assault-view';
+import { ASSAULT,overheatLeft,sprinting } from './assault';
 import { DroneView } from './drone-view';
 import * as THREE from 'three';
 import { WallView } from './wall-view';
@@ -15,7 +16,7 @@ import { BoundaryTracker, skillSupport, supportFields } from './skill-zones';
 import { ZoneView, type AimArea } from './zone-view';
 import { roleField, personalField } from './role-fields';
 import { RoleParticles } from './role-particles';
-import type { GameEvent, Point, Tank } from './simulation';
+import type { GameEvent, Point, Simulation, Tank } from './simulation';
 
 export const powerFields={
   artillery:personalField(0xff5743),assault:personalField(0xff811b),guardian:personalField(0x33baff),
@@ -133,14 +134,14 @@ export class RoleEffects {
   }
 
   update(friends:Tank[],clock:number,reduced:boolean,solo=false,point:(t:Tank)=>Point=t=>t,wave=1,elapsed=0,
-    guide?:{id:number;aim?:AimArea},members:readonly Member[]=[]){
+    guide?:{id:number;aim?:AimArea},members:readonly Member[]=[],world?:Simulation){
     this.scouts.update(friends,point,clock,reduced,elapsed);
     this.fortress.update(friends,reduced,point);
     this.energy.update(friends,clock,reduced,point);
     this.workshop.update(friends,clock,reduced,point,elapsed,guide?.id,members);
     this.drones.update(friends,clock,reduced,point,wave,elapsed,this.workshop.carriers);
     this.tempest.update(friends,clock,reduced,point,elapsed,guide?.id);
-    this.assault.update(friends,clock,reduced,point,elapsed);
+    this.assault.update(friends,clock,reduced,point,elapsed,members,world);
     const fields=supportFields(friends,elapsed);
     const local=guide&&friends.find(t=>t.id===guide.id&&t.hp>0&&!t.netInactive);
     this.walls.update(friends,clock,reduced,elapsed,point,local?guide?.aim:undefined);
@@ -162,7 +163,14 @@ export class RoleEffects {
       else if(repairLight)this.particles.cross(p,1,repairLight);
       else if(t.role==='engineer'&&!solo&&friends.some(a=>a!==t&&!a.netInactive&&a.hp>0&&a.hp<a.maxHp))
         this.particles.cross(p,.7);
-      if(!reduced&&power>0&&t.role==='assault')this.particles.sparks(p,clock);
+      if(!reduced&&t.role==='assault'){
+        const left=overheatLeft(t,elapsed);
+        const cooled=t.kit?.cooledAt,shot=t.kit?.slug;
+        if(left)this.particles.steam(p,t.bodyAngle,shot?elapsed-shot.at:ASSAULT.overheat-left,left,power>0||sprinting(t,elapsed));
+        else if(cooled!==undefined&&elapsed>=cooled&&elapsed-cooled<ASSAULT.coolingPlume)
+          this.particles.coolant(p,t.bodyAngle,(elapsed-cooled)/ASSAULT.coolingPlume);
+        else if(power>0)this.particles.sparks(p,clock);
+      }
       if(sample&&t.role==='scout'&&(power>0||(this.dashUntil.get(t.id)??0)>clock||(t.kit?.dodge?.last??-1)>elapsed-.42)){
         const i=this.cursor++%24;
         const mark=this.trail[i]??={x:0,z:0,at:0};

@@ -148,7 +148,7 @@ export class Controls {
     this.paintSticks();
   }
   private target(g:SkillGesture,player:Tank){
-    if(!g.offset||!aimsAtGround(player)||document.getElementById('touch-skill')?.matches('.swap,.dispatch,.rush'))return;
+    if(!g.offset||!aimsAtGround(player)||document.getElementById('touch-skill')?.matches('.swap,.dispatch'))return;
     const dir=this.renderer.stickDirection(g.offset);
     const reach=.85*Math.hypot(g.offset.x,g.offset.y);
     const p={x:player.x+dir.x*reach,z:player.z+dir.z*reach};

@@ -12,7 +12,7 @@ try{
   const page=await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:390,height:645},deviceScaleFactor:1});
   const errors=[];
   page.on('pageerror',err=>errors.push(err.message));
-  const buttons={assault:'Залп',guardian:'Стена',engineer:'Ремонт',scout:'Копия',artillery:'Гроза'};
+  const buttons={assault:'Пробой',guardian:'Стена',engineer:'Ремонт',scout:'Копия',artillery:'Гроза'};
   const shot=async label=>page.screenshot({path:'test-artifacts/skill-'+engine.name()+'-'+label+'.png'});
   await page.goto(url+'/?qa&touch');
   await page.addStyleTag({content:'#qa-multiplayer,#qa-panel{display:none!important}'});
@@ -21,7 +21,7 @@ try{
     await page.setViewportSize({width,height});
     for(const [role,name] of Object.entries(buttons)){
       await page.locator('#hangar-role button[data-role='+role+']').tap();
-      assert.equal(await page.locator('#hangar-role .role-skill b').innerText(),name);
+      assert.equal(await page.locator('#hangar-role .role-skill b').innerText(),role==='assault'?'Разрушитель брони':name);
       const issues=await page.evaluate(()=>{
         const issues=[];
         for(const selector of ['#quick-entry','#hangar-role','.hangar-rooms','#skin-picker']){
@@ -98,24 +98,30 @@ try{
     }
     await skill.tap();
     await page.locator('#touch-skill[data-state=active]').waitFor({timeout:3000});
-    assert.ok(await page.locator('#touch-skill + .action-halo').isHidden());
+    assert.equal(await page.locator('#touch-skill + .action-halo').isVisible(),role==='assault');
     assert(await page.locator('#skill-tip').isHidden());
     const field=await page.evaluate(()=>JSON.parse(document.querySelector('#layout-report').textContent).field);
-    const ranged=role==='assault'||role==='artillery';
-    assert.equal(field.x,ranged?5:0);
-    assert.equal(field.z,ranged?-2:4);
+    if(role==='assault'){
+      // The light tank advances directly towards the player while the cannon tracks it.
+      assert.equal(field.targeting,'auto');
+      assert(field.x>4&&field.x<5&&Math.abs(6*field.x+5*(field.z-4))<.001);
+    }else{
+      assert.equal(field.x,role==='artillery'?5:0);
+      assert.equal(field.z,role==='artillery'?-2:4);
+    }
     if(role==='guardian'){
       assert.equal(field.wall.hp,200);
       assert.equal(await skill.locator('small').innerText(),'200');
     }
     await shot(role);
   }
-  await load('assault&rush');
-  assert.equal(await skill.locator('small').innerText(),'Прорыв');
+  await load('assault');
   await skill.tap();
-  await page.waitForFunction(()=>JSON.parse(document.querySelector('#layout-report').textContent).run);
-  const rush=await page.evaluate(()=>JSON.parse(document.querySelector('#layout-report').textContent));
-  assert.equal(rush.run.to.x,6);assert(rush.breach.spent&&rush.dash>0);
+  await page.waitForFunction(()=>document.querySelector('#skill-name').textContent==='Выстрел');
+  await skill.tap();
+  await page.waitForFunction(()=>JSON.parse(document.querySelector('#layout-report').textContent).overheat);
+  const fired=await page.evaluate(()=>JSON.parse(document.querySelector('#layout-report').textContent));
+  assert(!fired.field&&fired.dash===0&&fired.slug.charge<1);
   assert.equal(await skill.getAttribute('aria-disabled'),'true');
   await load('assault&heat');
   const boost=page.locator('#touch-power');

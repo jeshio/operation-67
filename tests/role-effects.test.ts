@@ -28,6 +28,20 @@ function party(){
   return {s,members,friends,scene,effects,fields,motes,surface};
 }
 
+test('overheated exhaust clears with the timer and respects reduced motion',()=>{
+  const {friends,effects,motes}=party(),t=friends[3];
+  t.kit!.overheatUntil=3;
+  const count=(now:number,still=false)=>{
+    effects.update([t],now,still,true,q=>q,1,now);
+    const g=motes.geometry,style=g.getAttribute('style');
+    return motes.visible?Array.from({length:g.instanceCount},(_,i)=>style.getZ(i)).filter(z=>z>=5).length:0;
+  };
+  assert.equal(count(2),10);assert.equal(count(2.1,true),0);
+  assert.equal(count(2.4),10);assert.equal(count(3),0);
+  delete t.kit!.overheatUntil;t.kit!.cooledAt=3;
+  assert.equal(count(3.15),12);assert.equal(count(3.2,true),0);assert.equal(count(3.5),0);
+});
+
 test('skills and aim leave the ground clear while incoming attacks keep their warnings',()=>{
   const {s,friends}=party();
   s.player=friends[0];s.allies=friends;s.breakTime=0;s.elapsed=10;
