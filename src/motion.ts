@@ -1,7 +1,7 @@
 import type { Point } from './simulation';
 
 export interface MotionPose extends Point { id: number; angle?: number; bodyAngle?: number; }
-const turn = (a: number, b: number, alpha: number) => a + Math.atan2(Math.sin(b-a), Math.cos(b-a))*alpha;
+export const turn = (a: number, b: number, alpha: number) => a + Math.atan2(Math.sin(b-a), Math.cos(b-a))*alpha;
 
 /** Presentation only: blend the last fixed step without changing collision or attack timing. */
 export class MotionFrames {

@@ -4,6 +4,7 @@ import type { Zone } from './skills';
 import { NET } from './net/config';
 import { powerDuration } from './roles';
 import { TEMPEST } from './tempest';
+import { cloudBanks, Lightning } from './storm-sky';
 
 const steel=0x202b55,brass=0xc47833,amber=0xffb325,warm=0xfff7bd,white=0xf1ffff;
 const clamp=(x:number)=>Math.max(0,Math.min(1,x));
@@ -49,9 +50,9 @@ function shadow(){
       float mist=smoothstep(.15,1.4,curls)*smoothstep(.08,.61,d);
       float glints=pow(max(0.,sin(11.*a+2.*d-time*1.4)),4.)*smoothstep(.7,.95,d);
       float mask=1.-smoothstep(.78+.047*curls,1.,d);
-      vec3 dark=mix(vec3(.16,.07,.47),vec3(.02,.19,.46),cold);
-      vec3 light=mix(vec3(.64,.48,1.),vec3(.32,.93,1.),cold);
-      gl_FragColor=vec4(mix(dark,light,.56*mist+glints),fade*mask*(.26+.12*power+.14*mist+glints));
+      vec3 dark=mix(vec3(.045,.12,.2),vec3(.06,.23,.32),cold);
+      vec3 light=mix(vec3(.63,.84,1.),vec3(.57,.98,1.),cold);
+      gl_FragColor=vec4(mix(dark,light,.56*mist+glints),fade*mask*(.34+.09*power+.1*mist+glints));
     }`
   }));
 }
@@ -59,8 +60,8 @@ function shadow(){
 export class TempestView{
   private metal=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial(),NET.players*44);
   private light=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial({toneMapped:false}),NET.players*300);
-  private mist=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,0),
-    new THREE.MeshStandardMaterial({transparent:true,depthWrite:false,opacity:.67,flatShading:true}),NET.players*14);
+  private mist=cloudBanks();
+  readonly lightning:Lightning;
   private ground=Array.from({length:NET.players},shadow);
   private preview=pathPreview();
   private flashes=new Map<number,{at:number;rods:Point[]}>();
@@ -72,6 +73,7 @@ export class TempestView{
   constructor(scene:THREE.Scene){
     this.metal.name='tempest-metal';this.light.name='tempest-light';this.mist.name='tempest-cloud';
     this.preview.name='tempest-path';
+    this.lightning=new Lightning(scene);
     for(const batch of [this.metal,this.light,this.mist,this.preview]){
       batch.frustumCulled=false;scene.add(batch);
     }
@@ -79,7 +81,7 @@ export class TempestView{
     this.reset();
   }
   reset(){
-    this.flashes.clear();
+    this.flashes.clear();this.lightning.reset();
     this.metal.visible=this.light.visible=this.mist.visible=this.preview.visible=false;
     for(const m of this.ground)m.visible=false;
   }
@@ -105,53 +107,37 @@ export class TempestView{
     this.pose.quaternion.setFromUnitVectors(this.forward,this.delta.normalize());
     this.draw(lit?this.light:this.metal,c);
   }
-  private bolt(a:Point,y:number,b:Point,h:number,color:number,size:number,seed:number){
-    let x=a.x,z=a.z,py=y;
-    const phase=seed+Math.floor(this.time*12)*.95;
-    for(let i=1;i<=7;i++){
-      const u=i/7,amp=i===7?0:.21+.14*(i%2);
-      const nx=a.x+(b.x-a.x)*u+amp*Math.sin(phase+i*4.5);
-      const nz=a.z+(b.z-a.z)*u+amp*Math.cos(phase+i*2.9);
-      const ny=y+(h-y)*u+amp*Math.sin(phase+i*2.2);
-      this.wire(color,x,py,z,nx,ny,nz,size);
-      this.wire(white,x+.07,py+.06,z+.07,nx+.07,ny+.06,nz+.07,size*.52);
-      if(i===3||i===5)this.wire(color,nx,ny,nz,nx+.64*Math.cos(phase+i),ny-.6,nz+.64*Math.sin(phase+i),size*.4);
-      x=nx;py=ny;z=nz;
-    }
-  }
   private storm(f:Zone,age:number,pulse:number,now:number,cold:boolean,still:boolean,n:number){
     const power=age<1.2?0:age<3?.5:1;
     const bloom=still?1:ease(age*5)*ease((f.until-now)*4);
-    const c=cold?0x65ecff:0xad8aff;
+    const c=cold?0xc4f5ff:0x95bbcf;
     const mesh=this.ground[n],u=mesh.material.uniforms;
     mesh.visible=true;mesh.position.set(f.x,.13,f.z);mesh.scale.set(f.r,1,f.r);
     u.time.value=this.time;u.power.value=power;u.cold.value=Number(cold);u.fade.value=bloom;
-    const high=5.3+power*.92;
-    // Two banks of faceted vapour roll past each other. The front is open.
-    for(let i=0;i<14;i++){
-      const a=i*2.4+this.time*(i%2?.39:-.27);
-      const r=Math.min(f.r*.52,2.65)*(.49+.5*(i%3)/2);
-      this.pose.position.set(f.x+r*Math.cos(a)-.55,high+.33*Math.sin(3*a)+i%2*.4,f.z+r*Math.sin(a)-.6);
-      this.pose.rotation.set(.15,a,.18);
-      const width=(1.03+.2*(i%4))*bloom;
-      this.pose.scale.set(width,width*(.45+.12*(i%2)),width*.83);
-      this.draw(this.mist,cold?(i%2?0x496d99:0xa9eeff):(i%2?0x32267c:0xa58bff));
+    const high=5.74+power*.7;
+    // The seven pulse timestamps come from the host. Keep the forks fixed
+    // during a pulse, with a short afterglow instead of re-rolling every frame.
+    const zap=still?.46:clamp((pulse-now-.23)/.42)**1.6;
+    const span=Math.min(5.15,f.r*.95+.92)*(.72+.28*bloom);
+    this.pose.position.set(f.x-.53,high,f.z-.64);
+    this.pose.rotation.set(0,0,0);this.pose.scale.set(span,span*.49,1);
+    this.pose.updateMatrix();
+    this.mist.setMatrixAt(this.mist.count,this.pose.matrix);
+    this.mist.setColorAt(this.mist.count++,this.color.setRGB(zap,Number(cold),bloom));
+    for(let i=0;i<36;i++){
+      const progress=(i*.37+this.time*(cold?.85:1.6))%1;
+      const r=f.r*(.26+.65*((i*17)%37)/37),angle=i*2.4;
+      const x=f.x+r*Math.sin(angle)+.65*progress,z=f.z+r*Math.cos(angle)-.5*progress;
+      const len=(cold?.15:.55)*bloom;
+      const y=.26+4.49*(1-progress);
+      this.wire(cold||i%5===0?white:c,x,y,z,x-len*.29,y+len,z+len*.21,cold?.085:.045);
     }
-    for(let i=0;i<30;i++){
-      const a=this.time*.64+i*2.4;
-      const progress=(i*.37+this.time*1.6)%1;
-      const r=f.r*(.5+.5*progress)*(.6+(i%4)*.13);
-      const x=f.x+r*Math.sin(a),z=f.z+r*Math.cos(a);
-      const len=(cold?.22:.43)*bloom;
-      this.wire(i%4?c:white,x,.26+3.8*(1-progress),z,x+len*.38,.26+3.8*(1-progress)+len,z-len*.45,cold?.096:.063);
-    }
-    // Flash on a real host pulse. Between strikes only the charged forks linger.
-    const zap=still?.66:clamp((pulse-now-.32)*3);
-    for(let i=0;i<(power===1?4:3);i++){
-      const a=(still?0:Math.floor((age+.01)/.65))*2.4+i*2.1;
-      const p={x:f.x+Math.cos(a)*f.r*.78,z:f.z+Math.sin(a)*f.r*.78};
-      this.bolt({x:f.x+(p.x-f.x)*.45-.3,z:f.z+(p.z-f.z)*.45-.4},high,p,.23,
-        cold?0x2373da:0x6130dc,(.14+zap*.12+power*.055)*bloom,i*4.4);
+    const strike=still?0:Math.round((age+pulse-now)/.65);
+    for(let i=0;i<(power===1?3:2);i++){
+      const a=strike*2.4+i*2.44+n;
+      const p={x:f.x+Math.cos(a)*f.r*.69,z:f.z+Math.sin(a)*f.r*.69};
+      this.lightning.bolt({x:f.x+(p.x-f.x)*.48-.53,z:f.z+(p.z-f.z)*.48-.64},
+        high-.54,p,.21,(.092+zap*.054+power*.026)*bloom,.36+zap*.63,a);
     }
     const d=f.drift;
     if(d&&!d.arrived&&!still){
@@ -204,6 +190,8 @@ export class TempestView{
   }
   update(crew:Tank[],clock:number,still:boolean,point:(t:Tank)=>Point,now:number,local?:number){
     this.time=still?0:clock;
+    this.lightning.begin(clock,still);
+    this.mist.material.uniforms.time.value=this.time;
     this.preview.count=this.mist.count=this.light.count=this.metal.count=0;
     let n=0;
     for(const [id,e] of this.flashes)if(clock-e.at>.53)this.flashes.delete(id);
@@ -221,8 +209,8 @@ export class TempestView{
         this.post(p,still?1:flash?1-ease(duration):ease((now-c!.rods[i].at)*5),localOwner);
         if(flash){
           const size=(still?.2:.36*(1-duration)+.06);
-          this.bolt(p,still?5:7-duration*3,p,.24,color,size,i*2.5);
-          if(a)this.bolt(a,1.12,p,1.12,color,size,i);
+          this.lightning.bolt(p,still?5:7-duration*3,p,.24,size*.57,1-duration*.68,i*2.5,localOwner);
+          if(a)this.lightning.bolt(a,1.12,p,1.12,size*.52,1-duration*.68,i,localOwner);
           for(let j=0;j<9;j++){
             const yaw=j*2.4,r=TEMPEST.radius*(still?.64:duration);
             const x=p.x+Math.sin(yaw)*r,z=p.z+Math.cos(yaw)*r;
@@ -238,6 +226,7 @@ export class TempestView{
         }
       }
     }
+    this.lightning.finish();
     for(;n<this.ground.length;n++)this.ground[n].visible=false;
     for(const batch of [this.metal,this.light,this.mist,this.preview]){
       batch.visible=batch.count>0;

@@ -55,7 +55,7 @@ import { fortressPhase, stowTurret } from './fortress-view';
 import { ArenaCamera, projectPoint, groundPoint, stickDirection } from './camera';
 import { calculateLayout, type ArenaLayout } from './view';
 import { SKINS } from './coop';
-import { MotionFrames } from './motion';
+import { MotionFrames,turn } from './motion';
 import { CONFIG as C, BALANCE as B, ENEMY_META, type EnemyKind } from './config';
 import type { Simulation, Tank, Enemy, GameEvent, Point } from './simulation';
 
@@ -363,6 +363,7 @@ export class GameRenderer {
     const echo=shade?.type==='echo';
     const model=buildTankModel(kind,friendly||echo,paint,kit,!register,info?.role);
     const {body,turret,gun,powerGuns}=model,vents=shade?undefined:model.vents;
+    if(friendly)body.name='tank-chassis-'+id;
     if(form&&info?.role&&info.kit?.spec!==undefined)
       turret.add(specializationModel(info.role,info.kit.spec,form>4?3:form>2?2:1));
     const animateShade=shade&&shadeModel(shade.type,body,turret,gun);
@@ -535,7 +536,10 @@ export class GameRenderer {
           }
         }
       }
-      if(e.type==='scenery'&&e.weapon==='lightning')this.roleEffects.energy.lightning(e,this.clock);
+      if(e.type==='scenery'&&e.weapon==='lightning'||e.type==='explode'&&e.weapon==='storm'){
+        this.roleEffects.tempest.lightning.hit(e,this.clock);
+        continue;
+      }
       if(e.type==='scenery'&&e.weapon==='discharge')this.roleEffects.tempest.flash(e,this.clock);
       if(e.weapon==='reflect'&&e.type==='shield'||(e.weapon==='core'||e.weapon==='repulse')&&e.type==='scenery')this.roleEffects.energy.event(e,this.clock);
       if(e.type==='achievement'&&e.weapon==='chain'&&e.actorId===sim?.localId)this.pickupNotice({...e,pickupKind:'rapid'});
@@ -846,7 +850,8 @@ export class GameRenderer {
       }
       v.condition.update(t,this.clock,this.reducedMotion,(this.installFlash.get(t.id)??0)>this.clock,
         t.id===sim.player.id?this.damagePulse.armor:0);
-      v.body.rotation.y = t.id > 1 ? pose.bodyAngle! : this.angleLerp(v.body.rotation.y, pose.bodyAngle!, 1-Math.exp(-delta/.065)); v.turret.rotation.y = pose.angle!;
+      v.body.rotation.y = t.id > 1 ? pose.bodyAngle! : turn(v.body.rotation.y,pose.bodyAngle!,1-Math.exp(-delta/.065));
+      v.turret.rotation.y=pose.angle!;
       v.gun.position.z = -t.recoil * (t.role==='artillery'?ARTILLERY_GUN.recoil:GUN.normalRecoil); v.powerGuns.position.z = -t.recoil * GUN.powerRecoil;
       if(t.id<0&&t.role==='guardian'){
         const stowed=stowTurret(fortressPhase(t,this.reducedMotion));
@@ -877,12 +882,18 @@ export class GameRenderer {
         if(e.role==='scout'&&e.shade?.power)v.root.visible=this.reducedMotion||Math.cos(this.clock*4)>.15;
       }
       v.shield.rotation.y = this.clock * 0.5; v.health.visible = (t.id > 1 || sim.pvp && t.id!==sim.localId) && t.hp > 0 && t.hp < t.maxHp; v.health.scale.x = 1.3 * t.hp / t.maxHp;
+      return v;
     };
     const mode=sim.intercept??sim.race??sim.sector;
-    friends.forEach(t=>updateTank(mode?.roles[t.id]==='artillery'?{...t,role:'artillery'}:t));
+    // Hull attachments and the model must use the same displayed turn, even
+    // when prediction has already reversed the simulation's heading.
+    const displayed=friends.map(t=>{
+      const v=updateTank(mode?.roles[t.id]==='artillery'?{...t,role:'artillery'}:t);
+      return {...t,bodyAngle:v.body.rotation.y,angle:v.turret.rotation.y};
+    });
     const guide=sim.phase==='playing'&&!sim.breakTime&&!sim.opening&&sim.player.hp>0
       ?{id:sim.localId,aim:preview||this.aiming?area:undefined}:undefined;
-    this.roleEffects.update(friends,this.clock,this.reducedMotion,sim.soloCrew&&friends.length===1,t=>this.motion.point(t),sim.wave,sim.elapsed,guide,members);
+    this.roleEffects.update(displayed,this.clock,this.reducedMotion,sim.soloCrew&&friends.length===1,t=>this.motion.point(t),sim.wave,sim.elapsed,guide,members);
     const bossIds=new Set<number>();
     for(const enemy of sim.enemies){
       if(!isRaceBossKind(enemy.kind)){updateTank(enemy,enemy.kind);continue;}
@@ -1025,6 +1036,5 @@ export class GameRenderer {
     const sx = !this.reducedMotion && moving ? Math.sin(this.clock * 101) * this.shake : 0, sy = !this.reducedMotion && moving ? Math.cos(this.clock * 83) * this.shake * 0.6 : 0;
     this.camera.position.x += sx; this.camera.position.y += sy; this.renderer.render(this.scene, this.camera); this.camera.position.x -= sx; this.camera.position.y -= sy; this.camera.updateMatrixWorld();
   }
-  private angleLerp(a: number, b: number, t: number) { const d = Math.atan2(Math.sin(b - a), Math.cos(b - a)); return a + d * t; }
   stats() { return { pixelRatio:this.renderer.getPixelRatio(),friendlySkins:[...this.tanks.entries()].filter(([id])=>id<2).map(([id,v])=>({id,appearance:v.appearance,color:((v.body.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHexString()})),drawCalls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures, trails:this.shotTrails.stats(),laser:this.aimSector.root.visible,particles: this.particles.length, tanks: this.tanks.size+this.raceBossViews.size, bullets: this.bulletViews.size+this.eclipseShots.bullets, portals: this.portalViews.size, hazards: this.hazardViews.size+this.eclipseHazards.count+this.sniperEffects.count, pickups: this.pickupViews.size, particlePool: this.particlePool.length, pickupNotices: this.pickupNotices.length }; }
 }

@@ -27,22 +27,6 @@ export class EnergyView{
     this.cores.visible=this.ticks.visible=false;
     for(const p of this.pulses){p.mesh.visible=false;p.start=-1;}
   }
-  lightning(e:GameEvent,clock:number){
-    for(const target of (e.impacts??[]).slice(0,3)){
-      const mid={x:(target.x+e.x)/2+.5,z:(target.z+e.z)/2-.35};
-      this.event({...e,impacts:[mid]},clock);
-      this.event({...e,...mid,impacts:[target]},clock);
-    }
-    for(let i=0;i<3;i++){
-      const p=this.pulses[this.index++%this.pulses.length],mesh=p.mesh;
-      p.start=clock;p.radius=0;mesh.geometry=mesh.userData.bar;
-      mesh.material.color.setHex(i%2?0xa891ff:0xe9faff);
-      mesh.rotation.set(0,0,i===1?-.36:.36);
-      mesh.scale.set(.22,3.45,.22);
-      mesh.position.set(e.x,1.6+i*3.05,e.z);
-    }
-    for(const factor of [1,.65,.34])this.event({...e,impacts:[],blastRadius:(e.blastRadius??6)*factor},clock);
-  }
   event(e:GameEvent,clock:number){
     // At 150 the host discharges before sending the frame. Keep the third light
     // on for the duration of the wave, independently of the next charge cycle.

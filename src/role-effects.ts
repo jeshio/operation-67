@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { WallView } from './wall-view';
 import { sheltered } from './wall';
 import { NET } from './net/config';
-import { powerDuration, fortressRadius } from './roles';
+import { powerDuration, fortressRadius, fortressBlast } from './roles';
 import { BoundaryTracker, skillSupport, supportFields } from './skill-zones';
 import { ZoneView, type AimArea } from './zone-view';
 import { roleField, personalField } from './role-fields';
@@ -22,7 +22,7 @@ export const powerFields={
   engineer:personalField(0x2dff9d),scout:personalField(0xb275ff),
 };
 
-type Dome={id:number|string;center:Point;r:number;left:number;duration:number;fortress:boolean};
+type Dome={id:number|string;center:Point;r:number;left:number;duration:number;fortress:boolean;charge:number};
 
 function domes(friends:Tank[],fields:ReturnType<typeof supportFields>,elapsed:number,point:(t:Tank)=>Point){
   const result:Dome[]=[];
@@ -30,11 +30,12 @@ function domes(friends:Tank[],fields:ReturnType<typeof supportFields>,elapsed:nu
     const left=t.netPower??0;
     if(t.role!=='guardian'||t.netInactive||t.hp<=0||left<=0)continue;
     result.push({id:t.id,center:point(t),r:fortressRadius(t),left,
-      duration:powerDuration(t),fortress:true});
+      duration:powerDuration(t),fortress:true,
+      charge:THREE.MathUtils.clamp((t.kit?.core?.energy??0)/fortressBlast.capacity,0,1)});
   }
   for(const f of fields){
     if(f.kind!=='shield')continue;
-    result.push({id:f.id,center:f.center,r:f.r,left:f.until-elapsed,duration:4,fortress:false});
+    result.push({id:f.id,center:f.center,r:f.r,left:f.until-elapsed,duration:4,fortress:false,charge:0});
   }
   return result;
 }
@@ -101,9 +102,14 @@ export class RoleEffects {
     let n=0;
     for(const d of active){
       if(n===this.fields.length)break;
-      const {shell,uniforms:u}=this.fields[n++];
+      const field=this.fields[n++],{shell,uniforms:u}=field;
       const age=Math.max(0,d.duration-d.left);
       const height=d.fortress?1.08:reduced?.82:.82-.24*Math.max(0,1-age/.22)**2;
+      // Ease individual hits, but never carry heat across reused dome slots.
+      const dt=clock-u.time.value;
+      const smooth=!reduced&&d.fortress&&shell.visible&&field.owner===d.id&&dt>=0&&dt<.3;
+      u.charge.value=smooth?THREE.MathUtils.damp(u.charge.value,d.charge,16,dt):d.charge;
+      field.owner=d.id;
       shell.visible=true;
       shell.position.set(d.center.x,.075,d.center.z);
       shell.scale.set(d.r,d.r*height,d.r);
@@ -131,8 +137,8 @@ export class RoleEffects {
     this.scouts.update(friends,point,clock,reduced,elapsed);
     this.fortress.update(friends,reduced,point);
     this.energy.update(friends,clock,reduced,point);
-    this.drones.update(friends,clock,reduced,point,wave,elapsed);
     this.workshop.update(friends,clock,reduced,point,elapsed,guide?.id,members);
+    this.drones.update(friends,clock,reduced,point,wave,elapsed,this.workshop.carriers);
     this.tempest.update(friends,clock,reduced,point,elapsed,guide?.id);
     this.assault.update(friends,clock,reduced,point,elapsed);
     const fields=supportFields(friends,elapsed);

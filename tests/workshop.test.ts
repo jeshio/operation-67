@@ -146,11 +146,13 @@ test('workshop batches fit four simultaneous stations, rigs, rescue flights and 
   }
   for(const still of [false,true]){
     view.update(tanks,1,still,t=>t,10,-1,crew);
+    assert.equal(view.carriers.length,8);
+    assert(view.carriers.every(c=>Number.isFinite(c.x+c.y+c.z+c.size+c.spin)));
     for(const m of scene.children as THREE.InstancedMesh[]){
       assert(m.visible&&m.count>0&&m.count<=m.instanceMatrix.count);
       assert(m.instanceMatrix.array.every(Number.isFinite));
     }
   }
-  view.reset();assert(scene.children.every(m=>!m.visible));
+  view.reset();assert(scene.children.every(m=>!m.visible));assert.equal(view.carriers.length,0);
   assert.equal(scene.children.length,2);
 });

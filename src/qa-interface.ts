@@ -1,4 +1,5 @@
 // Local, static fixtures using the real UI/renderer. Excluded from the production entry.
+import type { InstancedMesh } from 'three';
 import { MIRRORS, infect, shadeKind, type Shade } from './eclipse';
 import {isArena,arenaObstacles} from './arenas';
 import { RaceSimulation } from './race-simulation';
@@ -503,7 +504,30 @@ if(marksman){
 }
 const nav=document.createElement('details');nav.style.cssText='position:fixed;z-index:60;bottom:0;left:0;background:#123849;color:white;font:10px Arial';nav.innerHTML='<summary>QA</summary>'+['choices','talent','sniper','watcher','break','tactic','victory','final','drone','night','shades','echoes','lost','rescue','opening','boss','upgrade','capture','gallery','detail'].map(c=>`<a style="color:white;padding:5px" href="?case=${c}">${c}</a>`).join('')+Object.keys(MODULES).map(id=>`<a style="color:white;padding:5px" href="?case=detail&module=${id}">${id}</a>`).join('')+'<button id="qa-menu">Меню отряда</button><pre id="layout-report"></pre>';app.append(nav);document.getElementById('qa-menu')!.onclick=()=>online.toggle();
 window.addEventListener('resize',()=>r.resize());let last=performance.now(),previewAge=0;
+const rotation=mode==='evolution'&&params.has('turn')?{frames:0,lag:0,error:0}:undefined;
+function sampleTurn(){
+  const chassis=r.scene.getObjectByName('tank-chassis-'+s.localId)!;
+  const parts=r.scene.getObjectByName(s.player.role==='assault'?'assault-vanes':'scout-projectors') as InstancedMesh;
+  if(!rotation||!parts.visible||!parts.count)throw Error('Missing powered chassis');
+  // Compare the actual line between the two mounts with the rendered axle.
+  const m=parts.instanceMatrix.array,i=parts.count/2*16;
+  const yaw=Math.atan2(m[14]-m[i+14],m[i+12]-m[12]);
+  const gap=(a:number)=>Math.abs(Math.atan2(Math.sin(a-chassis.rotation.y),Math.cos(a-chassis.rotation.y)));
+  rotation.error=Math.max(rotation.error,gap(yaw));
+  rotation.lag=Math.max(rotation.lag,gap(s.player.bodyAngle));
+  rotation.frames++;
+}
 function frame(now:number){const dt=Math.max(0,Math.min(.05,(now-last)/1000));last=now;previewShot?.(dt);
+ const turning=rotation&&rotation.frames<60;
+ if(turning){
+   const own=s.members.get(s.localId)!,i=rotation.frames;
+   const heading=[0,Math.PI/2,-Math.PI/2,Math.PI,-.7,2.9][Math.floor(i/10)];
+   const aim={x:own.tank.x+8*Math.sin(i*.26),z:own.tank.z+8*Math.cos(i*.26)};
+   s.player={...own.tank};
+   s.updateAll(1/60,new Map([[own.id,{x:Math.sin(heading),z:Math.cos(heading),aim,fire:false,power:false}]]));
+   s.player=own.tank;s.powerTime=s.player.netPower=own.powerTime;
+   r.handle(s.drainEvents(),s);
+ }
  const input=livePhone?controls.read(s.player):undefined;
  if(input){
    r.aimAllowed=true;r.skillAim=input.aim;
@@ -531,11 +555,12 @@ function frame(now:number){const dt=Math.max(0,Math.min(.05,(now-last)/1000));la
  }
  if(params.has('gift')&&s.expedition?.won)records.awardEclipse(game.room!.matchId+':'+game.room!.round,s.phase);
  game.state=s.state();
- const renderStep=mode==='evolution'||mode==='load'||mode==='zones'&&params.has('impact')?Math.min(.095-previewAge,dt):dt;
+ const renderStep=rotation?(turning?1/60:0):mode==='evolution'||mode==='load'||mode==='zones'&&params.has('impact')?Math.min(.095-previewAge,dt):dt;
  previewAge+=renderStep;r.render(s,renderStep,1,game.state.players);ui.update(s,mode==='upgrade'||guide?0:dt,r);online.update([],r);
+ if(turning)sampleTurn();
  guide?.update(s,dt,r,!ui.noticeBusy&&!online.controlsBlocked);ui.arrange(s,r);
  const kit=s.player.kit;
- document.getElementById('layout-report')!.textContent=JSON.stringify({input,free:r.layout.free,player:r.screen(s.player),stats:r.stats(),preview:r.skillPreview,cursor:r.skillPreview&&r.screen(r.skillPreview),
+ document.getElementById('layout-report')!.textContent=JSON.stringify({input,rotation,free:r.layout.free,player:r.screen(s.player),stats:r.stats(),preview:r.skillPreview,cursor:r.skillPreview&&r.screen(r.skillPreview),
    field:kit?.field,circuit:kit?.circuit,delivery:kit?.delivery,airlift:kit?.airlift,reserve:s.members.get(s.localId)?.reserve,
    breach:kit?.breach,run:kit?.run,heat:kit?.heat,sprint:kit?.sprintUntil,rally:s.members.get(-2)?.tank.kit?.rallyUntil,dash:s.dashCooldown});requestAnimationFrame(frame);}
 requestAnimationFrame(frame);

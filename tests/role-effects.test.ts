@@ -192,6 +192,37 @@ test('a deployed wall, fortress and copy coexist with exactly two domes',()=>{
   draw();assert(fields.every(f=>!f.visible));
 });
 
+test('fortress tint follows each core independently and never transfers to another shield',()=>{
+  const {friends,effects,surface}=party();
+  const [guard,second,scout]=friends;
+  second.role='guardian';
+  guard.netPower=second.netPower=5;
+  const a=guard.kit!.core={energy:0,shot:false,dash:false,waves:0,reflected:0};
+  second.kit!.core={...a,energy:150};
+  scout.kit!.bonds=[{index:2,x:10,z:-3,until:4,next:2,mate:guard.id}];
+  const draw=(clock:number,still=false)=>{
+    effects.update(friends,clock,still,false,t=>t,16,1);
+    return [0,1,2].filter(i=>surface(i).visible).map(i=>surface(i).material.uniforms.charge.value);
+  };
+  assert.deepEqual(draw(1),[0,1,0]);
+  a.energy=75;
+  const warming=draw(1.04)[0];
+  assert(warming>0&&warming<.5);
+  assert.equal(draw(1.04)[0],warming);
+  assert.deepEqual(draw(1.05,true),[.5,1,0]);
+  a.energy=150;
+  assert.deepEqual(draw(1.06,true),[1,1,0]);
+  a.energy=0;guard.netPower=.7;
+  assert.deepEqual(draw(1.07,true),[0,1,0]);
+  guard.netPower=0;
+  assert.deepEqual(draw(1.08),[1,0]);
+  second.netPower=0;
+  assert.deepEqual(draw(1.09),[0]);
+  effects.reset();
+  guard.netPower=7;
+  assert.deepEqual(draw(1.1),[0,0]);
+});
+
 test('a weak finale lifts less ground than deployment, a full one lifts more at the same range',()=>{
   const scene=new THREE.Scene(),waves=new FortressWaves(scene);
   const floor=new THREE.Mesh(new THREE.PlaneGeometry());
@@ -359,12 +390,17 @@ test('four powered engineers and four scouts fit the shared meshes at maximum le
   }
   effects.update(friends,1,false,false,t=>t,61,10);
   const hulls=mesh('drone-hulls'),lights=mesh('drone-lights');
-  assert.equal(hulls.count,24*4);
-  assert.equal(lights.count,24*5);
-  assert(lights.count<=lights.instanceMatrix.count);
+  const rotors=mesh('drone-rotors');
+  assert.equal(hulls.count,24);
+  assert.equal(rotors.count,24*4);
+  assert.equal(lights.count,24*4);
+  for(const batch of [hulls,rotors,lights]){
+    assert(batch.count<=batch.instanceMatrix.count);
+    assert(batch.instanceMatrix.array.every(Number.isFinite));
+  }
   for(const t of friends)t.role='scout';
   effects.update(friends,2,false);
-  assert(!lights.visible&&!hulls.visible);
+  assert(!lights.visible&&!hulls.visible&&!rotors.visible);
   const ghosts=mesh('ghost-crew');
   assert.equal(ghosts.count,12*5);
   assert(ghosts.count<=ghosts.instanceMatrix.count);
@@ -427,4 +463,27 @@ test('Scout renders host poses, hides blocked lanes and fits four full teams of 
   effects.reset();
   for(const name of Object.keys(byName))assert(!mesh(name).visible);
   assert.equal(scene.children.length,count);
+});
+
+test('Scout projections ease host steps over the shortest turn and reset after obstruction and swap',()=>{
+  const {scene,effects,friends}=party(),t=friends[2];
+  t.netPower=5;
+  const g={x:1,z:3,bodyAngle:Math.PI-.1,angle:Math.PI-.05,hidden:false};
+  const wing=t.kit!.wing={start:1,heading:0,units:[g]};
+  const mesh=scene.getObjectByName('ghost-crew') as THREE.InstancedMesh;
+  const pose=(clock:number)=>{
+    effects.update([t],clock,false,false,q=>q,12,clock);
+    const m=new THREE.Matrix4();mesh.getMatrixAt(0,m);
+    return {x:m.elements[12],yaw:Math.atan2(m.elements[8],m.elements[10])};
+  };
+  pose(2);
+  g.x=1.6;g.bodyAngle=-Math.PI+.1;
+  const first=pose(2.016),second=pose(2.032);
+  assert(first.x>1&&first.x<second.x&&second.x<1.6);
+  assert(Math.abs(first.yaw)>3&&Math.abs(second.yaw)>3);
+  assert.equal(g.x,1.6);assert.equal(g.bodyAngle,-Math.PI+.1);
+  g.hidden=true;pose(2.05);assert.equal(mesh.count,0);
+  g.hidden=false;g.x=2;assert.equal(pose(2.06).x,2);
+  wing.start=2.07;g.x=3;assert.equal(pose(2.09).x,3);
+  effects.reset();g.x=4;assert.equal(pose(2.1).x,4);
 });

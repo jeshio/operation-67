@@ -188,3 +188,23 @@ test('Hunt yields to a shift on the pulse itself and resumes from the destinatio
   s.elapsed=k.pulse;abilities(s,m);
   assert.equal(k.field!.x,6.8);
 });
+
+test('a storm strike fades at its impact point and a matching finale only draws one channel',()=>{
+  const scene=new THREE.Scene(),view=new TempestView(scene);
+  const arcs=scene.getObjectByName('tempest-arcs') as THREE.InstancedMesh;
+  const draw=(now:number)=>view.update([],now,false,t=>t,now);
+  const target={x:1,z:-3};
+  view.lightning.hit({type:'scenery',weapon:'lightning',...target},2);
+  draw(2);const count=arcs.count;
+  assert(arcs.visible&&count>14);
+  const strike=arcs.instanceMatrix.array.slice(0,count*16);
+  view.lightning.hit({type:'explode',weapon:'storm',...target},2);
+  draw(2.1);
+  assert.equal(arcs.count,count);
+  // Matrix columns are start, end, then width / alpha / warmth.
+  assert(arcs.instanceMatrix.array[9]<strike[9]);
+  for(let i=0;i<count;i++)for(const j of [0,1,2,4,5,6])
+    assert.equal(arcs.instanceMatrix.array[16*i+j],strike[16*i+j]);
+  draw(2.45);assert(!arcs.visible);
+  view.reset();draw(2.1);assert(!arcs.visible);
+});

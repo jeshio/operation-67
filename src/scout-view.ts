@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import {echoPosition,echoes} from './scout';
+import {echoPosition,echoes,type Ghost,type Wing} from './scout';
+import {turn} from './motion';
 import {NET} from './net/config';
 import type {Tank,Point} from './simulation';
 
@@ -53,6 +54,7 @@ export class ScoutView{
     color:0xffdb64,toneMapped:false,
   }),NET.players);
   private pose=new THREE.Object3D();
+  private formations=new Map<number,{start:number;clock:number;units:(Ghost|undefined)[]}>();
   private batches=[this.copies,this.lures,this.lamps,this.sparks,this.fins];
   constructor(scene:THREE.Scene){
     this.copies.name='ghost-crew';this.lures.name='scout-lures';
@@ -61,7 +63,33 @@ export class ScoutView{
     for(const mesh of this.batches){mesh.frustumCulled=false;scene.add(mesh);}
     this.reset();
   }
-  reset(){for(const mesh of this.batches)mesh.visible=false;}
+  reset(){
+    this.formations.clear();
+    for(const mesh of this.batches)mesh.visible=false;
+  }
+  // The nested wing arrives in host snapshots, independently of the local
+  // predicted tank. Never interpolate across cover, a swap or a fresh wing.
+  private flight(id:number,wing:Wing,clock:number,lift:number){
+    let frame=this.formations.get(id);
+    if(!frame||frame.start!==wing.start||clock-frame.clock>.2||clock<frame.clock){
+      frame={start:wing.start,clock,units:[]};
+      this.formations.set(id,frame);
+    }
+    const dt=clock-frame.clock;
+    frame.clock=clock;
+    const move=1-Math.exp(-dt/.032),yaw=1-Math.exp(-dt/.065),aim=1-Math.exp(-dt/.026);
+    for(const [i,g] of wing.units.entries()){
+      if(g.hidden){frame.units[i]=undefined;continue;}
+      let p=frame.units[i];
+      if(!p||Math.hypot(p.x-g.x,p.z-g.z)>2)p=frame.units[i]={...g};
+      else{
+        p.x+=(g.x-p.x)*move;p.z+=(g.z-p.z)*move;
+        p.bodyAngle=turn(p.bodyAngle,g.bodyAngle,yaw);
+        p.angle=turn(p.angle,g.angle,aim);
+      }
+      this.tank(p,p.bodyAngle,p.angle,false,lift);
+    }
+  }
   // Each hull-side projector pivots outward and exposes an illuminated strip.
   // Anchor it to the chassis, independently of turret rotation and camera zoom.
   private projectors(p:Point,yaw:number,open:number){
@@ -103,6 +131,10 @@ export class ScoutView{
     box(0,1.35,-.15,.53,.06,.14,turret,true);
   }
   update(crew:Tank[],point:(t:Tank)=>Point,clock:number,reduced:boolean,now:number){
+    for(const id of this.formations.keys()){
+      if(!crew.some(t=>t.id===id&&t.role==='scout'&&t.hp>0&&!t.netInactive&&t.netPower&&t.kit?.wing))
+        this.formations.delete(id);
+    }
     for(const mesh of this.batches)mesh.count=0;
     for(const mesh of [this.copies,this.lures])mesh.material.uniforms.clock.value=reduced?.76:clock;
     for(const t of crew){
@@ -126,10 +158,10 @@ export class ScoutView{
       this.projectors(p,t.bodyAngle,open*open*(3-2*open));
       if(wing){
         const lift=reduced?1:Math.max(.08,Math.min(1,(now-wing.start)*5,t.netPower!*4));
-        for(const g of wing.units)if(!g.hidden)this.tank(g,g.bodyAngle,g.angle,false,lift);
+        this.flight(t.id,wing,clock,lift);
       }else{
         // Client prediction can show the first frame before the host sends the wing.
-        for(const offset of echoes)this.tank(echoPosition(p,t.angle,offset),t.bodyAngle,t.angle,false,1);
+        for(const offset of echoes)this.tank(echoPosition(p,t.bodyAngle,offset),t.bodyAngle,t.angle,false,1);
       }
     }
     if(this.fins.instanceColor)this.fins.instanceColor.needsUpdate=true;

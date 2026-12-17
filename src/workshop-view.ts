@@ -17,9 +17,11 @@ function clearance(p:Point,crew:Tank[]){
   return ease((2.7-nearest)/1.7)*1.85;
 }
 
-// Two shared batches cover the whole squad, including simultaneous rescue
-// flights, stations and spare plates. No meshes are created on activation.
+// Two shared batches cover the stations, launch rigs and spare plates.
+// DroneView keeps each rescue aircraft visible from orbit to arrival.
+export type Carrier=Point&{y:number;size:number;spin:number};
 export class WorkshopView{
+  readonly carriers:Carrier[]=[];
   private body=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial(),NET.players*72);
   private lamps=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial({toneMapped:false}),NET.players*90);
   private pose=new THREE.Object3D();
@@ -32,7 +34,7 @@ export class WorkshopView{
     this.body.frustumCulled=this.lamps.frustumCulled=false;
     scene.add(this.body,this.lamps);this.reset();
   }
-  reset(){this.body.visible=this.lamps.visible=false;}
+  reset(){this.body.visible=this.lamps.visible=false;this.carriers.length=0;}
   private draw(color:number,lit:boolean){
     const batch=lit?this.lamps:this.body;
     this.pose.updateMatrix();
@@ -62,26 +64,26 @@ export class WorkshopView{
         to.z+Math.sin(a)*.56*age,.085,.18,.085,a,true);
     }
   }
-  // The station doubles as a quadcopter. Its four landing feet fold beneath
-  // the engines and the rotor arms extend as the payload takes off.
+  // The heavy mint-coloured aircraft shares the swarm's rotor and hull
+  // batches. Its landing struts fold into the tool rack during take-off.
   private carrier(x:number,y:number,z:number,open:number,flight:number,parts:number){
-    this.box(steel,x,y,z,1.21,.56,1.08,.71);
-    this.box(0x198468,x,y+.29,z,1.04,.18,.98,.71);
-    for(const a of [.71,.71+Math.PI/2])this.box(white,x,y+.41,z,.82,.08,.24,a,true);
-    for(let i=0;i<4;i++){
-      const a=i*Math.PI*.5,c=Math.cos(a),s=Math.sin(a);
-      const span=.49+.45*open+.27*flight;
-      const px=x+span*c,pz=z+span*s;
-      const hip=y-.07,foot=hip-.085-.61*open;
-      this.bar(joint,x,y,z,px,hip,pz,.18);
-      this.bar(steel,px,hip,pz,px+c*open*.23,foot,pz+s*open*.23,.13);
-      this.box(steel,px,hip,pz,.44,.36,.44,.71);
-      this.box(mint,px,hip+.2,pz,.33,.055,.33,.71,true);
-      if(open>.04)this.box(joint,px+c*open*.23,foot,pz+s*open*.23,.44,.12,.44,.71);
-      if(flight>.05)this.box(white,px,hip+.28,pz,.13,.05,.96*flight,this.clock*18*(i%2?1:-1),true);
+    this.carriers.push({x,y:y+.28,z,size:1.36+.21*flight,spin:flight>.01?this.clock:0});
+    this.box(steel,x,y-.03,z,.72,.27,1.36,.71);
+    for(const side of [-1,1]){
+      const px=x+side*.38,pz=z-side*.33;
+      this.box(0x148976,px,y,pz,.25,.41,1.23,.71);
+      this.box(mint,px,y+.18,pz,.09,.06,.91,.71,true);
     }
-    for(let i=-1;i<=1;i++)this.box(parts>3*(i+1)?mint:joint,
-      x+.4+i*.225,y+.06,z+.47-i*.19,.2,.16,.08,.71,true);
+    for(let i=0;i<4;i++){
+      const c=Math.cos(i*Math.PI*.5),s=Math.sin(i*Math.PI*.5);
+      const span=.68+.37*open,px=x+span*c,pz=z+span*s;
+      const hip=y-.07,foot=hip-.085-.61*open;
+      this.bar(joint,x,y,z,px,hip,pz,.15);
+      this.bar(steel,px,hip,pz,px+c*open*.23,foot,pz+s*open*.23,.12);
+      if(open>.04)this.box(steel,px+c*open*.23,foot,pz+s*open*.23,.24,.12,.52,.71);
+    }
+    for(let i=-1;i<=1;i++)this.box(parts>3*(i+1)?mint:steel,
+      x+i*.15,y+.69,z+i*.18,.36,.09,.14,.71,true);
   }
   // Chassis-mounted arms hinge up on activation and lower after launch.
   private rig(t:Tank,p:Point,open:number){
@@ -100,6 +102,7 @@ export class WorkshopView{
   }
   update(crew:Tank[],clock:number,still:boolean,point:(t:Tank)=>Point,now:number,local?:number,members:readonly Member[]=[]){
     this.clock=still?0:clock;
+    this.carriers.length=0;
     this.body.count=this.lamps.count=0;
     for(const t of crew){
       if(t.netInactive||t.hp<=0)continue;
@@ -148,23 +151,6 @@ export class WorkshopView{
           const h=1.08+v*.97+Math.sin(v*Math.PI)*2.55;
           this.carrier(x,h,z,still?0:1-clamp(u*4),1,1);
           this.beam(x,h,z,target,mint);
-        }
-      }
-      if(lift&&!lift.landed){
-        const q=crew.find(v=>v.id===lift.to);
-        if(!q)continue;
-        const goal=point(q),u=clamp((now-lift.start)/(lift.until-lift.start)),v=still?1:ease(u/.82);
-        for(const side of [-1,1]){
-          const x=lift.x+(goal.x-lift.x)*v+side*1.05,z=lift.z+(goal.z-lift.z)*v-side*.89;
-          const h=1.96+1.75*Math.sin(v*Math.PI);
-          this.box(steel,x,h,z,.9,.47,.84,.71);
-          for(const a of [.71,.71+Math.PI/2])this.box(amber,x,h+.29,z,.82,.1,.24,a,true);
-          for(const dir of [-1,1]){
-            const px=x+.52*dir,pz=z-.44*dir;
-            this.box(joint,px,h,z-.44*dir,.4,.29,.42,.71);
-            this.box(white,px,h+.19,pz,.15,.075,.92,this.clock*17*dir,true);
-          }
-          this.beam(x,h,z,goal,amber);
         }
       }
     }

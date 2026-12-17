@@ -18,6 +18,14 @@ try{
       const variant=role.replace('-','&');
       await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/qa-interface.html?case='+(load?'load':'evolution')+'&role='+variant+(width===900?'&desktop=1':''));
       await page.waitForFunction(()=>document.querySelector('#layout-report')?.textContent,null,{timeout:12000});
+      if(role.endsWith('-turn')){
+        await page.waitForFunction(()=>JSON.parse(document.querySelector('#layout-report').textContent).rotation.frames===60,null,{timeout:30000});
+        const rotation=await page.evaluate(()=>JSON.parse(document.querySelector('#layout-report').textContent).rotation);
+        console.log(width,role,rotation);
+        assert(rotation.lag>.5,'the fixture must include sharp direction changes');
+        assert(rotation.error<.00001,'mounts must turn in sync with the rendered hull');
+        continue;
+      }
       if(load){
         const sample=await page.evaluate(async()=>{
           const frames=[];

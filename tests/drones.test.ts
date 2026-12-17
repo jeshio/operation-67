@@ -50,12 +50,37 @@ test('drones attack, specialize, intercept and stop firing on death',()=>{
   e.tank.hp=0;s.elapsed+=2;flyDrones(s,e);
   assert.equal(foe.hp,hp-18);assert.equal(e.tank.kit!.flight!.beams.length,0);
 });
-test('flight growth is bounded for four fully equipped engineers, reset recycles both draw calls',()=>{
+test('four fully equipped engineers reuse the same airframes, four rotors each and lights',()=>{
   assert.deepEqual([1,10,20,21,31,51,61].map(w=>droneCount(w,false)),[1,1,1,2,2,3,4]);
   const {team:[e]}=crew(),scene=new THREE.Scene(),view=new DroneView(scene);
   const players=Array.from({length:4},()=>({...e.tank,netPower:5}));
   for(let i=0;i<50;i++)view.update(players,i,false,t=>t,61,5);
-  assert.equal(scene.children.length,2);
-  assert.equal((scene.children[0] as THREE.InstancedMesh).count,96);
+  assert.equal(scene.children.length,3);
+  const mesh=(name:string)=>scene.getObjectByName(name) as THREE.InstancedMesh;
+  assert.equal(mesh('drone-hulls').count,24);
+  assert.equal(mesh('drone-rotors').count,96);
+  const parts=mesh('drone-rotors').instanceMatrix.array;
+  view.update(players,5,true,t=>t,61,5);
+  const positions=parts.slice();
+  view.update(players,6,true,t=>t,61,5);
+  assert.deepEqual(parts,positions);
+  view.update(players,7,false,t=>t,61,5);
+  assert.notDeepEqual(parts,positions);
   view.reset();assert(scene.children.every(o=>!o.visible));
+});
+
+test('the two rescue aircraft leave orbit, fly to the wreck and retire without duplicating the swarm',()=>{
+  const {team:[e,mate]}=crew(),scene=new THREE.Scene(),view=new DroneView(scene);
+  mate.tank.x=10;mate.tank.hp=0;e.tank.netPower=4;
+  const pair=[e.tank,mate.tank];
+  const lift=e.tank.kit!.airlift={x:0,z:0,start:2,until:2.9,to:mate.id,mode:'rescue'};
+  const hulls=scene.getObjectByName('drone-hulls') as THREE.InstancedMesh;
+  view.update(pair,2.83,false,t=>t,18,2.83);
+  assert.equal(hulls.count,3);
+  for(const i of [1,2]){
+    const at=new THREE.Matrix4();hulls.getMatrixAt(i,at);
+    assert(Math.abs(at.elements[12]-10)<1.3);
+  }
+  Object.assign(lift,{landed:true});
+  view.update(pair,3,false,t=>t,18,3);assert.equal(hulls.count,1);
 });
