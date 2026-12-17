@@ -21,7 +21,7 @@ try{
     await page.setViewportSize({width,height});
     for(const [role,name] of Object.entries(buttons)){
       await page.locator('#hangar-role button[data-role='+role+']').tap();
-      assert.equal(await page.locator('#hangar-role .role-skill b').innerText(),role==='assault'?'Разрушитель брони':name);
+      assert.equal((await page.locator('#menu [data-topic="1"] small').textContent()).split(' · ')[0],role==='assault'?'Разрушитель брони':name);
       const issues=await page.evaluate(()=>{
         const issues=[];
         for(const selector of ['#quick-entry','#hangar-role','.hangar-rooms','#skin-picker']){

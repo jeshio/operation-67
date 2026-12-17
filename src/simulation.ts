@@ -15,7 +15,7 @@ import { inSector, SECTOR, type SectorState } from './sector';
 import { RACE, nearCart, type RaceState } from './race';
 import { cargoSpeed, INTERCEPT, type InterceptState } from './intercept';
 import { PROJECTILE, coverHitTime, enemyHitTime, enemyModelScale, obstacleClearance, obstacleHitTime, obstacleRouteClearance, raceBossHull, segmentCircle } from './tank-shape';
-import { artilleryImpacts, flightCount, mortarMuzzle, playerFlightTime, playerMuzzle, type ArtilleryFlight, type ArtilleryKind, type ArtilleryOrigin, type ArtilleryStrike } from './artillery';
+import { artilleryImpacts, flightCount, mortarMuzzle, playerFlightTime, playerMuzzle, shellDamage, shellCooldown, type ArtilleryFlight, type ArtilleryKind, type ArtilleryOrigin, type ArtilleryStrike } from './artillery';
 import { isRaceBossKind, makeRaceBossCombat, type RaceBossCombat } from './race-boss';
 import { advanceKnockback, RAM_PUSH, type Knockback } from './knockback';
 import { breakDuration, type Delivery, type RepairZone } from './support';
@@ -898,9 +898,9 @@ export class Simulation {
         this.player.recoil=1;
         this.emit('shot',from,undefined,'roma',{source:this.player.id,y:from.y,artillery:'shell',weapon:'arc',shotId:input.shotId});
         this.player.cast={from,...limitTarget(this.player,input.aim),until:this.elapsed+playerFlightTime(this.pvp),
-          r:primaryRadius(this.player),damage:this.pvp?38:stats.damage*(this.soloCrew&&!this.expedition?.eclipse?3.15:2.7)};
+          r:primaryRadius(this.player),damage:this.pvp?38:shellDamage(stats.damage,this.soloCrew&&!this.expedition?.eclipse)};
         if(this.player.kit?.storm)this.player.kit.storm.wide=false;
-        this.player.cooldown=Math.max(.78,stats.cooldown*4/(this.rapidTime>0?1.5:1));
+        this.player.cooldown=shellCooldown(stats.cooldown,this.rapidTime>0);
         this.fired++;return;
       }
       const boosted=this.powerTime>0&&fury(this.player);

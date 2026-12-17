@@ -1,13 +1,12 @@
 import * as THREE from 'three';
+import { domeGlass, glassVertex, gridRadius } from './dome-glass';
 
 // Effects are composited before the red attack warnings. Keep depth testing so
 // the far edge can disappear behind cover and avoid writing to the depth buffer.
-const dome=new THREE.SphereGeometry(1,48,20,0,Math.PI*2,0,Math.PI/2);
+const dome=domeGlass();
 const vertexShader=`
-varying vec3 localPos;
 varying vec3 viewNormal;
 void main(){
-  localPos=position;
   viewNormal=normalMatrix*normal;
   gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
 }`;
@@ -25,7 +24,8 @@ export const hexGrid=`float hexDistance(vec2 p){
 const shellShader=`
 varying vec3 localPos;
 varying vec3 viewNormal;
-uniform float time, surge, age, strength, charge;
+varying float edge,flight;
+uniform float time, surge, age, strength, charge, fracture;
 uniform bool fortress;
 uniform vec3 impact;
 ${hexGrid}
@@ -35,7 +35,7 @@ void main(){
   float rim=1.-smoothstep(.08,.72,facing);
   float lip=1.-smoothstep(.08,.25,facing);
   float foot=1.-smoothstep(.0,.28,n.y);
-  vec2 cell=n.xz*((fortress?6.3:4.25)/(1.+n.y));
+  vec2 cell=n.xz*((fortress?${gridRadius}:4.25)/(1.+n.y));
   float aa=clamp(length(fwidth(cell))*.35,.012,.09);
   float hex=hexDistance(cell);
   float grid=smoothstep(.437-aa,.47+aa,hex);
@@ -54,16 +54,16 @@ void main(){
   if(fortress){
     // Charge climbs from the base through the cells to the crown. A pale
     // transition keeps the cold and hot glass distinct even on snowy maps.
-    float hot=smoothstep(-.23,.23,charge*1.46-.23-n.y);
+    float hot=max(smoothstep(-.23,.23,charge*1.46-.23-n.y),smoothstep(.0,.18,fracture));
     float transition=4.*hot*(1.-hot);
     vec3 blue=mix(vec3(.01,.16,.78),vec3(.0,.58,1.),glow);
     vec3 red=mix(vec3(.78,.018,.055),vec3(1.,.085,.035),glow);
     vec3 glass=mix(blue,red,hot);
-    vec3 edge=mix(vec3(.12,.95,1.),vec3(1.,.28,.12),hot);
+    vec3 wire=mix(vec3(.12,.95,1.),vec3(1.,.28,.12),hot);
     vec3 shadow=mix(vec3(.01,.16,.51),vec3(.54,.012,.04),hot);
     flash=mix(vec3(.78,1.,1.),vec3(1.,.9,.68),hot);
     color=mix(glass,shadow,seam*.52);
-    color=mix(color,edge,grid);
+    color=mix(color,wire,grid);
     color=mix(color,vec3(1.,.88,.72),transition*(.34+.65*grid));
     color=mix(color,flash,clamp(lip+grid*glow*.91+hit,0.,1.));
     opacity+=hot*(.035+.095*grid);
@@ -81,17 +81,29 @@ void main(){
   opacity+=.28*ignition;
   // Leave the periscope legible through the near face of the dome.
   if(fortress)opacity*=1.-.88*smoothstep(.78,.966,facing)*(1.-hit);
+  if(fracture>0.){
+    float heat=smoothstep(.0,.2,fracture)*(.56+.44*charge);
+    float crack=smoothstep(.0,.16,fracture-.25*(1.-n.y));
+    float line=1.-smoothstep(.0,.12+min(.25,fwidth(edge)),1.-edge);
+    float glow=crack*edge*edge;
+    float melt=smoothstep(.0,.16,flight);
+    vec3 ember=mix(vec3(.96,.032,.008),vec3(1.,.39,.025),glow);
+    color=mix(color,ember,heat*.78);
+    color=mix(color,vec3(1.,.94,.6),line*crack*(.72+.28*charge));
+    opacity+=heat*(.16+.22*rim+.3*glow+.32*melt)+line*crack*.6;
+    opacity*=1.-smoothstep(.38,1.,flight);
+  }
   gl_FragColor=vec4(color,min(opacity,.98)*strength);
 }`;
 
 // Both dome variants share one hemisphere and program. No floor overlay.
 export function roleField(scene:THREE.Scene){
   const uniforms={
-    time:{value:0},surge:{value:0},strength:{value:1},fortress:{value:false},charge:{value:0},
+    time:{value:0},surge:{value:0},strength:{value:1},fortress:{value:false},charge:{value:0},fracture:{value:0},
     impact:{value:new THREE.Vector3()},age:{value:1},
   };
   const shell=new THREE.Mesh(dome,new THREE.ShaderMaterial({
-    uniforms,vertexShader,fragmentShader:shellShader,transparent:true,depthWrite:false,toneMapped:false,
+    uniforms,vertexShader:glassVertex,fragmentShader:shellShader,transparent:true,depthWrite:false,toneMapped:false,
   }));
   shell.name='squad-field';
   shell.renderOrder=-1;

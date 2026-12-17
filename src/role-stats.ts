@@ -29,7 +29,7 @@ export function roleAttributes(role:Role){
 // Short descriptions leave the space beside each skill for its cooldown.
 // The detailed descriptions in the battle menu also cover upgrades and solo play.
 const summary:Record<Role,[passive:string,skill:string,power:string]>={
-  assault:[ROLES.assault.passive,jobs.assault[1],ROLES.assault.effect],
+  assault:[ROLES.assault.passive,'Заряд до 2 с. Ещё раз — огонь',ROLES.assault.effect],
   guardian:[ROLES.guardian.passive,`Спереди и сверху · ${WALL.hp} прочности · ${WALL.duration} с`,
     `Купол ${fortressRadius({role:'guardian'})} м на ${powerDuration({role:'guardian'})} с без стрельбы · две волны`],
   engineer:[ROLES.engineer.passive,jobs.engineer[1],
@@ -47,12 +47,4 @@ export function roleAbilities(role:Role){
       <small title="Восстановление навыка">${icon('cooldown')}${cooldowns[role]} с</small></div>
     <div class="role-power"><i>67</i><b>${ROLES[role].power}</b><span>${power}</span></div>
   </div>`;
-}
-
-export function hangarStats(role:Role){
-  const attributes=roleAttributes(role).map(({symbol,name,value,unit})=>
-    `<div class="tank-attribute" title="${name}">
-      ${icon(symbol)}<span>${name}</span><strong>${value}${unit?`<small>${unit}</small>`:''}</strong>
-    </div>`).join('');
-  return `<div class="tank-attributes">${attributes}</div>${roleAbilities(role)}`;
 }

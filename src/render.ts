@@ -538,6 +538,7 @@ export class GameRenderer {
         }
       }
       if(e.type==='scenery'&&e.weapon==='fortress'&&e.blastRadius){
+        if(e.powered&&e.actorId!==undefined)this.roleEffects.discharge(e.actorId,e.damage);
         if(!this.reducedMotion){
           const intensity=frontIntensity(!!e.powered,e.damage);
           this.shake=Math.max(this.shake,.19*intensity);

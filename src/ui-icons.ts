@@ -12,6 +12,12 @@ export function roleIcon(role:Role){
 }
 
 const paths = {
+  forward:'<path d="M9 5l7 7-7 7"/>',
+  chart:'<path d="M4 20V12h3v8zM11 20V4h3v16zM18 20V9h3v11z"/>',
+  branch:'<path d="M12 21v-7l-7-5V3m7 11 7-5V3M2 6l3-3 3 3m8 0 3-3 3 3"/>',
+  link:'<path d="M4 13a4 4 0 0 0 6 6l4-4a4 4 0 0 0 0-6m6 2a4 4 0 0 0-6-6l-4 4a4 4 0 0 0 0 6"/>',
+  palette:'<path d="M8 20a10 10 0 1 1 13-10c0 4-2 5-6 5-2 0-2 1-1 3 1 3-3 4-6 2M7 10v.5M11 6.5V7M16 8v.5M7 15v.5"/>',
+  info:'<circle cx="12" cy="12" r="9.5"/><path d="M11 11h1v6m-1 0h2M12 7v.35"/>',
   frost:'<path d="M12 2v20M3 7l18 10M3 17 21 7M9 4l3 3 3-3M9 20l3-3 3 3M3 11l4-1-1-4M21 13l-4 1 1 4M3 13l4 1-1 4M21 11l-4-1 1-4"/>',
   support:'<path d="M12 21 3.8 13a5.9 5.9 0 0 1 8.2-8.5A5.9 5.9 0 0 1 20.2 13Z M9 11h6m-3-3v6"/>',
   compare:'<path d="M3 7h17l-4-4M21 17H4l4 4"/>',

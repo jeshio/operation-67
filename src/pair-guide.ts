@@ -14,7 +14,13 @@ const emblems:Record<typeof PAIRS[number][2],Parameters<typeof icon>[0]>={
 function tank(role:Role){
   const r=ROLES[role];
   return `<div class="pair-tank" style="--tone:${r.color}">
-    <svg class="pair-model" viewBox="0 0 156 104" aria-hidden="true">
+    <svg class="pair-model" viewBox="0 0 156 104" aria-hidden="true">${tankDrawing(role)}</svg>
+    <b>${r.name}</b><span>${jobs[role][0]}</span>
+  </div>`;
+}
+
+export function tankDrawing(role:Role){
+  return `
       <ellipse cx="76" cy="78" rx="73" ry="22" fill="currentColor" opacity=".12"/>
       <ellipse cx="76" cy="78" rx="72" ry="21" fill="none" stroke="currentColor" opacity=".7"/>
       <ellipse cx="76" cy="78" rx="65" ry="18" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="5 8" opacity=".6"/>
@@ -45,12 +51,13 @@ function tank(role:Role){
       <path fill="#0a2337" stroke="currentColor" stroke-width="2" d="m71 5 17 9v16L71 39 54 30V14Z"/>
       <path transform="translate(60 11) scale(.92)" fill="none" stroke="currentColor" stroke-width="2.6"
         stroke-linecap="round" stroke-linejoin="round" d="${rolePaths[role]}"/>
-    </svg>
-    <b>${r.name}</b><span>${jobs[role][0]}</span>
-  </div>`;
+    `;
 }
 
-function preview(index:number,current?:Role){
+export const pairInstructions=(index:number)=>index===PRECISION?
+  'Разведчик отмечает цель. Штурмовик попадает по ней из «Разрушителя брони».':pairRule;
+
+export function pairPreview(index:number,current?:Role){
   const {left,right,color,name,effect}=pairView(index,current);
   return `<div class="pair-scene" style="--left:${ROLES[left].color};--right:${ROLES[right].color};--spark:${color}">
     <div class="pair-stage">${tank(left)}
@@ -77,9 +84,8 @@ export function buildPairGuide(panel:HTMLElement,current?:Role){
   const filters=panel.querySelectorAll<HTMLButtonElement>('[data-filter]');
   function select(index:number){
     selected=index;
-    art.innerHTML=preview(index,current);
-    panel.querySelector('.pair-rule')!.textContent=index===PRECISION?
-      'Разведчик отмечает цель. Штурмовик попадает по ней из «Разрушителя брони».':pairRule;
+    art.innerHTML=pairPreview(index,current);
+    panel.querySelector('.pair-rule')!.textContent=pairInstructions(index);
     for(const b of list.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.pair===String(index)));
   }
   function show(onlyMine:boolean){

@@ -5,6 +5,7 @@ import { BattleMusic } from './music';
 import { AnnouncerGate, CALLOUTS, type Callout } from './announcer';
 import type { GameEvent, Simulation } from './simulation';
 import { isHeavyShell } from './weapons';
+import { chargeFromPeak } from './fortress-front';
 import { buildWeaponReports, type WeaponReport } from './weapon-audio';
 export interface AudioOptions { muted: boolean; musicMuted: boolean; narratorMuted: boolean; }
 type Bus = 'sfx' | 'music' | 'voice';
@@ -148,6 +149,7 @@ export class GameAudio {
     if(this.ctx?.state!=='running'||sim.opening)return;
     const night=sim.expedition?.eclipse;
     const salvos=new Set<string>();
+    let alliedWaves=0;
     for (const e of events) {
       if(e.type==='scenery'&&e.weapon==='heat'&&e.actorId===sim.localId){
         const pitch=260+110*(e.amount??1);
@@ -175,13 +177,6 @@ export class GameAudio {
       }
       if(e.type==='scenery'&&e.weapon==='lightning'){
         this.tone(340,.18,'triangle',.16,50);this.tone(135,.36,'sine',.18,35,.12);continue;
-      }
-      if(e.type==='scenery'&&e.weapon==='fortress'){
-        const final=e.powered;
-        this.burst(final?.32:.21,final?.72:.42);
-        this.tone(final?168:143,.24,'triangle',.17,48);
-        this.tone(96,final?.83:.55,'sine',final?.26:.18,32,.055);
-        continue;
       }
       if(e.type==='scenery'&&e.weapon==='dispatch'){
         const gain=e.actorId===sim.localId||e.target===sim.localId?.1:.04;
@@ -241,6 +236,18 @@ export class GameAudio {
           this.tone(117,.39,'sine',.34*level,31,0,local?0:pan);
         }else if(e.weapon==='coolant'){
           this.burst(.085*volume,.28,pan);
+        }else if(e.weapon==='fortress'){
+          const local=e.actorId===sim.localId;
+          // Several Guardians can release on the same frame. Make room for
+          // the local impact and the announcer without dropping distant waves.
+          if(!local&&!alliedWaves){
+            alliedWaves=events.filter(f=>f.type==='scenery'&&f.weapon==='fortress'&&f.actorId!==sim.localId).length;
+          }
+          const level=local ? 1 : .72*volume/Math.sqrt(alliedWaves);
+          if(e.powered){
+            const charge=chargeFromPeak(e.damage);
+            this.weaponReport('rupture',level*(.57+.87*charge),local?0:pan,1.14-.22*charge);
+          }else this.weaponReport('deploy',level*1.08,local?0:pan);
         }else if(e.owner==='alarm'){
           for(const at of [0,.38])this.tone(236,.36,'triangle',.14,520,at);
         }else if(e.owner==='gate'){
@@ -332,6 +339,8 @@ export class GameAudio {
       else if (e.type === 'power') {
         const local = !sim.race || e.actorId===sim.localId;
         if(local)this.duckUntil = sim.elapsed + 1.8;
+        // The deploying Fortress has its own cue. Keep the announcer below.
+        if(events.some(f=>f.type==='scenery'&&f.weapon==='fortress'&&!f.powered&&f.actorId===e.actorId&&f.tick===e.tick))continue;
         [196, 294, 392, 587, 784].forEach((f, i) => this.tone(f, 0.22, 'square', 0.17*(local?1:volume), f, i * 0.1,local?0:pan));
       }
       else if(e.type==='holiday'){

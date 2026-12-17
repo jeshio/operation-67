@@ -4,7 +4,7 @@ import { NET } from './net/config';
 import { clockText, eclipseTitle, seconds, SHADES, waveArrival } from './eclipse';
 import { evolution, patternName } from './boss-patterns';
 import { compareRoles } from './role-comparison';
-import { rolePicker,bindRoles,paintRole } from './role-picker';
+import { hangarMenu,bindHangar,paintHangar } from './hangar-menu';
 import { FORTRESS_SLOW_PERCENT,fortressBlast,fortressDamage,powerDuration,powerEffect,ROLES } from './roles';
 import { openCareer } from './career-view';
 import { DistrictMap } from './district-map';
@@ -20,7 +20,6 @@ import { RACE, RACE_ROUTES, gateOpen, raceLaneName, raceProgress, raceStop, rail
 import { MODULES } from './modules';
 import { UpgradeNotice, MODULE_DETAILS, moduleIcon } from './upgrade-notice';
 import { moduleList } from './module-ui';
-import { SKINS } from './coop';
 import { GameProfile, NAME_ERROR } from './profile';
 import { FINALE, CONFIG as C, BALANCE as B, ENEMY_META } from './config';
 import { CALLOUTS } from './announcer';
@@ -74,37 +73,7 @@ export class GameUI {
         </div>
         <div class="top-right"><div id="run-stats" class="run-stats" hidden><div><span class="eyebrow">ВОЛНА</span><b id="wave">01</b></div><div><span class="eyebrow" id="score-label">ОЧКИ</span><b id="score">0</b></div><div class="streak-stat"><span class="eyebrow" id="streak-label">СЕРИЯ</span><b id="streak">0</b></div><span id="time" class="timer">00:00</span></div><button id="pause" class="icon-button" title="Пауза · Esc" aria-label="Пауза" hidden><span id="pause-text">Ⅱ</span>${icon('menu')}</button></div>
       </header>
-      <section id="menu" class="hangar-menu">
-        <header class="hangar-header">
-          <div class="hangar-logo">${emblem}<div>АНГАР БРАТЬЕВ<small>ХАНТЫ-МАНСИЙСК</small></div></div>
-          <div class="hangar-tools">
-          <button id="career-open" aria-label="Карьера и оформление танка" aria-haspopup="dialog">${icon('trophy')}<span class="career-label">Карьера</span><span id="career-level"></span></button>
-          <button id="account-open" aria-label="Профиль игрока" aria-haspopup="dialog">${icon('profile')}<span><span id="profile-name"></span><small id="account-status">Гость</small></span></button>
-          <button id="menu-screen" class="gear-button screen-button" hidden></button>
-          <button id="menu-settings" aria-label="Настройки">${icon('settings')}</button></div>
-        </header>
-        <div class="hangar-body">
-          <div class="hangar-display">
-            <div id="hangar-preview" aria-label="Предпросмотр выбранного танка"></div>
-            <div class="hangar-skins">
-              <div class="skin-heading"><span>Цвет танка</span><b id="skin-name" aria-live="polite"></b></div>
-              <div id="skin-picker" role="group" aria-label="Цвет танка">${SKINS.map((skin,i)=>`<button data-skin="${i}" style="--paint:#${skin.color.toString(16).padStart(6,'0')}" aria-label="${skin.name}" title="${skin.name}"><span class="skin-swatch">${icon('check')}</span></button>`).join('')}</div>
-            </div>
-          </div>
-          <div class="hangar-actions">
-            <h1>ОПЕРАЦИЯ <em>67</em></h1>
-            ${rolePicker('hangar-role')}
-            <button id="resume-entry" hidden>${icon('resume')} Вернуться в комнату</button>
-            <button id="quick-entry" aria-label="Быстрый бой">${icon('play')}<span>Быстрый бой<small>Найти общую комнату</small></span><i aria-hidden="true"></i></button>
-            <div class="hangar-rooms">
-              <button id="online-entry">${icon('create')}Создать комнату</button>
-              <button id="eclipse-entry" hidden>${icon('eclipse')}Затмение</button>
-              <button id="code-entry">${icon('code')}Войти по коду</button>
-            </div>
-            <div class="squad-record">${icon('trophy')} Рекорд отряда <b id="menu-online-record"></b></div>
-          </div>
-        </div>
-      </section>
+      ${hangarMenu(emblem)}
       <div id="settings" class="settings-backdrop" hidden><section class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settings-title"><header><h2 id="settings-title">Настройки</h2><button id="settings-close" class="gear-button" aria-label="Закрыть настройки">${icon('close')}</button></header><form id="settings-profile" class="profile-field" novalidate><label for="settings-name">Имя в отряде</label><div class="name-edit"><input id="settings-name" maxlength="16" autocomplete="nickname" aria-describedby="settings-name-hint settings-name-error"><button class="text-button" type="submit">Сохранить</button></div><small id="settings-name-hint">Для следующего входа в комнату</small><small id="settings-name-error" class="field-error" role="status"></small></form><div class="settings-channels"><button id="sound"><span>Эффекты</span><i></i></button><button id="music"><span>Музыка</span><i></i></button><button id="narrator"><span>Диктор</span><i></i></button></div><button id="sound-check" class="secondary-button">Проверить звук</button>
         <small id="sound-result" role="status"></small>
         <button id="install-help" class="secondary-button" aria-haspopup="dialog" hidden>Как добавить игру на экран</button>
@@ -160,7 +129,7 @@ export class GameUI {
     this.el['settings-name'].oninput=()=>{this.el['settings-name-error'].textContent='';this.el['settings-name'].removeAttribute('aria-invalid');};
     this.el['settings-guide'].onclick=()=>{actions.repeat();this.el['settings-note'].textContent='Подсказки появятся в следующем бою';};
     this.el['compare-roles'].onclick=()=>this.chooseRole();
-    bindRoles(this.el['hangar-role'],role=>{profile.selectRole(role);this.paintProfile();});
+    bindHangar(this.el.menu,role=>{profile.selectRole(role);this.paintProfile();});
     this.el['skin-picker'].querySelectorAll<HTMLElement>('[data-skin]').forEach(b=>b.onclick=()=>{profile.select(Number(b.dataset.skin));this.paintProfile();});this.paintProfile();
     this.el['modal'].addEventListener('keydown', e => {
       if (e.key !== 'Tab') return;
@@ -180,7 +149,11 @@ export class GameUI {
       this.profile.selectRole(role);this.paintProfile();next?.();
     });
   }
-  paintProfile(){paintRole(this.el['hangar-role'],this.profile.roleChosen?this.profile.role:undefined);this.text('career-level',String(this.profile.career.level));this.text('profile-name',this.profile.nameConfirmed?this.profile.name:'');this.el['skin-name'].textContent=SKINS[this.profile.skin].name;this.el['skin-picker'].querySelectorAll<HTMLElement>('[data-skin]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.skin)===this.profile.skin)));}
+  paintProfile(){
+    paintHangar(this.el.menu,this.profile.roleChosen?this.profile.role:undefined,this.profile.skin);
+    this.text('career-level',String(this.profile.career.level));
+    this.text('profile-name',this.profile.nameConfirmed?this.profile.name:'');
+  }
   audioControls(preview:()=>Promise<boolean>,retry:()=>void,stop:()=>void){
     this.stopPreview=stop;
     this.el['audio-retry'].onclick=retry;

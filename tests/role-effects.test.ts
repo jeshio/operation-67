@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { FortressWaves } from '../src/fortress-waves';
 import { travelTime } from '../src/fortress-front';
+import { fortressBlast, fortressDamage } from '../src/roles';
 import { fortressPhase, stowTurret } from '../src/fortress-view';
 import { RoleEffects } from '../src/role-effects';
 import { aimArea, paintSkills } from '../src/skill-view';
@@ -226,8 +227,8 @@ test('fortress tint follows each core independently and never transfers to anoth
   assert.deepEqual(draw(1.05,true),[.5,1,0]);
   a.energy=150;
   assert.deepEqual(draw(1.06,true),[1,1,0]);
-  a.energy=0;guard.netPower=.7;
-  assert.deepEqual(draw(1.07,true),[0,1,0]);
+  a.energy=0;guard.netPower=fortressBlast.lead;
+  assert.deepEqual(draw(1.07,true),[1,1,0]);
   guard.netPower=0;
   assert.deepEqual(draw(1.08),[1,0]);
   second.netPower=0;
@@ -235,6 +236,72 @@ test('fortress tint follows each core independently and never transfers to anoth
   effects.reset();
   guard.netPower=7;
   assert.deepEqual(draw(1.1),[0,0]);
+});
+
+test('the released shell keeps the final hit through a slot change and fractures only on the host timer',()=>{
+  const {friends,effects,surface}=party();
+  const [first,guard,scout]=friends;
+  guard.role='guardian';
+  first.netPower=guard.netPower=5;
+  guard.kit!.core={energy:75,shot:false,dash:false,waves:0,reflected:0};
+  scout.kit!.bonds=[{index:2,x:10,z:-3,until:4,next:2,mate:guard.id}];
+  const draw=(clock:number,still=false)=>effects.update(friends,clock,still,false,t=>t,16,1);
+  const state=(i:number)=>{
+    const u=surface(i).material.uniforms;
+    return [u.charge.value,u.fracture.value];
+  };
+  draw(1);
+  const glass=surface(1).geometry;
+  assert.deepEqual(state(1),[.5,0]);
+  guard.kit.core.energy=0;
+  guard.netPower=fortressBlast.lead;
+  effects.discharge(guard.id,fortressDamage(150).center);
+  draw(1.01);
+  assert.deepEqual(state(1),[1,0]);
+  guard.netPower=fortressBlast.lead/2;
+  first.netPower=0;
+  draw(1.36);
+  assert.equal(surface(0).geometry,glass);
+  assert.deepEqual(state(0),[1,.5]);
+  assert.deepEqual(state(1),[0,0]);
+  draw(2);
+  assert.deepEqual(state(0),[1,.5]);
+  draw(2.1,true);
+  const fixed=state(0);
+  assert(fixed[0]===1&&fixed[1]>0&&fixed[1]<.29);
+  guard.netPower=.01;
+  draw(2.2,true);
+  assert.deepEqual(state(0),fixed);
+  guard.netPower=0;
+  draw(2.3);
+  assert.deepEqual(state(0),[0,0]);
+  guard.netPower=8;
+  draw(2.4);
+  assert.deepEqual(state(0),[0,0]);
+});
+
+test('shards meet on a closed hemisphere before release, with only the ground edge open',()=>{
+  const {surface}=party();
+  const geometry=surface(0).geometry,index=geometry.index!;
+  const {position,shard}=geometry.attributes;
+  const point=(i:number)=>new THREE.Vector3().fromBufferAttribute(position,index.getX(i));
+  const key=(p:THREE.Vector3)=>p.toArray().map(x=>Math.round(x*1e5)).join(',');
+  const seams=new Map<string,number>();
+  for(let i=0;i<index.count;i+=3){
+    const a=point(i),b=point(i+1),c=point(i+2);
+    const normal=new THREE.Triangle(a,b,c).getNormal(new THREE.Vector3());
+    assert(normal.dot(a)>0);
+    const pivot=new THREE.Vector4().fromBufferAttribute(shard,index.getX(i));
+    for(let j=0;j<3;j++){
+      const p=point(i+j),q=point(i+(j+1)%3);
+      assert(Math.abs(p.length()-1)<1e-5&&p.y>=-1e-5);
+      assert(pivot.equals(new THREE.Vector4().fromBufferAttribute(shard,index.getX(i+j))));
+      if(Math.max(p.y,q.y)<1e-5)continue;
+      const edge=[key(p),key(q)].sort().join(':');
+      seams.set(edge,(seams.get(edge)??0)+1);
+    }
+  }
+  assert(seams.size>0&&[...seams.values()].every(count=>count===2));
 });
 
 test('a weak finale lifts less ground than deployment, a full one lifts more at the same range',()=>{

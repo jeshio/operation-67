@@ -1,5 +1,4 @@
 import { advicePanel } from './crew-advice';
-import { hangarStats } from './role-stats';
 import { icon, roleIcon } from './ui-icons';
 import { cooldowns,jobs } from './skills';
 import { RACE_ROLES } from './race';
@@ -13,15 +12,12 @@ export function rolePicker(id:string){
       ${roleIcon(key as Role)}
       <span>${r.name}</span></button>`).join('');
   return `<section class="role-picker" id="${id}" aria-label="Роль в отряде">
-    ${id==='hangar-role'?`<div class="role-heading">
-      <strong aria-live="polite">Выбери роль</strong>
-      <button type="button" id="compare-roles" aria-haspopup="dialog">${icon('compare')}Сравнить роли</button></div>`:''}
     <div role="group" aria-label="Выбери роль в отряде">${buttons}</div>
-    ${id==='hangar-role'?'<div class="hangar-stats" hidden></div>':`${advicePanel}
+    ${advicePanel}
     <div class="role-info" aria-live="polite"><div class="role-stats"><strong></strong><span></span></div>
       <div class="role-passive"><b>Пассивно</b><span></span></div>
       <div class="role-skill"><b></b><span></span></div>
-      <div class="role-power"><b></b><span></span></div></div>`}
+      <div class="role-power"><b></b><span></span></div></div>
   </section>`;
 }
 export function bindRoles(picker:HTMLElement,select:(role:Role)=>void){
@@ -30,13 +26,8 @@ export function bindRoles(picker:HTMLElement,select:(role:Role)=>void){
   }
 }
 export function paintRole(picker:HTMLElement,role:Role|undefined,mode?:string){
-  const stats=picker.querySelector<HTMLElement>('.hangar-stats');
   if(!role){
-    if(stats){
-      picker.querySelector('.role-heading strong')!.textContent='Выбери роль';
-      stats.hidden=true;
-      picker.style.removeProperty('--pilot-color');
-    }
+    picker.style.removeProperty('--pilot-color');
     delete picker.dataset.value;delete picker.dataset.job;
     for(const b of picker.querySelectorAll('[data-role]'))b.setAttribute('aria-pressed','false');
     return;
@@ -58,12 +49,6 @@ export function paintRole(picker:HTMLElement,role:Role|undefined,mode?:string){
   const r=ROLES[role];
   for(const button of picker.querySelectorAll('[data-role]'))
     button.setAttribute('aria-pressed',String(button.getAttribute('data-role')===role));
-  if(stats){
-    picker.querySelector('.role-heading strong')!.textContent=r.name;
-    stats.innerHTML=hangarStats(role);
-    stats.hidden=false;
-    return;
-  }
   const info=picker.querySelector<HTMLElement>('.role-info')!;
   info.style.setProperty('--role',r.color);
   info.querySelector('strong')!.textContent=r.name;

@@ -1,5 +1,6 @@
 import { ScoutView } from './scout-view';
 import { FortressView } from './fortress-view';
+import { chargeFromPeak } from './fortress-front';
 import { EnergyView } from './energy-view';
 import type { Member } from './coop';
 import { WorkshopView } from './workshop-view';
@@ -49,6 +50,7 @@ export class RoleEffects {
   private fortress:FortressView;
   private walls:WallView;
   private hits=new Map<Dome['id'],{at:number;x:number;z:number}>();
+  private heat=new Map<Dome['id'],number>();
   private dashUntil=new Map<number,number>();
   private last=-1;
   private cursor=0;
@@ -82,8 +84,11 @@ export class RoleEffects {
     this.assault.reset();
     for(const f of this.fields)f.shell.visible=false;
     this.last=-1;this.cursor=0;this.trail.length=0;this.hits.clear();this.dashUntil.clear();
-    this.particles.flush();
+    this.heat.clear();this.particles.flush();
   }
+
+  // The final hit and the core reset can arrive in the same snapshot.
+  discharge(id:number,peak?:number){this.heat.set(id,chargeFromPeak(peak));}
 
   dash(id:number,clock:number){this.dashUntil.set(id,clock+.36);}
 
@@ -101,15 +106,22 @@ export class RoleEffects {
 
   private paintDomes(active:Dome[],clock:number,reduced:boolean){
     let n=0;
+    for(const id of this.heat.keys())if(!active.some(d=>d.fortress&&d.id===id))this.heat.delete(id);
     for(const d of active){
       if(n===this.fields.length)break;
       const field=this.fields[n++],{shell,uniforms:u}=field;
       const age=Math.max(0,d.duration-d.left);
       const height=d.fortress?1.08:reduced?.82:.82-.24*Math.max(0,1-age/.22)**2;
-      // Ease individual hits, but never carry heat across reused dome slots.
+      // Freeze the last known charge during release, even without an event
+      // (e.g. prediction). Slots may change when another Guardian expires.
+      const releasing=d.fortress&&d.left<=fortressBlast.lead;
+      if(d.fortress&&!releasing)this.heat.set(d.id,d.charge);
+      // In reduced motion hold the lit cracks before any glass detaches.
+      u.fracture.value=releasing ? (reduced ? .2 : 1-d.left/fortressBlast.lead) : 0;
       const dt=clock-u.time.value;
-      const smooth=!reduced&&d.fortress&&shell.visible&&field.owner===d.id&&dt>=0&&dt<.3;
-      u.charge.value=smooth?THREE.MathUtils.damp(u.charge.value,d.charge,16,dt):d.charge;
+      const smooth=!reduced&&!releasing&&d.fortress&&shell.visible&&field.owner===d.id&&dt>=0&&dt<.3;
+      u.charge.value=releasing?this.heat.get(d.id)??d.charge:
+        smooth?THREE.MathUtils.damp(u.charge.value,d.charge,16,dt):d.charge;
       field.owner=d.id;
       shell.visible=true;
       shell.position.set(d.center.x,.075,d.center.z);
@@ -124,7 +136,7 @@ export class RoleEffects {
         const gap=Math.hypot(d.center.x-other.center.x,d.center.z-other.center.z);
         layers+=Math.max(0,1-gap/((d.r+other.r)*.8));
       }
-      const fade=reduced?1:d.fortress?.65+.35*Math.min(1,d.left*2):Math.min(1,d.left/.24);
+      const fade=reduced||d.fortress?1:Math.min(1,d.left/.24);
       u.strength.value=fade/(1+layers*.62);
       const hit=this.hits.get(d.id);
       u.age.value=hit&&!reduced?clock-hit.at:1;

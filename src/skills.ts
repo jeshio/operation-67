@@ -10,7 +10,7 @@ import { aimsAtGround,milestone,type Build } from './evolutions';
 import type { CoopSimulation, Member } from './coop';
 import type { Point,Tank,Simulation,Input } from './simulation';
 import type { ArtilleryOrigin } from './artillery';
-import { hasTalent,type Talent,type Role } from './roles';
+import { hasTalent,type Talent,type Role,type Loadout } from './roles';
 import { CONFIG as C,ENEMY_META } from './config';
 import { isHidden,echoWaiting } from './eclipse';
 import { markedUntil,supporting,SUPPORT } from './squad-support';
@@ -60,8 +60,9 @@ export function grow(m:Member,wave:number){
   k.ranks=[];
 }
 const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z);
+export const AIM_RANGE=17;
 export function limitTarget(t:Point,p:Point){
-  const f=Math.min(1,17/Math.max(.001,dist(t,p)));
+  const f=Math.min(1,AIM_RANGE/Math.max(.001,dist(t,p)));
   return {x:t.x+(p.x-t.x)*f,z:t.z+(p.z-t.z)*f};
 }
 const enemies=(s:Simulation,p:Point,r:number)=>s.enemies.filter(e=>e.hp>0&&!isHidden(e)&&!echoWaiting(e)&&dist(p,e)<=r);
@@ -156,7 +157,7 @@ export function groundFire(s:Simulation,t:Tank){
   if(!a.echo&&repeat)t.cast={x:a.x,z:a.z,r:a.r,echo:true,damage:a.damage*repeat,until:s.elapsed+.2};
 }
 
-export function primaryRadius(t:Tank){
+export function primaryRadius(t:Loadout){
   return (hasTalent(t,'eye')?3.25:2.6)*(t.kit?.storm?.wide?1.3:1);
 }
 function lightning(s:Simulation,t:Tank,p:Point,radius:number){

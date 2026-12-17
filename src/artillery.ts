@@ -44,4 +44,6 @@ function elevatedTip(t:Pose,gun:typeof MORTAR_GUN|typeof ARTILLERY_GUN,recoil:nu
 }
 export const mortarMuzzle=(enemy:Pose)=>elevatedTip(enemy,MORTAR_GUN,0);
 export const playerMuzzle=(t:Pose)=>elevatedTip(t,ARTILLERY_GUN,ARTILLERY_GUN.recoil);
+export const shellDamage=(base:number,solo:boolean)=>base*(solo?3.15:2.7);
+export const shellCooldown=(base:number,rapid:boolean)=>Math.max(.78,base*4/(rapid?1.5:1));
 export const playerFlightTime=(pvp:boolean)=>pvp ? .75 : .46;
