@@ -32,18 +32,21 @@ export class DroneView{
     this.parts.count=this.lights.count=0;
     for(const t of crew){
       if(t.role!=='engineer'||t.hp<=0||t.netInactive)continue;
-      const f=t.kit?.flight,n=droneCount(wave,(t.netPower??0)>0),p=point(t);
+      const f=t.kit?.flight,n=droneCount(wave,(t.netPower??0)>0&&!t.kit?.airlift),p=point(t);
       const phase=reduced?0:clock;
       for(let i=0;i<n;i++){
-        const a=phase*.9+i*2*Math.PI/n;
-        const x=p.x+1.35*Math.cos(a),z=p.z+1.35*Math.sin(a),y=1.64+.12*Math.sin(phase*4+i);
-        const lamp=(t.netPower??0)>0?0xffdb78:wave>30?0x7aeaff:0x69ffba;
-        this.box(this.parts,x,y,z,.55,.26,.48,0,0x1d4c52);
-        this.box(this.lights,x,y+.15,z,.38,.04,.12,0,lamp);
-        this.box(this.lights,x,y+.15,z,.12,.04,.38,0,lamp);
+        const standard=droneCount(wave,false),medic=i>=standard;
+        const a=medic?.55*phase+(i-standard)*Math.PI-.71:phase*.9+i*2*Math.PI/standard;
+        const r=medic?2.58:1.46;
+        const x=p.x+r*Math.cos(a),z=p.z+r*Math.sin(a),y=(medic?2.25:1.64)+.12*Math.sin(phase*4+i);
+        const lamp=medic?0xffcd59:wave>30?0x7aeaff:0x69ffba;
+        const size=medic?1.45:1;
+        this.box(this.parts,x,y,z,.55*size,.26*size,.48*size,0,medic?0x3c3045:0x1d4c52);
+        this.box(this.lights,x,y+.15*size,z,.38*size,.06,.12*size,0,lamp);
+        this.box(this.lights,x,y+.15*size,z,.12*size,.06,.38*size,0,lamp);
         for(const side of [-1,1]){
-          this.box(this.parts,x+.35*side,y,z,.2,.16,.22,0,0x7799a2);
-          this.box(this.lights,x+.35*side,y+.11,z,.1,.035,.5,side*phase*16,lamp);
+          this.box(this.parts,x+.35*size*side,y,z,.2*size,.16*size,.22*size,0,0x7799a2);
+          this.box(this.lights,x+.35*size*side,y+.11*size,z,.1*size,.05,.5*size,side*phase*16,lamp);
         }
         if(wave>10)this.box(this.parts,x,y,z+.28,.28,.19,.16,0,t.kit?.spec===1?0xee8556:0x4ef8ac);
         if(!f||f.next-elapsed<.89)continue;

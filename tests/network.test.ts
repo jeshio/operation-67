@@ -57,3 +57,142 @@ test('room metadata cannot clear a recovery pause or restart its deadline withou
   f.host().tick++;(g as any).authorityUntil=f.now()+1500;(g as any).packet(f.coordinator.info.host,f.host().snapshot());assert(!g.recovering);assert.equal((g as any).recoveryAt,0);
  }finally{f.cleanup();}
 });
+
+test('Scout double tap is applied once over the network and a short swap snaps to the landing position',async()=>{
+  const f=await multiplayer({lag:45});
+  try{
+    const guest=f.clients[1];
+    f.coordinator.selectRole(guest.id,{...f.coordinator.context,role:'scout'});
+    await f.settle(.2);await f.start();
+    const s=f.host().sim,m=s.members.get(guest.id)!;
+    Object.assign(m.tank,{x:0,z:0});
+    const ally=s.members.get(f.clients[0].id)!;
+    Object.assign(ally.tank,{x:6,z:0});
+    assert.equal(m.tank.role,'scout');
+    const tap=()=>{
+      let pressed=false;
+      f.run(.35,g=>{
+        const skill=g===guest&&!pressed;
+        if(skill)pressed=true;
+        return {...emptyInput(),skill};
+      });
+    };
+    tap();
+    const f0=m.tank.kit!.field!;
+    assert(f0&&!f0.swap);
+    m.tank.x=1.75;f.run(.35);tap();
+    assert.equal(m.tank.x,0);assert.equal(f0.x,1.75);assert(f0.swap);
+    for(const g of f.clients){
+      const seen=g.view.allies!.find(t=>t.id===guest.id)!;
+      assert.equal(seen.x,0);assert.equal(seen.kit?.field?.x,1.75);
+    }
+    tap();assert.equal(m.tank.x,0);
+  }finally{f.cleanup();}
+});
+
+test('both clients see the Engineer drones in flight before a single rescue on the host',async()=>{
+  const f=await multiplayer({lag:45});
+  try{
+    const [pilot,guest]=f.clients;
+    f.coordinator.selectRole(guest.id,{...f.coordinator.context,role:'engineer'});
+    await f.settle(.2);await f.start();
+    const s=f.host().sim,m=s.members.get(guest.id)!,ally=s.members.get(pilot.id)!;
+    s.enemies=[];s.obstacles=[];s.spawnTimer=999;s.remainingToSpawn=1;
+    Object.assign(m.tank,{x:0,z:0});
+    Object.assign(ally.tank,{x:9,z:0});
+    m.charge=67;
+    const tap=()=>{
+      let pressed=false;
+      f.run(.55,g=>{
+        const power=g===guest&&!pressed;
+        if(power)pressed=true;
+        return {...emptyInput(),power};
+      });
+    };
+    tap();assert(m.powerTime>0);
+    ally.shield=0;s.damageTank(ally.tank,500);
+    tap();assert.equal(ally.tank.hp,0);
+    for(const g of f.clients){
+      const trip=g.view.allies!.find(t=>t.id===guest.id)!.kit?.airlift;
+      assert.equal(trip?.to,pilot.id);assert(!trip?.landed);
+    }
+    f.run(.7);assert.equal(m.rescues,1);
+    for(const g of f.clients){
+      assert(g.view.allies!.find(t=>t.id===guest.id)!.kit?.airlift?.landed);
+      assert.equal(g.view.allies!.find(t=>t.id===pilot.id)!.hp,35);
+    }
+  }finally{f.cleanup();}
+});
+
+test('a guest can move a mature storm and discharge once without ending Heavenly Thunder on either client',async()=>{
+  const f=await multiplayer({lag:45});
+  try{
+    const guest=f.clients[1];
+    f.coordinator.selectRole(guest.id,{...f.coordinator.context,role:'artillery'});
+    await f.settle(.2);await f.start();
+    const s=f.host().sim,m=s.members.get(guest.id)!;
+    s.obstacles=[];s.spawnTimer=999;s.remainingToSpawn=1;
+    Object.assign(m.tank,{x:0,z:0,cooldown:0});m.charge=67;
+    const aim={x:0,z:-7};
+    s.enemies=[Object.assign(s.createEnemy('drill',aim),{state:'recover' as const,stateTime:7})];
+    const tap=(first:boolean)=>{
+      let pressed=false;
+      f.run(first?1.1:.8,g=>{
+        if(g!==guest||pressed)return emptyInput();
+        pressed=true;
+        return {...emptyInput(),power:true,skill:true,firePressed:first,aim,skillAim:first?{x:8,z:1}:aim};
+      });
+    };
+    tap(true);
+    const next=m.tank.kit!.next;
+    for(const g of f.clients){
+      const t=g.view.allies!.find(t=>t.id===guest.id)!;
+      assert.equal(t.kit?.field?.x,8);
+      assert.equal(t.kit?.circuit?.rods.length,1);assert(!t.kit?.circuit?.fired);
+    }
+    tap(false);
+    assert.equal(m.tank.kit!.next,next);
+    for(const g of f.clients){
+      const t=g.view.allies!.find(t=>t.id===guest.id)!;
+      assert(t.kit?.field?.drift?.arrived);assert.equal(t.kit.field.z,aim.z);
+      assert(t.kit.circuit?.fired);assert(t.netPower!>4);
+    }
+  }finally{f.cleanup();}
+});
+
+test('both clients see the guest rush to the impact once, and share the same dash recovery timer',async()=>{
+  const f=await multiplayer({lag:45});
+  try{
+    const guest=f.clients[1];
+    f.coordinator.selectRole(guest.id,{...f.coordinator.context,role:'assault'});
+    await f.settle(.2);await f.start();
+    const s=f.host().sim,m=s.members.get(guest.id)!;
+    const mate=s.members.get(f.clients[0].id)!;
+    Object.assign(m.tank,{x:0,z:0,angle:Math.PI/2,bodyAngle:Math.PI/2,cooldown:0});
+    m.charge=67;mate.dashCooldown=4;
+    const aim={x:10,z:0};
+    s.enemies=[Object.assign(s.createEnemy('drill',aim),{state:'recover' as const,stateTime:9})];
+    const tap=(shoot:boolean)=>{
+      let pressed=false;
+      f.run(shoot?1.1:.65,g=>{
+        if(g!==guest)return emptyInput();
+        const once=!pressed;pressed=true;
+        return {...emptyInput(),aim,fire:shoot,power:once,skill:once};
+      });
+    };
+    tap(true);
+    assert(m.tank.kit!.breach);assert(m.tank.kit!.heat!.hits>=4);
+    const next=m.tank.kit!.next;
+    tap(false);
+    assert.equal(m.tank.x,6);assert.equal(m.tank.kit!.next,next);
+    assert(mate.dashCooldown<2);
+    for(const g of f.clients){
+      const t=g.view.allies!.find(t=>t.id===guest.id)!;
+      const ally=g.view.allies!.find(t=>t.id===mate.id)!;
+      assert.equal(t.x,6);assert(t.kit?.heat?.spent);
+      assert.equal(t.kit.run?.to.x,6);
+      assert(t.kit.sprintUntil&&t.kit.sprintUntil===ally.kit?.rallyUntil);
+      assert(t.netPower!>4);
+    }
+  }finally{f.cleanup();}
+});

@@ -399,3 +399,32 @@ test('Guardian third light stays visible during the discharge, then shows the re
   assert.notEqual(third(1.2),off);
   assert.equal(third(1.5),off);
 });
+
+test('Scout renders host poses, hides blocked lanes and fits four full teams of projections without new meshes',()=>{
+  const {scene,effects,friends}=party();
+  const mesh=(name:string)=>scene.getObjectByName(name) as THREE.InstancedMesh;
+  const count=scene.children.length;
+  for(const t of friends){
+    t.role='scout';t.netPower=5;
+    t.kit!.wing={start:9,heading:0,units:[0,1,2].map(i=>({
+      x:t.x+3*i,z:3,angle:1,bodyAngle:0,hidden:false,
+    }))};
+    t.kit!.field={x:t.x,z:5,r:4,until:12};
+    t.kit!.phantom={x:t.x,z:-5,r:5,until:12};
+  }
+  const draw=(reduced=false)=>effects.update(friends,2,reduced,false,t=>t,61,10);
+  draw();
+  const byName={'ghost-crew':60,'scout-lures':40,'scout-lights':80,'scout-projectors':32};
+  for(const [name,n] of Object.entries(byName)){
+    const instances=mesh(name);
+    assert.equal(instances.count,n);assert(instances.count<=instances.instanceMatrix.count);
+  }
+  const matrix=new THREE.Matrix4();
+  mesh('ghost-crew').getMatrixAt(5,matrix);
+  assert.equal(matrix.elements[12],friends[0].x+3);assert.equal(matrix.elements[14],3);
+  friends[0].kit!.wing!.units[1].hidden=true;draw(true);
+  assert.equal(mesh('ghost-crew').count,55);
+  effects.reset();
+  for(const name of Object.keys(byName))assert(!mesh(name).visible);
+  assert.equal(scene.children.length,count);
+});

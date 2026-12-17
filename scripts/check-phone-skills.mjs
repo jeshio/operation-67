@@ -110,7 +110,61 @@ try{
     }
     await shot(role);
   }
-  for(const role of ['assault','artillery','engineer&remote','guardian&remote']){
+  await load('assault&rush');
+  assert.equal(await skill.locator('small').innerText(),'Прорыв');
+  await skill.tap();
+  await page.waitForFunction(()=>JSON.parse(document.querySelector('#layout-report').textContent).run);
+  const rush=await page.evaluate(()=>JSON.parse(document.querySelector('#layout-report').textContent));
+  assert.equal(rush.run.to.x,6);assert(rush.breach.spent&&rush.dash>0);
+  assert.equal(await skill.getAttribute('aria-disabled'),'true');
+  await load('assault&heat');
+  const boost=page.locator('#touch-power');
+  assert.equal(await page.locator('#touch-power-icon').textContent(),'ФОРСАЖ');
+  await boost.tap();
+  await page.waitForFunction(()=>JSON.parse(document.querySelector('#layout-report').textContent).heat?.spent);
+  assert.equal(await boost.getAttribute('aria-disabled'),'true');
+  await load('artillery&shift');
+  assert.equal(await skill.locator('small').innerText(),'Сдвиг');
+  await skill.tap();
+  await page.waitForFunction(()=>JSON.parse(document.querySelector('#layout-report').textContent).field?.drift?.arrived);
+  const relocated=await page.evaluate(()=>JSON.parse(document.querySelector('#layout-report').textContent).field);
+  assert.equal(relocated.drift.to.x,5);
+  assert.equal(relocated.drift.to.z,-2);
+  assert.equal(await skill.getAttribute('aria-disabled'),'true');
+  await load('artillery&rod');
+  const discharge=page.locator('#touch-power');
+  assert.equal(await page.locator('#touch-power-icon').textContent(),'РАЗРЯД');
+  assert.equal(await discharge.getAttribute('aria-disabled'),'false');
+  await discharge.tap();
+  await page.waitForFunction(()=>JSON.parse(document.querySelector('#layout-report').textContent).circuit?.fired);
+  assert.equal(await discharge.getAttribute('aria-disabled'),'true');
+  await load('engineer&dispatch');
+  await skill.tap();
+  await page.waitForFunction(()=>document.querySelector('#skill-name').textContent==='Вылет');
+  assert.equal(await skill.getAttribute('aria-disabled'),'false');
+  await skill.tap();
+  await page.waitForFunction(()=>{
+    const report=JSON.parse(document.querySelector('#layout-report').textContent);
+    return !report.field&&document.querySelector('#touch-skill').dataset.state==='cooling';
+  });
+  await load('engineer&charged');
+  const armor=page.locator('#touch-power');
+  await armor.tap();
+  await page.waitForFunction(()=>document.querySelector('#touch-power-icon').textContent==='БРОНЯ');
+  assert.equal(await armor.getAttribute('aria-disabled'),'false');
+  await armor.tap();
+  await page.waitForFunction(()=>JSON.parse(document.querySelector('#layout-report').textContent).reserve?.hp===20);
+  assert.equal(await armor.getAttribute('aria-disabled'),'true');
+  await load('scout&swap');
+  assert.equal(await skill.locator('small').innerText(),'Обмен');
+  assert.equal(await skill.getAttribute('aria-disabled'),'false');
+  await skill.tap();
+  await page.waitForFunction(()=>JSON.parse(document.querySelector('#layout-report').textContent).field?.swap);
+  const exchanged=await page.evaluate(()=>JSON.parse(document.querySelector('#layout-report').textContent).field);
+  assert.deepEqual([exchanged.x,exchanged.z,exchanged.swap.x,exchanged.swap.z],[6,4,0,4]);
+  assert.equal(await skill.getAttribute('aria-disabled'),'true');
+  assert.equal(await skill.locator('small').innerText(),'Копия');
+  for(const role of ['assault','artillery','artillery&shift','engineer&remote','guardian&remote']){
     await load(role);
     const stick=async(selector,pointerId,type)=>page.locator(selector).evaluate((el,{pointerId,type})=>{
       const r=el.getBoundingClientRect();
@@ -147,6 +201,7 @@ try{
     await pointer('pointerup',10,-42);
     const {field}=await report();
     assert(field&&Math.hypot(field.x-preview.x,field.z-preview.z)<.01,role);
+    if(role==='artillery&shift')assert(field.drift?.arrived);
     assert.equal(await page.locator('.stick.engaged').count(),2);
     await stick('#aim-stick',71,'pointerup');
     assert(await page.locator('#move-stick.engaged').isVisible());

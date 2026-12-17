@@ -1,5 +1,6 @@
 import { formation,priority } from './encounters';
-import { echoPosition,echoes } from './scout';
+import { ASSAULT,rallying,sprinting,runStep,startRun } from './assault';
+import type { Ghost } from './scout';
 import { primaryRadius,groundFire,limitTarget,decoy } from './skills';
 import { aliveWorld, breakLightCover, clipScenery, damageGate, terrainSpeed, type WorldLife } from './living-world';
 import { worldKey } from './world-layout';
@@ -71,6 +72,7 @@ export class Simulation {
   creditDamage(_source: number | undefined, _damage:number) {}
   targetPlayers(): Tank[] { return [this.player]; }
   damageTank(t: Tank, amount: number, source?: number, weapon?: string) { if(t.id===this.player.id)this.damagePlayer(amount,source,weapon); }
+  protected scoutWing(_dt:number,_aim:Point):Ghost[]{return [];}
   protected comboPierce(_t:Tank){return false;}
   creditArea(_t: Tank,_hits: number) {}
   creditHit(b: Bullet, damage: number) { if(b.owner==='roma')this.addCharge(C.power.hit); }
@@ -270,6 +272,7 @@ export class Simulation {
   }
   activateDash(input: Input) {
     if (this.phase !== 'playing' || (this.dashCooldown>0&&(this.dashTime>0||!this.player.extraDash))) return false;
+    if(this.player.kit?.run)delete this.player.kit.run;
     if(this.player.role==='scout'){
       const dodge=this.player.kit?.dodge;
       this.player.extraDash=this.dashCooldown<=0||!!dodge?.spare;
@@ -816,12 +819,14 @@ export class Simulation {
   }
   updateControlled(dt: number,input: Input,predict=false) {
     for (const key of ['powerTime', 'healTimer', 'dashTime', 'dashCooldown', 'rapidTime'] as const) this[key] = Math.max(0, this[key] - dt);
+    if(rallying(this.player,this.elapsed))this.dashCooldown=Math.max(0,this.dashCooldown-dt);
     if(input.power){
       // Skip to the normal retraction on both host and client. Only the host emits the wave.
       if(this.canReleaseFortress)this.powerTime=fortressBlast.lead;
       else this.activatePower(predict);
     }
     if (input.dash) this.activateDash(input);
+    else if(input.skill&&this.player.role==='assault')startRun(this);
     const stats=tankStats(this.player);
     // Shared by host and prediction. PvP jobs never grant expedition equipment.
     const pvpMatch=this.intercept??this.sector??this.race;
@@ -871,13 +876,17 @@ export class Simulation {
     const terrain=this.expedition?.eclipse||this.breakTime>0?1:terrainSpeed(this.life,this.player);
     const frost=this.expedition?.eclipse&&(this.player.chilled??0)>this.elapsed ? .82 : 1;
     const fortress=this.fortressActive;
-    const driveFactor=fortress?1-FORTRESS_SLOW_PERCENT/100:this.player.role==='scout'&&this.powerTime>0?1.45:1;
+    const driveFactor=fortress?1-FORTRESS_SLOW_PERCENT/100:this.player.role==='scout'&&this.powerTime>0?1.45:
+      sprinting(this.player,this.elapsed)?ASSAULT.boost:1;
     const drivingSpeed=stats.speed*terrain*frost*(1+speedBonus*holidayLevel)*driveFactor;
     const norm = Math.hypot(input.x, input.z), start = { x: this.player.x, z: this.player.z };
-    if (!pushed && this.dashTime > 0) this.move(this.player, this.dashDirection.x * B.dash.speed * dt, this.dashDirection.z * B.dash.speed * dt, C.player.radius);
+    if (!pushed && this.dashTime > 0) {
+      if(!runStep(this,dt,this.dashDirection))this.move(this.player, this.dashDirection.x * B.dash.speed * dt, this.dashDirection.z * B.dash.speed * dt, C.player.radius);
+    }
     else if (!pushed && norm) this.move(this.player, input.x / Math.max(1, norm) * drivingSpeed * dt, input.z / Math.max(1, norm) * drivingSpeed * dt, C.player.radius);
     this.moved += distance(start, this.player); this.player.angle = Math.atan2(input.aim.x - this.player.x, input.aim.z - this.player.z);
     this.player.cooldown -= dt; this.player.recoil = Math.max(0, this.player.recoil - dt * 7);
+    const wing=!predict&&this.player.role==='scout'&&this.powerTime>0?this.scoutWing(dt,input.aim):undefined;
     const artillery=(this.player.role??pvpMatch?.roles[this.player.id])==='artillery';
     if(!predict&&artillery&&!this.breakTime)groundFire(this,this.player);
     // The periscope still tracks aim. Leave the core's next shot armed until the hull reopens.
@@ -900,14 +909,8 @@ export class Simulation {
       this.player.cooldown=stats.cooldown/(fireRate*this.squadTempo());
       if(shots){
         this.fired++;if(core)core.shot=false;if(dodge)dodge.double=false;
-        if(!predict&&this.player.role==='scout'&&this.powerTime>0){
-          for(const offset of echoes){
-            const pos=echoPosition(this.player,this.player.angle,offset);
-            if(!this.walkable(pos.x,pos.z,.15)||!this.lineOfSight(this.player,pos,.05))continue;
-            const angle=Math.atan2(input.aim.x-pos.x,input.aim.z-pos.z);
-            this.shoot({...this.player,...pos,modules:[]},'roma',stats.damage*.2,false,'copy',angle);
-          }
-        }
+        if(wing)for(const g of wing)if(!g.hidden)
+          this.shoot({...this.player,x:g.x,z:g.z,modules:[]},'roma',stats.damage*.2,false,'copy',g.angle);
       }
     }
   }
@@ -962,7 +965,7 @@ export class Simulation {
       if(e.role==='guardian'&&e.shade.power){this.emit('shield',e,undefined,'enemy');return false;}
     }
     const previous=e.kind==='citadel'&&!e.shade?evolution(this.wave,e):0;
-    const damage=Math.min(e.hp,amount*vulnerability(e)*this.squadDamage(e,source,direct));e.hp-=damage;
+    const damage=Math.min(e.hp,amount*vulnerability(e)*this.squadDamage(e,source,direct&&weapon!=='copy'));e.hp-=damage;
     if(previous&&e.hp>0&&evolution(this.wave,e)>previous){
       e.enraged=true;
       this.emit('phase',e,'ЦИТАДЕЛЬ · ФАЗА '+evolution(this.wave,e),'enemy',{tier:'boss',weapon:e.kind});

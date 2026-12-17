@@ -37,6 +37,7 @@ import { ELITES } from './expedition';
 
 import { StreetView } from './street-view';
 import { aimArea } from './skill-view';
+import { canShift } from './tempest';
 import { BlastMarks } from './blast-marks';
 import { NorthWorld } from './north-world';
 import { MobileQuality } from './mobile-quality';
@@ -535,6 +536,7 @@ export class GameRenderer {
         }
       }
       if(e.type==='scenery'&&e.weapon==='lightning')this.roleEffects.energy.lightning(e,this.clock);
+      if(e.type==='scenery'&&e.weapon==='discharge')this.roleEffects.tempest.flash(e,this.clock);
       if(e.weapon==='reflect'&&e.type==='shield'||(e.weapon==='core'||e.weapon==='repulse')&&e.type==='scenery')this.roleEffects.energy.event(e,this.clock);
       if(e.type==='achievement'&&e.weapon==='chain'&&e.actorId===sim?.localId)this.pickupNotice({...e,pickupKind:'rapid'});
       if(e.type==='dash'&&e.actorId!==undefined&&sim?.expedition&&!this.reducedMotion)this.roleEffects.dash(e.actorId,this.clock);
@@ -800,7 +802,7 @@ export class GameRenderer {
       this.eclipseShots.reset();this.eclipseHazards.reset();
       this.eclipseWorld.root.visible=false;this.sky.color.setHex(0xccefff);this.sky.intensity=2.4;
     }
-    const ready=aimsAtGround(sim.player)&&sim.elapsed>=(sim.player.kit?.next??Infinity);
+    const ready=aimsAtGround(sim.player)&&(sim.elapsed>=(sim.player.kit?.next??Infinity)||canShift(sim.player,sim.elapsed));
     const preview=this.aimAllowed&&ready?this.skillPreview:undefined;
     const cursor=this.aimAllowed&&(tactical||!this.mobile&&ready&&this.aiming)?this.skillAim:undefined;
     const target=preview??cursor;
@@ -858,7 +860,7 @@ export class GameRenderer {
       }
       if(t.id<0&&t.role){
         v.shield.material=powered?powerFields[t.role]:shieldMaterial;
-        if(powered&&t.role==='guardian'&&!t.netInactive)v.shield.visible=false;
+        if(powered&&!t.netInactive)v.shield.visible=false;
       }
       if(v.label&&t.id>1)v.label.visible=!dim||dim.depth<.5;
       v.warning.renderOrder=night?6:0;
@@ -880,7 +882,7 @@ export class GameRenderer {
     friends.forEach(t=>updateTank(mode?.roles[t.id]==='artillery'?{...t,role:'artillery'}:t));
     const guide=sim.phase==='playing'&&!sim.breakTime&&!sim.opening&&sim.player.hp>0
       ?{id:sim.localId,aim:preview||this.aiming?area:undefined}:undefined;
-    this.roleEffects.update(friends,this.clock,this.reducedMotion,sim.soloCrew&&friends.length===1,t=>this.motion.point(t),sim.wave,sim.elapsed,guide);
+    this.roleEffects.update(friends,this.clock,this.reducedMotion,sim.soloCrew&&friends.length===1,t=>this.motion.point(t),sim.wave,sim.elapsed,guide,members);
     const bossIds=new Set<number>();
     for(const enemy of sim.enemies){
       if(!isRaceBossKind(enemy.kind)){updateTank(enemy,enemy.kind);continue;}

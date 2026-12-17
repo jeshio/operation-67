@@ -227,7 +227,10 @@ export class NetworkGame {
     this.lastTick=snapshot.tick;this.state=state;this.snapshotAt=this.now();this.recovering=this.room.stage!=='running';
     if(snapshot.ack[this.id]!==undefined&&snapshot.ack[this.id]>this.ack){this.ack=snapshot.ack[this.id];for(const [seq,at] of this.commandTimes)if(seq<=this.ack){const ms=this.now()-at;this.acknowledgementMs.push(ms);this.onAcknowledgement?.(ms);this.commandTimes.delete(seq);}this.acknowledgementMs=this.acknowledgementMs.slice(-500);this.ackAt=this.now();this.sequence=Math.max(this.sequence,this.ack);}
     this.prediction.reconcile(snapshot.state,this.id,this.ack,this.now());this.predicted=this.prediction.member;
-    if(!reset&&old&&this.predicted&&old.hp>0&&this.predicted.tank.hp>0&&!restoring){const dx=old.x-this.predicted.tank.x,dz=old.z-this.predicted.tank.z;if(Math.hypot(dx,dz)<2){this.offset.x+=dx;this.offset.z+=dz;const n=Math.hypot(this.offset.x,this.offset.z);if(n>.75){this.offset.x*=.75/n;this.offset.z*=.75/n;}}else this.offset={x:0,z:0};}
+    // A confirmed swap is a jump, including at distances below the normal smoothing threshold.
+    const swap=own.tank.kit?.field?.swap;
+    if(swap&&old?.kit?.field?.swap?.at!==swap.at){this.previousPosition=undefined;this.offset={x:0,z:0};}
+    else if(!reset&&old&&this.predicted&&old.hp>0&&this.predicted.tank.hp>0&&!restoring){const dx=old.x-this.predicted.tank.x,dz=old.z-this.predicted.tank.z;if(Math.hypot(dx,dz)<2){this.offset.x+=dx;this.offset.z+=dz;const n=Math.hypot(this.offset.x,this.offset.z);if(n>.75){this.offset.x*=.75/n;this.offset.z*=.75/n;}}else this.offset={x:0,z:0};}
     this.frames.push({at:this.now(),state});if(this.frames.length>8)this.frames.shift();
     if(restoring&&this.awayPhase){if(this.awayPhase!=='over'&&snapshot.state.phase==='over')this.awayMessage='Бой закончился, пока тебя не было';this.awayPhase=undefined;}
     if(restoring||newRound){this.events=[];this.lastEvent=snapshot.eventCursor;this.bootstrap=false;this.appliedBattle=battle;}
@@ -323,6 +326,10 @@ export class NetworkGame {
     const enemyShots=blend(b.state.bullets,a.state.bullets).filter(b=>b.owner==='enemy'&&!isHeavyShell(b));
     v.portals=state.portals;v.hazards=state.hazards;v.pickups=state.pickups;v.lootBatch=state.lootBatch??null;v.capture=state.capture;v.deliveries=state.deliveries??[];v.repairZone=state.repairZone??null;v.emergencyReadyAt=state.emergencyReadyAt??0;
     const tanks=blend(b.state.players.map(p=>p.tank),a.state.players.map(p=>p.tank));
+    for(const [i,m] of b.state.players.entries()){
+      const swap=m.tank.kit?.field?.swap;
+      if(swap&&a.state.players.find(p=>p.id===m.id)?.tank.kit?.field?.swap?.at!==swap.at)tanks[i]={...m.tank};
+    }
     // Interpolate remote poses, but keep launches in sync with the current impact clock.
     v.allies=state.players.map(m=>({...m.tank,...tanks.find(t=>t.id===m.id),cast:m.tank.cast,netInactive:!m.connected||m.away,netRepairing:(m.repairingUntil??0)>state.elapsed,netPower:m.powerTime,netShield:m.shield+m.dashTime}));
     v.rescueSites=state.players.filter(m=>m.rescueProgress!==undefined&&m.tank.hp<=0&&m.connected&&!m.away).map(m=>m.tank);

@@ -37,7 +37,11 @@ const number = (n: number) => Math.floor(n).toLocaleString('ru-RU');
 import { responseHint,trialHint } from './encounters';
 import { ultimate } from './evolutions';
 import { WALL } from './wall';
-import { jobs,branch,skillDescription } from './skills';
+import { deliveryPreview,canRedeploy,rescueTarget } from './workshop';
+import { canShift,currentDamage,readyRods,TEMPEST } from './tempest';
+import { ASSAULT,dashWait,previewRun,rallying,sprinting,stages } from './assault';
+import { landing,swapWindow,SWAP } from './scout';
+import { jobs,branch,skillDescription,strength } from './skills';
 import { visibleComposition,chargePercent } from './cohesion';
 import { PAIRS,pairIndex } from './pairings';
 import { canChain,COMBO_NOTICE,comboPercent,comboSize } from './combo';
@@ -463,13 +467,15 @@ export class GameUI {
     this.el['damage-flash'].style.opacity = String(playing?renderer.damageOpacity:0); this.el['shield-flash'].style.opacity = String(this.shieldFlash);
     const role=sim.player.role&&ROLES[sim.player.role];
     const dashBlocked=sim.dashCooldown>0&&!sim.player.extraDash;
+    const rally=rallying(sim.player,sim.elapsed);
+    const dashLeft=dashWait(sim.player,sim.elapsed,sim.dashCooldown).toFixed(1)+' С';
     const scoutDash=sim.player.role==='scout'?(sim.dashCooldown>0&&!sim.player.kit?.dodge?.spare?'×1':'×2'):'';
     const night=sim.expedition?.eclipse;
     const records=this.onlineRecords.storage;
     const best=night&&(sim.expedition?.standalone?records.challengeBest:records.eclipseBest)[night.size-1];
     this.text('streak-label',night?'РЕКОРД':'СЕРИЯ');
     this.text('streak',night?(best?clockText(best/NET.tickRate):'—'):String(sim.streak));
-    this.text('dash-status', sim.dashTime > 0 ? 'РЫВОК!' : dashBlocked ? `${sim.dashCooldown.toFixed(1)} С` : 'ГОТОВ '+scoutDash);
+    this.text('dash-status', sim.dashTime > 0 ? 'РЫВОК!' : dashBlocked ? dashLeft+(rally?' · ФОРСАЖ':'') : 'ГОТОВ '+scoutDash);
     const pad=sim.districtBonus(sim.player);
     const location=pad!==undefined?ARENAS[pad]+' · '+DISTRICTS[pad].effect:C.city+' · '+ARENAS[sim.expedition?.arena??arenaId(sim.obstacles)];
     this.text('arena-name',(sim.intercept?YARDS[sim.intercept.map].name:sim.sector?SECTORS[sim.sector.map].name:sim.race?RACE_ROUTES[sim.race.map].name:sim.pvp?C.city:location).toUpperCase());
@@ -545,7 +551,10 @@ export class GameUI {
     // Button-local hints fit alongside both, but yield to attack warnings and rescues.
     this.crewBusy=compactCrew?!!status&&status!=='objective'&&(status!=='boss-bars'||bossWarning):undefined;
     this.show('crew-rescue',status==='crew-rescue');
-    if(status==='crew-rescue')this.text('crew-rescue','✚  '+rescueName(sim)+' зовёт на помощь');
+    if(status==='crew-rescue'){
+      const name=rescueName(sim);
+      this.text('crew-rescue',name?'✚  '+name+' зовёт на помощь':'✚  Спасательные дроны в пути');
+    }
     this.show('boss-bars',compactCrew?status==='boss-bars':boss&&playing);
     const important=touch&&(sim.intercept||sim.sector&&(sim.sector.finalAt!==null||sim.sector.switchAt-sim.elapsed<=SECTOR.previewTime));
     this.show('world-hint',compactCrew?status==='world-hint':!!tip&&!important);
@@ -616,32 +625,48 @@ export class GameUI {
     this.show('skill-state',hasSkill&&!touch&&(!sim.breakTime||!!confirmed));
     if(hasSkill){
       // Keep all three touch targets stationary while the wave and cooldown timers run together.
-      const seconds=Math.ceil(Math.max(sim.breakTime,loadout.next-sim.elapsed)),name=jobs[ability][0];
+      const swap=!sim.breakTime&&swapWindow(sim.player,sim.elapsed);
+      const pad=swap?landing(sim,sim.player):undefined;
+      const blocked=typeof pad==='string'?pad:'';
+      const readySwap=swap&&!blocked&&sim.elapsed-loadout.last>=SWAP.delay;
+      const patient=deliveryPreview(sim);
+      const shift=!sim.breakTime&&canShift(sim.player,sim.elapsed);
+      const rush=!!previewRun(sim);
+      const recipient=patient?.id===sim.localId?'Себе':patient?.displayName?.slice(0,12)??'Союзнику';
+      const seconds=Math.ceil(Math.max(sim.breakTime,loadout.next-sim.elapsed)),name=rush?'Прорыв':shift?'Сдвиг':patient?'Вылет':swap?'Обмен':jobs[ability][0];
       this.el['touch-skill'].classList.toggle('chain',!!combo);
       this.el['skill-state'].classList.toggle('chain',!!(combo||confirmed));
       const button=this.el['touch-skill'],field=loadout.field;
-      if(button.dataset.role!==ability){
+      if(button.dataset.role!==ability||button.classList.contains('swap')!==swap||button.classList.contains('dispatch')!==!!patient||button.classList.contains('shift')!==shift||button.classList.contains('rush')!==rush){
         button.dataset.role=ability;
+        button.classList.toggle('swap',swap);
+        button.classList.toggle('dispatch',!!patient);
+        button.classList.toggle('shift',shift);
+        button.classList.toggle('rush',rush);
         // The clipped button and its outer light share the role colour.
         button.parentElement!.style.setProperty('--skill-color',ROLES[ability].color);
-        this.el['skill-icon'].innerHTML=icon(ability);
+        this.el['skill-icon'].innerHTML=icon(rush?'rush':shift?'shift':patient?'drone':swap?'swap':ability);
         this.text('skill-name',name);
       }
-      const active=field&&field.until>sim.elapsed&&!sim.breakTime&&seconds>0;
-      const durability=active&&field.wall?Math.ceil(field.wall.hp):0;
-      this.text('skill-name',durability?String(durability):name);
-      const state=seconds<=0?'ready':active?'active':'cooling';
+      const active=rush||field&&field.until>sim.elapsed&&!sim.breakTime&&seconds>0;
+      const durability=active&&field?.wall?Math.ceil(field.wall.hp):0;
+      this.text('skill-name',blocked||(durability?String(durability):name));
+      const state=active?'active':seconds<=0?'ready':'cooling';
       if(button.dataset.state!==state)button.dataset.state=state;
-      const fraction=active?(field.until-sim.elapsed)/Math.max(.01,field.until-loadout.last)
+      const until=rush?loadout.breach!.at+ASSAULT.window:field?Math.min(field.until,swap?loadout.next:Infinity):0;
+      const fraction=active?(until-sim.elapsed)/(rush?ASSAULT.window:Math.max(.01,until-loadout.last))
         :sim.breakTime?0:(loadout.next-sim.elapsed)/Math.max(.01,loadout.next-loadout.last);
       const arc=Math.round(Math.max(0,Math.min(1,fraction))*100)+'%';
       if(button.style.getPropertyValue('--arc')!==arc)button.style.setProperty('--arc',arc);
       this.text('skill-time',seconds>0?String(seconds):'');
       const status=durability?'Прочность '+durability:combo?'Доступно комбо ×'+combo:active?'Действует':seconds>0?'Через '+seconds+' с':'Готово';
-      const label=name+'. '+skillDescription(sim.player,sim.wave)+'. '+status;
+      const remaining=rush?Math.ceil((until-sim.elapsed)*10)/10+' с':shift?(until-sim.elapsed-TEMPEST.travel).toFixed(1)+' с':swap?Math.ceil(until-sim.elapsed)+' с':'';
+      const label=rush?'Прорыв к месту залпа. Расходует рывок. Осталось '+remaining:
+        shift?'Перенести грозу. Нажми для автоцели или потяни для выбора места. Осталось '+remaining:
+        patient?'Вылет. '+recipient+'. Свернуть станцию и доставить оставшийся ремонт':swap?'Обмен местами с копией. '+(blocked||'Осталось '+remaining):name+'. '+skillDescription(sim.player,sim.wave)+'. '+status;
       if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label);
-      this.actionReady(button,seconds<=0);
-      const action=durability?durability+'/'+WALL.hp+' · '+Math.ceil(field!.until-sim.elapsed)+' с':seconds>0?seconds+' с':'ПКМ / E';
+      this.actionReady(button,swap?readySwap:rush||shift||!!patient||seconds<=0);
+      const action=rush?'ПКМ / E · Рывок · '+remaining:patient?recipient+' · ПКМ / E':swap||shift?(blocked||'ПКМ / E')+' · '+remaining:durability?durability+'/'+WALL.hp+' · '+Math.ceil(field!.until-sim.elapsed)+' с':seconds>0?seconds+' с':'ПКМ / E';
       if(combo||confirmed){
         const title=combo?'Комбо ×'+combo:'✓ Комбо ×'+loadout.combo;
         const peer=combo?sim.allies?.find(a=>canChain(sim.player,a,sim.elapsed)):undefined;
@@ -652,7 +677,7 @@ export class GameUI {
         this.text('combo-title',title);
         this.text('combo-detail',detail);
         this.text('combo-gain',gain);
-        this.text('skill-state',[title,combo?pair?.[2]??name:detail,gain,action].filter(Boolean).join(' · '));
+        this.text('skill-state',[title,combo?pair?.[2]??name:detail,gain,swap||patient||shift||rush?name:'',action].filter(Boolean).join(' · '));
       }else this.text('skill-state',[sim.wave>60?'Финальная форма':branch(sim.player),name,action].filter(Boolean).join(' · '));
     }
     if(race)this.raceObjective(sim,renderer,touch);
@@ -682,20 +707,32 @@ export class GameUI {
     this.show('fire-hint',!fortress);
     this.text('aim-caption',fortress?'ПЕРИСКОП':'БАШНЯ · ОГОНЬ');
     this.el['aim-stick'].setAttribute('aria-label',fortress?'Правый стик — поворот перископа без стрельбы':'Правый стик — башня и огонь');
-    this.text('touch-dash-value', dashBlocked ? `${sim.dashCooldown.toFixed(1)} С` : 'РЫВОК'+scoutDash);
+    this.text('touch-dash-value', dashBlocked ? dashLeft : 'РЫВОК'+scoutDash);
+    this.el['touch-dash'].classList.toggle('rally',rally);
+    this.el['touch-dash'].setAttribute('aria-label',rally?'Рывок. Восстановление вдвое быстрее':'Рывок');
     this.actionReady(this.el['touch-dash'],playing&&alive&&!dashBlocked&&sim.dashTime<=0);
     const passing=!!intercept?.teams&&intercept.cargo.carrier===sim.localId;
     const available=passing&&!!passTarget(intercept,sim.elapsed,sim.player,sim.allies??[],sim);
     this.el['touch-power'].classList.toggle('yard-pass',passing);
     const bonus=sim.expedition&&sim.allies?chargePercent(visibleComposition(sim.allies)):0;
     const boost=bonus?'+'+bonus+'%':'';
-    const touchBoost=release?'':boost;
+    const lift=canRedeploy(sim.player,sim.powerTime)&&!sim.breakTime?
+      sim.soloCrew?'БРОНЯ':rescueTarget(sim.player,sim.allies??[],sim.rescueSites)?'СПАСТИ':'':'';
+    const thunder=ability==='artillery'&&power&&!sim.breakTime&&!!loadout;
+    const rods=thunder?readyRods(sim.player,sim.elapsed):0;
+    const fury=ability==='assault'&&power&&!sim.breakTime&&!!loadout;
+    const heat=fury?stages(sim.player):0;
+    const repeat=heat?'ФОРСАЖ':rods?'РАЗРЯД':lift;
+    const touchBoost=release||repeat?'':boost;
     if(this.el['touch-power-icon'].dataset.boost!==touchBoost)this.el['touch-power-icon'].dataset.boost=touchBoost;
     this.el['touch-power'].classList.toggle('release',release);
-    this.text('touch-power-icon',passing?'ПАС':release?'РАНЬШЕ':'67');
+    this.el['touch-power'].classList.toggle('redeploy',!!repeat);
+    this.text('touch-power-icon',repeat|| (passing?'ПАС':release?'РАНЬШЕ':'67'));
     const special=ultimate(sim.player,sim.wave);
     const powerName=special?(sim.wave>60?'Слияние':special[0]):role?.power;
-    this.el['touch-power'].setAttribute('aria-label',release?'Раскрыться раньше. Волна автоматически через '+autoIn+' с. '+waveHint:passing?'Пас напарнику':compactCrew&&powerName?'67 · '+powerName:'SIX SEVEN');
+    this.el['touch-power'].setAttribute('aria-label',heat?'Форсаж на '+heat+' с. Ускорить восстановление рывка отряду. Автоматически через '+sim.powerTime.toFixed(1)+' с':
+      rods?'Разрядить громоотводы сейчас. Установлено '+rods+' из 3. Автоматически через '+sim.powerTime.toFixed(1)+' с':
+      lift?(sim.soloCrew?'Обменять двух дронов на 20 брони на 8 секунд':'Отправить двух дронов за подбитым напарником'):release?'Раскрыться раньше. Волна автоматически через '+autoIn+' с. '+waveHint:passing?'Пас напарнику':compactCrew&&powerName?'67 · '+powerName:'SIX SEVEN');
     this.text('touch-power-name',passing?'':powerName?.toUpperCase()??'УСИЛЕНИЕ');
     let passHint='ГОТОВ';
     if(passing&&!available){
@@ -704,22 +741,29 @@ export class GameUI {
       passHint=sim.elapsed<intercept.passAt?'ПАУЗА':!mate||mate.netInactive||mate.hp<=0?'НЕКОМУ':
         Math.hypot(mate.x-sim.player.x,mate.z-sim.player.z)>INTERCEPT.passRange?'БЛИЖЕ':'СТЕНА';
     }
-    this.text('touch-power-value',passing?passHint:release?'Авто '+Math.ceil(autoIn)+'с':power ? `${sim.powerTime.toFixed(1)} С` : ready ? 'ГОТОВО' : `${sim.charge} / 67`);
-    this.actionReady(this.el['touch-power'],playing&&alive&&(passing?available:release||ready&&!power));
+    this.text('touch-power-value',passing?passHint:release?'Авто '+Math.ceil(autoIn)+'с':heat||rods?(heat||rods)+'/3 · '+Math.ceil(sim.powerTime)+'с':power ? `${sim.powerTime.toFixed(1)} С` : ready ? 'ГОТОВО' : `${sim.charge} / 67`);
+    this.actionReady(this.el['touch-power'],playing&&alive&&(passing?available:!!repeat||release||ready&&!power));
     const fill=fortress?energy/fortressBlast.capacity:power?sim.powerTime/powerDuration(sim.player):sim.charge/67;
     this.el['touch-power'].style.setProperty('--charge', `${passing?(available?100:0):fill*100}%`);
     const chargeMarkup = power ? `${(release?autoIn:sim.powerTime).toFixed(1)}<span>СЕК</span>` : `${sim.charge}<span>/67</span>`;
     if (this.el.charge.innerHTML!==chargeMarkup) this.el.charge.innerHTML=chargeMarkup;
     this.el['power-fill'].style.width = `${fill*100}%`;
-    this.text('power-key',release?'ПРОБЕЛ · РАНЬШЕ':'ПРОБЕЛ');
+    this.text('power-key',repeat?'ПРОБЕЛ · '+repeat:release?'ПРОБЕЛ · РАНЬШЕ':'ПРОБЕЛ');
     this.text('power-label',release?'ДО ВТОРОЙ ВОЛНЫ':powerName?'67 / '+powerName.toUpperCase()+(boost?' · '+boost:''):power ? 'SIX SEVEN АКТИВЕН' : ready ? 'ГОТОВО К ХАОСУ' : 'ЗАРЯД ХАОСА');
     let powerHint = race ? 'Попадай по танкам ИИ' : sim.network && !sim.pvp ? 'Рывок в момент удара даёт +7' : 'Попадания заряжают режим';
     if (sim.rapidTime>0) powerHint=`Скорострельность ×2 · ${sim.rapidTime.toFixed(1)} с`;
     if (ready) powerHint='Нажми пробел для усиления';
     if (fortress) powerHint=waveHint||'Крепость раскрывается';
+    else if (sprinting(sim.player,sim.elapsed)) powerHint='Скорость +20% · восстановление рывка ×2';
+    else if (fury) powerHint=loadout.heat?.spent?'Форсаж использован · двойной огонь':
+      heat?'Форсаж '+heat+' с · авто в конце «Ярости»':'Попадания для форсажа · '+(loadout.heat?.hits??0)+' / '+ASSAULT.thresholds[0];
+    else if (thunder) powerHint=loadout.circuit?.fired?'Финальная молния ударит сама':
+      rods?'Громоотводы '+rods+'/3 · '+Math.round(currentDamage(rods)*strength(loadout))+' урона · авто в конце':'Попадай в разные точки для разряда';
+    else if (lift) powerHint=sim.soloCrew?'Два дрона → 20 брони на 8 с':'Два дрона спасут напарника за 0,9 с';
+    else if (power&&loadout?.airlift)powerHint=loadout.airlift.landed?'Дроны выполнили задачу':'Дроны в пути';
     else if (power) powerHint=special?special[0]:role?powerEffect(sim.player,sim.soloCrew):'Двойные пушки. Полная защита.';
     this.text('power-action', powerHint);
-    this.el['power-panel'].classList.toggle('ready', ready || power); this.el['power-key'].classList.toggle('charged', ready||release);
+    this.el['power-panel'].classList.toggle('ready', ready || power); this.el['power-key'].classList.toggle('charged', ready||release||!!repeat);
     this.show('hint', playing && alive && sim.elapsed<15 && !(sim.moved > 8 && sim.fired >= 3));
     const victoryVote=sim.expedition?.fork?.maps===null&&sim.expedition.fork.locked===undefined;
     this.show('break-note',!victoryVote&&(compactCrew?status==='break-note':playing&&sim.breakTime>0));

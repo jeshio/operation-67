@@ -9,12 +9,14 @@ try{
   browser=await chromium.launch({channel:'chromium',args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const load=process.argv.includes('--load');
   const roles=process.argv.slice(2).filter(r=>r!=='--load'),errors=[];
-  if(load)roles.push('assault','engineer','scout','guardian','artillery','mixed');
+  if(load&&!roles.length)roles.push('assault','engineer','scout','guardian','artillery','mixed');
   for(const width of [900,390]){
     const page=await browser.newPage({viewport:{width,height:width===900?540:740},hasTouch:width===390});
     page.on('pageerror',e=>errors.push(e.message));
-    for(const role of roles.length?roles:['engineer','guardian','scout','artillery']){
-      await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/qa-interface.html?case='+(load?'load':'evolution')+'&role='+role+(width===900?'&desktop=1':''));
+    page.on('console',e=>{if(e.type()==='error'&&/shader|webgl/i.test(e.text()))errors.push(e.text());});
+    for(const role of roles.length?roles:['engineer','guardian','scout','artillery','assault']){
+      const variant=role.replace('-','&');
+      await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/qa-interface.html?case='+(load?'load':'evolution')+'&role='+variant+(width===900?'&desktop=1':''));
       await page.waitForFunction(()=>document.querySelector('#layout-report')?.textContent,null,{timeout:12000});
       if(load){
         const sample=await page.evaluate(async()=>{
@@ -33,6 +35,44 @@ try{
         console.log(width,role,JSON.stringify(sample));
         assert.ok(sample.stable&&sample.tanks===16&&sample.bullets===160&&sample.hazards===36);
         continue;
+      }
+      if(role==='engineer-delivery'||role==='engineer-rescue'){
+        const sample=await page.evaluate(()=>JSON.parse(document.querySelector('#layout-report').textContent));
+        if(role==='engineer-delivery'){assert.equal(sample.delivery.to,-2);assert(!sample.field);}
+        else {assert.equal(sample.airlift.to,-2);assert.equal(sample.airlift.mode,'rescue');assert(!sample.airlift.landed);}
+      }
+      if(role==='engineer')assert.equal(await page.locator('#skill-name').textContent(),'Вылет');
+      if(role.startsWith('assault')){
+        const sample=await page.evaluate(()=>JSON.parse(document.querySelector('#layout-report').textContent));
+        assert.equal(sample.heat?.hits,24,JSON.stringify(sample.heat));
+        if(role==='assault-salvo')assert(sample.field&&!sample.breach);
+        if(role==='assault'){
+          assert.equal(await page.locator('#skill-name').textContent(),'Прорыв');
+          assert.equal(await page.locator('#touch-power-icon').textContent(),'ФОРСАЖ');
+        }
+        if(role==='assault-rush'){
+          assert(sample.breach.spent&&sample.run&&sample.dash>0&&sample.heat.spent);
+          assert(sample.rally&&sample.sprint===sample.rally);
+        }
+      }
+      if(role.startsWith('artillery')){
+        const sample=await page.evaluate(()=>JSON.parse(document.querySelector('#layout-report').textContent));
+        assert.equal(sample.circuit?.rods.length,3,JSON.stringify(sample.circuit));
+        assert.equal(!!sample.circuit.fired,role==='artillery-discharge');
+        assert.equal(!!sample.field.drift,role==='artillery-shift');
+        if(role==='artillery'){
+          assert.equal(await page.locator('#skill-name').textContent(),'Сдвиг');
+          assert.equal(await page.locator('#touch-power-icon').textContent(),'РАЗРЯД');
+        }
+      }
+      if(role==='scout'){
+        assert.equal(await page.locator('#skill-name').textContent(),'Обмен');
+        assert.equal(await page.locator('#touch-skill').getAttribute('aria-disabled'),'false');
+      }
+      if(role==='scout-swap'){
+        const field=await page.evaluate(()=>JSON.parse(document.querySelector('#layout-report').textContent).field);
+        assert.equal(field.swap.x,-6);assert(field.x>0);
+        assert.equal(await page.locator('#touch-skill').getAttribute('aria-disabled'),'true');
       }
       await page.addStyleTag({content:'#app>details{display:none}'});
       await page.screenshot({path:'test-artifacts/evolution-'+role+'-'+width+'.png'});

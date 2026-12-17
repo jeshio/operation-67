@@ -458,3 +458,28 @@ test('one intercepted rocket leaves its neighbours active across host migration'
     assert.equal(blast.impacts!.length,1);assert.equal(blast.impacts![0].x,6);
   }
 });
+
+test('Scout swap and moving copies survive migration, invalid times and extra copies are rejected',()=>{
+  const {s,members:[m],assignment,host}=crew(['scout']);
+  m.charge=67;
+  s.updateAll(dt,new Map([[m.id,{...skill,power:true}]]));
+  for(let i=0;i<28;i++)s.updateAll(dt,new Map([[m.id,{...emptyInput(),x:1}]]));
+  s.updateAll(dt,new Map([[m.id,skill]]));
+  s.updateAll(dt,new Map());
+  const cp=host.checkpoint();
+  assert(validSnapshot(host.snapshot(),assignment));assert(validCheckpoint(cp,assignment));
+  const migrated=new HostSimulation();migrated.load({...assignment,checkpoint:cp,hostEpoch:2});
+  const saved=cp.simulation.coop.members[0].tank.kit!,other=migrated.sim.members.get(m.id)!.tank.kit!;
+  assert(saved.field?.swap&&saved.wing);
+  assert.deepEqual(saved.field,other.field);assert.deepEqual(saved.wing,other.wing);
+  for(let i=0;i<3;i++){
+    const inputs=new Map([[m.id,{...skill,fire:true}]]);
+    s.updateAll(dt,inputs);migrated.sim.updateAll(dt,inputs);
+  }
+  assert.deepEqual(m.tank.kit!.wing,other.wing);
+  assert.deepEqual(s.bullets,migrated.sim.bullets);
+  assert.equal(other.field?.swap?.at,saved.field.swap.at);
+  saved.wing.units.push(saved.wing.units[0]);assert(!validCheckpoint(cp,assignment));saved.wing.units.pop();
+  saved.wing.start+=10;assert(!validCheckpoint(cp,assignment));saved.wing.start-=10;
+  saved.field.swap.at+=2;assert(!validCheckpoint(cp,assignment));
+});

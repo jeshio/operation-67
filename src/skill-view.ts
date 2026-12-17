@@ -1,3 +1,5 @@
+import { landing,swapWindow,SWAP } from './scout';
+import { previewRun } from './assault';
 import type { Simulation,Point,Enemy } from './simulation';
 import type { StreetMeshes } from './street-models';
 import type { AimArea } from './zone-view';
@@ -51,24 +53,25 @@ function cursor(b:StreetMeshes,p:Point,r:number,color:number){
   for(const a of [.71,.71+Math.PI/2])b.put('lit',0xffffff,p.x,.24,p.z,.12,.08,1.05,a);
 }
 
-function repairDrone(b:StreetMeshes,p:Point,time:number,color:number){
-  // Hover beside the station so the drone stays clear of the player name.
-  const x=p.x+1.43,z=p.z-1.12,h=2.03+.12*Math.sin(time*4);
-  b.put('box',0x15344a,x,h,z,.86,.42,.78,.71);
-  for(const side of [-1,1]){
-    const sx=x+side*.43,sz=z-side*.37;
-    b.put('box',0x204457,sx,h,sz,.27,.23,.34,.71);
-    b.put('lit',color,sx,h+.15,sz,.14,.07,.66,time*13*side);
-  }
-  for(const a of [.71,.71+Math.PI/2])b.put('lit',0x86ffb9,x,h+.24,z,.19,.07,.65,a);
-  // A pair of moving pulses travels down the repair beam.
-  b.put('holo',color,x,h*.5,z,.095,h,.095);
-  for(const offset of [0,.5])b.put('lit',color,x,h*(1-(time*1.4+offset)%1),z,.15,.19,.15);
-}
-
 export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:AimArea){
   const time=still?0:s.elapsed;
   paintCombo(b,s,still);
+  // Only the driver sees the available route. The last arrow is the actual
+  // stopping point, which may be short of the explosion or a solid obstacle.
+  const end=previewRun(s);
+  if(end){
+    const p=s.player,dx=end.x-p.x,dz=end.z-p.z;
+    const yaw=Math.atan2(dx,dz),steps=Math.max(1,Math.floor(Math.hypot(dx,dz)/1.23));
+    for(let i=1;i<=steps;i++){
+      const lit=still?i===steps:i===1+Math.floor(time*6)%steps;
+      for(const side of [-1,1]){
+        const x=p.x+dx*i/steps+.23*side*Math.cos(yaw);
+        const z=p.z+dz*i/steps-.23*side*Math.sin(yaw);
+        b.put('lit',0x8d3613,x,.18,z,.29,.07,.84,yaw-side*.91);
+        b.put('lit',lit?0xfffee3:0xffbf39,x,.245,z,.17,.069,.68,yaw-side*.91);
+      }
+    }
+  }
   function circle(p:Point,r:number,c:number,h=.16){b.put('ring',c,p.x,h,p.z,r,1,r);}
   if(aim&&!s.breakTime&&aim.wallAngle===undefined)cursor(b,aim.center,aim.r,aim.color);
   for(const e of s.enemies)if((e.chilled??0)>s.elapsed){
@@ -84,7 +87,17 @@ export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:AimAr
     const a=t.cast;
     if(a){
       const left=Math.max(0,a.until-s.elapsed)/(a.echo ? .2 : playerFlightTime(s.pvp));
-      circle(a,a.r,0xff5544);circle(a,Math.max(.15,left*a.r),0xffec94,.21);
+      if(!echo&&t.id<0&&t.role==='artillery'&&t.kit&&!s.pvp){
+        // Four paired dashes close in on the landing point. Hostile warnings stay red.
+        for(let j=0;j<4;j++){
+          const angle=.71+j*Math.PI/2,dx=Math.sin(angle),dz=Math.cos(angle);
+          b.put('lit',0x8863ff,a.x+a.r*dx,.18,a.z+a.r*dz,.9,.09,.18,angle);
+          const marker=still?.5:Math.min(1,left);
+          b.put('lit',0xffdc69,a.x+a.r*dx*marker,.23,a.z+a.r*dz*marker,.24,.14,.44,angle);
+        }
+      }else{
+        circle(a,a.r,0xff5544);circle(a,Math.max(.15,left*a.r),0xffec94,.21);
+      }
     }
     const k=t.kit,role=t.role;
     if(!k||!role)continue;
@@ -116,12 +129,12 @@ export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:AimAr
       if(echo)circle(k.echo,k.echo.r,0xffd075);
       else for(let i=-1;i<=1;i++)b.put('lit',0xffd075,k.echo.x+i*.55,1.8+Math.sin(time*6+i)*.4,k.echo.z,.17,.66,.17);
     }
-    if(k.phantom){
+    if(k.phantom&&echo){
       const p=k.phantom;
       if(echo)circle(p,p.r,color);
       for(const dx of [-.7,0,.7])b.put('lit',color,p.x+dx,dx ? .48 : 1,p.z,.46,.54,1.72);
     }
-    if((echo||role!=='guardian')&&(echo?.power??t.netPower??0)>0&&s.wave>20&&k.spec!==undefined){
+    if(echo&&echo.power&&s.wave>20&&k.spec!==undefined){
       const n=s.wave>60?6:3;
       for(let i=0;i<n;i++){
         const a=i*Math.PI*2/n+time*2;
@@ -134,33 +147,58 @@ export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:AimAr
     const age=s.elapsed-k.last,left=f.until-s.elapsed;
     if(echo)circle(f,f.r,color);
     if(role==='assault'){
-      const u=still ? .55 : Math.max(.10,1-.90*(k.pulse-s.elapsed)/.34);
-      const yaw=Math.atan2(f.x-t.x,f.z-t.z);
+      // Each arc keeps its launch point while the driver moves. Later salvos
+      // start at their own origin, including after the first hit unlocks a rush.
+      const start=f.launch??t,dx=f.x-start.x,dz=f.z-start.z;
+      const u=still?.55:Math.max(.06,Math.min(1,1-(k.pulse-s.elapsed)/(age<.34?.34:.31)));
+      const yaw=Math.atan2(dx,dz),range=Math.hypot(dx,dz);
+      const height=Math.min(3.6,1.25+range*.18);
       for(let lane=-1;lane<=1;lane++){
-        for(let j=0;j<4;j++){
-          const v=Math.max(0,u-.045*j),arc=Math.sin(v*Math.PI),spread=lane*(.67*(1-v)+arc*1.25);
-          const x=t.x+(f.x-t.x)*v+Math.cos(yaw)*spread,z=t.z+(f.z-t.z)*v-Math.sin(yaw)*spread;
-          const lift=1.98*(1-v)+.35*v+arc*2.9;
-          b.put('lit',j===0?0xfffaad:color,x,lift-j*.14,z,.27-j*.045,.29,.61-j*.09,yaw,-.65*(1-2*v));
+        for(let j=0;j<8;j++){
+          const v=u-j*.039;
+          if(v<0)break;
+          const arc=4*v*(1-v),spread=lane*(.72*(1-v)+arc*1.37);
+          const x=start.x+dx*v+Math.cos(yaw)*spread,z=start.z+dz*v-Math.sin(yaw)*spread;
+          const lift=1.65*(1-v)+.28*v+arc*height;
+          const pitch=Math.atan2(1.37-4*height*(1-2*v),Math.max(2,range));
+          const width=.31-j*.035;
+          b.put('lit',j===0?0xffffda:j<3?0xffcc51:0xff7229,x,lift,z,width,width,.42+range*.019,yaw,pitch);
         }
       }
       continue;
     }
     if(role==='scout'){
-      // An outlined, translucent miniature with a horizontal scan line.
+      if(!echo){
+        // A pair of opposing traces only while exchanging places. No permanent tether.
+        const swap=f.swap;
+        if(swap&&!still&&s.elapsed-swap.at<.48){
+          const yaw=Math.atan2(swap.x-f.x,swap.z-f.z),u=(s.elapsed-swap.at)/.48;
+          for(const sign of [-1,1])for(let i=0;i<12;i++){
+            const v=u-i*.039;
+            if(v<0)break;
+            const step=sign===1?v:1-v,arc=Math.sin(step*Math.PI),offset=arc*sign*1.18;
+            const thick=(1-i*.075)*.36*(1-u*u);
+            b.put('lit',i===0?0xffffff:sign===1?0x79f7ff:0xb377ff,
+              f.x+(swap.x-f.x)*step+Math.cos(yaw)*offset,.73+arc*(sign===1?.85:.17),
+              f.z+(swap.z-f.z)*step-Math.sin(yaw)*offset,thick,thick,.84-i*.045,yaw);
+          }
+        }
+        // Two short luminous chevrons identify the driver's own return point.
+        if(t.id===s.localId&&swapWindow(t,s.elapsed)&&age>=SWAP.delay&&typeof landing(s,t)!=='string'){
+          for(const sign of [-1,1])for(const arm of [-1,1]){
+            const shift=sign*(.53+.09*Math.sin(time*5));
+            b.put('lit',sign>0?0xf3e8ff:0x77f6ff,f.x+shift*.76,2.03+.16*arm,f.z-shift*.65,.48,.11,.13,.71,0,sign*arm*.72);
+          }
+        }
+        continue;
+      }
+      // Enemy echoes retain their red projections.
       const y=.55+.07*Math.sin(time*4);
       for(const side of [-1,1])b.put('holo',color,f.x+side*.76,y,f.z,.32,.6,1.98);
       b.put('holo',color,f.x,y+.12,f.z,1.25,.5,1.82);
       b.put('holo',color,f.x,y+.68,f.z,1.06,.56,1.14);
       b.put('holo',color,f.x,y+.72,f.z+1,.18,.2,1.32);
       b.put('lit',echo?0xffbc8c:0xeddaff,f.x,y+.38+.5*Math.sin(time*5),f.z+.95,1.6,.06,.09);
-      // Short scan lines stay visible when the scout still covers its copy.
-      if(!echo)for(let i=0;i<3;i++){
-        const shift=(i===1?-1:1)*(1.48+.14*Math.sin(time*7+i));
-        const x=f.x+shift*.76,z=f.z-shift*.65,h=y+.15+i*.45;
-        b.put('holo',0x7224fd,x,h,z,1.06,.24,.17,.71);
-        b.put('lit',0xe5bcff,x,h+.08,z,.78,.075,.18,.71);
-      }
       continue;
     }
     if(role==='guardian'){
@@ -175,7 +213,7 @@ export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:AimAr
       continue;
     }
     if(role==='engineer'){
-      if(!echo){repairDrone(b,f,time,color);continue;}
+      if(!echo)continue; // WorkshopView owns friendly repair stations and dispatches.
       if(!still)circle(f,f.r*(.1+.9*(age%1.3)/1.3),0x92ffce,.19);
       const x=f.x+Math.sin(time*1.8)*1.6,z=f.z+Math.cos(time*1.8)*1.6,h=1.86+.15*Math.sin(time*4);
       b.put('box',0x15344a,x,h,z,.94,.52,.86);
@@ -183,7 +221,7 @@ export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:AimAr
       for(const a of [0,Math.PI/2])b.put('lit',0xcaffdc,x,h+.3,z,.2,.08,.72,a);
       continue;
     }
-    // Short, staggered lightning forks. Reuse the lit batch instead of spawning particles.
+    if(!echo)continue; // Friendly storms have their own animated cloud and ground shadow.
     const beat=still?0:Math.floor(age/.32);
     for(let i=0;i<2;i++){
       const angle=beat*2.39+i*Math.PI,r=f.r*(i ? .64 : .42);

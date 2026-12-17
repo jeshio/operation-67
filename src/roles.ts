@@ -1,11 +1,11 @@
 import { CONFIG } from './config';
 
 export const ROLES = {
-  artillery:{name:'Артиллерист',hp:85,speed:90,passive:'Удар по области · удерживай прицел',power:'Небесный гром',effect:'Серия грозовых ударов по врагам',color:'#ff827b'},
-  assault: { name:'Штурмовик', hp:100, speed:100, passive:'Урон +20%', power:'Ярость', effect:'Двойной темп и взрывные попадания', color:'#ffae68' },
+  artillery:{name:'Артиллерист',hp:85,speed:90,passive:'Удар по области · удерживай прицел',power:'Небесный гром',effect:'Молнии и разряд между точками попаданий',color:'#ff827b'},
+  assault: { name:'Штурмовик', hp:100, speed:100, passive:'Урон +20%', power:'Ярость', effect:'Двойной огонь. Попадания заряжают форсаж', color:'#ffae68' },
   guardian: { name:'Защитник', hp:160, speed:85, passive:'Союзники рядом получают на 15% меньше урона', power:'Крепость', color:'#78cdff' },
   engineer: { name:'Инженер', hp:90, speed:100, passive:'Дрон атакует и чинит · спасение за 1,6 с', power:'Реанимация', color:'#74e6bd' },
-  scout: { name:'Разведчик', hp:80, speed:130, passive:'Два рывка. Метка при попадании · союзникам +20% урона', power:'Призрак', effect:'Маскировка, ускорение, метки и три боевые копии', color:'#ccb0ff' },
+  scout: { name:'Разведчик', hp:80, speed:130, passive:'Два рывка. Метка при попадании · союзникам +20% урона', power:'Призрак', effect:'Маскировка, ускорение и три копии. Две выбирают цели по меткам', color:'#ccb0ff' },
 } as const;
 export type Role=keyof typeof ROLES;
 export const isRole=(value:unknown):value is Role=>typeof value==='string'&&Object.hasOwn(ROLES,value);
@@ -60,9 +60,9 @@ export function talentEffect(id:Talent,solo:boolean){
 }
 export function powerEffect(t:Loadout,solo=false){
   if(solo&&t.role==='scout')return 'Три копии, маскировка, ускорение и +20 брони';
-  if(solo&&t.role==='engineer')return 'Восстановление до '+burstArmor(t)+' брони и два дрона';
+  if(solo&&t.role==='engineer')return 'До '+burstArmor(t)+' брони. Ещё раз — запас брони';
   if(t.role==='guardian')return 'Купол '+fortressRadius(t)+' м на '+powerDuration(t)+' с · без стрельбы · скорость −'+FORTRESS_SLOW_PERCENT+'% · урон по тебе −90% · две волны';
-  if(t.role==='engineer')return '+'+burstArmor(t)+' брони, спасение, до 20 временной брони и два дрона';
+  if(t.role==='engineer')return '+'+burstArmor(t)+' брони и спасение. Ещё раз — вылет за напарником';
   return ROLES[t.role??'assault'].effect;
 }
 export const fury=(t:Loadout)=>!t.role||t.role==='assault';

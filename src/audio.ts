@@ -149,6 +149,30 @@ export class GameAudio {
     const night=sim.expedition?.eclipse;
     const salvos=new Set<string>();
     for (const e of events) {
+      if(e.type==='scenery'&&e.weapon==='heat'&&e.actorId===sim.localId){
+        const pitch=260+110*(e.amount??1);
+        this.tone(pitch,.12,'triangle',.082,pitch*1.35);continue;
+      }
+      if(e.type==='scenery'&&e.weapon==='overdrive'){
+        const gain=e.actorId===sim.localId?.16:.062;
+        this.tone(92,.34,'triangle',gain,320);this.tone(195,.53,'sine',gain,46,.15);
+        continue;
+      }
+      if(e.type==='scenery'&&e.weapon==='breach'&&e.actorId===sim.localId){
+        this.burst(.17,.13);this.tone(83,.24,'triangle',.17,265);continue;
+      }
+      if(e.type==='scenery'&&e.weapon==='rod'&&e.actorId===sim.localId){
+        const pitch=380+110*(e.amount??1);
+        this.tone(pitch,.16,'sine',.09,pitch*1.5);continue;
+      }
+      if(e.type==='scenery'&&e.weapon==='shift'&&e.actorId===sim.localId){
+        this.tone(155,.41,'triangle',.08,510);continue;
+      }
+      if(e.type==='scenery'&&e.weapon==='discharge'){
+        const gain=e.actorId===sim.localId?.19:.08;
+        this.burst(.13,gain);this.tone(740,.18,'triangle',gain,82);
+        this.tone(115,.64,'sine',gain,32,.075);continue;
+      }
       if(e.type==='scenery'&&e.weapon==='lightning'){
         this.tone(340,.18,'triangle',.16,50);this.tone(135,.36,'sine',.18,35,.12);continue;
       }
@@ -157,6 +181,16 @@ export class GameAudio {
         this.burst(final?.32:.21,final?.72:.42);
         this.tone(final?168:143,.24,'triangle',.17,48);
         this.tone(96,final?.83:.55,'sine',final?.26:.18,32,.055);
+        continue;
+      }
+      if(e.type==='scenery'&&e.weapon==='dispatch'){
+        const gain=e.actorId===sim.localId||e.target===sim.localId?.1:.04;
+        this.tone(260,.18,'triangle',gain,620);this.tone(620,.15,'sine',gain,910,.12);
+        continue;
+      }
+      if(e.type==='scenery'&&e.weapon==='swap'){
+        const gain=e.actorId===sim.localId?.12:.045;
+        this.tone(960,.13,'sine',gain,180);this.tone(270,.21,'triangle',gain,1120,.075);
         continue;
       }
       if(e.type==='scenery'&&e.weapon==='core'){

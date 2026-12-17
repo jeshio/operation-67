@@ -1,6 +1,10 @@
 import { ScoutView } from './scout-view';
 import { FortressView } from './fortress-view';
 import { EnergyView } from './energy-view';
+import type { Member } from './coop';
+import { WorkshopView } from './workshop-view';
+import { TempestView } from './tempest-view';
+import { AssaultView } from './assault-view';
 import { DroneView } from './drone-view';
 import * as THREE from 'three';
 import { WallView } from './wall-view';
@@ -49,6 +53,9 @@ export class RoleEffects {
   private scouts:ScoutView;
   readonly energy:EnergyView;
   private drones:DroneView;
+  private workshop:WorkshopView;
+  readonly tempest:TempestView;
+  private assault:AssaultView;
   private boundary=new BoundaryTracker();
   private guidance:ZoneView;
   constructor(scene:THREE.Scene){
@@ -59,13 +66,18 @@ export class RoleEffects {
     this.scouts=new ScoutView(scene);
     this.energy=new EnergyView(scene);
     this.drones=new DroneView(scene);
+    this.workshop=new WorkshopView(scene);
+    this.tempest=new TempestView(scene);
+    this.assault=new AssaultView(scene);
     // One power and one independent skill per player, reused between waves.
     for(let i=0;i<2*NET.players;i++)this.fields.push(roleField(scene));
     this.reset();
   }
   reset(){
     this.fortress.reset();this.walls.reset();this.boundary.reset();this.guidance.hide();
-    this.scouts.reset();this.energy.reset();this.drones.reset();
+    this.scouts.reset();this.energy.reset();this.drones.reset();this.workshop.reset();
+    this.tempest.reset();
+    this.assault.reset();
     for(const f of this.fields)f.shell.visible=false;
     this.last=-1;this.cursor=0;this.trail.length=0;this.hits.clear();this.dashUntil.clear();
     this.particles.flush();
@@ -115,11 +127,14 @@ export class RoleEffects {
   }
 
   update(friends:Tank[],clock:number,reduced:boolean,solo=false,point:(t:Tank)=>Point=t=>t,wave=1,elapsed=0,
-    guide?:{id:number;aim?:AimArea}){
-    this.scouts.update(friends,point);
+    guide?:{id:number;aim?:AimArea},members:readonly Member[]=[]){
+    this.scouts.update(friends,point,clock,reduced,elapsed);
     this.fortress.update(friends,reduced,point);
     this.energy.update(friends,clock,reduced,point);
     this.drones.update(friends,clock,reduced,point,wave,elapsed);
+    this.workshop.update(friends,clock,reduced,point,elapsed,guide?.id,members);
+    this.tempest.update(friends,clock,reduced,point,elapsed,guide?.id);
+    this.assault.update(friends,clock,reduced,point,elapsed);
     const fields=supportFields(friends,elapsed);
     const local=guide&&friends.find(t=>t.id===guide.id&&t.hp>0&&!t.netInactive);
     this.walls.update(friends,clock,reduced,elapsed,point,local?guide?.aim:undefined);
@@ -137,7 +152,7 @@ export class RoleEffects {
       const patch=friends.some(g=>g.role==='guardian'&&g.hp>0&&!g.netInactive&&g.kit?.bonds?.some(b=>b.index===0&&b.until>elapsed)&&sheltered(g,t,elapsed));
       const repairLight=repair||patch||t.netRepairing?1:fade?.field.kind==='repair'?fade.afterglow:0;
       if(guardLight)this.particles.guard(p,clock,reduced,guardLight);
-      if(repairLight&&(t.netRepairing||t.hp<t.maxHp))this.particles.repair(p,clock,reduced,repairLight);
+      if(repairLight&&(t.netRepairing||t.hp<t.maxHp))this.particles.repair(p,clock,reduced,repairLight,repair);
       else if(repairLight)this.particles.cross(p,1,repairLight);
       else if(t.role==='engineer'&&!solo&&friends.some(a=>a!==t&&!a.netInactive&&a.hp>0&&a.hp<a.maxHp))
         this.particles.cross(p,.7);

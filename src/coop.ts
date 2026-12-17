@@ -1,3 +1,6 @@
+import { serviceDrones } from './workshop';
+import { clearAssault,recordHeat,overdrive } from './assault';
+import { advanceWing } from './scout';
 import { echoArmor, echoHit, rescueEcho } from './echoes';
 import { trial } from './encounters';
 import { abilities,kit,barrier,roll,grow } from './skills';
@@ -219,7 +222,8 @@ export class CoopSimulation extends Simulation {
     }
     for(const m of this.members.values()){
       delete m.rescueProgress;delete m.tank.cast;
-      if(m.tank.kit){delete m.tank.kit.bonds;delete m.tank.kit.recentPair;delete m.tank.kit.field;delete m.tank.kit.phantom;delete m.tank.kit.echo;}
+      if(m.tank.kit){delete m.tank.kit.circuit;clearAssault(m.tank.kit);}
+      if(m.tank.kit){delete m.tank.kit.bonds;delete m.tank.kit.recentPair;delete m.tank.kit.field;delete m.tank.kit.delivery;delete m.tank.kit.airlift;delete m.tank.kit.wing;delete m.tank.kit.phantom;delete m.tank.kit.echo;}
       if(m.present&&m.tank.role&&talentWave(this.wave)){
         m.offer=talentOffer(m.tank.role,m.tank.talents?.at(-1),()=>this.random());
         if(m.tank.kit)roll(m,this.wave,run?.arena??0,()=>this.random());
@@ -312,6 +316,11 @@ export class CoopSimulation extends Simulation {
     super.addCharge(amount);
     if(k&&this.charge===C.power.max)k.hundredths=0;
   }
+  protected override scoutWing(dt:number,aim:Point){
+    const m=this.members.get(this.player.id);
+    if(!m||!supporting(m)||this.breakTime||this.opening)return [];
+    return advanceWing(this,dt,aim,m);
+  }
   protected override comboPierce(t:Tank){return shieldFire(this,t);}
   override creditArea(t:Tank,hits:number){
     const m=this.members.get(t.id);
@@ -353,6 +362,7 @@ export class CoopSimulation extends Simulation {
   override activatePower(predict=false){
     if(!super.activatePower())return false;
     const t=this.player;
+    if(t.kit&&!predict){delete t.kit.circuit;delete t.kit.heat;}
     if(t.kit&&this.wave>20){
       t.kit.next=0;t.kit.power=0;
       if(this.wave>50)t.kit.bonus=Math.max(20,t.kit.bonus);
@@ -437,10 +447,13 @@ export class CoopSimulation extends Simulation {
         }
       }
       if(!this.pvp&&m.rescuedWave!==this.wave)m.rescueProgress=0;
-      if(t.kit)t.kit.hundredths=0;
+      if(t.kit){t.kit.hundredths=0;clearAssault(t.kit);}
       resetSupport(m);t.adrenaline=false;t.controlEpoch=(t.controlEpoch??0)+1;this.deaths.add(t.id);m.deadWave=this.wave;m.powerTime=m.charge=m.rapidTime=m.dashTime=m.powerKills=0;this.emit('explode',t,undefined,'roma',{actorId:t.id,target:t.id,tier:'mini'});}
   }
-  override creditHit(b:Bullet,damage:number){const m=this.members.get(b.source??0);if(m){m.damage+=damage;this.inPlayer(m,()=>this.addCharge(1));}}
+  override creditHit(b:Bullet,damage:number){
+    const m=this.members.get(b.source??0);
+    if(m){m.damage+=damage;recordHeat(this,m,b);this.inPlayer(m,()=>this.addCharge(1));}
+  }
   override killEnemy(e:Enemy,owner:'roma'|'lev'='roma',source?:number){
     if(!this.enemies.includes(e)||rescueEcho(this,e))return;
     const m=this.members.get(source??this.player.id);
@@ -498,12 +511,13 @@ export class CoopSimulation extends Simulation {
     }
   }
   private rescue(m:Member,helper:Member){
-    if(!this.spawn(m,RESCUE.hp,m.tank))return;
+    if(!this.spawn(m,RESCUE.hp,m.tank))return false;
     m.rescuedWave=this.wave;m.shield=RESCUE.shield;
     helper.rescues=(helper.rescues??0)+1;
     if(this.expedition?.eclipse)this.expedition.eclipse.saves++;
     for(const ally of this.members.values())ally.tank.adrenaline=false;
     this.emit('rescue',m.tank,undefined,undefined,{actorId:helper.id,target:m.id,amount:RESCUE.hp});
+    return true;
   }
   protected override blockFlight(h:Hazard,dt:number){
     return !!this.expedition&&interceptFlight(this,h,dt);
@@ -615,9 +629,13 @@ export class CoopSimulation extends Simulation {
       if(canTrigger&&m.powerTime>0&&(!burst||hasTalent(m.tank,'reboot')))burst=m;
     }
     if(!this.pvp){
+      for(const m of this.members.values())if(m.tank.kit?.heat)overdrive(this,m,!!inputs.get(m.id)?.power);
       this.advanceRepairs(dt,burst);
       for(const m of this.members.values())if(m.present&&m.tank.kit?.bonds)advancePairs(this,m);
-      for(const m of this.members.values())if(m.present&&m.tank.role==='engineer')flyDrones(this,m);
+      for(const m of this.members.values())if(m.present&&m.tank.role==='engineer'&&m.tank.kit){
+        serviceDrones(this,m,!!inputs.get(m.id)?.power,q=>this.rescue(q,m));
+        flyDrones(this,m);
+      }
     }
     this.refreshLootRights();
     if(this.targetPlayers().length!==1)for(const t of this.lootParticipants())t.adrenaline=false;

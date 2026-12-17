@@ -88,8 +88,8 @@ export class RoleParticles {
   cross(p:Point,size:number,opacity=1){
     this.add(p.x-1.28,2.56,p.z+1.09,size,size,0,opacity);
   }
-  repair(p:Point,time:number,reduced:boolean,opacity=1){
-    for(let i=0;i<3;i++){
+  repair(p:Point,time:number,reduced:boolean,opacity=1,station=false){
+    for(let i=0;i<(station?1:3);i++){
       const phase=reduced?.42:(time*.87+i/3)%1;
       const side=i===1?1.32:i===0?-1.23:-2.02;
       const size=i===0?.96:.76;
@@ -98,11 +98,11 @@ export class RoleParticles {
     }
   }
   sparks(p:Point,time:number){
-    for(let i=0;i<12;i++){
+    for(let i=0;i<6;i++){
       const age=(time*(1.15+i*.035)+i*.618)%1;
       const a=i*2.4+age*.35,r=1.1+age*.73;
       this.add(p.x+r*Math.sin(a),.22+age*(1.6+i%3*.45),p.z+r*Math.cos(a),
-        .33,.84,1,Math.min(1,(1-age)*3));
+        .22,.54,1,Math.min(1,(1-age)*3));
     }
   }
   ghost(p:Point,life:number){

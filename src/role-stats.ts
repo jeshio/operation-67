@@ -29,13 +29,13 @@ export function roleAttributes(role:Role){
 // Short descriptions leave the space beside each skill for its cooldown.
 // The detailed descriptions in the battle menu also cover upgrades and solo play.
 const summary:Record<Role,[passive:string,skill:string,power:string]>={
-  assault:[ROLES.assault.passive,jobs.assault[1],'Темп огня ×2 и взрывные попадания'],
+  assault:[ROLES.assault.passive,jobs.assault[1],ROLES.assault.effect],
   guardian:[ROLES.guardian.passive,`Спереди и сверху · ${WALL.hp} прочности · ${WALL.duration} с`,
     `Купол ${fortressRadius({role:'guardian'})} м на ${powerDuration({role:'guardian'})} с без стрельбы · две волны`],
   engineer:[ROLES.engineer.passive,jobs.engineer[1],
     `Спасение, +${burstArmor({role:'engineer'})} брони и два дрона`],
-  scout:['Два рывка. Метка даёт союзникам +20% урона','Отвлекает на 4 с и ставит метки','Маскировка, ускорение, метки и три копии'],
-  artillery:[ROLES.artillery.passive,'Урон по области растёт 4 с',ROLES.artillery.effect],
+  scout:['Два рывка. Метка даёт союзникам +20% урона','Отвлекает на 4 с. Ещё раз — обмен','Маскировка, ускорение и три боевые копии'],
+  artillery:[ROLES.artillery.passive,jobs.artillery[1],ROLES.artillery.effect],
 };
 
 // Only static game definitions are used in this markup.

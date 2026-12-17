@@ -19,7 +19,7 @@ export function flyDrones(s:CoopSimulation,m:Member){
   if(f.next>s.elapsed)return;
   f.next=s.elapsed+1.2;f.beams=[];
   const mechanic=k.spec===0||s.wave>60,combat=k.spec===1||s.wave>60;
-  const count=droneCount(s.wave,m.powerTime>0);
+  const count=droneCount(s.wave,m.powerTime>0&&!k.airlift);
   const targets=s.enemies.filter(e=>e.hp>0&&!isHidden(e)&&!echoWaiting(e)&&dist(t,e)<=11&&s.lineOfSight(t,e,.05))
     .sort((a,b)=>dist(t,a)-dist(t,b));
   const ally=[...s.members.values()].filter(q=>q!==m&&supporting(q)&&q.tank.hp<q.tank.maxHp&&

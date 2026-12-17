@@ -1,7 +1,13 @@
 // --touch exercises the same one-tap skill targeting as a phone.
 // --middle and --late use practice equipment at waves 31 and 61.
 // --coordinated collects loot, follows the Guardian and alternates shields.
+// --tempest enables both Artillery decisions. --shift or --discharge isolates one of them.
+// --rush enables Assault follow-ups and shares full heat when a dash is cooling.
+import { route,stages } from '../src/assault';
 // --control and --assaults start full campaigns unless a practice flag is set.
+import { canRedeploy,canDispatch,patient,SHOP } from '../src/workshop';
+import { canShift,energized,readyRods } from '../src/tempest';
+import { landing,swapWindow } from '../src/scout';
 import { HostSimulation } from '../src/net/host';
 import { validCheckpoint,validSnapshot } from '../src/net/validation';
 import { practiceLoadout } from '../src/qa-eclipse-scenario';
@@ -20,6 +26,8 @@ const standard:Role[][]=[['assault'],['artillery'],['assault','assault','assault
 const args=process.argv.slice(2),late=args.includes('--late'),evade=args.includes('--evade');
 const touch=args.includes('--touch'),control=args.includes('--control'),matrix=args.includes('--matrix'),night=args.includes('--eclipse');
 const team=args.includes('--coordinated'),middle=args.includes('--middle');
+const moveStorm=args.includes('--tempest')||args.includes('--shift');
+const earlyDischarge=args.includes('--tempest')||args.includes('--discharge');
 const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z);
 function approach(sim:CoopSimulation,t:Point,goal:Point){
   const p=sim.canDrive(t,goal,.65)?goal:sim.findPath(t,goal)[0];
@@ -48,7 +56,12 @@ const combinations=(size:number,from=0):Role[][]=>size===0?[[]]:
   roster.slice(from).flatMap((role,i)=>combinations(size-1,from+i+1).map(tail=>[role,...tail]));
 const groups=[...combinations(1),...combinations(2),...roster.map(role=>[role,role]),
   ...combinations(3),...combinations(4),...roster.map(role=>[role,role,role,role])];
-const squads:Role[][]=args.includes('--assaults')?[['assault','assault','assault','assault']]:control?[['artillery','engineer','guardian','scout']]:matrix?groups:standard;
+// Keep the same teammates and seating order when comparing successive builds.
+const stack=roster.find(role=>args.includes('--stack='+role));
+if(!stack&&args.some(arg=>arg.startsWith('--stack=')))throw Error('Unknown role for --stack');
+const partners:Role[]=['guardian','engineer','scout','artillery','assault'];
+const squads:Role[][]=stack?[1,2,3,4].map(n=>[...partners.filter(r=>r!==stack).slice(0,4-n),...Array<Role>(n).fill(stack)]):
+  args.includes('--assaults')?[['assault','assault','assault','assault']]:control?[['artillery','engineer','guardian','scout']]:matrix?groups:standard;
 const numbers=args.filter(x=>!x.startsWith('--')).map(Number);
 const seeds=numbers.length?numbers:[6702,149,581,871,42];
 for(const seed of seeds)for(const roles of squads){
@@ -78,6 +91,9 @@ for(const seed of seeds)for(const roles of squads){
     for(const p of context.players)equip(sim.members.get(p.id)!,p);
   }
   let peakEnemies=0,peakBullets=0,peakHazards=0;
+  let swaps=0,deliveries=0,reserve=0,rescues=0;
+  let shifts=0,rods=0,discharges=0,manual=0,full=0;
+  let breaches=0,boosts=0,early=0,maxBoost=0;
   let downs=0,peak=0,wait=0,stuck=0;
   const inputs=new Map<number,Input>();
   while(sim.phase==='playing'&&sim.elapsed<(night?192:5400)){
@@ -126,11 +142,50 @@ for(const seed of seeds)for(const roles of squads){
         }
         const d=Math.hypot(i.aim.x-t.x,i.aim.z-t.z);
         const fire=i.fire||t.role==='artillery'&&!!sim.enemies.length&&d<17;
-        const skill=(team?!!sim.enemies.length&&d<17&&!(t.role==='guardian'&&(m.powerTime>0||i.power)):fire&&d<16)&&sim.elapsed>=t.kit!.next;
+        const swapping=swapWindow(t,sim.elapsed);
+        const pad=swapping&&args.includes('--swap')&&sim.elapsed-t.kit!.last>.3?landing(sim,t):undefined;
+        const threats=(p:Point)=>sim.enemies.filter(e=>dist(p,e)<4).length+
+          sim.hazards.filter(h=>h.kind==='circle'&&h.delay<.5&&h.delay>=0&&dist(h,p)<h.radius+.65).length*3;
+        const escape=pad&&typeof pad!=='string'&&m.powerTime<=0&&!i.power&&threats(t)>threats(pad);
+        let dispatch=false;
+        if(t.role==='engineer'&&args.includes('--dispatch')){
+          const field=t.kit?.field;
+          if(field&&canDispatch(t,sim.elapsed)&&sim.elapsed-t.kit!.last>=SHOP.arm){
+            const q=patient(sim.targetPlayers(),field);
+            dispatch=!!q&&(q.hp<.6*q.maxHp||dist(q,field)>=field.r&&q.maxHp-q.hp>=8);
+          }
+          if(canRedeploy(t,m.powerTime)){
+            i.power=sim.soloCrew?m.powerTime<1.3:[...sim.members.values()].some(q=>q.tank.hp<=0&&q.rescueProgress!==undefined);
+          }
+        }
+        let shift=false;
+        if(t.role==='artillery'&&(moveStorm||earlyDischarge)){
+          const field=t.kit?.field;
+          if(moveStorm&&field&&canShift(t,sim.elapsed)&&sim.enemies.some(e=>e.hp>0&&dist(e,t)<=17))
+            shift=!sim.enemies.some(e=>e.hp>0&&dist(e,field)<=field.r);
+          const n=readyRods(t,sim.elapsed);
+          if(earlyDischarge&&n&&m.powerTime>0){
+            const hits=sim.enemies.filter(e=>e.hp>0&&energized(e,t.kit!.circuit!.rods)).length;
+            i.power=hits>=2||n===3&&hits>=1;
+          }
+        }
+        let rush=false;
+        if(t.role==='assault'&&args.includes('--rush')){
+          if(m.powerTime>0)i.power=stages(t)===3&&[...sim.members.values()].some(q=>q.tank.hp>0&&q.dashCooldown>1);
+          const end=!i.dash&&m.dashCooldown<=0&&route(sim,t);
+          if(end){
+            const guarded=m.powerTime>.6||m.shield>.6;
+            rush=(guarded||threats(end)<threats(t))&&
+              (dist(end,i.aim)<d||threats(end)<threats(t));
+          }
+        }
+        const skill=rush||shift||dispatch||!!escape||!swapping&&(team?!!sim.enemies.length&&d<17&&!(t.role==='guardian'&&(m.powerTime>0||i.power)):fire&&d<16)&&sim.elapsed>=t.kit!.next;
         inputs.set(m.id,{...i,aim:{x:i.aim.x,z:i.aim.z},fire,skill,...(skill&&touch?{skillAim:'auto' as const}:{})});
       }else inputs.delete(m.id);
     }
     sim.updateAll(1/60,inputs);
+    // Skills and powers are edge-triggered even when bots hold their direction for six ticks.
+    for(const i of inputs.values()){i.skill=false;i.power=false;}
     if(host&&sim.tick%60===0){
       host.tick=sim.tick;
       if(!validSnapshot(host.snapshot(),context)||!validCheckpoint(host.checkpoint(),context))
@@ -140,9 +195,25 @@ for(const seed of seeds)for(const roles of squads){
     peakBullets=Math.max(peakBullets,sim.bullets.length);
     peakHazards=Math.max(peakHazards,sim.hazards.length);
     if(peakEnemies>12||peakBullets>160||peakHazards>36)throw Error('Simulation budget exceeded');
-    for(const e of sim.drainEvents())if(e.type==='explode'&&e.owner==='roma'&&e.target!==undefined&&e.target<0)downs++;
+    for(const e of sim.drainEvents()){
+      if(e.type==='explode'&&e.owner==='roma'&&e.target!==undefined&&e.target<0)downs++;
+      if(e.weapon==='swap')swaps++;
+      if(e.weapon==='shift')shifts++;
+      if(e.weapon==='breach')breaches++;
+      if(e.weapon==='overdrive'){boosts++;if(e.powered)early++;if(e.amount===3)maxBoost++;}
+      if(e.weapon==='rod')rods++;
+      if(e.weapon==='discharge'){
+        discharges++;
+        if(sim.members.get(e.actorId!)!.powerTime>0)manual++;
+        if(e.impacts?.length===3)full++;
+      }
+      if(e.weapon==='delivery')deliveries++;
+      if(e.weapon==='plates')reserve++;
+      if(e.type==='rescue'&&e.actorId!==e.target)rescues++;
+    }
   }
   if(args.includes('--require-win')&&!sim.expedition?.won)process.exitCode=1;
-  console.log(JSON.stringify({seed,roles,late,night,team,middle,evade,touch,peakEnemies,peakBullets,peakHazards,at:sim.wave,won:!!sim.expedition?.won,downs,
+  console.log(JSON.stringify({seed,roles,late,night,team,middle,evade,touch,peakEnemies,peakBullets,peakHazards,at:sim.wave,won:!!sim.expedition?.won,downs,swaps,deliveries,reserve,rescues,
+    shifts,rods,discharges,manual,full,breaches,boosts,early,maxBoost,
     result:sim.phase==='playing'?(night?'survived':'timeout'):sim.phase,seconds:Math.round(sim.elapsed),wait:Math.round(wait/60)}));
 }

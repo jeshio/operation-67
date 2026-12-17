@@ -8,6 +8,7 @@ import { signalGuide, paintName, roleDial, SquadSignals, updateDial } from './sq
 import { SquadActions } from './squad-actions';
 import { rolePicker,bindRoles,paintRole } from './role-picker';
 import { ROLES } from './roles';
+import { rescueProgress,SHOP } from './workshop';
 import { RESCUE } from './tactics';
 import { icon } from './ui-icons';
 import { BATTLE_MODES, isBattleMode, minPlayers } from './battle-mode';
@@ -473,6 +474,13 @@ export class OnlineUI {
     if(dead&&night){
       this.text('net-observe-note',self?.rescueProgress!==undefined?'Тебя может спасти напарник':'Спасение откроется на следующем витке');
       if(!self?.rescueProgress)this.text('net-progress','Время выживания · '+clockText(seconds(night)));
+    }
+    if(dead&&self?.rescueProgress!==undefined){
+      const flight=rescueProgress(s.players.map(p=>p.tank),self.id,s.elapsed);
+      if(flight!==undefined){
+        this.text('net-observe-note','Спасательные дроны уже летят');
+        this.text('net-progress','До возвращения · '+Math.ceil((1-flight)*SHOP.rescue*10)/10+' с');
+      }
     }
     const guide=this.get<HTMLDetailsElement>('signal-guide');
     guide.hidden=pvp||s.phase!=='playing'||s.peak<=1;
