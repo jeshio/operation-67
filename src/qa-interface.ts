@@ -437,7 +437,7 @@ if(mode==='zones'){
   s.assignRole(driver,repair?'guardian':'engineer');
   if(repair){source.tank.kit!.spec=0;source.tank.kit!.mastery[0]=4;}
   driver.tank.kit!.mods[repair?50:15]=repair?0:1;
-  const angle=params.has('side')?-.94:params.has('front')?.32:params.has('impact')?-2.05:-1.62;
+  const angle=params.has('side') ? -0.94 : params.has('front') ? 0.32 : params.has('impact') ? -2.05 : -1.62;
   Object.assign(source.tank,{x:-4.8,z:4.8,angle,bodyAngle:angle});
   const fortress=!repair&&params.has('fortress');
   if(fortress){
@@ -458,7 +458,7 @@ if(mode==='zones'){
   let step=1,advance=0;
   window.addEventListener('keydown',e=>{
     if(!/^[1-5]$/.test(e.key))return;
-    step=Number(e.key);advance=step===3?.34:0;
+    step=Number(e.key);advance=step===3 ? 0.34 : 0;
   });
   previewShot=dt=>{
     const d=!repair&&step===1?2.7:radius+[0,-2.67,-1.88,1.15,4.6,-2.67][step];

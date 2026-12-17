@@ -495,7 +495,7 @@ export class GameRenderer {
     // Keep the shot and the exposed plate visible through impact debris.
     for (let i = 0; i < (this.reducedMotion?1:quick?2:this.mobile?3:5); i++)
       this.particle({ x: at.x + (Math.random() - 0.5) * scale, y:at.y, z: at.z + (Math.random() - 0.5) * scale },
-        'smoke',scale*(quick?.24:.4),quick?.32+Math.random()*.16:1+Math.random());
+        'smoke',scale*(quick ? 0.24 : 0.4),quick ? 0.32+Math.random()*0.16 : 1+Math.random());
   }
   private heavyMuzzle(tip:NonNullable<GameEvent['muzzles']>[number]) {
     this.particle(tip,'fire',.66,.15);
@@ -531,7 +531,7 @@ export class GameRenderer {
       }
       if(!this.reducedMotion&&(e.type==='scenery'&&e.weapon==='plate'||
         (e.type==='hit'||e.type==='crate')&&e.weapon==='breaker')){
-        if(e.actorId===sim?.localId)this.shake=Math.max(this.shake,e.type==='scenery'?.16:.075);
+        if(e.actorId===sim?.localId)this.shake=Math.max(this.shake,e.type==='scenery' ? 0.16 : 0.075);
         for(let i=0;i<(this.mobile?6:12);i++){
           const spark=this.particle({...e,y:.76},'spark',.16,.27+.017*i);
           spark.vx=Math.cos(2.4*i)*9;spark.vz=Math.sin(2.4*i)*9;spark.vy=2+(i%5)*1.65;
