@@ -1,8 +1,8 @@
 .hangar-tools{display:flex;align-items:center;gap:8px}
 #career-open{padding:0 14px;color:#ffd48b;border-color:#ffc16975;gap:6px;white-space:nowrap;min-height:44px}
 #career-open:hover{background:#23435b}
-.career{width:min(496px,94vw);max-height:88dvh;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;
-  margin:auto;color:#f2fbff;background:#0b2233;border:1px solid #6593ac;border-radius:20px;padding:0;
+.career{width:min(496px,94vw);--dialog-limit:88dvh;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;
+  color:#f2fbff;background:#0b2233;border:1px solid #6593ac;border-radius:20px;padding:0;
   box-shadow:0 25px 70px #020e1baa;pointer-events:auto;font-variant-numeric:tabular-nums}
 .career::backdrop{background:#061424c4}
 .career header,.career h3,.career-task,.career-rank,.career-badges>div{display:flex;align-items:center;justify-content:space-between;gap:8px}

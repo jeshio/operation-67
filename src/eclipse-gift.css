@@ -5,8 +5,8 @@
 #eclipse-entry svg {color:#ffd995}
 
 #eclipse-gift {
-  width:min(520px,calc(100vw - 28px));max-width:none;max-height:calc(100dvh - 28px);
-  pointer-events:auto;margin:auto;padding:0;overscroll-behavior:contain;touch-action:pan-y;
+  width:min(520px,calc(100vw - 28px));--dialog-limit:calc(100dvh - 28px);
+  pointer-events:auto;padding:0;overscroll-behavior:contain;touch-action:pan-y;
   text-align:center;color:#fff4db;font:16px/1.45 Arial,sans-serif;
   background:linear-gradient(#0c0c19 36%,#211420);border:1px solid #e99769;
   border-radius:24px;box-shadow:0 25px 85px #000b,0 0 64px #db382529

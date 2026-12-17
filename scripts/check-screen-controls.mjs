@@ -82,7 +82,7 @@ try {
 
   await menu.tap();
   if (apple) {
-    assert.equal(await page.locator('#app.ios-standalone').count(),0);
+    assert.equal(await page.locator('html.ios-standalone').count(),0);
     const help = page.locator('.screen-help');
     await help.waitFor();
     assert.match(await help.innerText(),/Поделиться/);
@@ -96,17 +96,36 @@ try {
     // in the served stylesheet, keeping the app's positioning and breakpoints intact.
     await page.route('**/assets/*.css',async route => {
       const response = await route.fetch();
-      const body = (await response.text()).replace(/env\(safe-area-inset-(top|bottom)\)/g,'var(--test-$1,0px)');
+      const body = (await response.text())
+        .replace(/env\(safe-area-inset-(top|right|bottom|left)\)/g,'var(--test-$1,0px)')
+        .replaceAll('100vh','var(--test-full-height,100vh)');
       await route.fulfill({response,body});
     });
+    const insets = async (top,bottom,left=0,right=0) => page.evaluate(edges => {
+      for (const [edge,value] of Object.entries(edges))
+        document.documentElement.style.setProperty('--test-'+edge,value+'px');
+      window.dispatchEvent(new Event('resize'));
+    },{top,bottom,left,right});
+    async function checkFrame(selector,top,bottom,left=0,right=0) {
+      const view = page.viewportSize();
+      const el = page.locator(selector);
+      await el.waitFor();
+      const box = await el.boundingBox();
+      const label = selector+' '+JSON.stringify({view,box,top,bottom,left,right});
+      assert.ok(box.y>=top-1 && box.y+box.height<=view.height-bottom+1 &&
+        box.x>=left-1 && box.x+box.width<=view.width-right+1,label);
+      assert.ok(await el.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Horizontal scroll '+label);
+      if (await el.evaluate(el=>el instanceof HTMLDialogElement)) {
+        assert.ok(Math.abs(2*box.y+box.height-view.height-top+bottom)<2,'Vertical centering '+label);
+        assert.ok(Math.abs(2*box.x+box.width-view.width-left+right)<2,'Horizontal centering '+label);
+      }
+    }
     for (const [width,height,inset] of [[390,797,0],[375,812,44],[390,844,47],[393,852,59]]) {
       await page.setViewportSize({width,height});
       await page.reload();
       await page.locator('#quick-entry').waitFor();
-      await page.evaluate(top => {
-        document.documentElement.style.setProperty('--test-top',top+'px');
-        document.documentElement.style.setProperty('--test-bottom','34px');
-      },inset);
+      await page.locator('html.ios-standalone').waitFor();
+      await insets(inset,34);
       await shot('installed-'+inset);
       const top = await page.locator('.hangar-logo').boundingBox();
       assert.equal(top.y,inset ? inset+44 : 14,'Home Screen toolbar at '+width+'×'+height);
@@ -119,6 +138,58 @@ try {
         const rect = await target.boundingBox();
         assert.ok(rect.y>=top.y && rect.height>=44 && rect.x+rect.width<=width,id);
         await target.tap({trial:true});
+      }
+      const clearTop = inset ? inset+44 : 12;
+      await tap('#hangar-role [data-role=assault]');
+      await tap('#menu [data-topic="1"]');
+      await checkFrame('.role-details',clearTop,34);
+      await shot('skills-'+inset);
+      for (const button of await page.locator('.detail-roles button,.detail-close').all()) {
+        const rect = await button.boundingBox();
+        assert.ok(rect.y>=clearTop && rect.height>=44);
+        await button.tap({trial:true});
+      }
+      if (!inset) {
+        // Simulate the first frame of a 390×844 install reporting only 797px.
+        await page.evaluate(()=>document.documentElement.style.setProperty('--test-full-height','844px'));
+        assert.equal(await page.locator('html').evaluate(el=>el.getBoundingClientRect().height),844);
+        await checkFrame('.role-details',91,34);
+        await page.setViewportSize({width,height:844});
+        await insets(47,34);
+        await page.waitForFunction(()=>document.querySelector('#app').clientHeight===844);
+        await checkFrame('.role-details',91,34);
+        await shot('skills-resized');
+      }
+      if (inset===47) {
+        // Rotate with the dialog open. A one-sided cutout must not shift it under the notch.
+        await page.setViewportSize({width:844,height:390});
+        await insets(0,21,47,0);
+        await checkFrame('.role-details',0,21,47,0);
+        await shot('skills-landscape');
+        await tap('#detail-tab-2');
+        await insets(0,21,0,47);
+        await checkFrame('.role-details',0,21,0,47);
+        await page.setViewportSize({width,height});
+        await insets(inset,34);
+        await checkFrame('.role-details',clearTop,34);
+        await tap('#detail-tab-3');
+        await tap('#detail-tab-0');
+      }
+      await tap('.detail-close');
+      await page.locator('.role-details').waitFor({state:'detached'});
+      if (inset===47 || inset===59) {
+        for (const [opener,card,close] of [
+          ['#compare-roles','.role-guide','.guide-close'],
+          ['#career-open','.career','.career header button'],
+          ['#account-open','.account-panel','.account-panel header button'],
+          ['#menu-settings','.settings-card','#settings-close'],
+          ['#online-entry','#net-overlay .net-card','#net-entry-back']
+        ]) {
+          await tap(opener);
+          await checkFrame(card,clearTop,34);
+          await tap(close);
+          await page.locator(card).waitFor({state:'hidden'});
+        }
       }
     }
     await page.setViewportSize({width:844,height:390});

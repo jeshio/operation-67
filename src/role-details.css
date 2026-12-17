@@ -1,6 +1,6 @@
 .role-details {
   --pad:28px;--rule:1px solid #a0ccee29;
-  width:min(820px,96vw);height:min(630px,94dvh);max-width:none;max-height:none;margin:auto;
+  width:min(820px,96vw);height:min(678px,94dvh);
   overflow:hidden;padding:0;pointer-events:auto;touch-action:pan-y;
   background:#0a2033;color:#eff8ff;border:1px solid #537992;border-radius:22px;
   box-shadow:0 24px 90px #0007;font:15px/1.4 Arial,sans-serif;
@@ -84,7 +84,7 @@
   .role-partners{grid-template-columns:148px minmax(0,1fr);gap:10px}
 }
 @media(max-width:590px){
-  .role-details{--pad:14px;border-radius:17px;height:min(800px,96dvh)}
+  .role-details{--pad:14px;border-radius:17px}
   .role-details header{padding-block:10px 12px}
   .role-details .detail-close{top:10px;right:10px}
   .detail-roles{gap:4px}
@@ -112,7 +112,7 @@
   .role-details [role=tab]{font-size:13px}
 }
 @media(max-height:480px) and (min-width:530px){
-  .role-details{--pad:12px;height:96dvh}
+  .role-details{--pad:12px}
   .role-details header{display:flex;align-items:center;gap:10px;padding-block:6px}
   .detail-roles{gap:2px}
   .detail-roles button{width:44px}
@@ -125,7 +125,6 @@
   .role-details [role=tabpanel]{padding-block:12px}
 }
 /* The first two tabs show the decision first, with the full rules one step away. */
-.role-details{height:min(678px,94dvh)}
 .role-details .fine-print{border-top:var(--rule);margin-top:14px}
 .role-details .fine-print summary{
   list-style:none;display:flex;align-items:center;gap:8px;padding:5px 0;cursor:pointer;
