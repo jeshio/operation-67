@@ -205,7 +205,7 @@ export class GameRenderer {
     this.renderer.domElement.setAttribute('aria-label', 'Снежная танковая арена. Управление: два стика или WASD, мышь и пробел.');
     host.append(this.renderer.domElement);this.scene.add(this.supportView.root,this.streets.root);
     this.insetProbe=document.createElement('div'); this.insetProbe.setAttribute('aria-hidden','true');
-    this.insetProbe.style.cssText='position:absolute;visibility:hidden;pointer-events:none;padding:max(8px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))';host.append(this.insetProbe);
+    this.insetProbe.style.cssText='position:absolute;visibility:hidden;pointer-events:none;padding:var(--safe-top,8px) var(--safe-right,16px) var(--safe-bottom,14px) var(--safe-left,16px)';host.append(this.insetProbe);
     this.camera = new THREE.OrthographicCamera(-35, 35, 20, -20, 0.1, 180); this.camera.position.set(29, 43, 34); this.camera.lookAt(0, 0, 0); this.cameraRig = new ArenaCamera(this.camera);
     this.scene.add(this.sky);
     const light = new THREE.DirectionalLight(0xffedd3, 3.1); light.position.set(-15, 28, 9); light.castShadow = true;

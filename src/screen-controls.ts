@@ -84,7 +84,7 @@ export function mountScreenControls(root: HTMLElement, client: AccountClient, re
     const installed = !active && (appMode.matches || standalone);
     const supported = document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === 'function';
     const help = !active && !supported;
-    root.classList.toggle('ios-standalone', installed && platform === 'apple');
+    document.documentElement.classList.toggle('ios-standalone', installed && platform === 'apple');
     install.hidden = installed || active || !platform;
     const label = active ? 'Выйти из полноэкранного режима' : help ? 'Как убрать адресную строку' : 'На весь экран';
     for (const button of root.querySelectorAll<HTMLButtonElement>('.screen-button')) {

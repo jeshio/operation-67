@@ -1,7 +1,7 @@
 .role-guide {
   pointer-events:auto;color:white;background:#0a2033;border:1px solid #56839a;
   border-radius:20px;width:min(660px,96vw);padding:0 14px 14px;
-  max-height:94dvh;touch-action:pan-y;overscroll-behavior:contain;
+  --dialog-limit:94dvh;touch-action:pan-y;overscroll-behavior:contain;
   scrollbar-width:thin;scrollbar-color:#517b96 transparent;
 }
 .role-guide::backdrop{background:#040f1bd6}

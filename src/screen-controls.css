@@ -1,14 +1,4 @@
 .screen-button span {display:none}
-/* Give WebKit a full-width opaque fixed surface for the Home Screen status bar. */
-#app.ios-standalone {position:fixed;background-color:#0c1927}
-@media (orientation:portrait) {
-  /* Existing translucent installs can still draw under the clock. Keep the toolbar
-     below the fading edge without adding space when iOS already excludes the bar. */
-  .ios-standalone .hangar-menu {
-    top:min(44px,env(safe-area-inset-top));
-    container:ios-hangar / size;
-  }
-}
 #pause-screen {float:right;margin-left:8px}
 #net-overlay .net-card:not([data-screen="room"]) #net-screen {display:none}
 #net-heading {min-width:0;overflow-wrap:anywhere}
@@ -22,8 +12,8 @@
   .hangar-tools:has(#menu-screen:not([hidden])) :is(#account-open,#career-open) {padding:0 9px}
 }
 .screen-help {
-  width:min(var(--help-width,460px),calc(100vw - 2 * max(12px,env(safe-area-inset-left),env(safe-area-inset-right))));
-  max-height:calc(100dvh - 2 * max(10px,env(safe-area-inset-top),env(safe-area-inset-bottom)));
+  width:min(var(--help-width,460px),calc(var(--available) - 24px));
+  --dialog-limit:calc(100dvh - 20px);
 }
 .screen-help .career-content {gap:14px;line-height:1.45;font-size:15px}
 .screen-help p {font-size:14px;color:#d6eaf2}

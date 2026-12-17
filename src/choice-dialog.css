@@ -2,8 +2,8 @@
 #tactic-offer {
   --gap:clamp(12px,1.7vw,22px);--pad:clamp(20px,2.4vw,36px);
   --clock:#ffce85;--line:#80b8d144;--gold:#ffca81;
-  position:fixed;inset:0;margin:auto;padding:var(--pad);
-  width:min(950px,calc(100vw - 48px));max-width:none;max-height:calc(100dvh - 40px);
+  padding:var(--pad);
+  width:min(950px,calc(100vw - 48px));--dialog-limit:calc(100dvh - 40px);
   overflow:auto;overscroll-behavior:contain;touch-action:pan-y;
   pointer-events:auto;border:1px solid #6395ab9c;border-radius:26px;
   color:#f2faff;font:700 17px/1.2 Balsamiq,Arial,sans-serif;text-align:left;
@@ -101,7 +101,7 @@
   .decision-voters li{height:30px;gap:5px;padding:0 6px;border-radius:8px}
   .decision-voters svg{width:17px;height:17px}
   #tactic-offer:is(.talent,.tactic,.victory){
-    --gap:12px;--pad:16px;width:min(760px,calc(100vw - 24px));max-height:calc(100dvh - 20px);
+    --gap:12px;--pad:16px;width:min(760px,calc(100vw - 24px));--dialog-limit:calc(100dvh - 20px);
     border-radius:20px
   }
   #tactic-offer .decision{border-radius:13px}
@@ -117,10 +117,7 @@
    The illustration uses the remaining room, including after a rotation. */
 @media(max-width:660px) and (orientation:portrait),(max-height:555px) and (orientation:landscape){
   #tactic-offer:is(.talent,.tactic,.victory){
-    --room:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-    --available:calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right));
-    inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-    max-height:calc(var(--room) - 16px);
+    --dialog-limit:100dvh;
     --gap:clamp(10px,calc(.04 * var(--room) - 15px),18px);
     --pad:clamp(12px,4.4vw,20px);
     width:min(510px,calc(var(--available) - 20px));

@@ -46,7 +46,7 @@
 .intercept-mode #net-cargo-marker b {color:var(--cargo)}
 .touch-mode.intercept-mode.pvp-mode #touch-power.yard-pass {display:block!important}
 @media(max-width:780px){
-  #net-overlay:has(.yard-lobby) {padding: max(5px,env(safe-area-inset-top)) max(5px,env(safe-area-inset-right)) max(5px,env(safe-area-inset-bottom)) max(5px,env(safe-area-inset-left))}
+  #net-overlay:has(.yard-lobby) {padding: max(5px,var(--screen-top)) max(5px,var(--screen-right)) max(5px,var(--screen-bottom)) max(5px,var(--screen-left))}
   #net-overlay .net-card.yard-lobby {padding:13px;border-radius:18px}
   .yard-lobby #net-room {display:flex;flex-direction:column;align-items:stretch;gap:10px;width:100%}
   .yard-lobby #net-room #yard-ballot {align-self:stretch;width:100%}

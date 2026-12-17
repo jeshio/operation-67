@@ -4,7 +4,7 @@ import {chromium,webkit} from '@playwright/test';
 import {createServer} from 'vite';
 
 const engine=process.argv[2]==='webkit'?webkit:chromium;
-const server=await createServer({envFile:false,server:{host:'127.0.0.1',port:0,hmr:false}});
+const server=await createServer({envFile:false,optimizeDeps:{entries:['qa-interface.html']},server:{host:'127.0.0.1',port:0,hmr:false}});
 let browser;
 try{
   await server.listen();
@@ -13,21 +13,26 @@ try{
   const page=await browser.newPage({isMobile:true,hasTouch:true,deviceScaleFactor:3,viewport:{width:390,height:645}});
   const errors=[];
   page.on('pageerror',err=>errors.push(err.message));
+  const setFrame=async(width,height,top,bottom,side)=>{
+    await page.setViewportSize({width,height});
+    await page.evaluate(({top,bottom,side})=>{
+      for(const [key,px] of Object.entries({top,bottom,left:side,right:side}))
+        document.documentElement.style.setProperty('--screen-'+key,px+'px');
+      window.dispatchEvent(new Event('resize'));
+    },{top,bottom,side});
+  };
   for(const scene of ['phone','roles','clutter']){
     await page.goto(url+scene);
     await page.waitForFunction(()=>document.querySelector('#layout-report')?.textContent);
     await page.addStyleTag({content:'#app>details{display:none}'});
     // Resize one page through the Safari toolbar threshold and a full rotation.
-    for(const [width,height,bottom=14,side=16] of [
+    for(const [width,height,bottom=14,side=16,top=8] of [
       [320,500],[320,568],[349,640],[350,640],[360,640],[375,667],[390,645],
-      [390,740],[390,741],[390,844,34],[430,932,34],[540,360],[568,320],[667,375],[844,390,21,47],[390,645],
+      [390,740],[390,741],[390,844,34],[393,852,34,16,103],[390,844,34,16,91],
+      [430,932,34],[540,360],[568,320],[667,375],[844,390,21,47],[390,645],
     ]){
-      await page.evaluate(({bottom,side})=>{
-        for(const [key,px] of Object.entries({bottom,left:side,right:side}))
-          document.body.style.setProperty('--safe-'+key,px+'px');
-      },{bottom,side});
-      await page.setViewportSize({width,height});
-      const failures=await page.evaluate(async({scene,bottom,side})=>{
+      await setFrame(width,height,top,bottom,side);
+      const failures=await page.evaluate(async({scene,top,bottom,side})=>{
         for(let i=0;i<4;i++)await new Promise(requestAnimationFrame);
         const issues=[],boxes=[];
         const visible=selector=>!!document.querySelector(selector)?.getBoundingClientRect().width;
@@ -48,7 +53,7 @@ try{
         if(scene!=='roles')controls.push('holiday-banner');
         for(const id of controls){
           const el=document.getElementById(id),r=el.getBoundingClientRect();
-          if(!r.width||!r.height||r.left<side-1||r.right>innerWidth-side+1||r.top<0||r.bottom>innerHeight-bottom+1)
+          if(!r.width||!r.height||r.left<side-1||r.right>innerWidth-side+1||r.top<top-1||r.bottom>innerHeight-bottom+1)
             issues.push(id+' clipped or missing');
           for(const [other,b] of boxes){
             // Rotated sector bounds include transparent corners. Check their actual hit areas below.
@@ -96,7 +101,7 @@ try{
           if(r.bottom>player.y-24&&r.top<player.y+24&&r.left<player.x+24&&r.right>player.x-24)issues.push(id+' covers tank');
         }
         return issues;
-      },{scene,bottom,side});
+      },{scene,top,bottom,side});
       assert.deepEqual(failures,[],scene+' '+width+'x'+height+' '+failures.join(', '));
     }
     console.log(engine.name(),scene,'OK');
@@ -106,6 +111,22 @@ try{
     await page.waitForFunction(()=>document.querySelector('#layout-report')?.textContent);
     await page.addStyleTag({content:'#app>details{display:none}'});
   };
+  for(const [scene,selector] of [['talent','#tactic-offer'],['tactic','#decision-reopen'],
+    ['victory','#tactic-offer'],['lost','#net-overlay .net-card']]){
+    await fixture(scene);
+    const card=page.locator(selector);
+    await card.waitFor({timeout:5000});
+    for(const [width,height,top,bottom,side] of [[390,844,91,34,0],[844,390,0,21,47]]){
+      await setFrame(width,height,top,bottom,side);
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      const r=await card.boundingBox();
+      assert.ok(r.y>=top-1&&r.y+r.height<=height-bottom+1&&r.x>=side-1&&r.x+r.width<=width-side+1,
+        scene+' '+width+'×'+height+' '+JSON.stringify(r));
+      assert.ok(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1),scene+' horizontal overflow');
+    }
+  }
+  console.log(engine.name(),'safe areas for wave choices, victory and results OK');
+  await page.setViewportSize({width:390,height:645});
   await fixture('skill&role=guardian&charged&freeze');
   const power=page.locator('#touch-power');
   await power.tap();

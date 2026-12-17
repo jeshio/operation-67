@@ -1,3 +1,4 @@
+@import './safe-area.css';
 :root{font-family:Arial,Helvetica,sans-serif;color:#f3f4e9;background:#203948;font-synthesis:none;--ink:#0e2330;--orange:#ffb259;--ice:#9ee9ec;--muted:#aec4cb;--line:#ffffff20}
 *{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;overscroll-behavior:none}body{position:fixed;inset:0}button{font:inherit;cursor:pointer}button:focus-visible{outline:3px solid #baf9ff;outline-offset:5px}button:disabled{cursor:default}[hidden]{display:none!important}#app{width:var(--app-width,100%);height:var(--app-height,100dvh);position:absolute;top:0;left:0;overflow:hidden}#arena{width:100%;height:100%}#arena{position:absolute;inset:0;background:radial-gradient(ellipse at 62% 15%,#8daab3 0%,#436b7e 45%,#21394b 100%)}canvas{display:block;width:100%;height:100%;touch-action:none;outline:none}body[data-phase=playing] canvas{cursor:crosshair}
 #vignette{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,#0b1b2a70 0%,transparent 23%,transparent 66%,#081d2b9c 100%)}
@@ -26,7 +27,7 @@
 
 /* Phone controls share the same simulation as keyboard and mouse. */
 html,body{overscroll-behavior:none}#app{height:var(--app-height,100dvh)}.audio-controls{display:flex;gap:6px}.touch-controls,.touch-instructions,.rotate-screen{display:none}
-body.touch-mode{--safe-left:max(16px,env(safe-area-inset-left));--safe-right:max(16px,env(safe-area-inset-right));--safe-top:max(8px,env(safe-area-inset-top));--safe-bottom:max(14px,env(safe-area-inset-bottom));-webkit-user-select:none;user-select:none}
+body.touch-mode{--safe-left:max(16px,var(--screen-left));--safe-right:max(16px,var(--screen-right));--safe-top:max(8px,var(--screen-top));--safe-bottom:max(14px,var(--screen-bottom));-webkit-user-select:none;user-select:none}
 .touch-mode button{touch-action:manipulation;min-height:44px}
 .touch-mode .topbar{padding:var(--safe-top) var(--safe-right) 0 var(--safe-left);height:52px;align-items:flex-start;pointer-events:none}
 .touch-mode .top-right{gap:8px;pointer-events:auto}.touch-mode .brand{display:none}.touch-mode[data-phase=menu] .brand{display:flex}.touch-mode .brand b{font-size:11px}.touch-mode .brand .brand-mark{width:32px;height:32px}.touch-mode .location{display:none}
@@ -131,4 +132,4 @@ body:has(#guide:not([hidden])) #wave-banner{display:none}
 .touch-mode .boss-bars.crowded .boss-bar{height:auto;padding:5px 7px}
 .touch-mode .boss-bars.crowded .boss-bar i{margin-top:3px}
 
-.network-exit-notice{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:100;max-width:min(90vw,560px);padding:14px 20px;border-radius:12px;background:#102632;color:#fff;box-shadow:0 4px 24px #0006;text-align:center}
+.network-exit-notice{position:fixed;left:50%;bottom:max(24px,var(--screen-bottom));transform:translateX(-50%);z-index:100;max-width:min(90vw,560px);padding:14px 20px;border-radius:12px;background:#102632;color:#fff;box-shadow:0 4px 24px #0006;text-align:center}
