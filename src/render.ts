@@ -670,7 +670,7 @@ export class GameRenderer {
       if(g&&g.userData.displayKey!==key){this.disposeGroup(g);this.pickupViews.delete(p.id);g=undefined;}
       if(!g){g=makePickup(p,this.mobile?undefined:label);g.userData.displayKey=key;this.scene.add(g);this.pickupViews.set(p.id,g);}
       const lock=g.getObjectByName('pickup-lock');if(lock)lock.visible=!!block;
-      updatePickup(g,p,this.clock,(this.camera.right-this.camera.left)/this.layout.width,this.mobile,this.reducedMotion,sim.elapsed);
+      updatePickup(g,p,this.clock,(this.camera.right-this.camera.left)/this.layout.width,this.mobile,this.reducedMotion,sim.elapsed,this.layout.phoneLandscape);
     }
     // On touch the crate itself is the legend. Skip all texture, projection and packing work.
     if(this.mobile||!sim.pickups.length)return;

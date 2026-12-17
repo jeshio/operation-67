@@ -1,4 +1,24 @@
 .screen-button span {display:none}
+/* Give WebKit a full-width opaque fixed surface for the Home Screen status bar. */
+#app.ios-standalone {position:fixed;background-color:#0c1927}
+@media (orientation:portrait) {
+  /* Existing translucent installs can still draw under the clock. Keep the toolbar
+     below the fading edge without adding space when iOS already excludes the bar. */
+  .ios-standalone .hangar-menu {
+    top:min(44px,env(safe-area-inset-top));
+    container:ios-hangar / size;
+  }
+}
+/* Measure the space left after both insets. Keep room for the tank and 44px taps. */
+@container ios-hangar (min-height:640px) and (max-height:790px) {
+  .hangar-menu .hangar-header {margin-bottom:60px}
+  .hangar-menu .hangar-actions h1 {top:calc(max(14px,env(safe-area-inset-top)) + 52px)}
+  .hangar-menu #hangar-role {--pad:7px;--spacing:6px;--tab:44px}
+  .hangar-menu .tank-attributes {padding-block:var(--spacing)}
+  .hangar-menu .hangar-actions,.hangar-menu .hangar-body {gap:7px}
+  .hangar-menu #quick-entry {min-height:54px;padding:5px 14px}
+  .hangar-menu .hangar-rooms button {min-height:50px}
+}
 #pause-screen {float:right;margin-left:8px}
 #net-overlay .net-card:not([data-screen="room"]) #net-screen {display:none}
 #net-heading {min-width:0;overflow-wrap:anywhere}

@@ -60,6 +60,31 @@ test('phone crates need no text sprites or leaders, while desktop labels remain 
   }
 });
 
+test('landscape loot keeps a fixed footprint relative to the tank through rotation and zoom',()=>{
+  for(const kind of ['heal','rapid','charge','module'] as const){
+    const p:Pickup={kind,id:1,x:3,z:4,life:5,...(kind==='module'&&{module:'armor' as const})};
+    const root=makePickup(p);
+    const body=root.getObjectByName('pickup-body')!,shadow=root.getObjectByName('pickup-shadow')!;
+    const size=kind==='module'?1.15:.8;
+    for(const units of [21/390,21/320,41/390]){
+      for(let step=0;step<=16;step++){
+        updatePickup(root,p,step/2,units,true,false,0,true);
+        assert.equal(body.scale.x,size);
+        assert.equal(shadow.scale.x,size);
+        if(kind!=='module'){
+          const angle=body.rotation.y;
+          const width=1.5*size*(Math.abs(Math.sin(angle))+Math.abs(Math.cos(angle)));
+          assert.ok(width<1.7);
+        }
+      }
+    }
+    updatePickup(root,p,0,24/360,true,true);
+    assert.ok(body.scale.x*1.4/(24/360)>=(kind==='module'?36:28)-1e-8);
+    updatePickup(root,p,0,41/720,false,true);
+    assert.equal(body.scale.x,1);
+  }
+});
+
 test('brief collection feedback uses the actual credited amount',()=>{
   const event={type:'pickup',x:0,z:0} as const;
   assert.equal(pickupCaption({...event,pickupKind:'heal',amount:3}),'+3 брони');

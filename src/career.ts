@@ -10,7 +10,7 @@ export const KITS=[
 const BONUS=40;
 const limit=1e8;
 const number=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0&&n<=limit?n:0;
-const day=(now:Date)=>Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/86400000;
+export const careerDay=(now:Date)=>Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/86400000;
 interface Cursor {key:string;time:number;wave:number;score:number;xp:number}
 interface Progress {xp:number;waves:number;points:number;time:number;date:number;today:number;completed:number;kit:number;recent:Cursor[]}
 
@@ -42,7 +42,7 @@ export class Career {
     ];
   }
   daily(now=new Date()){
-    const date=day(now);
+    const date=careerDay(now);
     const task=[
       {label:'Проведи 3 минуты в бою',goal:180,unit:' с',stat:'time'},
       {label:'Пройди 3 волны в отряде',goal:3,unit:'',stat:'wave'},

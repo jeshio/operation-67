@@ -54,9 +54,11 @@ export function makePickup(p: Pickup, label?: (text:string,color:string,bg:strin
   }
   root.userData.ownedMaterials=[shadowMaterial];root.userData.pickupKey=`${p.kind}:${p.module}`;return root;
 }
-export function updatePickup(root:THREE.Group,p:Pickup,time:number,unitsPerPixel:number,mobile:boolean,reducedMotion:boolean,gameTime=time){
+export function updatePickup(root:THREE.Group,p:Pickup,time:number,unitsPerPixel:number,mobile:boolean,reducedMotion:boolean,gameTime=time,phoneLandscape=false){
   const tagReset=root.getObjectByName('pickup-label');if(tagReset)tagReset.position.x=tagReset.position.z=0;
-  const size=mobile?Math.max(1,(p.kind==='module'?36:28)*unitsPerPixel/1.4):1;
+  // A pixel minimum would make a box larger than a tank on a short screen.
+  const size=phoneLandscape?(p.kind==='module'?1.15:.8):
+    mobile?Math.max(1,(p.kind==='module'?36:28)*unitsPerPixel/1.4):1;
   const body=root.getObjectByName('pickup-body')!,tag=root.getObjectByName('pickup-label') as THREE.Sprite,shadow=root.getObjectByName('pickup-shadow') as THREE.Mesh<THREE.PlaneGeometry,THREE.ShaderMaterial>;
   const end=Math.max(0,Math.min(1,1-p.life/.5)),sink=reducedMotion?0:end*end*(3-2*end)*1.65*size;
   // Extrapolate only the fraction between snapshots; the server owns collection and lifetime.

@@ -16,6 +16,11 @@ try{
   const click=name=>page.getByRole('button',{name,exact:true}).click();
   const panel=page.locator('.account-panel');
   const menu=page.locator('#account-open');
+  const cloudOnly=async dialog=>{
+    await dialog.getByRole('button',{name:'Продолжить из облака'}).waitFor();
+    assert.equal(await dialog.getByText(/^У гостя/).count(),0);
+    assert.equal(await dialog.getByRole('button',{name:/заменить|перенести/i}).count(),0);
+  };
   await menu.waitFor();
   assert.equal(await panel.count(),0);
   await menu.click();
@@ -75,6 +80,7 @@ try{
     assert.ok(await installed.locator('#menu-screen').isHidden());
     assert.equal(await installed.locator('#career-level').textContent(),'1');
     await installed.locator('#account-open').click();
+    await cloudOnly(installed.locator('.account-panel'));
     await installed.getByRole('button',{name:'Продолжить из облака'}).click();
     await installed.locator('#account-status').getByText('#6742').waitFor({state:'attached'});
     assert.equal(await installed.locator('#career-level').textContent(),'5');
@@ -110,12 +116,49 @@ try{
   assert.equal(account,null);
   await page.setViewportSize({width:1180,height:760});
   await menu.click();await click('Войти через Яндекс ID');
+  await cloudOnly(panel); // The guest only differs in appearance.
   await click('Продолжить из облака');
   await page.locator('#account-status').getByText('#6742').waitFor();
   assert.equal(await page.locator('[data-skin="4"]').first().getAttribute('aria-pressed'),'true');
   await page.screenshot({path:'test-artifacts/account-desktop.png'});
   await menu.click();await click('Выйти из аккаунта');
   await page.locator('#account-status').getByText('Гость').waitFor();
+  // Returning on a phone with a level 1 guest must never offer to erase a level 61 save.
+  await page.setViewportSize({width:390,height:844});
+  stored.save.career.xp=6000;
+  stored.save.online.record={score:46300,wave:15,time:500};
+  ++stored.revision;
+  const original=structuredClone(stored);
+  await page.evaluate(()=>localStorage.removeItem('roma-online-profile-career-v1'));
+  await page.reload();await menu.click();await click('Войти через Яндекс ID');
+  await cloudOnly(panel);
+  assert.equal(await page.locator('#career-level').textContent(),'61');
+  await panel.getByText(/46\s300/).waitFor();
+  await page.screenshot({path:'test-artifacts/account-cloud.png'});
+  await click('Продолжить из облака');
+  await page.locator('#account-status').getByText('#6742').waitFor({state:'attached'});
+  await menu.click();await click('Выйти из аккаунта');
+  await page.locator('#account-status').getByText('Гость').waitFor({state:'attached'});
+  assert.deepEqual(stored,original);
+  assert.equal(await page.locator('#career-level').textContent(),'1');
+  // A guest who improved on the cloud save still has to confirm the transfer.
+  await page.evaluate(()=>{
+    localStorage.setItem('roma-online-profile-career-v1',JSON.stringify({xp:6100}));
+    localStorage.setItem('roma-online-v1',JSON.stringify({record:{score:47500,wave:16,time:530}}));
+  });
+  await page.goto(url);await menu.click();await click('Войти через Яндекс ID');
+  await panel.getByText('У гостя больше опыта').waitFor();
+  await click('Заменить облачную копию гостевой');
+  await click('Назад');
+  assert.deepEqual(account,original);
+  await click('Заменить облачную копию гостевой');
+  await click('Заменить сохранение');
+  await page.locator('#account-status').getByText('#6742').waitFor({state:'attached'});
+  assert.equal(account.revision,original.revision+1);
+  assert.equal(account.save.career.xp,6100);
+  assert.equal(account.save.online.record.score,47500);
+  await menu.click();await click('Выйти из аккаунта');
+  await page.locator('#account-status').getByText('Гость').waitFor({state:'attached'});
   await page.goto(url+'/?room=0042&match=test');
   await page.locator('#net-code').waitFor();
   assert.equal(await page.locator('#net-code').inputValue(),'0042');
@@ -151,5 +194,5 @@ try{
   await page.locator('#lobby-role[data-value="engineer"]').waitFor();
   await page.locator('#net-leave').click();
   assert.deepEqual(errors,[]);
-  console.log('PASS guest, fifth level, persistent dismissal, sign-in UI, transfer, sync, conflict, retry, logout, existing cloud save, invite, quick join loading, cancel and role selection');
+  console.log('PASS guest, fifth level, persistent dismissal, sign-in UI, transfer, sync, conflict, retry, logout, protected cloud save, confirmed guest upgrade, invite, quick join loading, cancel and role selection');
 }finally{await browser?.close();await app.close();}

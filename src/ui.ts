@@ -26,7 +26,7 @@ import { FINALE, CONFIG as C, BALANCE as B, ENEMY_META } from './config';
 import { CALLOUTS } from './announcer';
 import { activeHoliday, holidayStrength, HOLIDAY_EFFECTS } from './holiday';
 import { INTERCEPT, INTERCEPT_SIDES, interceptScore, passTarget, YARDS } from './intercept';
-import { groupThreats, inside, edgePoint } from './view';
+import { clamp, groupThreats, inside, edgePoint, targetingBounds } from './view';
 import type { GameRenderer } from './render';
 import { bossCaption, planWave } from './waves';
 import type { Simulation, GameEvent } from './simulation';
@@ -284,9 +284,20 @@ export class GameUI {
     const origin=renderer.screen(sim.player);
     const bossId=sim.race?stationBoss(sim.race,sim.localId,sim.player):null;
     const railBoss=bossId===null?undefined:sim.enemies.find(e=>e.id===bossId);
-    if(layout.portrait){
+    if(layout.portrait||layout.phoneLandscape){
       const threats=[...(sim.race?sim.enemies.filter(e=>!e.raceBoss):sim.enemies).map(e=>({...renderer.screen(e),id:e.id,boss:ENEMY_META[e.kind].tier!=='regular',attacking:e.state==='windup'||e.state==='execute'||this.shots.has(e.id)||sim.hazards.some(h=>h.source===e.id&&h.delay>0),portal:false})),...sim.portals.map(p=>({...renderer.screen(p),id:p.id,boss:ENEMY_META[p.kind].tier!=='regular',attacking:false,portal:true}))];
-      for(const marker of groupThreats(threats,origin,layout.free)) {
+      const bounds=targetingBounds(layout);
+      for(const marker of groupThreats(threats,origin,bounds)) {
+        if(layout.phoneLandscape){
+          // Keep side arrows on the edge above the sticks, bottom arrows between them.
+          if(marker.y>=bounds.bottom-1){
+            const span=bounds.right-bounds.left;
+            marker.x=clamp(marker.x,bounds.left+Math.min(120,span*.3),bounds.right-Math.min(180,span*.4));
+          }else{
+            const lift=marker.x>origin.x?68:32;
+            marker.y=clamp(marker.y,bounds.top,layout.free.bottom-lift);
+          }
+        }
         // The 28px marker and its count badge must stay clear of pickup labels.
         if(sim.pickups.length)renderer.hudExclusions.push({left:marker.x-14,top:marker.y-14,width:32,height:32});
         const el=this.markerEls[marker.sector];el.hidden=false;el.style.left=`${marker.x}px`;el.style.top=`${marker.y}px`;
@@ -298,7 +309,7 @@ export class GameUI {
     }
     const lane=sim.race?.lanes[sim.localId];
     const marker=railBoss??(lane!==undefined&&sim.race?railPoint(lane,sim.race.carts[lane].x,sim.race.map)
-      :(layout.portrait||sim.sector||sim.expedition)&&sim.capture?.status!=='complete'?sim.capture:null);
+      :(layout.portrait||layout.phoneLandscape||sim.sector||sim.expedition)&&sim.capture?.status!=='complete'?sim.capture:null);
     const second=sim.sector&&secondSite(sim.sector);
     const relay=sim.sector&&sim.sector.finalAt===null&&sim.elapsed>=sim.sector.relayReady&&!second;
     const flag=this.el['point-marker'].querySelector('b')!;

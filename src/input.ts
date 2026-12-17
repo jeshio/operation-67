@@ -1,4 +1,4 @@
-import { inside, edgePoint } from './view';
+import { inside, edgePoint, targetingBounds } from './view';
 import { aimsAtGround } from './evolutions';
 import type { Input, Point, Tank } from './simulation';
 import type { GameRenderer } from './render';
@@ -153,8 +153,9 @@ export class Controls {
     const reach=.85*Math.hypot(g.offset.x,g.offset.y);
     const p={x:player.x+dir.x*reach,z:player.z+dir.z*reach};
     // Keep the crosshair within the visible play area on a zoomed-in phone.
-    const {portrait,free}=this.renderer.layout;
-    if(!portrait)return p;
+    const layout=this.renderer.layout;
+    if(!layout.portrait&&!layout.phoneLandscape)return p;
+    const free=targetingBounds(layout);
     const cursor=this.renderer.screen(p);
     if(inside(cursor,free))return p;
     const edge=edgePoint(cursor,this.renderer.screen(player),free);

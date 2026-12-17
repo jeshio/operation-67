@@ -1,16 +1,25 @@
 export interface ScreenPoint { x: number; y: number; }
 export interface Insets { top: number; right: number; bottom: number; left: number; }
 export interface ViewRect { left: number; top: number; right: number; bottom: number; }
-export interface ArenaLayout { width: number; height: number; portrait: boolean; insets: Insets; free: ViewRect; anchor: ScreenPoint; }
+export interface ArenaLayout { width: number; height: number; portrait: boolean; phoneLandscape: boolean; insets: Insets; free: ViewRect; anchor: ScreenPoint; }
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
 export function calculateLayout(width: number, height: number, touch: boolean, insets: Insets = { top: 8, right: 16, bottom: 14, left: 16 }): ArenaLayout {
   width = Math.max(1, width); height = Math.max(1, height);
   const portrait = touch && height > width;
+  const phoneLandscape = touch && width > height && height <= 540;
   const top = portrait ? insets.top + 132 : 0;
-  const free = portrait ? { left: insets.left + 20, right: width - insets.right - 20, top, bottom: Math.max(top + 48, height - insets.bottom - 220) } : { left: 0, top: 0, right: width, bottom: height };
-  return { width, height, portrait, insets, free, anchor: { x: width / 2, y: portrait ? clamp(height * .45, free.top + 24, free.bottom - 24) : height / 2 } };
+  const free = {
+    left: portrait || phoneLandscape ? insets.left + 20 : 0,
+    right: width - (portrait || phoneLandscape ? insets.right + 20 : 0),
+    top, bottom: portrait ? Math.max(top + 48, height - insets.bottom - 220) : height,
+  };
+  return { width, height, portrait, phoneLandscape, insets, free, anchor: { x: width / 2, y: portrait ? clamp(height * .45, free.top + 24, free.bottom - 24) : height / 2 } };
 }
 export function inside(point: ScreenPoint, rect: ViewRect) { return point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom; }
+/** In landscape the middle of the screen stays usable between the two sticks. */
+export function targetingBounds(layout:ArenaLayout):ViewRect {
+  return layout.phoneLandscape?{...layout.free,bottom:layout.height-layout.insets.bottom-20}:layout.free;
+}
 export function edgePoint(target: ScreenPoint, origin: ScreenPoint, rect: ViewRect): ScreenPoint {
   const x = clamp(origin.x, rect.left + 1, rect.right - 1), y = clamp(origin.y, rect.top + 1, rect.bottom - 1);
   const dx = target.x - x, dy = target.y - y;

@@ -6,6 +6,7 @@ import { createGameServer } from '../server/index';
 
 test('home screen launch has a stable URL and the server delivers the manifest and full-size icons', async () => {
   const html = await readFile('index.html','utf8');
+  assert.doesNotMatch(html,/apple-mobile-web-app-status-bar-style[^>]*black-translucent/);
   const manifest = html.match(/rel="manifest" href="([^"]+)"/)?.[1];
   const apple = html.match(/rel="apple-touch-icon"[^>]+href="([^"]+)"/)?.[1];
   assert.ok(manifest && apple);

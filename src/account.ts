@@ -1,4 +1,4 @@
-import { Career } from './career';
+import { Career, careerDay } from './career';
 import { GameProfile } from './profile';
 import { GameStorage } from './storage';
 import { isRole } from './roles';
@@ -23,6 +23,43 @@ export interface Account {
 export interface AccountInfo {providers:Provider[];account:Account|null}
 export function localSave(storage:Pick<Storage,'getItem'|'setItem'>|null){
   return snapshot(new GameProfile(storage),new GameStorage(storage),new GameStorage(storage,'roma-online-v1'));
+}
+
+// Name the improvement even when the level and squad score shown in the profile are identical.
+function betterResult(a:Save,b:Save){
+  if(a.career.xp>b.career.xp)return 'больше опыта';
+  if(a.career.completed>b.career.completed)return 'больше выполненных заданий';
+  if(a.career.waves>b.career.waves)return 'больше пройденных волн';
+  if(a.career.points>b.career.points)return 'больше очков за карьеру';
+  if(a.career.time>b.career.time)return 'больше времени в бою';
+  for(const mode of ['solo','online'] as const){
+    const left=a[mode],right=b[mode];
+    if(left.record.score>right.record.score||left.record.wave>right.record.wave)
+      return mode==='solo'?'выше личный рекорд':'выше рекорд отряда';
+    if(left.eclipseUnlocked&&!right.eclipseUnlocked)return 'открыто «Затмение»';
+    if(left.eclipseBest.some((ticks,i)=>ticks>right.eclipseBest[i])||
+       left.challengeBest.some((ticks,i)=>ticks>right.challengeBest[i]))return 'выше рекорд в «Затмении»';
+    if(left.sectorBest.tenths>right.sectorBest.tenths||left.sectorBest.boosts>right.sectorBest.boosts)
+      return 'выше рекорд в «Царе сектора»';
+    if(left.yardBest.deliveries>right.yardBest.deliveries||left.yardBest.steals>right.yardBest.steals||
+       left.yardBest.passes>right.yardBest.passes)return 'выше рекорд в «Перехвате»';
+    for(const [category,race] of Object.entries(left.raceBest)){
+      if(race.ms<(right.raceBest[Number(category)]?.ms??Infinity))return 'лучше время в гонке';
+    }
+  }
+}
+
+// A transfer replaces the entire save. A gain in one mode must not cost another record or build.
+export function guestImprovement(cloud:Save,guest:Save,now=new Date()){
+  if(betterResult(cloud,guest))return;
+  const today=careerDay(now);
+  if(cloud.career.date===today&&cloud.career.today>(guest.career.date===today?guest.career.today:0))return;
+  for(const mode of ['solo','online'] as const){
+    for(const preset of Object.values(cloud[mode].favorites)){
+      if(JSON.stringify(guest[mode].favorites[preset.role])!==JSON.stringify(preset))return;
+    }
+  }
+  return betterResult(guest,cloud);
 }
 
 // Reuse the same bounded readers as local storage. No device settings, other players' names,

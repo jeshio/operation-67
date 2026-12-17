@@ -82,6 +82,7 @@ try {
 
   await menu.tap();
   if (apple) {
+    assert.equal(await page.locator('#app.ios-standalone').count(),0);
     const help = page.locator('.screen-help');
     await help.waitFor();
     assert.match(await help.innerText(),/Поделиться/);
@@ -91,6 +92,36 @@ try {
     await help.locator('button').tap();
     await help.waitFor({state:'detached'});
     await page.addInitScript(() => Object.defineProperty(navigator,'standalone',{value:true}));
+    // Playwright WebKit has no native status bar. Simulate both viewport geometries
+    // in the served stylesheet, keeping the app's positioning and breakpoints intact.
+    await page.route('**/assets/*.css',async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace(/env\(safe-area-inset-(top|bottom)\)/g,'var(--test-$1,0px)');
+      await route.fulfill({response,body});
+    });
+    for (const [width,height,inset] of [[390,797,0],[375,812,44],[390,844,47],[393,852,59]]) {
+      await page.setViewportSize({width,height});
+      await page.reload();
+      await page.locator('#quick-entry').waitFor();
+      await page.evaluate(top => {
+        document.documentElement.style.setProperty('--test-top',top+'px');
+        document.documentElement.style.setProperty('--test-bottom','34px');
+      },inset);
+      await shot('installed-'+inset);
+      const top = await page.locator('.hangar-logo').boundingBox();
+      assert.equal(top.y,inset ? inset+44 : 14,'Home Screen toolbar at '+width+'×'+height);
+      const preview = await page.locator('#hangar-preview').boundingBox();
+      assert.ok(preview.height>=72,'tank preview still fits at '+width+'×'+height);
+      const rooms = await page.locator('.hangar-rooms').boundingBox();
+      assert.ok(rooms.y+rooms.height<=height-34);
+      for (const id of ['career-open','account-open','menu-settings']) {
+        const target = page.locator('#'+id);
+        const rect = await target.boundingBox();
+        assert.ok(rect.y>=top.y && rect.height>=44 && rect.x+rect.width<=width,id);
+        await target.tap({trial:true});
+      }
+    }
+    await page.setViewportSize({width:844,height:390});
     await page.reload();
     await page.locator('#quick-entry').waitFor();
     assert.ok(await menu.isHidden());

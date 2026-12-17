@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { calculateLayout, inside, edgePoint, groupThreats } from '../src/view.ts';
+import { calculateLayout, fitHud, inside, edgePoint, groupThreats, targetingBounds } from '../src/view.ts';
 import { ArenaCamera, projectPoint, groundPoint } from '../src/camera.ts';
 
 function rig(width=390,height=844) {const layout=calculateLayout(width,height,true),camera=new THREE.OrthographicCamera(-1,1,1,-1,.1,180),follow=new ArenaCamera(camera);follow.configure(layout);return {layout,camera,follow};}
@@ -38,9 +38,43 @@ test('pause and results freeze camera; resize and restart restore a valid view; 
   const before=[...camera.matrixWorld.elements,...camera.projectionMatrix.elements];
   follow.update({x:10,z:10},'paused',100,false,'playing');assert.deepEqual([...camera.matrixWorld.elements,...camera.projectionMatrix.elements],before);
   follow.update({x:10,z:10},'over',100);assert.deepEqual([...camera.matrixWorld.elements,...camera.projectionMatrix.elements],before);
-  follow.configure(calculateLayout(844,390,true));follow.update({x:5,z:5},'paused',0,false,'playing');assert.equal(camera.position.x,29);
+  const rotated=calculateLayout(844,390,true);
+  follow.configure(rotated);follow.update({x:5,z:5},'paused',0,false,'playing');
+  const tank=projectPoint(camera,rotated,{x:5,z:5});
+  assert.ok(Math.abs(tank.x-422)<1e-8&&Math.abs(tank.y-195)<1e-8);
+  follow.configure(calculateLayout(844,390,false));follow.update({x:5,z:5},'paused',0,false,'playing');assert.equal(camera.position.x,29);
   follow.configure(layout);follow.reset();follow.update({x:0,z:7},'playing',0);assert.ok(inside(projectPoint(camera,layout,{x:0,z:7}),layout.free));
   follow.update({x:5,z:5},'playing',1/60,true);const p=projectPoint(camera,layout,{x:5,z:5});assert.ok(Math.abs(p.x-layout.anchor.x)<1e-8);assert.ok(Math.abs(p.y-layout.anchor.y)<1e-8);
+});
+test('landscape phones follow at a readable scale without changing the desktop or tablet overview',()=>{
+  const camera=new THREE.OrthographicCamera(),follow=new ArenaCamera(camera);
+  const district={halfWidth:26,halfDepth:15};
+  for(const [w,h] of [[568,320],[667,375],[844,390],[932,430]]){
+    const layout=fitHud(calculateLayout(w,h,true,{top:8,left:47,right:47,bottom:21}),114,h-155);
+    follow.configure(layout);
+    for(const zoom of [1,.9]){
+      camera.zoom=zoom;
+      for(const x of [-25,0,25])for(const z of [-14,0,14]){
+        const p={x,z};
+        follow.update(p,'playing',1/60,false,undefined,district,true);
+        const scale=w/(camera.right-camera.left);
+        assert.ok(scale>=15&&scale<=19.01);
+        const q=projectPoint(camera,layout,p);
+        assert.ok(inside(q,layout.free));
+        assert.ok(q.y>=layout.free.top+23.99&&q.y<=layout.free.bottom-23.99);
+        const ground=groundPoint(camera,layout,q);
+        assert.ok(Math.hypot(ground.x-x,ground.z-z)<1e-8);
+      }
+    }
+    const bounds=targetingBounds(layout);
+    assert.ok(bounds.bottom>layout.free.bottom&&bounds.bottom<h-21);
+    assert.ok(bounds.left>47&&bounds.right<w-47);
+  }
+  camera.zoom=1;
+  for(const layout of [calculateLayout(844,390,false),calculateLayout(1280,720,false),calculateLayout(1280,720,true)]){
+    follow.configure(layout);follow.update({x:0,z:0},'playing',0,false,undefined,district,true);
+    assert.ok(Math.abs(camera.top-camera.bottom-41)<1e-8);
+  }
 });
 test('edge markers intersect the rectangle, group eight directions and prioritize attacks and bosses',()=>{
   const rect={left:30,right:330,top:100,bottom:450},origin={x:180,y:280};

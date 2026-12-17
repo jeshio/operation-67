@@ -2,7 +2,7 @@ import type { AccountClient } from './account-client';
 import { icon } from './ui-icons';
 import './screen-controls.css';
 
-// Use capabilities for fullscreen. Only the instructions depend on the platform.
+// Use capabilities for fullscreen. The installation UI and status bar depend on the platform.
 function phonePlatform() {
   if (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return 'apple';
@@ -57,7 +57,7 @@ function showHelp(client: AccountClient, failure = '') {
 export function mountScreenControls(root: HTMLElement, client: AccountClient, resize: () => void) {
   const appMode = matchMedia('(display-mode: standalone), (display-mode: fullscreen)');
   const standalone = (navigator as Navigator & {standalone?: boolean}).standalone === true;
-  const phone = !!phonePlatform();
+  const platform = phonePlatform();
   const install = root.querySelector<HTMLButtonElement>('#install-help')!;
   install.onclick = () => showHelp(client);
   let pending = false;
@@ -84,10 +84,11 @@ export function mountScreenControls(root: HTMLElement, client: AccountClient, re
     const installed = !active && (appMode.matches || standalone);
     const supported = document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === 'function';
     const help = !active && !supported;
-    install.hidden = installed || active || !phone;
+    root.classList.toggle('ios-standalone', installed && platform === 'apple');
+    install.hidden = installed || active || !platform;
     const label = active ? 'Выйти из полноэкранного режима' : help ? 'Как убрать адресную строку' : 'На весь экран';
     for (const button of root.querySelectorAll<HTMLButtonElement>('.screen-button')) {
-      button.hidden = installed || (help && !phone);
+      button.hidden = installed || (help && !platform);
       if (button.hidden || button.title === label) continue;
       button.title = label;
       button.setAttribute('aria-label',label);
