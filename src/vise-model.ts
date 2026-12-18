@@ -176,16 +176,7 @@ export function buildVise(variant=2){
     if(stack)body.add(stack.root);
     const lid=miniature(key('lid'),m=>{
       m.block(paint,0,0,0,1.08,.44,2.15,.2,.1);
-      if(patrol){
-        // Patrol number 02, split across the two moving roof hatches.
-        for(const k of [-1,1])m.badge(navy,0,.231,k*.61,.73,.23);
-        if(side>0)m.badge(navy,0,.231,0,.73,.22);
-        for(const k of [-1,1]){
-          if(side<0)m.badge(navy,k*.255,.231,0,.22,1.01);
-          else m.badge(navy,-k*.255,.231,k*.30,.22,.46);
-        }
-        return;
-      }
+      if(patrol)return;
       m.block(black,0,.211,0,.6,.09,1.5,.1);
       m.block(rim,-side*.23,.27,0,.15,.065,1.15);
     });

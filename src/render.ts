@@ -1299,8 +1299,8 @@ export class GameRenderer {
             group.add(symbol);
           }
         }
-        const tag=patrol?label('ПОЛИЦИЯ · 02','#ffffff','#104ba7',3.2,.8):
-          label(p.shade?SHADES[p.shade].name:boss?meta.name:'!', '#ffda97','#592538',boss||p.shade?2.6:.65,.65);
+        const tag=label(p.shade?SHADES[p.shade].name:boss?meta.name:'!',
+          patrol?'#ffffff':'#ffda97',patrol?'#104ba7':'#592538',boss||p.shade?2.6:.65,.65);
         if(night)tag.renderOrder=2;
         tag.position.y=boss?2.1:1.4;group.add(tag);
         this.scene.add(group);this.portalViews.set(p.id,group);
