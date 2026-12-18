@@ -1,8 +1,9 @@
 import { azimuth, port } from './citadel-shape';
 import { boiler, hot } from './works-shape';
 import { FACTORY, hinge, exposed } from './factory-shape';
-import { principalKind, sizes, rotarySize } from './boss-size';
-import { GATE, gatePanel, localPoint, rangedKind, type Gate } from './ranged-shape';
+import { principalKind, sizes, rotarySize, barrierSize } from './boss-size';
+import { isStroke, wing, indexOfArm, type Stroke, type Vise } from './vise-shape';
+import { rangedKind } from './ranged-shape';
 import type { Operation } from './operation';
 import { boreSpec, submerged, mountedBlade, offset, DISC, toolKind } from './melee-shape';
 import { CONFIG as C, type EnemyKind, type Obstacle } from './config';
@@ -66,6 +67,36 @@ export function obstacleRouteClearance(x: number, z: number, o: Obstacle) {
   const c=yaw?Math.cos(yaw):1,s=yaw?Math.sin(yaw):0;
   return Math.max(0,Math.abs(dx*c-dz*s)-o.w/2,Math.abs(dx*s+dz*c)-o.d/2);
 }
+/** Only raised, intact jaws block driving. Use the same moving boxes as projectiles. */
+export function viseJaws(op?:Operation){
+  const g=op?.ranged;
+  if(!op?.vise||!isStroke(g)||g.press.action!=='clamp'||op.tick>=g.end)return;
+  const jaws:Obstacle[]=[];
+  for(const side of [-1,1]){
+    if(!op.vise.arms[indexOfArm(side)].hp)continue;
+    const jaw=wing(g,side,op.tick);
+    if(jaw.active)jaws.push(jaw.box);
+  }
+  return jaws;
+}
+// A deploying jaw may already overlap the driver. Keep the tangential
+// component and any movement away, even along a diagonal panel.
+export function slideAlongJaw(p:Point,dx:number,dz:number,r:number,jaw:Obstacle){
+  const a=jaw.yaw??0,c=Math.cos(a),s=Math.sin(a);
+  const x=(p.x-jaw.x)*c-(p.z-jaw.z)*s,z=(p.z-jaw.z)*c+(p.x-jaw.x)*s;
+  const ax=Math.abs(x)-jaw.w/2,az=Math.abs(z)-jaw.d/2;
+  const d=Math.hypot(Math.max(0,ax),Math.max(0,az));
+  if(d>=r+Math.hypot(dx,dz))return {dx,dz};
+  const nx=(Math.sign(x)||1)*(d?Math.max(0,ax)/d:ax>az?1:0);
+  const nz=(Math.sign(z)||1)*(d?Math.max(0,az)/d:ax>az?0:1);
+  const wx=c*nx+s*nz,wz=c*nz-s*nx;
+  const into=Math.min(0,dx*wx+dz*wz+Math.max(0,d-r));
+  return {dx:dx-into*wx,dz:dz-into*wz};
+}
+export function clearOfJaws(p:Point,x:number,z:number,r:number,jaws:Obstacle[]){
+  return jaws.every(o=>obstacleClearance(x,z,o)>=r-1e-8||
+    obstacleRouteClearance(x,z,o)>=obstacleRouteClearance(p.x,p.z,o)-1e-8);
+}
 export function obstacleHitTime(from: Point, to: Point, o: Obstacle, radius: number) {
   const w=o.w/2+radius,d=o.d/2+radius;
   if(!o.yaw){
@@ -79,17 +110,20 @@ export function obstacleHitTime(from: Point, to: Point, o: Obstacle, radius: num
 export function coverHitTime(from: Point, to: Point, o: Obstacle, radius:number=PROJECTILE.coverRadius) {
   return obstacleHitTime(from,to,o,radius);
 }
-export function panelHit(from:Point,to:Point,g:Gate,t:number){
-  let at:number|undefined;
+export function viseContact(from:Point,to:Point,g:Stroke,t:number,v:Vise){
+  let closest:{time:number;side:number}|undefined;
   for(const side of [-1,1]){
-    const panel=gatePanel(g,side,t);
-    if(!panel.active)continue;
-    const center=localPoint(g.origin,g.angle,panel.x,GATE.z);
-    const hit=obstacleHitTime(from,to,{...center,yaw:g.angle,w:GATE.width,d:GATE.depth,
-      kind:'cover',id:0,hp:Infinity},PROJECTILE.radius+1e-7);
-    if(hit!==undefined&&(at===undefined||hit<at))at=hit;
+    if(!v.arms[indexOfArm(side)].hp)continue;
+    const arm=wing(g,side,t);
+    if(!arm.active)continue;
+    // Rechecking the interpolated contact can round just outside the plate.
+    const time=obstacleHitTime(from,to,arm.box,PROJECTILE.radius+(from===to?1e-6:0));
+    if(time!==undefined&&(!closest||time<closest.time))closest={time,side};
   }
-  return at;
+  return closest;
+}
+export function panelHit(from:Point,to:Point,g:Stroke,t:number,v:Vise|undefined){
+  return v&&viseContact(from,to,g,t,v)?.time;
 }
 export function enemyHitTime(from: Point, to: Point, e: Pick<Enemy,'x'|'z'|'bodyAngle'|'angle'|'kind'>, op?:Operation): number | undefined {
   if(op?.fort&&e.kind==='citadel'){
@@ -116,11 +150,11 @@ export function enemyHitTime(from: Point, to: Point, e: Pick<Enemy,'x'|'z'|'body
     return earliest;
   }
   if(op&&rangedKind(e.kind)){
-    const r=(e.kind==='squall'?rotarySize(op.variant):sizes[e.kind]).radius;
+    const r=(e.kind==='squall'?rotarySize(op.variant):e.kind==='barrier'?barrierSize(op.variant):sizes[e.kind]).radius;
     const body=obstacleHitTime(from,to,{x:e.x,z:e.z,w:2*r,d:2*r*(e.kind==='hail'?1.28:1.08),
       yaw:e.bodyAngle,id:0,hp:Infinity,kind:'cover'},PROJECTILE.radius);
     const g=op.ranged;
-    const plate=g?.kind==='barrier'&&e.kind==='barrier'?panelHit(from,to,g,op.tick):undefined;
+    const plate=g?.kind==='barrier'&&e.kind==='barrier'?panelHit(from,to,g,op.tick,op.vise):undefined;
     return plate===undefined?body:body===undefined?plate:Math.min(body,plate);
   }
   if(op&&toolKind(e.kind)){

@@ -1,12 +1,14 @@
 import { rotarySpec, runaway } from './squall-shape';
 import { advanceSquall, huntSquall } from './squall';
+import { advanceVise, huntVise, repairVise, turnScreen } from './vise';
+import { isStroke, viseSpec, vise, type Vise } from './vise-shape';
 import { mine, type Mine } from './mine-shape';
 import { polar, type Polar } from './polar-shape';
 import { works, type Works } from './works-shape';
 import { advanceFactory, startFactory } from './factory';
 import type { Production } from './factory-shape';
 import { advanceRanged, approachRanged } from './ranged';
-import { rangedKind, type Ranged } from './ranged-shape';
+import type { Ranged } from './ranged-shape';
 import { startBorer, advanceBorer } from './borer';
 import { advanceMill, huntMill } from './sawmill';
 import { breakerDeath, RAM, sawSpec, type Melee } from './melee-shape';
@@ -20,6 +22,7 @@ import { BASE, type Base, type Mechanism } from './launch-shape';
 
 export type Phase=1|2|3;
 export interface Operation {
+  vise?:Vise;
   wreck?:{id:number;start:number;x:number;z:number;angle:number};
   variant:number; tick:number; phase:Phase; pending?:Phase; changingUntil?:number;
   mine?:Mine; polar?:Polar; works?:Works; production?:Production; ranged?:Ranged; melee?:Melee; attack?:Strike; next:number; escortsAt:number; firstDone:boolean;
@@ -30,6 +33,7 @@ export const wreckActive=(op?:Operation)=>!!op?.wreck&&op.tick-op.wreck.start<ti
 export function operation(wave:number,previous?:Works):Operation{
   const row=mission(wave);
   return {...(row.arena===7?{mine:mine()}:{}),...(row.arena===4?{polar:polar(wave)}:{}),...(row.arena===3?{works:works(wave,previous)}:{}),variant:row.variant,tick:0,phase:1,next:0,escortsAt:ticks(row.escort.opening),
+    ...(row.boss==='barrier'?{vise:vise(row.variant)}:{}),
     ...(wave===67?{fort:fortress()}:{}),
     ...(row.boss==='factory'?{production:{built:[],stopped:0,returned:0,closed:0,batches:0}}:{}),
     firstDone:false,objects:[],issued:false,settled:false};
@@ -45,6 +49,7 @@ export function stage(op:Operation){
 }
 export function cancelAttack(op:Operation){
   if(op.production)delete op.production.cycle;
+  if(op.vise)delete op.vise.chase;
   delete op.ranged;delete op.melee;delete op.attack;delete op.pending;delete op.changingUntil;
   op.firstDone=true;
 }
@@ -55,8 +60,9 @@ export function transitionTicks(kind:Enemy['kind']){
   return ticks(kind==='citadel'?1.6:ENEMY_META[kind].tier==='mini'?.8:1.2);
 }
 export function advancePrincipal(s:Simulation,e:Enemy,op:Operation,dt:number){
+  if(op.vise)repairVise(s,e,op);
   const mill=e.kind==='saw'?sawSpec(op.variant):undefined;
-  const threshold=e.kind==='drill'&&op.variant===1?RAM.phase:
+  const threshold=op.vise?viseSpec(op.variant).phase:e.kind==='drill'&&op.variant===1?RAM.phase:
     e.kind==='squall'?rotarySpec(op.variant).phase:mill?.phase;
   const now=op.tick,desired=threshold&&e.hp<=threshold*e.maxHp?2:phaseFor(e);
   if(op.fort)delete e.knockback;
@@ -81,7 +87,8 @@ export function advancePrincipal(s:Simulation,e:Enemy,op:Operation,dt:number){
   }
   if(op.ranged){
     if(op.ranged.source!==e.id)return;
-    if('mode' in op.ranged)advanceSquall(s,e,op,op.ranged,dt);
+    if(isStroke(op.ranged))advanceVise(s,e,op,op.ranged,dt);
+    else if('mode' in op.ranged)advanceSquall(s,e,op,op.ranged,dt);
     else advanceRanged(s,e,op,op.ranged);
     if(op.ranged||!op.pending)return;
   }
@@ -99,18 +106,23 @@ export function advancePrincipal(s:Simulation,e:Enemy,op:Operation,dt:number){
   }
   if(op.fort&&now<op.next)return;
   if(op.pending){
+    if(op.vise)delete op.vise.chase;
     if(!op.changingUntil){
       op.changingUntil=now+(mill?.transition??transitionTicks(e.kind));
       op.escortsAt=op.changingUntil+ticks(1.5);
       s.emit('phase',e,undefined,'enemy',{tier:ENEMY_META[e.kind].tier,weapon:e.kind});
     }
-    if(now<op.changingUntil)return;
+    if(now<op.changingUntil){
+      if(e.kind==='barrier'&&op.variant===1)turnScreen(s,e);
+      return;
+    }
     op.phase=op.pending;delete op.pending;delete op.changingUntil;
     e.enraged=true;op.next=now;
   }
   if(e.kind==='factory')return startFactory(s,e,op,dt);
   if(e.kind==='squall')return huntSquall(s,e,op,dt);
-  if(rangedKind(e.kind))return approachRanged(s,e,op,e.kind,dt);
+  if(e.kind==='barrier'&&op.vise)return huntVise(s,e,op,dt);
+  if(e.kind==='hail')return approachRanged(s,e,op,dt);
   if(mill)return huntMill(s,e,op,dt);
   if(e.excavator)return startBorer(s,e,op,dt);
   if(e.kind==='citadel'&&op.fort)startCore(s,e,op);

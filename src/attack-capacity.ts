@@ -1,14 +1,19 @@
 import { volley } from './squall-shape';
+import { gunWindow, indexOfArm, type Vise } from './vise-shape';
 import type { Operation } from './operation';
 import { type Ranged } from './ranged-shape';
 import { CORE, type Strike } from './citadel-shape';
 
 // Reconstruct the reservation from the host clock, including after migration.
 // Release a slot on the tick following its scheduled shot.
-export function shells(a:Ranged|Strike,tick:number){
+export function shells(a:Ranged|Strike,tick:number,vise?:Vise){
   const pending=(fire:number,step:number,n:number)=>Math.min(n,Math.max(0,n-Math.ceil((tick-fire)/step)));
   if(a.kind==='salvo')return pending(a.fire,CORE.step,4);
-  if(a.kind==='barrier')return pending(a.fire+24,30,2);
+  if(a.kind==='barrier'){
+    let count=0;
+    for(const side of [-1,1])if(!vise||vise.arms[indexOfArm(side)].gun)count+=gunWindow(a,side,tick).pending;
+    return count;
+  }
   if(a.kind!=='squall')return 0;
   const times=volley(a),age=tick-a.fire;
   let spent=0;
@@ -16,8 +21,10 @@ export function shells(a:Ranged|Strike,tick:number){
   return times.length-spent;
 }
 export function reservedShells(op:Operation|undefined,source:number){
+  const shot=op?.vise?.chase;
+  if(shot&&op&&shot.source!==source&&shot.fire>=op.tick)return 1;
   const a=op?.ranged??op?.attack;
-  return a&&op&&source!==a.source?shells(a,op.tick):0;
+  return a&&op&&source!==a.source?shells(a,op.tick,op.vise):0;
 }
 export function reservedZones(op:Operation|undefined,source:number){
   if(op?.attack&&op.attack.source!==source&&op.base)return op.base.down&1?1:2;

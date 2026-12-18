@@ -10,7 +10,9 @@ import { HostSimulation } from '../src/net/host';
 import { pack, unpack } from '../src/net/codec';
 import { validCheckpoint, validSnapshot } from '../src/net/validation';
 import { rotorRay, volley, type Rotary } from '../src/squall-shape';
-import { GATE, RACK, gatePanel, gateShot, rocket, type Gate, type Salvo } from '../src/ranged-shape';
+import { hitMine } from '../src/mine';
+import { cannon, isStroke, wing, type Stroke } from '../src/vise-shape';
+import { localPoint, RACK, rocket, type Salvo } from '../src/ranged-shape';
 import { enemyHitTime, panelHit } from '../src/tank-shape';
 import { clipped } from '../src/ranged-warning';
 
@@ -84,43 +86,52 @@ test('squall backs out of point blank range and every round stops at solid cover
   const {tip,angle}=rotorRay(g,-1,g.fire);
   assert.ok(Math.abs(clipped(s,tip,angle,17).z-impacts[0].z)<1e-6);
 });
-test('shield uses the visible sections for direct hits, at the same angle in both phases',()=>{
+test('shield blocks on its centreline in phase one and keeps the announced cannon bearings in both phases',()=>{
   for(const split of [false,true]){
-    const {s,e,p,op}=setup(9,split);step(s,31);
-    const g=op.ranged as Gate;
+    const {s,e,p,op}=setup(9,split);step(s,27);
+    const g=op.ranged as Stroke;
+    const first=cannon(g,1).angle;
+    Object.assign(p,localPoint(e,g.angle,0,8));
     const edge=enemyHitTime(p,e,e,op)!;
-    assert.equal(edge===panelHit(p,e,g,op.tick),!split);
+    assert.equal(edge===panelHit(p,e,g,op.tick,op.vise),!split);
     const hp=e.hp;
-    s.shoot(p,'roma',15,false,'roma',Math.PI);step(s,24);
+    s.shoot(p,'roma',15,false,'roma',g.angle+Math.PI);step(s,24);
     assert.equal(e.hp<hp,split);
-    assert.equal(s.drainEvents().filter(e=>e.type==='shield').length,Number(!split));
-    assert.ok(!s.bullets.length);
-    until(s,g.fire);assert.equal(!!p.knockback,!split);
+    const opening=s.drainEvents();
+    assert.equal(opening.filter(e=>e.type==='shield').length,Number(!split));
+    until(s,g.fire);
+    assert.ok(!p.knockback);
+    until(s,g.end);
     assert.equal(s.blocksHit(e,p),false);
-    until(s,g.recover-1);assert.equal(g.recover-g.fire,84);
-    assert.deepEqual(s.drainEvents().filter(e=>e.type==='shot').map(e=>e.muzzles![0].x),
-      [-1,1].map(side=>gateShot(g,side).x));
+    const events=s.drainEvents();
+    assert.equal(events.filter(a=>a.type==='knockback').length,Number(!split));
+    assert.equal(g.recover-g.end,84);
+    const shots=[...opening,...events].filter(e=>e.type==='shot'&&e.source===g.source).map(e=>e.muzzles![0]);
+    assert.deepEqual(shots.map(m=>m.barrel),[1,0]);
+    assert.ok(Math.abs(Math.atan2(shots[0].vx,shots[0].vz)-first)<1e-6);
+    assert.ok(Math.abs(Math.atan2(shots[1].vx,shots[1].vz)-cannon(g,-1).angle)<1e-6);
   }
 });
-test('a late shutter stays open, a drive hit delays it once, side hits bypass the shield',()=>{
-  const {s,op,e}=setup(27,true);step(s,17);
-  const g=op.ranged as Gate;
-  assert.ok(gatePanel(g,g.first,op.tick).active);
-  assert.ok(!gatePanel(g,-g.first,op.tick).active);
-  const old=g.fire;
-  for(let i=0;i<2;i++)s.hurtEnemy(e,3,{x:0,z:e.z+2.25},'roma',-1,'breaker',false);
-  assert.equal(g.fire,old+GATE.delay);
-  until(s,old);assert.equal(s.blocksHit(e,{x:5,z:e.z}),false);
-  assert.ok(gatePanel(g,-g.first,op.tick).active);
+test('the mine shutter deploys in sequence, a severed relay opens the core through handoff',()=>{
+  const {s,op,e}=setup(55,true);step(s,17);
+  const g=op.ranged as Stroke;
+  assert.ok(isStroke(g));
+  assert.ok(wing(g,g.first,op.tick).active);
+  assert.ok(!wing(g,-g.first,op.tick).active);
+  step(s,8);
+  assert.equal(s.blocksHit(e,{x:5,z:e.z}),false);
+  assert.ok(wing(g,-g.first,op.tick).active);
+  hitMine(s,0,-1);
+  assert.equal(g.press.jam,'drive');
   const next=transfer(s);
-  until(next,g.fire);assert.equal(next.enemies[0].state,'recover');
+  until(next,g.recover-1);assert.equal(next.enemies[0].state,'recover');
 });
 test('pulse pushes only through open ground and stops before a wall',()=>{
   const {s,op,p}=setup(9);step(s);
-  s.obstacles=[wall(0,6,8,.5)];until(s,op.ranged!.fire+20);
-  assert.ok(p.z>4&&p.z<=5.11);
+  s.obstacles=[wall(0,6,8,.5)];until(s,op.ranged!.end);
+  assert.ok(p.z>4&&p.z<=5.36);
   const q=setup(9);step(q.s);q.s.obstacles=[wall(0,0,8,.5)];
-  until(q.s,q.op.ranged!.fire);assert.equal(q.p.knockback,undefined);
+  until(q.s,q.op.ranged!.end);assert.equal(q.p.knockback,undefined);assert.equal(q.p.z,4);
 });
 test('one rocket per socket across cover, damage only on its exact landing tick and no ghost blast',()=>{
   for(const [wave,phase,rows] of [[10,1,1],[10,2,3],[25,2,2]]){
@@ -174,7 +185,9 @@ test('engineer interception after wave 30 removes only the chosen airborne rocke
 });
 test('handoff preserves shots, delayed transitions and only allows a single verified attack',()=>{
   for(const wave of [6,9,10,24,25,27]){
-    const {s,op,e}=setup(wave);step(s,28);
+    const {s,op,e,driver}=setup(wave);
+    if(wave===27)driver.shield=10; // Survive the cannon burst and the ram for the handoff.
+    step(s,28);
     const g=op.ranged!;
     for(const change of [{source:99},{angle:1},{fire:0},{recover:1},{target:-2},{kind:'saw'}]){
       const packet=host(s).snapshot();

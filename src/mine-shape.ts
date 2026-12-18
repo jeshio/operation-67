@@ -1,12 +1,14 @@
 import type { Obstacle } from './config';
 import type { Operation } from './operation';
-import type { Point } from './simulation';
+import type { Point, Simulation } from './simulation';
+import { blockadePassages } from './passages';
+import { coverHitTime } from './tank-shape';
 
 export const MINE={tutorial:54,warning:90,active:300,interval:450,stagger:120,fall:72,shadow:3.05,reach:.74,pin:.5};
 // Trim the inner face only. This never builds cover underneath a driver.
 export const eastPillar={x:11.25,w:1.5};
 const replacedGates=new Set([712,713,714,3000,3001]);
-export const cleared=(wave:number,id:number)=>replacedGates.has(id)||wave===60&&(id===703||id===704||id===708||id===710);
+export const cleared=(wave:number,id:number)=>replacedGates.has(id)||wave===55&&blockadePassages.has(id)||wave===60&&(id===703||id===704||id===708||id===710);
 export const relays=[{x:-2,z:2.4},{x:5.8,z:7.35}];
 export const anchors=[{x:6.34,z:-4.64},{x:6.36,z:7.34}];
 export const drops=[{x:0,z:-1.5},{x:3,z:5.55}];
@@ -31,6 +33,26 @@ export const powered=(op:Operation,i:number)=>{
   const start=op.mine!.lines[i];
   return start>0&&op.tick>=start+MINE.warning;
 };
+export const GRID={charge:84,range:11,damage:32,flash:15};
+export function pulseLeft(op:Operation,i:number){
+  if(!op.vise||!powered(op,i))return;
+  return op.mine!.lines[i]+MINE.warning+GRID.charge-op.tick;
+}
+// Both sides of a wall discharge perpendicular to it. Clip each ray to
+// cover, skipping the emitter itself, just as for the damage check.
+export function pulseLength(s:Simulation,o:Obstacle,x:number,sign:number){
+  const a={x,z:o.z},b={x,z:o.z+sign*GRID.range};
+  let d=GRID.range;
+  for(const q of s.obstacles)if(q.id!==o.id){
+    const hit=coverHitTime(a,b,q,0);
+    if(hit!==undefined)d=Math.min(d,hit*GRID.range);
+  }
+  return d;
+}
+export function inLane(s:Simulation,p:Point,o:Obstacle){
+  const dz=p.z-o.z;
+  return Math.abs(p.x-o.x)<=o.w/2&&Math.abs(dz)<=pulseLength(s,o,p.x,Math.sign(dz));
+}
 export const under=(p:Point,i:number,r=0)=>Math.hypot(p.x-drops[i].x,p.z-drops[i].z)<=MINE.shadow+r;
 export function unlocked(wave:number,op:Operation){
   return wave===59||wave===60&&op.melee?.kind==='drill'&&op.tick>=op.melee.lock;
@@ -56,13 +78,19 @@ export function mineTarget(wave:number,op:Operation,p:Point){
   const i=pin>=0?pin:choices.sort((a,b)=>distance(a)-distance(b))[0];
   if(i!==undefined)return {point:points[i],label:load?'◆':'ϟ'};
 }
-export function mineHint(wave:number,op:Operation,p:Point){
+export function mineHint(s:Simulation,op:Operation,p:Point){
+  const wave=s.wave;
   const w=op.mine!;
   if(op.settled)return '';
   if(w.loads.some((due,i)=>due>0&&under(p,i,.64)))return wave===59?'УЧЕБНАЯ ОСЫПЬ':'ИЗ ТЕНИ!';
   if(w.loads.some(due=>due>0))return wave===59?'УЧЕБНАЯ ОСЫПЬ':'ОБВАЛ · ОТОЙДИ';
   const m=op.melee;
   if(m&&op.tick>=m.end&&pinnedLoad(op)>=0)return 'СБЕЙ КРЕПЛЕНИЕ';
+  if(op.vise){
+    if(w.lines.some((_,i)=>(pulseLeft(op,i)??0)>0&&inLane(s,p,partition(i))))return 'РАЗРЯД СТЕНЫ · ВБОК!';
+    if(op.ranged)return '';
+    if(w.lines.some(v=>v>0))return 'БЕЙ ПО ОПОРЕ ϟ';
+  }
   if(w.lines.some((v,i)=>v>0&&!powered(op,i)))return 'СТЕНА · ВЫЙДИ ЗА ПУНКТИР';
   if(op.ranged&&op.tick<op.ranged.fire)return '';
   if(w.lines.some(v=>v>0))return 'БЕЙ ПО ИСТОЧНИКУ ϟ';

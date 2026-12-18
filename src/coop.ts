@@ -5,11 +5,13 @@ import { echoArmor, echoHit, rescueEcho } from './echoes';
 import { mission, reduction, waveBudget } from './campaign';
 import { advanceLaunch, prepareLaunch, secureLaunch } from './launch';
 import { advanceMine, clearWalls, prepareMine } from './mine';
+import { streetPassages, restorePassages } from './passages';
 import { prepareStation, updateStation } from './polar';
 import { advanceWorks, prepareWorks } from './works';
 import { settleBatch } from './factory';
 import { reserved } from './factory-shape';
 import { rotarySpec } from './squall-shape';
+import { viseSpec } from './vise-shape';
 import { excavatorWave, radiusOf } from './boss-size';
 import { rangedKind } from './ranged-shape';
 import { advancePrincipal, cancelAttack, operation, sabotageComplete, ticks } from './operation';
@@ -237,6 +239,15 @@ export class CoopSimulation extends Simulation {
     }
     this.deaths.clear();this.roster=new Set([...this.members.values()].filter(m=>m.present).map(m=>m.id));this.peak=Math.max(1,this.roster.size);
     super.beginWave();
+    if(run?.operation&&this.wave===9)this.obstacles=this.obstacles.filter(o=>!streetPassages.has(o.id));
+    if(run?.operation&&this.wave===10)restorePassages(this,1,streetPassages);
+    if(run?.operation&&(this.wave===27||this.wave===28)){
+      // Open a lane through the central freight. Only surviving stacks
+      // become permanent again when the fight ends.
+      for(const o of this.obstacles)if([500,501,502,503,506,507].includes(o.id)){
+        o.kind=this.wave===27?'crate':'cover';o.hp=this.wave===27?140:Infinity;
+      }
+    }
     if(run?.operation&&(this.wave===18||this.wave===19||this.wave===20)){
       // Open the narrow western notch for the wider auger and its exit ring.
       if(this.wave===20)this.obstacles=this.obstacles.filter(o=>o.id!==605);
@@ -350,8 +361,8 @@ export class CoopSimulation extends Simulation {
     const op=this.expedition.operation;
     const saw=op&&kind==='saw'?sawSpec(op.variant):undefined;
     if(this.wave<5)return saw?saw.health[n]:1+.65*(n-1);
-    const solo=op?.mine&&kind==='barrier'?.9:this.wave>30&&this.wave!==FINALE?.6:.78;
-    const base=op&&kind==='squall'?rotarySpec(op.variant).health[n]:
+    const solo=this.wave>30&&this.wave!==FINALE?.6:.78;
+    const base=op?.vise&&kind==='barrier'?viseSpec(op.variant).health[n]:op&&kind==='squall'?rotarySpec(op.variant).health[n]:
       op&&kind==='drill'&&excavatorWave(this.wave)?boreSpec(op.variant).health[n]:saw?saw.health[n]:n===1?solo:1+.65*(n-1);
     return base*(1+this.expedition.pressure*(n===4?.07:.035));
   }

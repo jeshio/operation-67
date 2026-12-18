@@ -1,5 +1,5 @@
 import { clamp01 } from './melee-shape';
-import { anchors, drops, lift, MINE, partition, pinnedLoad, powered, relays, seam, seamMask, unlocked } from './mine-shape';
+import { GRID, pulseLength, pulseLeft, anchors, drops, lift, MINE, partition, pinnedLoad, powered, relays, seam, seamMask, unlocked } from './mine-shape';
 import type { Operation } from './operation';
 import type { Point, Simulation } from './simulation';
 import { StreetMeshes } from './street-models';
@@ -29,6 +29,29 @@ export class MineView extends StreetMeshes {
     for(const side of [-1,1]){
       this.put('lit',c,x+side*.17,2.18,z,.47,.125,.125,0,0,.65*side);
       this.put('lit',c,x+side*.17,2.55,z,.47,.125,.125,0,0,.65*side);
+    }
+  }
+  private lane(s:Simulation,i:number,left:number,still:boolean){
+    const q=partition(i),flash=left<=0,progress=clamp01(1-left/GRID.charge);
+    const c=flash?white:left<36?hot:amber;
+    const width=q.w/12;
+    for(const side of [-1,1])for(let j=0;j<12;j++){
+      const x=q.x+width*(j-5.5),d=pulseLength(s,q,x,side);
+      if(d<=.3)continue;
+      const z=q.z+side*d/2;
+      this.put('holo',flash?white:0xdf2717,x,.073,z,width,.045,d);
+      if(!j||j===11)this.put('lit',c,x,.12,z,.105,.05,d);
+      this.put('lit',c,x,.12,q.z+side*d,width,.04,.12);
+      if(flash){
+        const h=still?.12:.12+.85*(1+left/GRID.flash);
+        this.put('lit',j%3===0?hot:white,x,h/2+.09,z,.09,h,d);
+        continue;
+      }
+      if(j!==5&&j!==6)continue;
+      for(let k=0;k<4;k++){
+        const head=q.z+side*d*((k+(still?.55:progress*2)%1)/4);
+        this.rail({x:q.x,z:head},{x:q.x+(j-5.5)*1.33,z:head-side*.56},.136,.105,c,true);
+      }
     }
   }
   private line(op:Operation,i:number,clock:number){
@@ -141,7 +164,13 @@ export class MineView extends StreetMeshes {
     this.begin();this.root.visible=true;
     if(s.wave>=53&&s.wave<=55){
       this.line(op,0,clock);
-      if(s.wave===55)this.line(op,1,clock);
+      if(s.wave===55){
+        this.line(op,1,clock);
+        for(const i of [0,1]){
+          const left=pulseLeft(op,i);
+          if(left!==undefined&&left> -GRID.flash)this.lane(s,i,left,still);
+        }
+      }
     }
     for(const i of [0,1]){
       if(seamMask(s.wave)&(1<<i))this.rock(op,i);

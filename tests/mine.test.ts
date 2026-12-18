@@ -21,7 +21,7 @@ function fixture(n:number,second=true){
   s.spawnTimer=999;driver.shield=90;
   if(n===55||n===60){
     Object.assign(driver.tank,n===55?{x:0,z:5.35}:{x:0,z:3.62});
-    const e=s.createEnemy(s.wavePlan.bosses[0],n===55?{x:0,z:-3.42}:{x:0,z:10.08});
+    const e=s.createEnemy(s.wavePlan.bosses[0],n===55?{x:0,z:13}:{x:0,z:10.08});
     s.enemies=[e];s.spawnIndex=1;s.remainingToSpawn--;
     if(second){op(s).phase=2;e.hp=e.maxHp*.45;e.enraged=true;}
   }
@@ -144,7 +144,7 @@ test('a real charge breaks the marked seam and stops at the predicted permanent 
     assert.ok(has(q,702)&&!has(q,752));assert.equal(q.enemies[0].z,stop);
     assert.ok(under(q.enemies[0],0));
     assert.ok(Math.abs(stop-BREAKER.tip-BREAKER.bit+6)<.01);assert.ok(!q.enemies[0].attackHit);
-    assert.match(mineHint(60,op(q),tank(q)),/КРЕПЛЕНИЕ/);transfer(q);
+    assert.match(mineHint(q,op(q),tank(q)),/КРЕПЛЕНИЕ/);transfer(q);
   }
 });
 test('a shot while jammed gives 72 ticks of warning, hits once for 8% through the open engine and endangers allies',()=>{
@@ -182,7 +182,7 @@ test('the last falling load settles before wave transition, with one kill and on
   until(s,due);assert.equal(s.kills,1);assert.equal(s.breakTime,0);assert.ok(op(s).issued);
   const q=transfer(s);until(q,last);
   assert.equal(op(q).wreck!.start,due);
-  assert.equal(mineHint(60,op(q),tank(q)),'');
+  assert.equal(mineHint(q,op(q),tank(q)),'');
   const clear=due+ticks(breakerDeath.clear),choice=due+ticks(breakerDeath.choice);
   until(q,clear-1);
   assert.ok(wreckActive(op(q)));assert.equal(q.breakTime,0);assert.ok(!q.members.get(-1)!.offer);

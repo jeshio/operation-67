@@ -5,7 +5,8 @@ import { buildFactory } from './factory-model';
 import { FactoryWarning } from './factory-warning';
 import { principalSize, excavatorWave, principalKind, sizes } from './boss-size';
 import { buildGunner } from './ranged-model';
-import { GATE, rangedKind } from './ranged-shape';
+import { rangedKind } from './ranged-shape';
+import { VISE, viseSpec, wing } from './vise-shape';
 import { RangedWarning } from './ranged-warning';
 import { artilleryPosition } from './artillery';
 import { SquallRounds } from './squall-rounds';
@@ -588,15 +589,30 @@ export class GameRenderer {
       if(e.type==='shield'&&e.weapon==='barrier'){
         const g=sim?.expedition?.operation?.ranged;
         if(g?.kind==='barrier'){
-          const x=(e.x-g.origin.x)*Math.cos(g.angle)-(e.z-g.origin.z)*Math.sin(g.angle);
-          const side=x<0?-1:1,local=x-side*(GATE.width/2+(g.split?.94:0));
+          const side=(e.x-g.origin.x)*Math.cos(g.angle)-(e.z-g.origin.z)*Math.sin(g.angle)<0?-1:1;
           const arc=this.tanks.get(g.source)?.body.getObjectByName('gate-arc-'+side);
-          if(arc)arc.userData={tick:sim!.expedition!.operation!.tick,x:local,edge:Math.sign(local)*GATE.width/2};
+          if(arc){
+            const tick=sim!.expedition!.operation!.tick;
+            const panel=wing(g,side,tick).box;
+            const u=(e.x-panel.x)*Math.cos(panel.yaw)-(e.z-panel.z)*Math.sin(panel.yaw);
+            arc.userData={tick,x:u/viseSpec(g.press.variant).scale,edge:Math.sign(u)*VISE.wing/2};
+          }
         }
         this.particle({...e,y:1},'ring',.74,.18,true);
         this.particle({...e,y:1.15},'spark',.26,.15,true);
       }
       if(e.type==='scenery'&&e.weapon==='jam')this.particle({...e,y:1.32},'fire',.44,.15);
+      if(sim?.expedition?.operation?.vise&&e.type==='scenery'&&e.owner==='barrier'){
+        const broken=e.weapon==='drive-off'||e.weapon==='gun-off'||e.weapon==='seize'||e.weapon==='relay-cut';
+        const impact=e.weapon==='wave'||e.weapon==='slam'||e.weapon==='crush'||e.weapon==='pulse'||e.weapon==='grid-pulse';
+        if(broken||impact){
+          this.particle({...e,y:broken?1.85:.4},broken?'fire':'ring',broken?.95:3.8,.32,true);
+          if(!this.reducedMotion){
+            this.shake=Math.max(this.shake,e.weapon==='crush'?.29:impact?.19:.11);
+            for(let i=0;i<9;i++)this.particle({...e,y:1.3},'spark',.19,.48,true);
+          }
+        }
+      }
       if(!this.reducedMotion&&(e.type==='scenery'&&e.weapon==='vent'||sim?.expedition?.operation&&e.type==='explode'&&e.weapon==='hail')){
         for(const side of [-1,1])this.particle({x:e.x+side*.54,z:e.z,y:1.18},'smoke',.48,.62);
       }
@@ -691,6 +707,11 @@ export class GameRenderer {
           :e.tier==='boss'?2.2:e.tier==='mini'?1.4:e.owner==='hazard' ? 0.65 : .9;
         const quick=e.weapon==='breaker'||e.weapon==='arc'&&sim?.allies?.some(t=>t.id===e.source&&t.role==='assault');
         for(const impact of e.impacts??[e])this.blast(impact,scale,quick);
+        if(!this.reducedMotion&&sim?.expedition?.operation?.vise&&e.weapon==='barrier'&&e.type==='explode'){
+          const a=this.tanks.get(e.target!)?.body.rotation.y??0;
+          for(const side of [-1,1])this.delayedBlasts.push({at:{x:e.x+side*2.1*Math.cos(a),z:e.z-side*2.1*Math.sin(a)},delay:side<0?.15:.44});
+          this.delayedBlasts.push({at:e,delay:.82});this.shake=.23;
+        }
         if(!this.reducedMotion&&sim?.expedition?.operation&&e.weapon==='squall'&&e.type==='explode'){
           const spec=rotarySpec(sim.expedition.operation.variant);
           const a=this.tanks.get(e.target!)?.body.rotation.y??0;
@@ -764,12 +785,12 @@ export class GameRenderer {
       }
       this.factoryWarning.update(sim);
     }else if(this.factoryWarning)this.factoryWarning.root.visible=false;
-    if(op?.ranged){
+    if(op?.ranged||op?.vise?.chase){
       if(!this.rangedWarning){
         this.rangedWarning=new RangedWarning();
         this.scene.add(this.rangedWarning.root);
       }
-      this.rangedWarning.update(sim);
+      this.rangedWarning.update(sim,this.reducedMotion);
     }else if(this.rangedWarning)this.rangedWarning.root.visible=false;
     if(op?.melee){
       if(!this.toolWarning){
@@ -991,7 +1012,7 @@ export class GameRenderer {
     // change of district, power state or static cover.
     const launchPad=!!sim.expedition?.operation?.fort;
     const eastPass=!!sim.expedition?.operation?.mine&&sim.wave===60;
-    const alteredCover=!!sim.expedition?.operation&&(sim.wave===18||sim.wave===20||sim.wave===35||sim.wave===45);
+    const alteredCover=!!sim.expedition?.operation&&(sim.wave===9||sim.wave===18||sim.wave===20||sim.wave===27||sim.wave===35||sim.wave===45||sim.wave===55);
     if(arena!==undefined&&(this.north?.id!==arena||this.north.blackout!==blackout||this.north.launchPad!==launchPad||this.north.eastPass!==eastPass||this.north.alteredCover!==alteredCover)){
       this.north?.dispose();
       this.north=new NorthWorld(arena,blackout,sim.obstacles,eastPass,launchPad,alteredCover);
@@ -1087,7 +1108,7 @@ export class GameRenderer {
         }
       }else if(view.machine&&operation&&view.lastEnemy&&!this.reducedMotion){
         view.retired??=this.clock;
-        const age=(this.clock-view.retired)/(view.kind==='citadel'?1.35:view.kind==='squall'?(.7+operation.variant*.18):.46);
+        const age=(this.clock-view.retired)/(view.kind==='citadel'?1.35:view.kind==='barrier'&&operation.vise?(operation.variant===3?1.52:1.16):view.kind==='squall'?(.7+operation.variant*.18):.46);
         if(age<1){
           view.machine.update(view.lastEnemy,operation,false,age);
           view.health.visible=false;view.root.position.y=-.55*age*age;
@@ -1139,7 +1160,7 @@ export class GameRenderer {
       if(v.machine&&operation){
         const e=t as Enemy;
         v.lastEnemy=e;v.warning.visible=false;v.turret.visible=false;
-        if(operation.fort||operation.melee||operation.ranged||operation.production?.cycle){
+        if(operation.fort||operation.melee||operation.ranged||operation.vise?.chase||operation.production?.cycle){
           v.body.rotation.y=e.bodyAngle;
           v.root.position.set(e.x,GUN.rootY,e.z);
         }
@@ -1253,7 +1274,14 @@ export class GameRenderer {
       const meta=ENEMY_META[p.kind],boss=meta.tier!=='regular';
       if(!group){
         group=new THREE.Group();
-        const ring=new THREE.Mesh(new THREE.RingGeometry(.88,1.04,32),new THREE.MeshBasicMaterial({color:0xff6647,toneMapped:false}));
+        const patrol=operation?.variant===1&&p.kind==='barrier'&&!!operation.vise;
+        const ring=new THREE.Mesh(new THREE.RingGeometry(.88,1.04,32,1,0,patrol?Math.PI:2*Math.PI),
+          new THREE.MeshBasicMaterial({color:patrol?0xff1833:0xff6647,toneMapped:false}));
+        if(patrol){
+          const blue=new THREE.Mesh(new THREE.RingGeometry(.88,1.04,32,1,Math.PI,Math.PI),
+            new THREE.MeshBasicMaterial({color:0x138aff,toneMapped:false}));
+          ring.name='patrol-ring';ring.add(blue);
+        }
         if(night){
           // The spawn circle is also a warning. Keep its silhouette, but
           // darken the name plate with the scenery.
@@ -1262,7 +1290,7 @@ export class GameRenderer {
         ring.rotation.x=-Math.PI/2;group.add(ring);
         if(boss){
           const column=new THREE.Mesh(new THREE.CylinderGeometry(.76,1,1,12,1,true),
-            new THREE.MeshBasicMaterial({color:0xff9349,transparent:true,opacity:.32,depthWrite:false,toneMapped:false}));
+            new THREE.MeshBasicMaterial({color:patrol?0x177aff:0xff9349,transparent:true,opacity:.32,depthWrite:false,toneMapped:false}));
           column.name='column';group.add(column);
           if(operation&&toolKind(p.kind)){
             const symbol=new THREE.Mesh(p.kind==='saw'?new THREE.RingGeometry(.38,.68,16):
@@ -1271,13 +1299,16 @@ export class GameRenderer {
             group.add(symbol);
           }
         }
-        const tag=label(p.shade?SHADES[p.shade].name:boss?meta.name:'!', '#ffda97','#592538',boss||p.shade?2.6:.65,.65);
+        const tag=patrol?label('ПОЛИЦИЯ · 02','#ffffff','#104ba7',3.2,.8):
+          label(p.shade?SHADES[p.shade].name:boss?meta.name:'!', '#ffda97','#592538',boss||p.shade?2.6:.65,.65);
         if(night)tag.renderOrder=2;
         tag.position.y=boss?2.1:1.4;group.add(tag);
         this.scene.add(group);this.portalViews.set(p.id,group);
       }
       group.position.set(p.x,.07,p.z);
       group.scale.setScalar((operation&&principalKind(p.kind)?principalSize(p.kind,sim.wave).radius:boss?1.38:1)+(this.reducedMotion?0:Math.sin(this.clock*10)*.06));
+      const stripe=group.getObjectByName('patrol-ring');
+      if(stripe)stripe.rotation.z=this.reducedMotion?0:p.remaining*5;
       const column=group.getObjectByName('column');
       if(column){column.scale.y=this.reducedMotion?1:1.8-1.6*p.remaining/C.waves.warning;column.position.y=column.scale.y/2;}
     }

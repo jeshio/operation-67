@@ -16,11 +16,13 @@ import { campaignPlan, mission } from '../campaign';
 import { BASE, systems } from '../launch-shape';
 import { CORE, pattern, spans, warnings, azimuth, type Strike } from '../citadel-shape';
 import { POLAR, lightStage, receiver } from '../polar-shape';
+import { streetPassages } from '../passages';
 import { cargoMask, cleared, eastPillar, MINE, partition as mineWall, seam, seamMask } from '../mine-shape';
 import { partition, WORKS } from '../works-shape';
 import { capacity, reserved, FACTORY } from '../factory-shape';
 import { patternAt, runaway, spinSide, timing as rotaryTiming } from '../squall-shape';
-import { GATE, RACK, rangedKind } from '../ranged-shape';
+import { RACK, rangedKind } from '../ranged-shape';
+import { schedule as viseSchedule, SURGE, VISE, viseSpec, chaseReload, indexOfArm, jamTime, gunWindow, type Stroke } from '../vise-shape';
 import { ALIGN, DISC, millLength, millMoves, millOpen, millRepeat, returnAt, sawBase, sawSpec, sweepTicks, swingAt, toolKind, type Sweep } from '../melee-shape';
 import { sizes as bossSizes } from '../boss-size';
 import { validBorePath } from '../borer';
@@ -460,11 +462,52 @@ function validBase(v:Data,op:Data,round:number){
    &&[1,-1].includes(f.direction)&&finite(f.angle)&&Math.abs(f.angle)<=1.51*Math.PI
    &&op.settled===!!v.expedition.won&&(!op.settled||!v.enemies.length&&!v.portals.length);
 }
+function validVise(op:Data,battle:Data){
+ const v=op.vise,wave=battle.wave;
+ if(mission(wave).boss!=='barrier')return v===undefined;
+ const spec=viseSpec(op.variant);
+ const repair=(until:number)=>op.issued||until>op.tick&&
+   (wave!==9||until===op.ranged?.recover);
+ const bounded=(n:number,max:number)=>integer(n)&&n>=0&&n<=max;
+ if(!obj(v)||!bounded(v.charge,wave===9?0:VISE.capacity)||!Array.isArray(v.arms)||v.arms.length!==2||
+   !list(v.arms,a=>obj(a)&&bounded(a.hp,spec.drive)&&bounded(a.gun,spec.gun)&&
+     (a.hp?a.repair===0:bounded(a.repair,op.tick+VISE.repair)&&a.repair>0&&repair(a.repair)),2))return false;
+ const shot=v.chase;
+ if(shot===undefined)return true;
+ const field=fieldFor(7,wave);
+ return wave===55&&!op.ranged&&!op.changingUntil&&!op.issued&&!op.settled&&point(shot)&&
+   Math.abs(shot.x)<=field.halfWidth&&Math.abs(shot.z)<=field.halfDepth&&
+   integer(shot.source)&&battle.enemies.some((e:Data)=>obj(e)&&e.kind==='barrier'&&e.id===shot.source&&e.state==='move')&&
+   (shot.side===-1||shot.side===1)&&v.arms[indexOfArm(shot.side)].gun>0&&
+   integer(shot.fire)&&shot.fire>VISE.gunLock&&shot.fire<=op.tick+VISE.gunLock&&op.tick-shot.fire<chaseReload(op.phase);
+}
+function validStroke(op:Data,g:Data,e:Data){
+ const p=g.press,spec=viseSpec(op.variant);
+ if(!obj(p)||p.variant!==op.variant||(p.variant===1?p.action!=='repel':!['press','clamp','discharge'].includes(p.action))||!integer(e.attack)||e.attack<1||
+    g.first!==(e.attack%2?1:-1)||g.split!==(op.phase===2)||g.delayed!==undefined||e.bodyAngle!==g.angle||
+    !finite(p.reach)||p.reach<spec.minReach||p.reach>10.5||!integer(p.clutch)||p.clutch<0||p.clutch>spec.clutch||
+    (p.action!=='clamp'&&!(p.action==='repel'&&g.split&&op.tick>=g.start+SURGE.expose)&&p.clutch!==0)||!Array.isArray(p.aim)||p.aim.length!==2||
+    !list(p.aim,a=>finite(a)&&Math.abs(a)<=VISE.traverse,2)||!list(p.hit,playerId,4)||
+    !list(p.sights,q=>q===null||point(q)&&finite(q.range)&&q.range>=0&&q.range<=VISE.sight&&
+      Math.hypot(q.x-g.origin.x,q.z-g.origin.z)<=14,2)||p.sights.length!==2||
+    new Set(p.hit).size!==p.hit.length||op.tick<g.fire&&p.hit.length||
+    e.state!==(op.tick>=g.end?'recover':op.tick>=g.fire?'execute':'windup'))return false;
+ const expected=viseSchedule(p.action,g.split,g.start);
+ if(g.fire!==expected.fire)return false;
+ for(const i of [0,1]){
+   const left=gunWindow(g as Stroke,i?1:-1,op.tick).next-op.tick;
+   if(!!p.sights[i]!==(!p.jam&&op.vise.arms[i].gun>0&&left>0&&left<=VISE.gunLock))return false;
+ }
+ if(p.jam===undefined)return g.end===expected.end&&g.recover===expected.recover;
+ return (p.jam==='wall'&&p.action==='press'&&g.end>=g.fire||p.jam==='drive'&&(p.action!=='discharge'||p.variant===3))&&
+   integer(g.end)&&g.end>=g.start&&g.end<=op.tick&&g.end<expected.end&&g.recover===g.end+jamTime;
+}
 function validOperation(v:Data,players:Data[],round:number){
  const r=v.expedition,op=r.operation;
  if(!obj(op)||r.eclipse||r.standalone||!integer(v.wave)||v.wave<1||v.wave>FINALE)return false;
  const row=mission(v.wave),field=fieldFor(row.arena,v.wave);
  if(row.arena!==r.arena||op.variant!==row.variant||!Array.isArray(v.obstacles)
+   ||v.wave===9&&v.obstacles.some((o:Data)=>streetPassages.has(o?.id))
    ||v.enemies.length+v.portals.length>CONFIG.waves.maxActive
    ||!Array.isArray(v.bullets)||v.bullets.length>CONFIG.limits.bullets
    ||!Array.isArray(v.hazards)||v.hazards.length>BALANCE.hazards
@@ -479,7 +522,7 @@ function validOperation(v:Data,players:Data[],round:number){
    ||!optional(op.pending,n=>integer(n)&&n>op.phase&&n<=max)
    ||!optional(op.changingUntil,n=>!!row.boss&&!!op.pending&&tick(n)&&n>op.tick&&n<=op.tick+(row.boss==='saw'?sawSpec(row.variant).transition:transitionTicks(row.boss)))
    ||!list(op.objects,o=>within(o)&&integer(o.id)&&o.id>0&&o.id<=64&&time(o.hp)&&o.hp<=10000&&tick(o.activeUntil),16)
-   ||new Set(op.objects.map((o:Data)=>o.id)).size!==op.objects.length||!validBase(v,op,round)||!validWorks(v,op)||!validMine(v,op,players)||!validPolar(v,op,players))return false;
+   ||new Set(op.objects.map((o:Data)=>o.id)).size!==op.objects.length||!validBase(v,op,round)||!validWorks(v,op)||!validMine(v,op,players)||!validPolar(v,op,players)||!validVise(op,v))return false;
  const principals=[...v.enemies,...v.portals].filter(e=>ENEMY_META[e.kind as EnemyKind].tier!=='regular');
  if(principals.length>1||principals.some(e=>e.kind!==row.boss)||op.issued&&(!row.boss||principals.length)
    ||op.pending&&!principals.length||op.settled&&principals.length)return false;
@@ -554,10 +597,11 @@ function validOperation(v:Data,players:Data[],round:number){
      ||!within(g.origin)||!onLand(row.arena,g.origin.x,g.origin.z,0,v.wave)||!finite(g.angle)||Math.abs(g.angle)>Math.PI
      ||!tick(g.start)||g.start>op.tick||op.tick>=g.recover
      ||!v.enemies.some((e:Data)=>e.id===g.source&&e.kind===g.kind&&e.x===g.origin.x&&e.z===g.origin.z&&e.angle===g.angle))return false;
+   if(g.kind!=='barrier'&&g.press!==undefined)return false;
    if(g.kind==='squall'){
      const e=v.enemies.find((b:Data)=>b.id===g.source);
-     if(g.variant!==row.variant||!integer(g.side)||Math.abs(g.side)!==1||
      const spin=g.mode==='spin';
+     if(g.variant!==row.variant||!integer(g.side)||Math.abs(g.side)!==1||
         !finite(g.range)||g.range<3.2||g.range>20||!integer(e.attack)||e.attack<1||g.hot!==(spin||e.attack%2===0)||
         e.bodyAngle!==g.angle||e.state!==(op.tick<g.fire?'windup':op.tick<g.end?'execute':'recover'))return false;
      if(spin){
@@ -567,9 +611,9 @@ function validOperation(v:Data,players:Data[],round:number){
      return g.fire===schedule.fire&&g.end===schedule.end&&g.recover===schedule.recover;
    }
    if('mode' in g)return false;
-   if(g.kind==='barrier')return g.split===(op.phase===2)&&(row.variant>=2?Math.abs(g.first)===1&&integer(g.first):g.first===0)
-     &&typeof g.delayed==='boolean'&&(!g.delayed||!!g.first)
-     &&g.fire===g.start+GATE.lock+(g.delayed?GATE.delay:0)&&g.end===g.fire&&g.recover===g.fire+GATE.open;
+   if(op.vise)return validStroke(op,g,v.enemies.find((e:Data)=>e.id===g.source));
+   if(g.press!==undefined)return false;
+   if(g.kind!=='hail')return false;
    const rows=op.phase===1?1:row.variant>=2?2:3;
    return (g.rows===rows||g.rows===1&&op.tick>=g.fire-(g.orbital?RACK.lift:0))&&within(g.center)
      &&g.fire===g.start+RACK.lift+(g.orbital?POLAR.signal:0)&&g.end===g.fire+RACK.flight+(g.rows-1)*RACK.step&&g.recover===g.end+RACK.cool;

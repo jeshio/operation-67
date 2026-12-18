@@ -14,11 +14,11 @@ import {GameAudio} from '../src/audio';
 
 const dt=1/60,aim={x:10,z:0},skill={...emptyInput(),skill:true,aim},power={...emptyInput(),power:true};
 const near=(x:number,y:number)=>assert(Math.abs(x-y)<1e-6,x+' vs '+y);
-function setup(roles:Role[]=['assault']){
+function setup(roles:Role[]=['assault'],wave=5){
   const host=new HostSimulation();
   const context:HostAssignment={matchId:'rush',round:1,hostEpoch:1,host:-1,nonce:'r',checkpoint:null,battleMode:'coop',
     players:roles.map((role,i)=>({id:-1-i,name:'Рысь',skin:i,role,present:true,connected:true,foreground:true}))};
-  host.load(context);enter(host.sim,5);
+  host.load(context);enter(host.sim,wave);
   const s=host.sim,team=[...s.members.values()],m=team[0],t=m.tank,k=t.kit!;
   s.obstacles=[];s.spawnTimer=999;s.remainingToSpawn=1;
   for(const [i,q] of team.entries()){
@@ -376,14 +376,14 @@ test('a piercing shot across two marks credits the pair once and halves heat acr
 
 test('expired marks give no bonus and frontal barriers stop the shot without consuming frost',()=>{
   for(const shield of [true,false]){
-    const {s,team,k,step,boss}=setup(['assault','scout']);
+    const {s,team,k,step,boss}=setup(['assault','scout'],9);
     step(1,skill);step(59);
     const target=s.createEnemy(shield?'barrier':'shooter',{x:6,z:0});
     target.angle=target.bodyAngle=-Math.PI/2;target.hp=target.maxHp=200;
     if(shield)target.chilled=s.elapsed+1;
     team[1].focusMark={id:target.id,until:s.elapsed+(shield?2:0)};
     s.enemies=[target];
-    if(shield){s.expedition!.operation!.next=0;step(13);assert.equal(s.expedition!.operation!.ranged?.kind,'barrier');}
+    if(shield){s.expedition!.operation!.next=0;step(22);assert.equal(s.expedition!.operation!.ranged?.kind,'barrier');}
     const range=clearRange(s,team[0].tank,Math.PI/2,true);
     assert(shield?range<6:range===24);
     step(1,skill);step(12);

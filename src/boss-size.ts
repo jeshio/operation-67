@@ -15,6 +15,11 @@ export const sizes={
 } as const satisfies Record<Principal,{radius:number;height:number;clearance:number}>;
 export const principalKind=(kind:EnemyKind):kind is Principal=>Object.hasOwn(sizes,kind);
 export const squallSize={radius:2.7,height:2.4,clearance:2.82};
+export const viseSize={radius:2.9,height:2.65,clearance:3.06};
+export const screenScale=.84,blockadeScale=1.16;
+const screenSize={radius:viseSize.radius*screenScale,height:viseSize.height*screenScale,clearance:2.59};
+const blockadeSize={radius:viseSize.radius*blockadeScale,height:viseSize.height*blockadeScale,clearance:3.55};
+export const barrierSize=(variant:number)=>variant===3?blockadeSize:variant===2?viseSize:screenSize;
 const polarSquall={radius:3.24,height:2.88,clearance:3.36};
 export const rotarySize=(variant:number)=>variant===3?polarSquall:variant===2?squallSize:sizes.squall;
 export const excavatorSize={radius:3.05,height:2.7,clearance:3.16};
@@ -22,6 +27,7 @@ export const breakerSize={radius:3.55,height:3.24,clearance:3.67};
 export const excavatorWave=(wave?:number)=>wave===5||wave===20||wave===60;
 export const drillSize=(wave?:number)=>wave===60?breakerSize:wave===20?excavatorSize:sizes.drill;
 export const principalSize=(kind:Principal,wave?:number)=>kind==='drill'?drillSize(wave):
+  kind==='barrier'&&(wave===9||wave===27||wave===55)?barrierSize(wave===55?3:wave===27?2:1):
   kind==='squall'?rotarySize(wave===45?3:wave===24?2:1):sizes[kind];
 export const radiusOf=(kind:EnemyKind,campaign:boolean,wave?:number)=>campaign&&principalKind(kind)?
   principalSize(kind,wave).radius:CONFIG.enemy[kind].radius;

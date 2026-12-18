@@ -42,7 +42,7 @@ export function clearRange(s:Simulation,p:Point,angle:number,showShields=false){
   if(showShields)for(const e of s.enemies){
     const op=s.expedition?.operation;
     if(op?.ranged?.kind==='barrier'&&op.ranged.source===e.id){
-      const hit=panelHit(p,end,op.ranged,op.tick);
+      const hit=panelHit(p,end,op.ranged,op.tick,op.vise);
       if(hit!==undefined)range=Math.min(range,hit*ASSAULT.range);
       continue;
     }

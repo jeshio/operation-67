@@ -1,14 +1,11 @@
-import type { Rotary } from './squall-shape';
 import { aimOrbital, orbital } from './polar';
 import { POLAR } from './polar-shape';
 import { sizes } from './boss-size';
-import { shells } from './attack-capacity';
 import { CONFIG, BALANCE } from './config';
 import { advanceKnockback } from './knockback';
 import { offset } from './melee-shape';
 import type { Operation } from './operation';
-import { GATE, RACK, gateShot, localPoint, pulseLanes, rocket,
-  type Gate, type Ranged, type Salvo } from './ranged-shape';
+import { RACK, localPoint, rocket, type Salvo } from './ranged-shape';
 import type { Enemy, Point, Simulation, Tank } from './simulation';
 import { bossScale } from './waves';
 
@@ -23,34 +20,29 @@ function road(s:Simulation,p:Point,to:Point){
 function cue(s:Simulation,e:Enemy,weapon:string,at:Point=e){
   s.emit('scenery',at,undefined,e.kind,{source:e.id,weapon});
 }
-function pattern(s:Simulation,e:Enemy,p:Tank,op:Operation,kind:'barrier'|'hail',angle:number):Ranged{
+function pattern(e:Enemy,p:Tank,op:Operation,angle:number):Salvo{
   const start=op.tick,base={start,source:e.id,target:p.id,origin:copy(e),angle};
-  const advanced=op.variant>=2,split=op.phase===2,sign=e.attack%2?-1:1;
-  if(kind==='barrier'){
-    const fire=start+GATE.lock;
-    return {...base,kind,split,first:advanced?sign:0,delayed:false,fire,end:fire,recover:fire+GATE.open};
-  }
+  const advanced=op.variant>=2,split=op.phase===2;
   const special=!!op.polar&&orbital(op);
   const rows=split?(advanced?2:3):1,fire=start+RACK.lift+(special?POLAR.signal:0);
   const end=fire+RACK.flight+(rows-1)*RACK.step;
-  return {...base,kind,rows,center:copy(p),fire,end,recover:end+RACK.cool,
+  return {...base,kind:'hail',rows,center:copy(p),fire,end,recover:end+RACK.cool,
     ...(special?{orbital:{returned:0,armed:false}}:{})};
 }
 
-export function approachRanged(s:Simulation,e:Enemy,op:Operation,kind:'barrier'|'hail',dt:number){
-  const cfg=CONFIG.enemy[kind],radius=sizes[kind].radius;
+export function approachRanged(s:Simulation,e:Enemy,op:Operation,dt:number){
+  const radius=sizes.hail.radius;
   if(advanceKnockback(e,dt,radius,(x,z,r)=>s.walkable(x,z,r)))return;
   const players=s.targetPlayers().sort((a,b)=>dist(e,a)-dist(e,b));
-  const p=kind==='hail'?players[0]:players.find(t=>s.lineOfSight(e,t))??players[0];
+  const p=players[0];
   if(!p)return;
-  const d=dist(e,p),a=bearing(e,p),step=dt*(kind==='barrier'?1.25:3.8);
+  const d=dist(e,p),a=bearing(e,p),step=dt*3.8;
   e.angle+=Math.max(-step,Math.min(step,delta(e.angle,a)));
   e.bodyAngle=e.angle;
-  const far=kind==='barrier'?GATE.range:cfg.range;
-  if(d>far||kind!=='hail'&&!s.lineOfSight(e,p)){
+  if(d>CONFIG.enemy.hail.range){
     s.steer(e,p,dt);return;
   }
-  const close=kind==='hail'?7:4;
+  const close=7;
   if(d<close||op.tick<op.next){
     const side=e.attack%2?1:-1;
     for(const turn of [0,side*.72,-side*.72,side*1.4,-side*1.4]){
@@ -61,30 +53,14 @@ export function approachRanged(s:Simulation,e:Enemy,op:Operation,kind:'barrier'|
     if(op.tick<op.next)return;
   }
   if(Math.abs(delta(e.angle,a))>step)return;
-  const g=pattern(s,e,p,op,kind,a);
-  if(s.bullets.length+shells(g,op.tick)>CONFIG.limits.bullets||
-    g.kind==='hail'&&s.hazards.length+3*g.rows>BALANCE.hazards)return;
+  const g=pattern(e,p,op,a);
+  if(s.hazards.length+3*g.rows>BALANCE.hazards)return;
   op.ranged=g;
   e.bodyAngle=e.angle=a;e.attack++;e.targetId=p.id;e.target=copy(p);
   e.state='windup';e.stateTime=(g.fire-op.tick)/60;
-  cue(s,e,g.kind==='hail'&&g.orbital?'orbital':'prime');
+  cue(s,e,g.orbital?'orbital':'prime');
 }
 
-function repel(s:Simulation,e:Enemy,g:Gate,t:number,damage:number){
-  const age=t-g.fire;
-  if(!age){
-    cue(s,e,'repel');
-    for(const p of s.targetPlayers()){
-      const dx=p.x-e.x,dz=p.z-e.z,c=Math.cos(g.angle),sn=Math.sin(g.angle);
-      const x=dx*c-dz*sn,z=dx*sn+dz*c;
-      if(z<0||z>GATE.range||!pulseLanes(g).some(l=>Math.abs(x-l.x)<=l.width/2)||!s.lineOfSight(e,p))continue;
-      s.pushTank(e,p,{x:sn,z:c},'barrier');
-    }
-  }
-  if(age===24||age===54){
-    s.shoot(e,'enemy',damage,false,e.kind,g.angle,undefined,gateShot(g,age===24?-1:1));
-  }
-}
 function lockSalvo(s:Simulation,g:Salvo){
   const p=s.targetPlayers().find(t=>t.id===g.target);
   if(p&&!g.orbital)g.center=copy(p);
@@ -107,22 +83,21 @@ function launch(s:Simulation,e:Enemy,g:Salvo,damage:number){
   }
   e.recoil=1;
 }
-export function advanceRanged(s:Simulation,e:Enemy,op:Operation,g:Exclude<Ranged,Rotary>){
+export function advanceRanged(s:Simulation,e:Enemy,op:Operation,g:Salvo){
   const t=op.tick,damage=CONFIG.enemy[g.kind].damage*bossScale(s.wave).damage;
-  if(g.kind==='hail'&&g.orbital){
+  if(g.orbital){
     aimOrbital(s,op,g);
     if(t===g.fire-RACK.lift)lockSalvo(s,g);
   }
-  if(g.kind==='barrier')repel(s,e,g,t,damage);
-  else if(t===g.fire)launch(s,e,g,damage);
+  if(t===g.fire)launch(s,e,g,damage);
   else if(t>g.fire&&t<=g.end){
     const inbound=s.hazards.find(h=>h.source===e.id&&h.artillery&&Math.abs(h.delay-.35)<.001);
     if(inbound)cue(s,e,'incoming',inbound);
   }
-  if(t===g.end&&g.kind!=='barrier')cue(s,e,'vent');
+  if(t===g.end)cue(s,e,'vent');
   e.state=t<g.fire?'windup':t<g.end?'execute':'recover';
   e.stateTime=((t<g.fire?g.fire:t<g.end?g.end:g.recover)-t)/60;
   if(t<g.recover)return;
   delete op.ranged;op.firstDone=true;e.state='move';
-  op.next=t+(g.kind==='barrier'?0:65);
+  op.next=t+65;
 }

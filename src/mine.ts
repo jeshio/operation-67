@@ -1,10 +1,11 @@
 import type { CoopSimulation } from './coop';
 import type { Operation } from './operation';
 import type { Point, Simulation } from './simulation';
-import { radiusOf } from './boss-size';
+import { blockadePassages, occupied, restorePassages } from './passages';
+import { cutVisePower } from './vise';
 import { CONFIG, type Obstacle } from './config';
 import { obstacleClearance, segmentCircle } from './tank-shape';
-import { anchors, eastPillar, cargoMask, drops, junction, lift, loose, MINE, partition, relays, cleared, seam, seamMask, under, unlocked } from './mine-shape';
+import { GRID, pulseLeft, inLane, anchors, eastPillar, cargoMask, drops, junction, lift, loose, MINE, partition, relays, cleared, seam, seamMask, under, unlocked } from './mine-shape';
 
 const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z);
 function signal(s:Simulation,p:Point,weapon:string){
@@ -13,16 +14,14 @@ function signal(s:Simulation,p:Point,weapon:string){
 function invalidate(s:Simulation){
   for(const e of s.enemies){e.path=[];e.pathTimer=0;}
 }
-function occupied(s:CoopSimulation,o:Obstacle){
-  const overlaps=(q:Point,r:number)=>obstacleClearance(q.x,q.z,o)<r+.08;
-  for(const m of s.members.values())if(m.present&&overlaps(m.tank,CONFIG.player.radius))return true;
-  for(const q of [...s.enemies,...s.portals])if(overlaps(q,radiusOf(q.kind,true,s.wave)))return true;
-  return [...s.pickups,...s.deliveries].some(p=>overlaps(p,.85))||!!s.repairZone&&overlaps(s.repairZone,1.6);
-}
 export function prepareMine(s:CoopSimulation,op:Operation){
+  // On 55 the central cut and both return lanes fit the deployed Barrier.
   // Open the centre and the northeast for the 7.10 m hull on wave 60.
   // Both load-bearing pillars (701, 702) and the western detour stay intact.
   s.obstacles=s.obstacles.filter(o=>!cleared(s.wave,o.id)&&!loose(o.id)&&o.id!==750&&o.id!==751);
+  // The mine is shared until wave 60. Only restore a retracted section
+  // when its footprint is clear at the end of the Blockade.
+  if(s.wave===56)restorePassages(s,7,blockadePassages);
   if(s.wave===60)for(const o of s.obstacles)if(o.id===706)Object.assign(o,eastPillar);
   op.mine!.rock=0;
   if(s.life)s.life.holds=[];
@@ -47,6 +46,7 @@ export function clearLine(s:Simulation,op:Operation,i:number,cut=false){
   if(w.lines[i]<=0)return;
   w.lines[i]=cut?-1:0;
   s.obstacles=s.obstacles.filter(o=>o.id!==750+i);
+  if(cut&&op.vise)cutVisePower(s,op,i);
   invalidate(s);signal(s,relays[i],cut?'relay-cut':'wall-down');
 }
 export function clearWalls(s:Simulation,op:Operation){
@@ -62,6 +62,12 @@ function close(s:CoopSimulation,op:Operation,i:number){
   const path=s.findPath(a,b,r);
   if(!path.length||!s.canDrive(path.at(-1)!,b,r))return clearLine(s,op,i);
   invalidate(s);signal(s,o,'wall-on');
+}
+function pulse(s:Simulation,i:number){
+  const wall=partition(i);
+  signal(s,wall,'grid-pulse');
+  for(const p of s.targetPlayers())if(inLane(s,p,wall))
+    s.damageTank(p,GRID.damage,undefined,'barrier',{x:0,z:wall.z-p.z});
 }
 function lines(s:CoopSimulation,op:Operation){
   const w=op.mine!,t=op.tick,boss=s.wave===55;
@@ -80,6 +86,7 @@ function lines(s:CoopSimulation,op:Operation){
     if(start<=0)continue;
     const age=t-start;
     if(age===MINE.warning)close(s,op,i);
+    if(boss&&pulseLeft(op,i)===0)pulse(s,i);
     if(s.wave!==53&&age===MINE.warning+MINE.active)clearLine(s,op,i);
   }
 }

@@ -9,11 +9,12 @@ import { boiler, canSwitch, feed, generator, hot, panel, spans, trialCart } from
 import { lightCooldown, panelsAvailable, stationPanels, snow } from '../src/polar-shape';
 import { markedGap } from '../src/squall-shape';
 import { localPoint } from '../src/ranged-shape';
+import { isStroke, local, surge, wing, viseSpec } from '../src/vise-shape';
 import { autopilot } from '../src/autopilot';
 import { boreSpec, FAULT, blade, firstPassEnd, offset, returnAt, sawBase, swingAt, tunnel, wingStart } from '../src/melee-shape';
 import { FACTORY, exposed, hinge } from '../src/factory-shape';
 import { mission } from '../src/campaign';
-import { anchors, drops, relays, unlocked, pinnedLoad, MINE } from '../src/mine-shape';
+import { inLane, pulseLeft, partition, anchors, drops, relays, unlocked, pinnedLoad, MINE } from '../src/mine-shape';
 import { CoopSimulation } from '../src/coop';
 import type { Role } from '../src/roles';
 import { emptyInput, type Input, type Point } from '../src/simulation';
@@ -245,6 +246,69 @@ while(s.phase==='playing'&&s.wave<=end){
             }
           }
           const salvo=op.ranged;
+          let pressDash=false;
+          if(isStroke(salvo)&&salvo.press.action==='repel'&&op.tick>=salvo.end&&s.lineOfSight(p,salvo.origin)){
+            // Use the opening to stay on the engine instead of retreating
+            // into the next volley, especially when driving alone.
+            const {origin,angle}=salvo,at=local(origin,angle,p);
+            const rear=localPoint(origin,angle,Math.sign(at.x)*3.8,-3.4);
+            if(s.canDrive(p,rear,.64)){cmd.x=rear.x-p.x;cmd.z=rear.z-p.z;}
+            cmd.aim=origin;cmd.fire=true;
+          }
+          if(isStroke(salvo)&&op.tick<salvo.end){
+            const {origin,angle,press,fire}=salvo;
+            const at=local(origin,angle,p);
+            if(at.z>0&&(press.action==='repel'&&salvo.split&&Math.abs(at.x)<4||
+              press.variant===3&&press.action==='discharge'&&Math.abs(at.x)<at.z*.6)){
+              // Hold the centre lane and fire through the open shield.
+              const q=localPoint(origin,angle,0,at.z);
+              if(s.canDrive(p,q,.64)){
+                const hold=Math.abs(at.x)<.3;
+                cmd.x=hold?0:q.x-p.x;cmd.z=hold?0:q.z-p.z;urgent=true;
+              }
+              if(s.lineOfSight(p,origin)){cmd.aim=origin;cmd.fire=true;}
+            }else if(press.action==='repel'){
+              // Knock out the near red pin, then fire past the remaining half.
+              const side=at.x<0?-1:1,arm=op.vise!.arms[side<0?0:1];
+              const front=surge(salvo,side,op.tick),spec=viseSpec(1);
+              const panel=wing(salvo,side,op.tick);
+              if(arm.hp&&panel.active&&at.z>panel.z&&Math.abs(at.x)<front.outer){
+                const pin=localPoint(origin,angle,panel.x+side*1.7*spec.scale,panel.z);
+                if(s.lineOfSight(p,pin)){cmd.aim=pin;cmd.fire=true;}
+              }
+              if(at.z>0&&(!arm.hp||Math.abs(at.x)>front.outer+.4)){
+                const flank=localPoint(origin,angle,side*(spec.wing+1.2),-.8);
+                if(s.canDrive(p,flank,.64)){cmd.x=flank.x-p.x;cmd.z=flank.z-p.z;}
+                if(s.lineOfSight(p,origin)){cmd.aim=origin;cmd.fire=true;}
+              }
+              if(arm.hp&&at.z>=front.z-.64&&at.z<=12&&Math.abs(at.x)<front.outer+.6&&front.age>=-60){
+                const q=localPoint(origin,angle,side*(front.outer+.9),at.z);
+                if(s.canDrive(p,q,.64)){
+                  cmd.x=q.x-p.x;cmd.z=q.z-p.z;urgent=true;
+                }
+                pressDash=front.age>=-10&&Math.abs(at.x)<front.outer;
+              }
+            }else if(press.action==='clamp'){
+              // Target the exposed clutch and reverse out of the marked jaws.
+              if(s.lineOfSight(p,origin)){cmd.aim=origin;cmd.fire=true;}
+              if(Math.abs(at.z-press.reach)<3.4&&Math.abs(at.x)<4.9){
+                const q=offset(p,angle+(at.z<press.reach?Math.PI:0),2);
+                if(s.canDrive(p,q,.64)){cmd.x=q.x-p.x;cmd.z=q.z-p.z;urgent=true;}
+                pressDash=fire-op.tick<=10;
+              }
+            }else if(at.z>0&&s.lineOfSight(p,origin)){
+              // Leave the painted sector via the nearest clear flank.
+              const sign=at.x<0?-1:1;
+              for(const side of [sign,-sign]){
+                const q=offset(p,angle+side*Math.PI/2,1.75);
+                if(!s.walkable(q.x,q.z,.64)||!s.canDrive(p,q,.64))continue;
+                cmd.x=q.x-p.x;cmd.z=q.z-p.z;
+                urgent=fire-op.tick<=35;
+                pressDash=fire-op.tick<=13&&Math.abs(at.x)<(press.action==='press'?5.2:at.z*.8);
+                break;
+              }
+            }
+          }
           if(salvo?.kind==='squall'&&salvo.mode==='corridor'&&salvo.target===p.id&&op.tick>=salvo.fire-10&&op.tick<salvo.end){
             // Follow the same brackets the driver sees instead of steering across both streams.
             const gap=localPoint(salvo.origin,salvo.angle,markedGap(salvo,op.tick),salvo.range);
@@ -277,7 +341,7 @@ while(s.phase==='playing'&&s.wave<=end){
             if(line){cmd.aim=hinge(c,line);cmd.fire=true;}
           }
           // Use ordinary controls to leave incoming lanes and marked circles.
-          let dash=m?.kind==='saw'?millDash:urgent&&!!m&&m.fire-op.tick<=9;
+          let dash=m?.kind==='saw'?millDash:pressDash||urgent&&!!m&&m.fire-op.tick<=9;
           if(!urgent){
             const avoid=(x:number,z:number,time:number)=>{
               const norm=Math.hypot(x,z)||1;
@@ -342,6 +406,20 @@ while(s.phase==='playing'&&s.wave<=end){
       }
       if(op.mine&&!s.breakTime){
         const p=m.tank,w=op.mine;
+        if(wave===55)for(const j of [0,1]){
+          const left=pulseLeft(op,j),wall=partition(j);
+          if(left===undefined||left<=0)continue;
+          if(!skip&&m===members[0]&&s.lineOfSight(p,relays[j])){
+            i.aim=relays[j];i.fire=true;i.power=false;i.skill=false;
+          }
+          if(left<42&&inLane(s,p,wall)){
+            const side=p.x<wall.x?-1:1;
+            for(const sign of [side,-side]){
+              const q={x:wall.x+sign*(wall.w/2+1),z:p.z};
+              if(s.canDrive(p,q,.64)){i.x=sign;i.z=0;i.dash=left<=12;break;}
+            }
+          }
+        }
         const saving=lure&&wave===60;
         if(saving&&unlocked(wave,op)){
           // Keep automatic fire and area attacks away from the spare latch.
