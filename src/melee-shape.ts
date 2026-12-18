@@ -1,10 +1,9 @@
 import type { Point } from './simulation';
-import { sizes } from './boss-size';
+import { under } from './mine-shape';
+import { breakerSize, excavatorSize, sizes } from './boss-size';
 
 // All distances are world metres. No model scaling is applied a second time.
 export const DISC={radius:.9,arc:Math.PI*2/3,sweep:39};
-export const RAM={radius:sizes.drill.radius,tip:3.5,bit:.93,run:12,drive:45,warning:72,
-  open:108,reset:48,turn:33,wing:4.2,width:.55,push:27};
 export const ALIGN=18;
 export type Machine='saw'|'drill';
 export interface ToolMove {
@@ -55,7 +54,36 @@ export function millOpen({variant,mode,redline}:Mill){
 export const millRepeat=(variant:number,mode:MillMove,phase:number)=>variant>1&&(mode==='chain'||mode==='cut'&&phase===2);
 export const millLength=(variant:number,mode:MillMove,phase:number)=>mode==='chain'?sawSpec(variant).chain:mode==='circle'?5.5:reach(phase);
 export const sweepTicks=(m:Sweep)=>passTicks(m.mill.variant,m.mill.mode);
+export const BORER={
+  ...excavatorSize,arena:6 as const,tip:4.5,bit:1.08,wing:5.7,width:.68,run:13,speed:5.5,
+  dig:40,track:36,rise:16,blast:3.65,push:24,turn:28,cool:94,
+  mound:1.55,passDamage:20,passGuard:24,
+  ramDamage:75,wingDamage:45,blastDamage:50,health:[0,1.45,2.15,3.8,5.2],
+};
+// The river rig is forgiving on a miss. The first side blades appear
+// only after the plates come off in the second phase.
+export const RAM={
+  ...BORER,...sizes.drill,arena:0 as const,phase:.65,tip:3.5,bit:.93,wing:5.15,width:.72,run:12,speed:4.7,
+  blast:3.15,mound:1.34,passDamage:14,ramDamage:52,wingDamage:32,blastDamage:36,
+  health:[0,1.04,1.75,2.55,3.5],
+};
+export const BREAKER={
+  ...BORER,...breakerSize,arena:7 as const,tip:5.25,bit:1.30,wing:7,width:.83,run:15,speed:6.3,
+  blast:4.05,mound:1.86,passDamage:28,ramDamage:88,wingDamage:56,blastDamage:62,
+  health:[0,1.68,2.6,4.5,6.18],
+};
+export const FAULT={inner:6.25,outer:9.25,delay:42,damage:48};
+export const inFault=(gap:number,r:number)=>gap+r>=FAULT.inner&&gap-r<=FAULT.outer;
+export const boreSpec=(variant:number)=>variant===1?RAM:variant===3?BREAKER:BORER;
+// Entry cues are fractions of the existing portal warning. Wreck cues are
+// seconds after the kill and never extend the simulation or its hitboxes.
+export const borerCues={pierce:.33,breakthrough:.59,land:.88,shear:.3,rupture:.56,collapse:1.04,clear:1.86};
+export const boreModes=['ram','flank','hunt','cutoff','breach','fault','ford'] as const;
+export type BoreMode=typeof boreModes[number];
+export interface Excavator { heat:number; buried:boolean; vent:'closed'|'engine'|'belly' }
+export interface Bore { variant:number; mode:BoreMode; from:Point; careful:boolean; crossings:{id:number;tick:number}[] }
 export interface Charge extends ToolMove {
+  bore:Bore;
   kind:'drill'; wall:boolean; wings:number[]; pushed:number[];
 }
 export type Melee=Sweep|Charge;
@@ -89,11 +117,55 @@ export function blade(m:Sweep,u:number,back=false){
   const angle=sawAngle(m,u);
   return {...offset(sawBase(m,u,back),angle,distance),angle,distance};
 }
-export function drive(m:Charge,tick:number){
-  const t=clamp01((tick-m.fire)/RAM.drive);
-  return offset(m.origin,m.angle,m.length*t*(.4+.6*t));
+export const tunnel=(mode:BoreMode)=>mode!=='ram'&&mode!=='flank';
+export const boreAlign=(mode:BoreMode)=>mode==='ford'?BORER.dig-16:tunnel(mode)?BORER.dig+BORER.track:ALIGN;
+export const boreWarning=(mode:BoreMode,d:number)=>tunnel(mode)?54:mode==='flank'?26:d<7?39:24;
+export const boreDelay=(mode:BoreMode,careful:boolean,len:number)=>careful?(tunnel(mode)?66:54):boreWarning(mode,len);
+// A run into a load-bearing pillar gives the crew time to reach its latch.
+export function underLoad(m:Charge){
+  if(m.bore.variant!==3||!m.wall)return false;
+  const stop=offset(m.origin,m.angle,m.length);
+  return under(stop,0)||under(stop,1);
 }
-export const wingStart=(m:Charge)=>m.fire+RAM.drive;
+export function boreHold(m:Charge){
+  const b=m.bore;
+  if(b.mode==='ford')return b.careful?108:90;
+  if(b.variant===1)return b.careful?84:m.wings.length?50:72;
+  if(underLoad(m))return 72;
+  if(b.variant===3&&tunnel(b.mode))return b.careful?74:58;
+  return boreDelay(b.mode,b.careful,m.length);
+}
+export const boreRun=(m:Charge)=>m.fire+(m.bore.mode==='breach'?BORER.rise:0);
+const boreTicks=(m:Charge)=>m.length?Math.max(12,Math.ceil(m.length*60/(m.bore.variant===1?15:21))):0;
+export const boreEnd=(m:Charge)=>m.bore.mode==='fault'?m.fire+FAULT.delay:
+  boreRun(m)+boreTicks(m)+(m.wings.length?BORER.push:0);
+const openEngine=(m:Charge,heat:number,hit:boolean)=>heat>=3||m.wall||
+  m.bore.variant===1&&m.bore.mode==='ram'&&!hit;
+export const boreVent=(m:Charge,t:number,heat:number,hit:boolean):Excavator['vent']=>{
+  if(t>=m.end&&openEngine(m,heat,hit))return 'engine';
+  if(tunnel(m.bore.mode)&&t>=m.fire&&t<m.fire+BORER.rise)return 'belly';
+  return 'closed';
+};
+export const boreOpen=(m:Charge,phase:number,heat:number,hit=false)=>m.bore.variant===1?
+  (openEngine(m,heat,hit)?108:42):underLoad(m)?164:heat>=3||m.wall?BORER.cool:
+  m.bore.mode==='ram'&&phase===2&&!m.repeat?BORER.turn:tunnel(m.bore.mode)?36:24;
+export const submerged=(m:Charge,t:number)=>tunnel(m.bore.mode)&&t>=m.start+BORER.dig&&t<m.fire;
+export function borePosition(m:Charge,t:number){
+  const b=m.bore;
+  if(!tunnel(b.mode)||t>=m.fire)return drive(m,t);
+  // Stay continuous when the driver changes course and the warning length
+  // is recomputed. Only the fixed part of the route depends on fire time.
+  const submergedAt=m.start+BORER.dig;
+  const u=b.mode==='ford'?clamp01((t-submergedAt)/(m.fire-submergedAt)):
+    t<m.lock?.27*clamp01((t-m.start-BORER.dig)/BORER.track)**1.4:
+    .27+.73*clamp01((t-m.lock)/(m.fire-m.lock));
+  return {x:b.from.x+(m.origin.x-b.from.x)*u,z:b.from.z+(m.origin.z-b.from.z)*u};
+}
+export function drive(m:Charge,tick:number){
+  const u=clamp01((tick-boreRun(m))/Math.max(1,boreTicks(m)));
+  return offset(m.origin,m.angle,m.length*u*(.66+.34*u));
+}
+export const wingStart=(m:Charge)=>boreRun(m)+boreTicks(m);
 export function mountedBlade(m:Sweep|undefined,tick:number){
   const tip=m?blade(m,swingAt(m,tick),m.repeat&&tick>=returnAt(m)):undefined;
   const angle=tip&&m?tip.angle-m.angle:-1.16;
@@ -109,12 +181,11 @@ export function mountedBlade(m:Sweep|undefined,tick:number){
   }
   return {angle,distance:folded,extension:0};
 }
-export const ramNose=(p:Point,angle:number)=>offset(p,angle,RAM.tip);
 export function meleeStage(m:Melee,tick:number){
   if(tick<m.lock)return 'aim';
   if(tick<m.fire)return 'locked';
   if(tick>=m.end)return 'recover';
   if(m.kind==='saw'&&m.repeat&&tick>=firstPassEnd(m)&&tick<returnAt(m))return 'return';
-  if(m.kind==='drill'&&tick>=wingStart(m))return 'push';
+  if(m.kind==='drill'&&m.wings.length&&tick>=wingStart(m))return 'push';
   return 'impact';
 }

@@ -75,7 +75,11 @@ export class HostSimulation {
       if(op.mine)op.mine.operators=op.mine.operators.map(owner);
       if(op.melee){
         op.melee.target=owner(op.melee.target);
-        if(op.melee.kind==='drill')op.melee.pushed=op.melee.pushed.filter(id=>present.has(id));
+        if(op.melee.kind==='drill'){
+          op.melee.pushed=op.melee.pushed.filter(id=>present.has(id));
+          const b=op.melee.bore;
+          if(b)b.crossings=b.crossings.filter(q=>present.has(q.id));
+        }
       }
       const g=op.ranged;
       if(g)g.target=owner(g.target);

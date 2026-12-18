@@ -1,4 +1,4 @@
-import { cleared } from './mine-shape';
+import { cleared, eastPillar } from './mine-shape';
 import { millStacks, worksFreight } from './arenas';
 import { paintSkills } from './skill-view';
 import type { AimArea } from './zone-view';
@@ -71,10 +71,11 @@ export class StreetView {
       }
     }
     for(const block of plan.blocks){
+      if(s.expedition?.operation&&s.wave===20&&block.id===605)continue;
       if(s.expedition?.operation?.works&&s.wave>=35&&!s.obstacles.some(o=>o.id===block.id&&o.kind==='cover'))continue;
       if(s.expedition?.operation?.base&&block.id>=813&&block.id<=816)continue;
       if(!close(block,focus)||!l.damaged.includes(block.id)||s.expedition?.operation?.mine&&cleared(s.wave,block.id))continue;
-      const {x,z,w,d}=block;
+      const {x,z,w,d}=s.expedition?.operation?.mine&&s.wave===60&&block.id===706?{...block,...eastPillar}:block;
       for(let j=0;j<4;j++){
         const side=j%2?1:-1;
         if(j<2)b.put('box',coal,x+side*w*.17,.78,z+side*(d/2+.03),.14,.79,.07,0,0,.45);
@@ -116,7 +117,7 @@ export class StreetView {
   }
   private barriers(s:Simulation,plan:StreetPlan,crane:boolean){
     const b=this.b,l=s.life!;
-    const extra=s.expedition?.operation&&(s.wave===18?millStacks:s.wave===35?worksFreight:undefined);
+    const extra=s.expedition?.operation&&(s.wave===18||s.wave===20?millStacks:s.wave===35?worksFreight:undefined);
     for(const gate of extra?[...plan.gates,...extra]:plan.gates){
       if(s.expedition?.operation?.mine&&cleared(s.wave,gate.id))continue;
       const {x,z,w,d,id}=gate;

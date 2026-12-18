@@ -5,9 +5,9 @@ import { advanceFactory, startFactory } from './factory';
 import type { Production } from './factory-shape';
 import { advanceRanged, approachRanged } from './ranged';
 import { rangedKind, type Ranged } from './ranged-shape';
-import { advanceMelee, approach } from './melee';
+import { startBorer, advanceBorer } from './borer';
 import { advanceMill, huntMill } from './sawmill';
-import { sawSpec, type Melee } from './melee-shape';
+import { RAM, sawSpec, type Melee } from './melee-shape';
 import { mission } from './campaign';
 import { ENEMY_META } from './config';
 import { NET } from './net/config';
@@ -52,7 +52,8 @@ export function transitionTicks(kind:Enemy['kind']){
 }
 export function advancePrincipal(s:Simulation,e:Enemy,op:Operation,dt:number){
   const mill=e.kind==='saw'?sawSpec(op.variant):undefined;
-  const now=op.tick,desired=mill&&e.hp<=mill.phase*e.maxHp?2:phaseFor(e);
+  const threshold=e.kind==='drill'&&op.variant===1?RAM.phase:mill?.phase;
+  const now=op.tick,desired=threshold&&e.hp<=threshold*e.maxHp?2:phaseFor(e);
   if(op.fort)delete e.knockback;
   if(e.kind==='saw'&&op.works&&op.works.jamUntil>now){
     e.state='recover';e.stateTime=(op.works.jamUntil-now)/60;return;
@@ -74,7 +75,7 @@ export function advancePrincipal(s:Simulation,e:Enemy,op:Operation,dt:number){
   if(op.melee){
     if(op.melee.source!==e.id)return;
     if(op.melee.kind==='saw')advanceMill(s,e,op,op.melee);
-    else advanceMelee(s,e,op,op.melee,dt);
+    else advanceBorer(s,e,op,op.melee);
     // Recovery and a pending phase must hand over on the same tick, even
     // when a checkpoint lands exactly at the end of the opening.
     if(op.melee||!op.pending)return;
@@ -97,6 +98,6 @@ export function advancePrincipal(s:Simulation,e:Enemy,op:Operation,dt:number){
   if(e.kind==='factory')return startFactory(s,e,op,dt);
   if(rangedKind(e.kind))return approachRanged(s,e,op,e.kind,dt);
   if(mill)return huntMill(s,e,op,dt);
-  if(e.kind==='drill')return approach(s,e,op,dt);
+  if(e.excavator)return startBorer(s,e,op,dt);
   if(e.kind==='citadel'&&op.fort)startCore(s,e,op);
 }

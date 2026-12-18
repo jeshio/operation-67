@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { eastPillar } from './mine-shape';
 import { incident } from './living-world';
 import { seconds } from './eclipse';
 import type { Simulation } from './simulation';
@@ -46,6 +47,7 @@ export class NorthWorld {
     const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
     const standing=new Set(obstacles.filter(o=>o.kind==='cover').map(o=>o.id));
     const walls=arenaObstacles(id).filter(o=>o.kind==='cover'&&standing.has(o.id));
+    if(eastPass)for(const o of walls)if(o.id===706)Object.assign(o,eastPillar);
     this.surfaces=[ground(id,true,blackout,random,walls),ground(id,false,blackout,random,walls)];
     this.root.add(...this.surfaces);
     const m=new Miniature(),l=new Miniature();

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { blade, clamp01, DISC, drive, firstPassEnd, guiding, offset, sawBase, RAM, swingAt, wingStart, type Sweep } from './melee-shape';
+import { boreSpec, FAULT, borePosition, tunnel, type Charge, blade, clamp01, DISC, drive, firstPassEnd, guiding, offset, sawBase, swingAt, wingStart, type Sweep } from './melee-shape';
 import type { Operation } from './operation';
 import type { Point } from './simulation';
 
@@ -97,55 +97,103 @@ export class MeleeWarning extends GroundMarks {
       }
     }
   }
+  private excavator(m:Charge,t:number,reduced:boolean){
+    const b=m.bore!,B=boreSpec(b.variant),locked=t>=m.lock,stop=drive(m,m.end),base=borePosition(m,t);
+    const progress=clamp01((t-m.lock)/(m.fire-m.lock));
+    const c=locked?red:amber,w=locked?.19:.14;
+    if(b.mode==='fault'&&locked){
+      // The outside band is a second impact. Leave the safe shoulder unpainted.
+      const active=t>=m.fire,f=clamp01((t-m.fire)/FAULT.delay),n=40;
+      const at=(j:number,r:number)=>offset(m.origin,j*2*Math.PI/n,r);
+      const middle=(FAULT.inner+FAULT.outer)/2;
+      for(let j=0;j<n;j++){
+        if(!active&&j%2)continue;
+        const tint=!active?amber:j<f*n?white:red;
+        for(const radius of [FAULT.inner,FAULT.outer])this.line(at(j,radius),at(j+1,radius),active?.18:.11,tint);
+        if(active){
+          this.line(at(j,middle),at(j+1,middle),FAULT.outer-FAULT.inner);
+          if(j%4===0)this.arrow(at(j,FAULT.inner+.44),j*2*Math.PI/n+Math.PI,white);
+        }
+      }
+    }
+    if(tunnel(b.mode)&&t<m.fire){
+      if(b.mode==='ford'&&locked){
+        const d=Math.hypot(m.origin.x-base.x,m.origin.z-base.z);
+        const a=Math.atan2(m.origin.x-base.x,m.origin.z-base.z);
+        for(const sign of [-1,1]){
+          const p=offset(base,a+Math.PI/2,sign*B.mound);
+          for(let i=0;i<d-B.blast;i+=1.25)this.line(offset(p,a,i),offset(p,a,i+.7),.12,amber);
+        }
+        for(let i=1;i<d-B.blast;i+=2.3)this.arrow(offset(base,a,i),a,white);
+      }
+      if(t>=m.start+B.dig||b.mode==='ford'&&locked){
+        const a=Math.atan2(m.origin.x-base.x,m.origin.z-base.z);
+        const edge=(i:number)=>offset(base,a+Math.PI*i/12,B.mound);
+        for(let i=-8;i<8;i++)this.line(edge(i),edge(i+1),.19,amber);
+        for(const d of [.55,1.1])this.arrow(offset(base,a,d+B.mound),a,d>.6?amber:white);
+        const ring=(j:number,r:number)=>offset(m.origin,Math.PI*j/16,r);
+        for(let i=0;i<32;i++){
+          if(locked||i%2===0)this.line(ring(i,B.blast),ring(i+1,B.blast),w,i<progress*32?white:c);
+          if(i%8===0)this.arrow(ring(i,B.blast+.68),Math.PI*i/16,white);
+        }
+        // Fissures grow inwards after lock, never outside the blast radius.
+        if(locked)for(let i=0;i<9;i++){
+          const j=i*32/9+.73,depth=reduced?1:clamp01((progress-i%3*.11)*1.4);
+          const p=ring(j,B.blast-.13),bend=ring(j+.83*depth,B.blast-depth*(.84+i%3*.24));
+          const q=ring(j-depth*.55,B.blast-depth*(1.44+i%4*.33));
+          this.line(p,bend,.14,0x642e1a);
+          this.line(bend,q,.09,0x642e1a);
+          if(i%2)this.line(bend,ring(j+1.93*depth,B.blast-depth*1.72),.08,0x642e1a);
+        }
+        if(locked)for(let i=-9;i<=9;i++){
+          const x=i*B.blast/10,z=Math.sqrt(B.blast**2-x*x);
+          this.line({x:m.origin.x+x,z:m.origin.z-z},{x:m.origin.x+x,z:m.origin.z+z},B.blast*.2);
+        }
+      }
+    }
+    if(m.length&&t<wingStart(m)&&(!tunnel(b.mode)||t>=m.start+B.dig)){
+      const at=(d:number,x=0)=>offset(offset(m.origin,m.angle,d),m.angle+Math.PI/2,x);
+      const nose=m.length+B.tip+B.bit;
+      if(locked){
+        this.line(m.origin,stop,2*B.radius);
+        this.line(stop,at(nose),2*B.bit);
+      }
+      for(const sign of [-1,1]){
+        const x=sign*B.radius;
+        this.line(at(0,x),at(m.length,x),w,c);
+        this.line(at(0,x),at(m.length*progress,x),w,white);
+        for(let j=0;j<8;j++){
+          const arc=(k:number)=>offset(stop,m.angle+sign*k*Math.PI/16,B.radius);
+          this.line(arc(j),arc(j+1),w,c);
+        }
+        this.line(at(m.length+B.radius-.25,sign*B.bit),at(nose,sign*B.bit),w,c);
+      }
+      this.line(at(nose,-B.bit),at(nose,B.bit),w,c);
+      for(let i=1;i<nose;i+=1.65)this.arrow(at(i),m.angle,locked?white:amber);
+    }
+    m.wings.forEach((len,i)=>{
+      if(len<=B.radius)return;
+      const a=m.angle+(i?1:-1)*Math.PI/2;
+      const tip=offset(stop,a,len);
+      for(const side of [-1,1]){
+        const q=offset(stop,m.angle,side*B.width);
+        this.line(offset(q,a,B.radius),offset(q,a,len),w,t>=wingStart(m)?white:amber);
+      }
+      this.arrow(tip,a,white);
+      if(locked)this.line(offset(stop,a,B.radius),tip,B.width*2);
+      if(b.variant===1&&t>=wingStart(m)){
+        const blade=offset(stop,a,len*clamp01((t-wingStart(m))/B.push));
+        this.line(offset(blade,m.angle,-B.width),offset(blade,m.angle,B.width),.21,white);
+      }
+    });
+  }
   update(op:Operation,reduced:boolean){
     const m=op.melee,t=op.tick;
     this.marks.count=this.wash.count=0;
     this.root.visible=!!m&&t<m.end;
     if(!m||!this.root.visible)return;
-    const locked=t>=m.lock,active=t>=m.fire;
-    const progress=clamp01((t-m.lock)/(m.fire-m.lock));
-    const width=locked?.13:.075;
-    if(m.kind==='saw'){
-      this.mill(m,t,width,reduced);
-    }else{
-      const at=(d:number,side=0)=>offset(offset(m.origin,m.angle,d),m.angle+Math.PI/2,side);
-      const stop=drive(m,wingStart(m)),nose=m.length+RAM.tip+RAM.bit;
-      if(t<wingStart(m)){
-        if(locked){
-          this.line(m.origin,stop,RAM.radius*2);
-          this.line(stop,at(nose),RAM.bit*2);
-        }
-        for(const sign of [-1,1]){
-          const x=sign*RAM.radius;
-          this.line(at(0,x),at(m.length,x),width,red);
-          this.line(at(0,x),at(m.length*progress,x),width,white);
-          for(let i=0;i<8;i++){
-            const p=(i:number)=>offset(stop,m.angle+sign*Math.PI*i/16,RAM.radius);
-            this.line(p(i),p(i+1),width,red);
-          }
-          this.line(at(m.length+1,sign*RAM.bit),at(nose,sign*RAM.bit),width,red);
-        }
-        this.line(at(nose,-RAM.bit),at(nose,RAM.bit),width,red);
-        for(let i=1;i<m.length;i+=1.6)this.arrow(at(i),m.angle,active?white:amber);
-      }
-      m.wings.forEach((length,i)=>{
-        if(length<=RAM.radius)return;
-        const dir=m.angle+(i?1:-1)*Math.PI/2;
-        for(const sign of [-1,1]){
-          const p=offset(stop,m.angle,sign*RAM.width);
-          this.line(offset(p,dir,RAM.radius),offset(p,dir,length),.085,amber);
-        }
-        this.arrow(offset(stop,dir,length),dir,amber);
-        if(t>=wingStart(m)){
-          const p=offset(stop,dir,length*(t-wingStart(m))/RAM.push);
-          this.line(offset(p,m.angle,RAM.width),offset(p,m.angle,-RAM.width),.2,white);
-        }
-      });
-      if(!reduced&&active){
-        const cur=drive(m,t);
-        for(const side of [-.85,.85])this.line(at(0,side),offset(cur,m.angle+Math.PI/2,side),.24,0x654537);
-      }
-    }
+    if(m.kind==='saw')this.mill(m,t,t>=m.lock?.13:.075,reduced);
+    else this.excavator(m,t,reduced);
     this.flush();
   }
 }

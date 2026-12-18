@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { borerShake } from '../src/borer-camera';
+import { buildBorer } from '../src/borer-model';
+import { CONFIG } from '../src/config';
 import { millStacks, onLand } from '../src/arenas';
 import { practiceCampaign } from '../src/qa-eclipse-scenario';
 import { CoopSimulation } from '../src/coop';
 import { emptyInput, type Point } from '../src/simulation';
 import { vulnerability } from '../src/tactics';
-import { blade, DISC, drive, guiding, mountedBlade, RAM, returnAt, swingAt, wingStart, type Charge, type Sweep } from '../src/melee-shape';
+import { BORER, borerCues, boreDelay, blade, DISC, drive, guiding, mountedBlade, RAM, returnAt, swingAt, wingStart, type Charge, type Sweep } from '../src/melee-shape';
 import { enemyHitTime, obstacleClearance } from '../src/tank-shape';
 import { HostSimulation } from '../src/net/host';
 import { pack, unpack } from '../src/net/codec';
@@ -107,6 +110,14 @@ test('walking is enough to escape both attacks, and a locked heading never follo
     else step(s,36,0,1);
     until(s,m.end);
     assert.equal(m.angle,angle);assert.equal(p.hp,100);
+    if(wave===20){
+      // A clean miss now starts a second, independently telegraphed charge.
+      assert.equal(vulnerability(e),1);assert.equal(m.recover-m.end,BORER.turn);
+      until(s,m.recover);
+      assert.equal(e.attack,2);assert.ok(op.melee!.repeat);
+      assert.equal(op.melee!.start,m.recover);
+      continue;
+    }
     assert.equal(vulnerability(e),e.kind==='drill'?2:1.5);
     assert.equal(m.recover-m.end,e.kind==='drill'?108:72);
     assert.equal(s.hazards.length,0);
@@ -135,7 +146,7 @@ test('drill clears light cover, stops at its advertised limit and terminates a c
   assert.ok(m.wall);assert.equal(m.wings.length,2);
   const stop=drive(m,wingStart(m));until(s,wingStart(m));
   assert.equal(e.x,stop.x);assert.equal(crate.hp,0);
-  assert.equal(wall.hp,Infinity);assert.ok(obstacleClearance(e.x,e.z,wall)>=RAM.radius);
+  assert.equal(wall.hp,Infinity);assert.ok(obstacleClearance(e.x,e.z,wall)>=BORER.radius);
   assert.ok(p.hp<100);assert.equal(hits(s).length,1);
   until(s,m.recover);assert.equal(op.melee,undefined);
   assert.equal(e.attack,1);
@@ -169,13 +180,16 @@ test('shield and dash absorb contact and leave a complete opening, even with ano
   }
 });
 test('second drill charge has a separate full warning, no third charge and no hit replay',()=>{
-  const {s,op,e}=setup(20,9,true);step(s,120);
+  const {s,op,e,p}=setup(20,9,true);
+  p.maxHp=p.hp=300; // Stay alive for the second full-strength contact.
+  step(s,120);
   assert.equal(hits(s).length,1);
   const first=op.melee as Charge;
   const next=transfer(s);
   until(next,first.recover);
   const m=next.expedition!.operation!.melee as Charge;
-  assert.ok(m.repeat);assert.equal(m.fire-m.lock,72);assert.equal(m.start-first.end,33);
+  assert.ok(m.repeat);assert.equal(m.fire-m.lock,boreDelay('ram',m.bore!.careful,m.length));
+  assert.equal(m.start-first.end,BORER.turn);
   assert.equal(hits(next).length,0);
   until(next,m.end);assert.equal(hits(next).length,1);
   assert.equal(next.enemies[0].attack,2);
@@ -212,6 +226,7 @@ test('malformed tool packets cannot bypass campaign and roster constraints',()=>
 test('recovery hands a pending phase to the next host without an empty transition tick',()=>{
   for(const [wave,d] of [[3,3],[20,9]]){
     const {s,e,op,p}=setup(wave,d);
+    if(e.excavator)e.excavator.heat=2;
     step(s,34);p.z=4;e.hp=e.maxHp*.4;
     const recover=op.melee!.recover;
     until(s,recover-1);
@@ -260,7 +275,7 @@ test('one drill passage contacts each crew member once and leaves space at the r
 });
 
 test('death cancels the pending sweep and issues one mini repair or one module batch',()=>{
-  for(const [wave,d] of [[18,3.4],[5,9]]){
+  for(const [wave,d] of [[18,3.4],[5,9],[20,9]]){
     const {s,e,op,p}=setup(wave,d,wave===18);
     step(s);assert.ok(op.melee);
     until(s,op.melee.fire-1);
@@ -583,4 +598,334 @@ test('a cut in the mill stays open across the wave boundary',()=>{
   assert.equal(s.wave,19);
   assert.ok(s.walkable(cut.x,cut.z,.64));
   assert.ok(s.obstacles.some(o=>o.id===intact.id&&o.kind==='cover'));
+});
+
+test('drill shake follows distance and impact size, falls silent between beats and honours reduced motion',()=>{
+  const {s,e,op}=setup(20,16);e.attack=1;step(s);
+  const charge=op.melee as Charge;
+  const power=(m:Parameters<typeof borerShake>[0],distance=2)=>{
+    const kick=borerShake(m,distance,false);
+    assert.deepEqual(borerShake(m,distance,true),{x:0,y:0});
+    return Math.hypot(kick.x,kick.y);
+  };
+  const landing=power({remaining:CONFIG.waves.warning*(1-borerCues.land)});
+  const passing={charge,tick:charge.lock+12},impact=power({charge,tick:charge.fire});
+  const blast={age:borerCues.rupture};
+  assert.ok(power(passing)>0&&power(passing)<landing&&landing<impact&&impact<power(blast));
+  assert.equal(power(passing,11),0);
+  assert.ok(power(blast,16)<power(blast));
+  assert.equal(power(blast,24),0);assert.equal(power({age:borerCues.clear}),0);
+  assert.equal(power({charge,tick:charge.recover-1}),0);
+});
+
+test('the excavator rises during the portal and its wreck cannot extend the attack or repeat the loot',()=>{
+  for(const wave of [5,20,60])for(const reduced of [false,true]){
+    const {sim:s,driver}=practiceCampaign('guardian',wave);
+    const op=s.expedition!.operation!,rig=buildBorer(op.variant);
+    step(s);
+    const portal=s.portals.find(p=>p.kind==='drill')!;
+    assert.ok(portal);
+    rig.enter(portal,op.tick,1,reduced);
+    assert.equal(rig.hull.visible,false);
+    step(s,Math.round(CONFIG.waves.warning*60*.65));
+    assert.equal(s.enemies.length,0);
+    rig.enter(s.portals[0],op.tick,1,reduced);
+    if(!reduced)assert.ok(rig.hull.rotation.x<-.75);
+    while(s.portals.some(p=>p.id===portal.id))step(s);
+    const e=s.enemies.find(q=>q.id===portal.id)!;
+    assert.ok(e.excavator);
+    step(s,12);rig.update(e,op,reduced);
+    assert.ok(rig.hull.visible&&op.melee);
+    const hp=driver.tank.hp;
+    s.hurtEnemy(e,e.maxHp*4,driver.tank,'roma',driver.id,'roma',true);
+    assert.ok(op.issued&&!op.melee&&!s.enemies.includes(e));
+    const count=rig.body.children.length;
+    for(let frame=0;frame<borerCues.clear*60;frame+=3){
+      rig.retire(e,frame/60,reduced);
+      rig.body.updateMatrixWorld(true);
+      rig.body.traverse(o=>assert.ok(o.matrixWorld.elements.every(Number.isFinite)));
+    }
+    assert.equal(rig.body.children.length>count,!reduced);
+    assert.ok(rig.hull.position.y< -4);
+    assert.equal(driver.tank.hp,hp);
+    assert.equal(s.deliveries.filter(item=>item.source==='boss').length,1);
+  }
+});
+
+test('the tail lifts before submerging and remains vulnerable through the last visible tick',()=>{
+  const {s,e,p,op}=setup(20,16);e.attack=1;step(s);
+  const m=op.melee as Charge,rig=buildBorer();
+  until(s,m.start+Math.floor(BORER.dig*.65));rig.update(e,op,false);
+  assert.ok(rig.hull.rotation.x>.8&&rig.hull.visible);
+  until(s,m.start+BORER.dig-1);
+  for(const sim of [s,transfer(s)]){
+    const boss=sim.enemies[0],operation=sim.expedition!.operation!;
+    const hit=()=>sim.hurtEnemy(boss,10,p,'roma',-1,'roma',true);
+    const hp=boss.hp;hit();assert.equal(boss.hp,hp-10);
+    step(sim);rig.update(boss,operation,false);
+    assert.equal(rig.hull.visible,false);
+    assert.deepEqual((operation.melee as Charge).bore!.crossings,[]);
+    hit();assert.equal(boss.hp,hp-10);
+  }
+});
+
+test('timber drill dives under a solid bed, uproots logs and surfaces once after a host transfer',()=>{
+  const {s,e,op,p}=setup(20,16);
+  e.attack=1;
+  const bed={id:604,kind:'cover' as const,hp:Infinity,x:0,z:0,w:2,d:4};
+  const log={id:601,kind:'crate' as const,hp:125,x:3.5,z:0,w:1.2,d:2};
+  s.obstacles=[bed,log];step(s);
+  const m=op.melee as Charge;
+  assert.equal(m.bore!.mode,'hunt');
+  const shoot=()=>s.hurtEnemy(e,10,p,'roma',-1,'roma',true);
+  const hp=e.hp;shoot();assert.equal(e.hp,hp-10);
+  until(s,m.lock+10);
+  assert.ok(e.excavator!.buried);
+  const at={x:e.x,z:e.z};
+  assert.equal(enemyHitTime(at,p,e,op),undefined);
+  shoot();assert.equal(e.hp,hp-10);
+  const q=transfer(s);
+  for(const sim of [s,q]){
+    const boss=sim.enemies[0],a=sim.expedition!.operation!;
+    until(sim,m.fire-1);
+    assert.equal(sim.members.get(-1)!.tank.hp,100-BORER.passDamage);
+    assert.equal((a.melee as Charge).bore!.crossings.length,1);
+    step(sim);
+    assert.equal(boss.excavator!.buried,false);
+    assert.equal(vulnerability(boss),1.5);
+    assert.ok(sim.walkable(boss.x,boss.z,BORER.radius));
+    assert.ok(sim.obstacles.some(o=>o.id===604));
+    assert.ok(!sim.obstacles.some(o=>o.id===601));
+    assert.deepEqual(a.melee!.hit,[],'a late underground contact protects against instant eruption damage');
+    assert.equal(hits(sim).length,1);
+    const after=transfer(sim);
+    until(after,m.recover);assert.equal(hits(after).length,0);
+    assert.equal(vulnerability(after.enemies[0]),1);
+  }
+});
+
+test('a timber drill can be baited into a wall or overheated, with double damage only from behind',()=>{
+  for(const wall of [false,true]){
+    const {s,e,op,p}=setup(20,9);
+    if(wall)s.obstacles.push({id:604,x:11,z:0,w:2,d:4,kind:'cover',hp:Infinity});
+    else e.excavator!.heat=2;
+    step(s,20);
+    const m=op.melee as Charge;
+    assert.equal(m.wall,wall);
+    step(s,48,0,1);until(s,m.end);
+    assert.equal(p.hp,100);
+    assert.equal(e.excavator!.vent,'engine');
+    const hp=e.hp;
+    s.hurtEnemy(e,10,{x:e.x+1,z:e.z},'roma',-1,'roma',true);
+    assert.equal(e.hp,hp-10);
+    s.hurtEnemy(e,10,{x:e.x-1,z:e.z},'roma',-1,'roma',true);
+    assert.equal(e.hp,hp-30);
+    const q=transfer(s);
+    until(q,m.recover);
+    assert.equal(q.enemies[0].excavator!.heat,0);
+    assert.equal(vulnerability(q.enemies[0]),1);
+  }
+});
+
+test('the slow guardian can walk out of a locked hunt, breach, flank and charge without dashing',()=>{
+  for(const [gap,count,mode] of [[9,1,'hunt'],[9,3,'cutoff'],[9,2,'breach'],[4,0,'flank'],[9,0,'ram']] as const){
+    const {s,op,p,e}=setup(20,gap,mode==='breach','guardian');
+    e.attack=count;step(s);
+    const m=op.melee as Charge;
+    assert.equal(m.bore!.mode,mode);
+    until(s,m.lock);
+    const origin={...m.origin},hp=p.hp;
+    step(s,m.end-m.lock,0,1);
+    assert.deepEqual(m.origin,origin);
+    assert.equal(p.hp,hp,mode);
+    assert.equal(hits(s).length,0,mode);
+  }
+});
+
+test('the moving crown knocks to either side once, including after migration, but the spent trail is safe',()=>{
+  for(const side of [-1,1]){
+    const {s,p,e,op}=setup(20,16);e.attack=1;
+    step(s,1+BORER.dig+BORER.track);
+    const m=op.melee as Charge;
+    Object.assign(p,{x:0,z:side*.6});
+    for(let n=0;n<42&&!p.knockback;n++)step(s);
+    assert.ok(e.excavator!.buried);
+    assert.equal(p.hp,80);
+    assert.ok(p.knockback&&Math.abs(p.knockback.x)<1e-6&&p.knockback.z*side>0);
+    assert.deepEqual(m.bore!.crossings,[{id:-1,tick:op.tick}]);
+    const q=transfer(s),driver=q.members.get(-1)!.tank;
+    step(q,18);
+    assert.ok(driver.z*side>3.15&&driver.z*side<3.45);
+    Object.assign(driver,{x:q.enemies[0].x,z:0});
+    step(q);
+    assert.equal(driver.hp,80);
+    assert.equal(driver.knockback,undefined);
+    Object.assign(driver,{x:0,z:0});
+    until(q,m.recover);
+    assert.equal(driver.hp,80);
+  }
+});
+test('a single tunnel scatters two drivers independently and a third shielded tank holds position',()=>{
+  const {s,p,e,op}=setup(20,16);e.attack=1;step(s,1+BORER.dig+BORER.track);
+  const m=op.melee as Charge;
+  const join=(id:number,z:number,shield:number)=>{
+    const ally=s.addMember(id,'Союзник',1);
+    s.assignRole(ally,'assault');ally.shield=shield;
+    Object.assign(ally.tank,{x:0,z});
+    return ally.tank;
+  };
+  Object.assign(p,{x:0,z:1.5});
+  const other=join(-2,-1.5,0),protectedTank=join(-3,0,2);
+  step(s,32);
+  assert.equal(m.bore!.crossings.length,3);
+  assert.equal(p.hp,80);assert.equal(other.hp,80);
+  assert.ok(p.z>4&&other.z< -4);
+  assert.equal(protectedTank.hp,100);
+  assert.equal(protectedTank.z,0);assert.equal(protectedTank.knockback,undefined);
+});
+
+test('a dash clears the travelling mound without a delayed shove or repeat hit',()=>{
+  const {s,p,e,driver,op}=setup(20,16);e.attack=1;step(s,1+BORER.dig+BORER.track);
+  const m=op.melee as Charge;
+  Object.assign(p,{x:e.x,z:0});driver.dashTime=.14;driver.dashDirection={x:1,z:0};
+  step(s);
+  assert.equal(p.hp,100);assert.equal(p.knockback,undefined);
+  assert.equal(m.bore!.crossings.length,1);
+  driver.dashTime=0;
+  step(s,3);assert.equal(p.hp,100);assert.equal(p.knockback,undefined);
+});
+
+test('side drills damage the flank, while the emergence and charge share one hit per driver',()=>{
+  for(const flank of [true,false]){
+    const {s,e,p,op}=setup(20,flank?4:9,!flank);
+    e.attack=flank?0:2;
+    step(s);
+    const m=op.melee as Charge;
+    assert.equal(m.bore!.mode,flank?'flank':'breach');
+    until(s,m.lock);
+    // Stand inside the blast on the far side, outside the travelling mound.
+    if(!flank)Object.assign(p,{x:m.origin.x+3,z:m.origin.z});
+    until(s,m.end);
+    assert.ok(p.hp<100);
+    assert.equal(hits(s).length,1);
+    assert.deepEqual(m.hit,[-1]);
+    transfer(s);
+  }
+});
+
+test('invalid tunnel positions, invulnerability, heat or warning clocks fail in both packet forms',()=>{
+  const {s,e}=setup(20,9);e.attack=1;step(s,77);
+  transfer(s);
+  const h=new HostSimulation();h.sim=s;h.context={matchId:context.matchId,round:1,hostEpoch:1};h.tick=s.tick;
+  for(const alter of [(v:any)=>v.enemies[0].excavator.buried=false,(v:any)=>v.enemies[0].excavator.heat=4,
+    (v:any)=>v.enemies[0].x+=2,(v:any)=>v.expedition.operation.melee.bore.mode='rift',
+    (v:any)=>v.expedition.operation.melee.bore.mode='fault',
+    (v:any)=>v.expedition.operation.melee.bore.crossings=[{id:-1,tick:78}],
+    (v:any)=>v.expedition.operation.melee.bore.crossings=[{id:-2,tick:76}],
+    (v:any)=>v.expedition.operation.melee.bore.crossings=[{id:-1,tick:65},{id:-1,tick:75}],
+    (v:any)=>v.expedition.operation.melee.origin.z+=1,(v:any)=>v.expedition.operation.melee.fire--]){
+    const cp=unpack(pack(h.checkpoint())),snap=unpack(pack(h.snapshot()));
+    alter(cp.simulation.core);alter(snap.state);
+    assert.equal(validCheckpoint(cp,context),false);assert.equal(validSnapshot(snap,context),false);
+  }
+});
+
+test('the full-size excavator can reach the western notch and an edge without trapping the driver',()=>{
+  for(const [x,z] of [[-22,-8],[-22,-12],[22,8]]){
+    const {sim:s,driver:d}=practiceCampaign('assault',20);
+    for(let i=0;i<180&&!s.enemies.length;i++)step(s);
+    const e=s.enemies[0];s.spawnTimer=999;d.shield=25;
+    assert.equal(s.obstacles.some(o=>o.id===605),false);
+    Object.assign(d.tank,{x,z});
+    let hits=0,idle=0;
+    for(let n=0;n<610;n++){
+      step(s);
+      const op=s.expedition!.operation!;
+      idle=op.melee?0:idle+1;
+      assert.ok(idle<130);
+      if(!e.excavator!.buried)assert.ok(s.walkable(e.x,e.z,BORER.radius));
+      if(op.melee?.hit.includes(d.id))hits++;
+    }
+    assert.ok(hits>0);
+  }
+});
+
+test('the first drill opens with a run and finishes the move before changing phase at 65%',()=>{
+  const {sim:s}=practiceCampaign('assault',5);
+  const op=s.expedition!.operation!;
+  while(!s.enemies.length)step(s);
+  const e=s.enemies[0];
+  s.spawnTimer=999;step(s);
+  const m=op.melee as Charge;
+  assert.equal(m.bore.mode,'ram');assert.equal(m.bore.variant,1);
+  assert.equal(m.fire-m.lock,72);assert.deepEqual(m.wings,[]);
+  e.hp=e.maxHp*.66;step(s);assert.equal(op.pending,undefined);
+  e.hp=e.maxHp*.64;step(s);assert.equal(op.pending,2);
+  until(s,m.end);
+  const next=transfer(s);
+  until(next,m.recover);
+  const after=next.expedition!.operation!;
+  assert.ok(after.changingUntil);
+  until(next,after.changingUntil);assert.equal(after.phase,2);
+  transfer(next);
+});
+test('a locked ford crosses water below the bridge, pushes once, then turns for a separate charge',()=>{
+  const {s,p,e,op}=setup(5,9);
+  Object.assign(e,{x:-15,z:-5,attack:1});Object.assign(p,{x:0,z:-5});
+  step(s);
+  const m=op.melee as Charge;
+  assert.equal(m.bore.mode,'ford');
+  assert.ok(m.lock<m.start+RAM.dig);
+  until(s,m.lock);const end={...m.origin};
+  until(s,70);
+  assert.ok(e.excavator!.buried&&!onLand(0,e.x,e.z));
+  const q=transfer(s),boss=q.enemies[0],state=q.expedition!.operation!;
+  until(q,m.fire-1);
+  const crossing=state.melee as Charge;
+  assert.deepEqual(crossing.origin,end);
+  assert.equal(crossing.bore.crossings.length,1);
+  assert.equal(hits(q).length,1);assert.ok(q.members.get(-1)!.tank.z< -5);
+  const resumed=transfer(q);
+  until(resumed,m.fire);
+  assert.ok(!resumed.enemies[0].excavator!.buried);
+  assert.ok(onLand(0,end.x,end.z,RAM.radius));
+  until(resumed,m.recover+20);
+  const ram=resumed.expedition!.operation!.melee as Charge;
+  assert.equal(ram.bore.mode,'ram');assert.equal(ram.fire-ram.lock,72);
+  assert.equal(hits(resumed).length,0);assert.ok(boss.excavator!.buried);
+});
+test('side blades sweep after braking, only once per tank and never through the rear lane',()=>{
+  for(const side of [true,false]){
+    const {s,p,op}=setup(5,9,true);step(s);
+    const m=op.melee as Charge;
+    until(s,m.lock);assert.equal(m.fire-m.lock,50);
+    assert.deepEqual(m.wings,[RAM.wing,RAM.wing]);
+    p.z=6;
+    until(s,wingStart(m));assert.equal(p.hp,100);
+    const stop=drive(m,m.end);
+    Object.assign(p,{x:stop.x-(side?0:3.6),z:side?4:0});
+    const next=transfer(s);
+    until(next,m.end);
+    assert.equal(hits(next).length,side?1:0);
+    const attack=next.expedition!.operation!.melee as Charge;
+    assert.deepEqual(attack.pushed,side?[-1]:[]);
+    assert.equal(attack.recover-attack.end,side?42:108);
+    transfer(next);
+  }
+});
+test('river drill packets reject later attacks and altered bridge endpoints',()=>{
+  const {s,e}=setup(5,9);
+  e.attack=1;step(s,52);
+  const h=new HostSimulation();h.sim=s;h.context={matchId:context.matchId,round:1,hostEpoch:1};
+  for(const mode of ['cutoff','flank','fault','breach']){
+    const cp=h.checkpoint(),snap=h.snapshot();
+    for(const state of [cp.simulation.core,snap.state]){
+      const m=state.expedition!.operation!.melee as Charge;
+      Object.assign(m.bore,{mode});
+    }
+    assert.ok(!validCheckpoint(cp,context)&&!validSnapshot(snap,context));
+  }
+  const cp=h.checkpoint();
+  cp.simulation.core.expedition!.operation!.melee!.origin={x:-6,z:-5};
+  assert.ok(!validCheckpoint(cp,context));
 });

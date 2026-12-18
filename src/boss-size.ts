@@ -14,6 +14,11 @@ export const sizes={
   citadel: {radius:4.15,height:3,   clearance:4.65},
 } as const satisfies Record<Principal,{radius:number;height:number;clearance:number}>;
 export const principalKind=(kind:EnemyKind):kind is Principal=>Object.hasOwn(sizes,kind);
-export const radiusOf=(kind:EnemyKind,campaign:boolean)=>campaign&&principalKind(kind)?sizes[kind].radius:CONFIG.enemy[kind].radius;
+export const excavatorSize={radius:3.05,height:2.7,clearance:3.16};
+export const breakerSize={radius:3.55,height:3.24,clearance:3.67};
+export const excavatorWave=(wave?:number)=>wave===5||wave===20||wave===60;
+export const drillSize=(wave?:number)=>wave===60?breakerSize:wave===20?excavatorSize:sizes.drill;
+export const radiusOf=(kind:EnemyKind,campaign:boolean,wave?:number)=>campaign&&principalKind(kind)?
+  (kind==='drill'?drillSize(wave):sizes[kind]).radius:CONFIG.enemy[kind].radius;
 export const gunHeight=(kind:Principal)=>GUN.rootY+sizes[kind].height*(GUN.turretY+GUN.y);
 export const rigScale=(kind:Principal)=>sizes[kind].radius/CONFIG.enemy[kind].radius;

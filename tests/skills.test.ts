@@ -329,10 +329,12 @@ test('remote barrier protects its actual footprint and scout trap explodes only 
 test('a late assault echo survives migration and is cancelled by a map break',()=>{
   const {s,host,assignment,members:[m]}=crew(['assault']);
   enter(s,60);s.spawnTimer=999;Object.assign(m.tank,{x:0,z:0});m.tank.kit!.mods={50:1};
-  s.enemies.push(s.createEnemy('drill',skill.aim));
-  s.updateAll(dt,new Map([[m.id,skill]]));
+  // Keep the full mine drill and its starting pose clear of the north abutment.
+  const cast={...skill,aim:{x:5.5,z:-1.6}};
+  s.enemies.push(s.createEnemy('drill',cast.aim));
+  s.updateAll(dt,new Map([[m.id,cast]]));
   for(let i=0;i<24;i++)s.updateAll(dt,new Map());
-  s.updateAll(dt,new Map([[m.id,skill]]));
+  s.updateAll(dt,new Map([[m.id,cast]]));
   for(let i=0;i<5;i++)s.updateAll(dt,new Map());
   assert(m.tank.kit!.echo);
   const cp=host.checkpoint();assert(validCheckpoint(cp,assignment));

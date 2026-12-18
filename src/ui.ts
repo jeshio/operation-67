@@ -35,7 +35,7 @@ import { polarGuide, polarHint } from './polar-shape';
 import { worksHint, worksTarget } from './works-shape';
 import { productionHint } from './factory-shape';
 import { rangedHint } from './ranged-shape';
-import { firstPassEnd, guiding, meleeStage, returnAt } from './melee-shape';
+import { BORER, RAM, firstPassEnd, guiding, meleeStage, returnAt } from './melee-shape';
 import { stage as strikeStage } from './operation';
 import { bossCaption, planWave } from './waves';
 import type { Simulation, GameEvent } from './simulation';
@@ -508,11 +508,11 @@ export class GameUI {
     const boss=!!arrival||bosses.length>0;
     const warning=arrival?.kind==='saw'&&sim.expedition?.operation?
       ['Уйди с линии распила','Берегись возврата диска','Меняй курс во время удара'][sim.expedition.operation.variant-1]:
-      arrival?.shade?'ПОГЛОЩЁННЫЕ':arrival?.kind==='drill'?'Уходи от тарана вбок':arrival?.kind==='hail'?'Выходи из красных зон':
+      arrival?.shade?'ПОГЛОЩЁННЫЕ':arrival?.kind==='drill'?(sim.wave===60&&sim.expedition?.operation?'Замани под груз, сбей крепление':sim.wave===20?'Уйди от подкопа, бей по двигателю':'Уходи от тарана вбок'):arrival?.kind==='hail'?'Выходи из красных зон':
       arrival?.kind==='citadel'&&sim.expedition?.operation?.fort?'Освободи центр':arrival?.kind==='factory'?'Оставь путь для отхода':'Держи дистанцию';
     let bossWarning=!!arrival;
     const bossMarkup = arrival?
-      `<div class="boss-bar arrival"><div><b>⚠ ${arrival.shade?SHADES[arrival.shade].name:ENEMY_META[arrival.kind].name}</b><span>${warning}</span></div><i><em style="width:${Math.round(100*(1-arrival.remaining/C.waves.warning))}%"></em></i></div>`
+      `<div class="boss-bar arrival"><div><b>⚠ ${arrival.shade?SHADES[arrival.shade].name:arrival.kind==='drill'&&sim.expedition?.operation&&sim.wave===60?'БУР III':arrival.kind==='drill'&&sim.wave===20&&sim.expedition?.operation?'БУР II':arrival.kind==='drill'&&sim.wave===5&&sim.expedition?.operation?'БУР I':ENEMY_META[arrival.kind].name}</b><span>${warning}</span></div><i><em style="width:${Math.round(100*(1-arrival.remaining/C.waves.warning))}%"></em></i></div>`
       :[...groups.values()].map(({enemy:e,count,hp,maxHp}) => {
       const stop=race?.stops.findIndex(item=>item.bossId===e.id)??-1;
       const op=sim.expedition?.operation;
@@ -543,12 +543,25 @@ export class GameUI {
         mill.mode==='rush'?(mill.variant===3?'РЫВОК · ВБОК!':'РАСПИЛ · ВБОК!'):
         mill.mode==='intercept'?'ПЕРЕХВАТ · ПОВЕРНИ!':'');
       const clock=(Math.ceil(e.stateTime*10)/10).toFixed(1).replace('.',',');
-      const toolHint=tool&&op?step==='recover'?(multiplier>1?
+      const motor=e.excavator;
+      const dig=tool?.kind==='drill'&&tool.bore&&op&&motor?(
+        tool.bore.mode==='fault'&&op.tick>=tool.lock&&op.tick<tool.end?
+          (op.tick<tool.fire?'РАЗЛОМ · МЕЖДУ КОЛЬЦАМИ':'РАЗЛОМ · УЙДИ С КРАСНОГО'):
+        motor.vent==='engine'?(rank===1?'БЕЙ ×2 · ':'КОРМА ×2 · ')+clock+' с':motor.vent==='belly'?'БРЮХО ×1,5':
+        step==='recover'?(tool.recover-tool.end===BORER.turn?'РАЗВОРОТ':'ОТКАТ'):
+        tool.bore.mode==='ford'?(op.tick<tool.lock?'ПОДКОП':'ПЕРЕПРАВА · ВБОК!'):
+        rank===1&&tool.wings.length&&tool.wings.some(len=>len>RAM.radius)?
+          (step==='push'?'ОТВАЛЫ · К КОРМЕ':'ТАРАН И ОТВАЛЫ'):
+        step==='push'?'БОКОВЫЕ БУРЫ':tool.bore.mode==='ram'?(tool.repeat?'ЕЩЁ ТАРАН':'ТАРАН · ВБОК'):
+        tool.bore.mode==='flank'?'БОКОВЫЕ БУРЫ':!motor.buried&&op.tick<tool.fire?'ПОДКОП':
+        op.tick<tool.lock?'ОТ ВАЛА ВБОК!':
+        tool.bore.mode==='breach'?'ПРОРЫВ · ВБОК':tool.bore.mode==='cutoff'?'ПЕРЕХВАТ':'ИЗ КРУГА!'):undefined;
+      const toolHint=dig||(tool&&op?step==='recover'?(multiplier>1?
         (tool.kind==='saw'?'ПРИВОД ×1,5':'КОРМА ×2')+' · '+clock+' с':
         tool.kind==='drill'&&op.phase===2&&op.variant>=2&&!tool.repeat&&!tool.wall?'РАЗВОРОТ':'ОТКАТ'):
         millHint|| (step==='push'?'К КОРМЕ':step==='return'?'ЕЩЁ ВЗМАХ':tool.kind==='saw'?(tool.repeat&&op.tick<returnAt(tool)?'ДВА ВЗМАХА':'ЗА ДУГУ'):
-        tool.repeat?'ЕЩЁ ТАРАН':'ВБОК!'):undefined;
-      const phaseLabel=e.kind==='saw'&&op&&op.variant>1&&percent<=20?'АВАРИЯ':'ФАЗА '+op?.phase;
+        tool.repeat?'ЕЩЁ ТАРАН':'ВБОК!'):undefined);
+      const phaseLabel=motor&&!compact&&motor.heat&&motor.vent==='closed'?'ФАЗА '+op?.phase+' · НАГРЕВ '+motor.heat+'/3':e.kind==='saw'&&op&&op.variant>1&&percent<=20?'АВАРИЯ':'ФАЗА '+op?.phase;
       const status=op?(phaseLabel+' · '+((op.fort&&coreHint(op))||(op.mine&&mineHint(sim.wave,op,sim.player))||(op.polar&&polarHint(sim.wave,op))||(op.works&&(!tool||op.works.spans.some(t=>t>0))&&worksHint(sim.wave,op))||(op.production&&productionHint(op.production,op.tick))||(op.ranged&&rangedHint(op.ranged,op.tick))||toolHint||action||(plate?flank+' +35%':percent+'%'))):plate&&!warning?(exposedSide(e,sim.player,sim.elapsed)?'БЕЙ! +35%':flank+' ОТКРЫТ')+' · '+Math.ceil(plate.until-sim.elapsed)+' с':trial?(compact?trial.split(' · ').at(-1):trial):compact?(
         ring?(dodge?'РЫВОК!':'ВОЛНА!'):pattern?pattern.toUpperCase()+'!':warning?(e.kind==='drill'?'ВБОК!':'АТАКА!'):
         multiplier>1?'×'+String(multiplier).replace('.',',')+' · '+Math.ceil(e.stateTime)+' с':
@@ -558,7 +571,7 @@ export class GameUI {
         : pattern?pattern.toUpperCase()+'!'
         : e.state==='windup' && e.kind==='drill' ? 'ТАРАН · УЙДИ ВБОК'
         : (e.enraged&&e.kind!=='citadel'?'ФАЗА 2 · ':'')+(e.state==='windup'?'АТАКА!':`${Math.ceil(hp)} / ${Math.ceil(maxHp)}`);
-      return `<div class="boss-bar ${ENEMY_META[e.kind].tier}${op?.fort?' citadel':''}${e.enraged?' enraged':''}${multiplier>1||plate?' vulnerable':''}${warning?' danger':''}"><div><b>${RACE.stops[stop]?.boss??name}${count>1?' ×'+count:''}${rank>1?' '+['','I','II','III'][rank]:''}</b><span>${status}</span></div><i><em style="width:${compact?percent:Math.max(0, hp / maxHp * 100)}%"></em></i></div>`;
+      return `<div class="boss-bar ${ENEMY_META[e.kind].tier}${op?.fort?' citadel':''}${e.enraged?' enraged':''}${multiplier>1||plate?' vulnerable':''}${warning?' danger':''}"><div><b>${RACE.stops[stop]?.boss??name}${count>1?' ×'+count:''}${rank>1||op&&e.kind==='drill'?' '+['','I','II','III'][rank]:''}</b><span>${status}</span></div><i><em style="width:${compact?percent:Math.max(0, hp / maxHp * 100)}%"></em></i></div>`;
     }).join('');
     if (bossMarkup!==this.bossMarkup) { this.el['boss-bars'].innerHTML=bossMarkup;this.bossMarkup=bossMarkup; }
     const nearby=compactCrew?nearbyModule(sim):'';

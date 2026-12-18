@@ -19,7 +19,7 @@ const slots:Slot[]=[
   point(2,'ice-pad','Вытесни стрелков из круга'),
   fight('saw',1,2,'bridge','Уйди с линии распила, бей по приводу'),
   clear(2,'striped-cover','Следи за обходчиком'),
-  fight('drill',1,2,'abutment','Уведи таран в стену'),
+  fight('drill',1,2,'abutment','Уйди от тарана вбок, бей по открытому двигателю'),
 
   fight('squall',1,2,'alley','Ищи просвет в веере'),
   point(2,'sightline','Смени сторону после метки'),
@@ -37,7 +37,7 @@ const slots:Slot[]=[
   point(2,'logging-road','Прикрой просеку'),
   fight('saw',2,2,'stacks','Уйди с пути диска на цепи'),
   clear(3,'logs','Расчисти путь к стене'),
-  fight('drill',2,2,'timber','Уведи второй таран в опору'),
+  fight('drill',2,2,'timber','Уйди от подкопа, направь таран в опору'),
 
   clear(3,'pier','Берегись огня через воду'),
   point(2,'quay','Прикрой оба прохода'),
@@ -81,7 +81,7 @@ const slots:Slot[]=[
   clear(3,'loose-rock','Открой путь через породу'),
   point(2,'lift','Оставь свободный выезд'),
   clear(2,'collapse-demo','Найди прочную опору'),
-  fight('drill',3,2,'collapse','Заманивай Бура под обвал'),
+  fight('drill',3,2,'collapse','Замани Бура под груз и сбей крепление'),
 
   clear(3,'defenses','Изучи системы обороны'),
   point(2,'recon','Удержи узел разведки'),

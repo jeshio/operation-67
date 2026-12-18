@@ -4,7 +4,7 @@ import { FACTORY, hinge, exposed } from './factory-shape';
 import { principalKind, sizes } from './boss-size';
 import { GATE, gatePanel, localPoint, rangedKind, type Gate } from './ranged-shape';
 import type { Operation } from './operation';
-import { mountedBlade, offset, DISC, ramNose, RAM, toolKind } from './melee-shape';
+import { boreSpec, submerged, mountedBlade, offset, DISC, toolKind } from './melee-shape';
 import { CONFIG as C, type EnemyKind, type Obstacle } from './config';
 import type { Enemy, Point } from './simulation';
 import { isRaceBossKind, RACE_BOSSES } from './race-boss';
@@ -124,11 +124,13 @@ export function enemyHitTime(from: Point, to: Point, e: Pick<Enemy,'x'|'z'|'body
     return plate===undefined?body:body===undefined?plate:Math.min(body,plate);
   }
   if(op&&toolKind(e.kind)){
-    const body=segmentCircle(from,to,e,sizes[e.kind].radius+PROJECTILE.radius);
     const move=op.melee;
+    const rig=e.kind==='drill'?boreSpec(op.variant):undefined;
+    if(rig&&move?.kind==='drill'&&submerged(move,op.tick))return;
+    const body=segmentCircle(from,to,e,(rig??sizes[e.kind]).radius+PROJECTILE.radius);
     const disk=mountedBlade(move?.kind==='saw'?move:undefined,op.tick);
-    const tool=e.kind==='drill'?ramNose(e,e.bodyAngle):offset(e,e.bodyAngle+disk.angle,disk.distance);
-    const hit=tool&&segmentCircle(from,to,tool,(e.kind==='drill'?RAM.bit:DISC.radius)+PROJECTILE.radius);
+    const tool=rig?offset(e,e.bodyAngle,rig.tip):offset(e,e.bodyAngle+disk.angle,disk.distance);
+    const hit=tool&&segmentCircle(from,to,tool,(rig?rig.bit:DISC.radius)+PROJECTILE.radius);
     return hit===undefined?body:body===undefined?hit:Math.min(hit,body);
   }
   const hull=raceBossHull(e);

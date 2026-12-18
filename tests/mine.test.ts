@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { practiceCampaign } from '../src/qa-eclipse-scenario';
 import { emptyInput, type Point } from '../src/simulation';
 import type { CoopSimulation } from '../src/coop';
-import { anchors, drops, MINE, mineHint, partition, powered, relays, seam, unlocked } from '../src/mine-shape';
+import { BREAKER, FAULT, wingStart } from '../src/melee-shape';
+import { anchors, drops, MINE, under, mineHint, mineTarget, pinnedLoad, partition, powered, relays, seam, unlocked } from '../src/mine-shape';
 import { drillRock, mineHit, mineStrike, prepareMine } from '../src/mine';
 import { HostSimulation } from '../src/net/host';
 import { validCheckpoint, validSnapshot } from '../src/net/validation';
@@ -139,7 +140,8 @@ test('a real charge breaks the marked seam and stops at the predicted permanent 
     until(s,90);assert.ok(has(s,752));
     const q=transfer(s);until(q,m.end);
     assert.ok(has(q,702)&&!has(q,752));assert.equal(q.enemies[0].z,stop);
-    assert.ok(Math.abs(stop-drops[0].z)<.15);assert.ok(!q.enemies[0].attackHit);
+    assert.ok(under(q.enemies[0],0));
+    assert.ok(Math.abs(stop-BREAKER.tip-BREAKER.bit+6)<.01);assert.ok(!q.enemies[0].attackHit);
     assert.match(mineHint(60,op(q),tank(q)),/КРЕПЛЕНИЕ/);transfer(q);
   }
 });
@@ -196,6 +198,8 @@ test('malformed wall geometry, timers, foreign operator IDs and cross-district m
     [55,(v:any)=>v.obstacles.push(partition(0))],
     [55,(v:any)=>v.expedition.operation.mine.lines[1]++],
     [55,(v:any)=>v.expedition.operation.mine.rock=3],
+    [60,(v:any)=>v.obstacles.find((o:any)=>o.id===706).w++],
+    [60,(v:any)=>v.expedition.operation.melee.bore.variant=2],
     [60,(v:any)=>v.expedition.operation.mine.operators[0]=-56],
     [60,(v:any)=>v.expedition.operation.mine.loads[0]+=90],
     [60,(v:any)=>v.expedition.operation.mine.loads.push(0)],
@@ -219,7 +223,7 @@ test('normal fire opens the western seam for a second approach and a drop at the
   };
   for(let i=1;i<=35;i++)shoot(i);
   assert.ok(!has(s,753)&&has(s,752));
-  const site={x:-4.65,z:6.25};assert.ok(s.walkable(site.x,site.z,2.65));
+  const site={x:-4.22,z:6.25};assert.ok(s.walkable(site.x,site.z,BREAKER.clearance));
   const e=s.createEnemy('drill',site);s.enemies=[e];s.spawnIndex=1;s.remainingToSpawn--;
   const hp=e.hp;
   for(let t=1;t<=231;t++){
@@ -243,12 +247,107 @@ test('the eastern pass opens on 60 and the full drill can leave the north face a
   const s=fixture(59);
   assert.ok(has(s,708)&&has(s,710));s.beginWave();
   assert.equal(s.wave,60);assert.ok(!has(s,708)&&!has(s,710));
-  const e=s.createEnemy('drill',{x:1.08,z:-10.451}),goal={x:17.24,z:3.03};
-  assert.ok(s.walkable(e.x,e.z,2.45));
+  const e=s.createEnemy('drill',{x:1.08,z:-8-BREAKER.radius-.01}),goal={x:17.24,z:3.03};
+  assert.ok(s.walkable(e.x,e.z,BREAKER.radius));
   for(let i=0;i<1000;i++){
     e.pathTimer-=1/60;s.steer(e,goal,1/60);
-    assert.ok(s.walkable(e.x,e.z,2.45));
+    assert.ok(s.walkable(e.x,e.z,BREAKER.radius));
   }
   assert.ok(Math.hypot(e.x-goal.x,e.z-goal.z)<.3);
   assert.ok(has(s,702)&&has(s,706));
+});
+
+function coast(s:CoopSimulation,tick:number){
+  for(let i=op(s).tick;i<tick;i++)s.updateAll(1/60,new Map([[-1,emptyInput()]]));
+  assert.equal(op(s).tick,tick);
+}
+function fault(){
+  const s=fixture(60,false);
+  s.enemies[0].attack=1;
+  Object.assign(tank(s),{x:0,z:0});
+  coast(s,1);
+  const m=op(s).melee!;
+  assert.ok(m.kind==='drill'&&m.bore?.mode==='fault'&&m.bore.variant===3);
+  coast(s,m.lock);
+  assert.equal(m.end-m.fire,FAULT.delay);
+  assert.deepEqual(m.origin,{x:0,z:0});
+  return {s,m};
+}
+test('the mine fault leaves a safe shoulder, hits the outer band once and survives handover',()=>{
+  const {s,m}=fault();
+  tank(s).x=5.1;s.members.get(-1)!.shield=0;
+  coast(s,m.fire);assert.equal(tank(s).hp,100);
+  assert.equal(s.enemies[0].excavator!.vent,'belly');
+  coast(s,m.end-1);assert.equal(tank(s).hp,100);
+  for(const [radius,hit] of [[5.1,false],[7.6,true],[10.6,false]] as const){
+    const q=transfer(s),p=tank(q);p.x=radius;
+    assert.ok(q.walkable(p.x,p.z,.64));
+    coast(q,m.end);
+    const hp=p.hp;
+    assert.equal(hp<100,hit);
+    assert.equal(op(q).melee!.hit.includes(-1),hit);
+    coast(q,m.end+15);assert.equal(tank(q).hp,hp);
+    transfer(q);
+  }
+  const {cp,snap,context}=packets(s);
+  for(const state of [cp.simulation.core,snap.state])state.expedition!.operation!.melee!.end++;
+  assert.ok(!validCheckpoint(cp,context)&&!validSnapshot(snap,context));
+});
+test('a fault cannot damage a driver twice and a correctly timed collapse can interrupt the eruption',()=>{
+  const {s,m}=fault();
+  assert.equal(pinnedLoad(op(s)),-1);
+  coast(s,m.fire-MINE.fall+2);
+  assert.equal(pinnedLoad(op(s)),0);
+  assert.deepEqual(mineTarget(60,op(s),anchors[1])!.point,anchors[0]);
+  assert.ok(mineStrike(s,anchors[0],-1));
+  const {hp,maxHp}=s.enemies[0];
+  coast(s,m.fire);
+  assert.ok(m.hit.includes(-1));
+  const q=transfer(s);
+  coast(q,m.fire+2);
+  assert.ok(Math.abs(q.enemies[0].hp-hp+maxHp*.08)<1e-5);
+  coast(q,m.end-1);
+  Object.assign(tank(q),{x:7.5,z:0});
+  q.members.get(-1)!.shield=0;
+  const before=tank(q).hp;
+  coast(q,m.end);assert.equal(tank(q).hp,before);
+});
+test('phase two launches out of the mine floor, charges, then extends both drills',()=>{
+  const s=fixture(60);
+  s.enemies[0].attack=2;
+  Object.assign(tank(s),{x:0,z:-2});
+  coast(s,1);
+  const m=op(s).melee!;
+  assert.ok(m.kind==='drill'&&m.bore?.mode==='breach');
+  coast(s,m.lock);assert.deepEqual(m.wings,[BREAKER.wing,BREAKER.wing]);
+  coast(s,m.fire-1);assert.ok(s.enemies[0].excavator!.buried);
+  const q=transfer(s);
+  coast(q,wingStart(m));
+  assert.ok(!q.enemies[0].excavator!.buried);
+  assert.ok(under(q.enemies[0],0));
+  assert.equal(m.end-wingStart(m),BREAKER.push);
+  coast(q,m.end);transfer(q);
+});
+test('a stationary driver near the edge does not lock the drill in a repeated zero-length dive',()=>{
+  const {sim:s,driver}=practiceCampaign('assault',60);
+  driver.shield=90;
+  coast(s,94);s.spawnTimer=999;
+  let dives=0,idle=0;
+  for(let i=0;i<1900;i++){
+    coast(s,op(s).tick+1);
+    const m=op(s).melee;
+    idle=m?0:idle+1;assert.ok(idle<130);
+    if(m?.kind!=='drill'||!m.bore||op(s).tick!==m.lock||!['fault','cutoff'].includes(m.bore.mode))continue;
+    const p=m.bore.from;
+    assert.ok(Math.hypot(m.origin.x-p.x,m.origin.z-p.z)>BREAKER.radius);
+    dives++;
+  }
+  assert.ok(dives>=3);
+});
+
+test('the drill keeps attacking when a motionless guardian is pushed against the north abutment',()=>{
+  const {sim:s,driver}=practiceCampaign('guardian',60);
+  coast(s,94);s.spawnTimer=999;
+  for(let i=0;i<1200&&driver.tank.hp>0;i++)coast(s,op(s).tick+1);
+  assert.equal(driver.tank.hp,0);
 });

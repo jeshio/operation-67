@@ -39,7 +39,8 @@ export const EVADE = { charge:7, refund:1.5 } as const;
 
 export const DRILL_OPENING = 1.8;
 /** Shared by the host and the boss bar, including after host migration. */
-export function vulnerability(enemy:Pick<Enemy,'kind'|'state'|'attackHit'>) {
+export function vulnerability(enemy:Pick<Enemy,'kind'|'state'|'attackHit'|'excavator'>) {
+  if(enemy.excavator)return enemy.excavator.vent==='engine'?2:enemy.excavator.vent==='belly'?1.5:1;
   if(enemy.state!=='recover')return 1;
   if(enemy.kind==='citadel')return 1.5;
   if(enemy.kind==='drill'&&!enemy.attackHit)return 2;

@@ -16,7 +16,7 @@ import { inSector, SECTOR, type SectorState } from './sector';
 import { RACE, nearCart, type RaceState } from './race';
 import { cargoSpeed, INTERCEPT, type InterceptState } from './intercept';
 import { viableDrillEntry } from './melee';
-import { principalKind, radiusOf, sizes } from './boss-size';
+import { drillSize, principalKind, radiusOf, sizes } from './boss-size';
 import { systemHit, hitSystem } from './launch';
 import { protection } from './citadel-shape';
 import { clearWalls, hitMine, mineHit, shatter, tunnelEntry } from './mine';
@@ -43,7 +43,7 @@ export type Phase = 'menu' | 'intro' | 'playing' | 'paused' | 'dying' | 'over';
 export interface Point { x: number; z: number; }
 export interface Input { skill?:boolean; skillAim?:Point|'auto'; tactic?:Choice; x: number; z: number; aim: Point; fire: boolean; firePressed?: boolean; power: boolean; dash?: boolean; shotId?: string; }
 export interface Tank extends Point, Loadout { chilled?:number; cast?:import('./skills').GroundCast; extraDash?:boolean; tactic?:Tactic; id: number; angle: number; bodyAngle: number; hp: number; maxHp: number; cooldown: number; recoil: number; displayName?: string; skin?: number; netInactive?: boolean; netRepairing?: boolean; netPower?: number; netShield?: number; modules?: ModuleId[]; lastDamageAt?: number; ramHits?: number[]; adrenaline?: boolean; controlEpoch?: number; knockback?:Knockback; }
-export interface Enemy extends Tank { plate?:Plate; trial?:1|2; trialUntil?:number; shade?:Mutation; elite?:Elite; kind: EnemyKind; shotDelay: number; path: Point[]; pathTimer: number; state: 'move' | 'windup' | 'execute' | 'recover'; stateTime: number; target: Point; attack: number; attackHit: boolean; enraged: boolean; burst: number; hitPlayers?: number[]; targetId?: number; lane?: number; raceBoss?: RaceBossCombat; }
+export interface Enemy extends Tank { excavator?:import("./melee-shape").Excavator; plate?:Plate; trial?:1|2; trialUntil?:number; shade?:Mutation; elite?:Elite; kind: EnemyKind; shotDelay: number; path: Point[]; pathTimer: number; state: 'move' | 'windup' | 'execute' | 'recover'; stateTime: number; target: Point; attack: number; attackHit: boolean; enraged: boolean; burst: number; hitPlayers?: number[]; targetId?: number; lane?: number; raceBoss?: RaceBossCombat; }
 interface EnemyDirective { target?: Tank; waypoint: Point; speed: number; attackRange: number; approach?: number; }
 
 export interface Bullet extends Point { id: number; vx: number; vz: number; owner: 'roma' | 'lev' | 'enemy'; damage: number; life: number; power: boolean; weapon?: string; source?: number; y?: number; barrel?: number; hitIds?: number[]; pierce?: boolean; splash?: boolean; splashDamage?: number; assaultOrigin?: Point; predictionId?: string; }
@@ -321,7 +321,7 @@ export class Simulation {
       const hull=raceBossHull(e);
       if(hull)return !circleBox(x,z,radius,hull)||obstacleClearance(x,z,hull)>obstacleClearance(t.x,t.z,hull)+1e-8
         || (circleBox(t.x,t.z,radius,hull)&&Math.hypot(e.x-x,e.z-z)>Math.hypot(e.x-t.x,e.z-t.z)+1e-8);
-      return Math.hypot(e.x-x,e.z-z)>=radius+radiusOf(e.kind,!!this.expedition?.operation) || Math.hypot(e.x-x,e.z-z)>Math.hypot(e.x-t.x,e.z-t.z)+1e-8;
+      return Math.hypot(e.x-x,e.z-z)>=radius+radiusOf(e.kind,!!this.expedition?.operation,this.wave) || Math.hypot(e.x-x,e.z-z)>Math.hypot(e.x-t.x,e.z-t.z)+1e-8;
     }));
     if (free(t.x + dx, t.z)) t.x += dx;
     if (free(t.x, t.z + dz)) t.z += dz;
@@ -478,7 +478,7 @@ export class Simulation {
     if(this.expedition?.operation&&principalKind(kind)){
       // A wide chassis must start in a clearing. Prefer a direct approach,
       // even if a narrow street would make the shorter path impassable.
-      const clearance=sizes[kind].clearance;
+      const clearance=(kind==='drill'?drillSize(this.wave):sizes[kind]).clearance;
       if(kind==='factory'&&this.wave===40)return {...mill};
       if(kind==='factory'&&this.wave===30){
         const dock=berths.filter(q=>this.walkable(q.x,q.z,clearance)&&targets.every(t=>distance(q,t)>7))
@@ -531,7 +531,7 @@ export class Simulation {
     const reserved = forced ? Math.max(0, this.wavePlan.bosses.length - this.spawnIndex) : 0;
     if (this.enemies.length + this.portals.length + reserved >= this.pacing().maxActive) return false;
     const kind = forced ?? this.wavePlan.bosses[this.spawnIndex] ?? this.wavePlan.roster[(this.spawnIndex - this.wavePlan.bosses.length + this.wavePlan.roster.length) % this.wavePlan.roster.length];
-    const radius=radiusOf(kind,!!this.expedition?.operation); let p:Point|undefined;
+    const radius=radiusOf(kind,!!this.expedition?.operation,this.wave); let p:Point|undefined;
     if(this.expedition)p=this.entryPoint(radius,kind);
     else for (let i = 0; i < 100; i++) {
       const side = Math.floor(this.random() * 4), f = this.random() * 2 - 1;
@@ -573,7 +573,7 @@ export class Simulation {
   steer(e: Enemy, goal: Point, dt: number, speed: number = C.enemy[e.kind].speed) {
     if(e.knockback)return;
     if(e.elite==='swift')speed*=1.5;
-    const r=radiusOf(e.kind,!!this.expedition?.operation), len = distance(e, goal);
+    const r=radiusOf(e.kind,!!this.expedition?.operation,this.wave), len = distance(e, goal);
     if (len < 0.25) return;
     if (this.canDrive(e, goal, r + 0.05)) this.move(e, (goal.x - e.x) / len * Math.min(len, speed * dt), (goal.z - e.z) / len * Math.min(len, speed * dt), r);
     else {
@@ -930,9 +930,11 @@ export class Simulation {
     if(this.expedition?.operation?.fort&&'kind' in target&&target.kind==='citadel')return;
     if(target.hp<=0||(target.knockback?.source===source.id&&target.knockback.remaining>=.12))return;
     const dx=target.x-source.x,dz=target.z-source.z,len=Math.max(.001,Math.hypot(dx,dz));
-    const x=direction.x+dx/len*.55,z=direction.z+dz/len*.55,n=Math.hypot(x,z);
+    const under=weapon==='burrow',bias=under?0:.55;
+    const x=direction.x+dx/len*bias,z=direction.z+dz/len*bias,n=Math.hypot(x,z);
     if(n<.001)return;
-    target.knockback={x:x/n*RAM_PUSH.speed,z:z/n*RAM_PUSH.speed,remaining:RAM_PUSH.duration,source:source.id};
+    const speed=under?17.5:RAM_PUSH.speed;
+    target.knockback={x:x/n*speed,z:z/n*speed,remaining:RAM_PUSH.duration,source:source.id};
     this.emit('knockback',target,undefined,undefined,{source:source.id,target:target.id,weapon});
   }
   updateControlled(dt: number,input: Input,predict=false) {
@@ -1087,6 +1089,7 @@ export class Simulation {
   }
   hurtEnemy(e:Enemy,amount:number,from:Point,owner:'roma'|'lev',source:number|undefined,weapon:string|undefined,direct:boolean,b?:Bullet) {
     const op=this.expedition?.operation,g=op?.ranged;
+    if(e.excavator?.buried)return false;
     if(e.kind==='factory'&&op&&(b||weapon==='breaker')&&hitHinge(this,from,PROJECTILE.radius))return false;
     if(op&&g?.kind==='barrier'&&g.source===e.id){
       const contact=b??from;
@@ -1108,7 +1111,10 @@ export class Simulation {
     if(op&&e.kind==='factory'&&hot(op)&&(b||weapon==='breaker'||weapon==='arc')&&distance(from,boiler)<=1.2+PROJECTILE.radius)amount*=2;
     if(op?.fort&&e.kind==='citadel')amount*=protection(op,e,from);
     const previous=!op&&e.kind==='citadel'&&!e.shade?evolution(this.wave,e):0;
-    const damage=Math.min(e.hp,amount*vulnerability(e)*this.squadDamage(e,source,direct&&weapon!=='copy',b,weapon==='breaker'?from:undefined));e.hp-=damage;
+    // Only shots into the exposed rear reach the engine.
+    const rear=(from.x-e.x)*Math.sin(e.bodyAngle)+(from.z-e.z)*Math.cos(e.bodyAngle)<0;
+    const bonus=e.excavator?.vent==='engine'&&this.wave!==5&&!rear?1:vulnerability(e);
+    const damage=Math.min(e.hp,amount*bonus*this.squadDamage(e,source,direct&&weapon!=='copy',b,weapon==='breaker'?from:undefined));e.hp-=damage;
     if(previous&&e.hp>0&&evolution(this.wave,e)>previous){
       e.enraged=true;
       this.emit('phase',e,'ЦИТАДЕЛЬ · ФАЗА '+evolution(this.wave,e),'enemy',{tier:'boss',weapon:e.kind});

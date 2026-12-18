@@ -1,5 +1,5 @@
 import { clamp01 } from './melee-shape';
-import { anchors, drops, lift, MINE, partition, powered, relays, seam, seamMask, unlocked } from './mine-shape';
+import { anchors, drops, lift, MINE, partition, pinnedLoad, powered, relays, seam, seamMask, unlocked } from './mine-shape';
 import type { Operation } from './operation';
 import type { Point, Simulation } from './simulation';
 import { StreetMeshes } from './street-models';
@@ -79,12 +79,22 @@ export class MineView extends StreetMeshes {
   }
   private load(op:Operation,i:number,armed:boolean,clock:number){
     const pin=anchors[i],p=drops[i],due=op.mine!.loads[i],fall=due>0,spent=due<0;
-    const color=spent?mint:fall?hot:armed?amber:silver;
+    const target=armed&&pinnedLoad(op)===i;
+    const color=spent?mint:fall?hot:target?mint:armed?amber:silver;
     const u=fall?clamp01(1-(due-op.tick)/MINE.fall):0;
     this.switch(pin,color,armed&&!spent&&!fall);
     const base={x:i?8:0,z:i?5:-6.52};
     this.rail(pin,base,.084,.32,ink);
-    this.rail(pin,base,.183,.148,color,true);
+    this.rail(pin,base,.183,target?.23:.148,color,true);
+    if(target){
+      const pulse=(clock%36)/36;
+      this.marker(pin,mint,1.1+.7*(1-pulse));
+      this.rail(base,p,4.47,.11,mint,true);
+      for(let j=0;j<4;j++){
+        const a=j*Math.PI/2,r=1.6-pulse*.35;
+        this.put('lit',white,pin.x+r*Math.sin(a),.16,pin.z+r*Math.cos(a),.18,.06,.48,a);
+      }
+    }
     for(const side of [-1,1]){
       const a={x:base.x+(i?0:side*.91),z:base.z+(i?side*.91:0)};
       this.put('box',iron,a.x,2,a.z,.29,4,.29);
@@ -102,6 +112,7 @@ export class MineView extends StreetMeshes {
       return;
     }
     this.marker(p,color,MINE.shadow);
+    if(target)this.marker(p,mint,MINE.shadow+.24);
     if(fall){
       this.marker(p,white,MINE.shadow*(1-u));
       this.put('dome',hot,p.x,.12,p.z,MINE.shadow,.25,MINE.shadow);

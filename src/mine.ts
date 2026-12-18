@@ -4,7 +4,7 @@ import type { Point, Simulation } from './simulation';
 import { radiusOf } from './boss-size';
 import { CONFIG, type Obstacle } from './config';
 import { obstacleClearance, segmentCircle } from './tank-shape';
-import { anchors, cargoMask, drops, junction, lift, loose, MINE, partition, relays, cleared, seam, seamMask, under, unlocked } from './mine-shape';
+import { anchors, eastPillar, cargoMask, drops, junction, lift, loose, MINE, partition, relays, cleared, seam, seamMask, under, unlocked } from './mine-shape';
 
 const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z);
 function signal(s:Simulation,p:Point,weapon:string){
@@ -16,13 +16,14 @@ function invalidate(s:Simulation){
 function occupied(s:CoopSimulation,o:Obstacle){
   const overlaps=(q:Point,r:number)=>obstacleClearance(q.x,q.z,o)<r+.08;
   for(const m of s.members.values())if(m.present&&overlaps(m.tank,CONFIG.player.radius))return true;
-  for(const q of [...s.enemies,...s.portals])if(overlaps(q,radiusOf(q.kind,true)))return true;
+  for(const q of [...s.enemies,...s.portals])if(overlaps(q,radiusOf(q.kind,true,s.wave)))return true;
   return [...s.pickups,...s.deliveries].some(p=>overlaps(p,.85))||!!s.repairZone&&overlaps(s.repairZone,1.6);
 }
 export function prepareMine(s:CoopSimulation,op:Operation){
-  // Remove the northeastern outcrop and crate to connect the two slopes for a
-  // 4.90 m hull. The two load-bearing pillars (701, 702) stay intact.
+  // Open the centre and the northeast for the 7.10 m hull on wave 60.
+  // Both load-bearing pillars (701, 702) and the western detour stay intact.
   s.obstacles=s.obstacles.filter(o=>!cleared(s.wave,o.id)&&!loose(o.id)&&o.id!==750&&o.id!==751);
+  if(s.wave===60)for(const o of s.obstacles)if(o.id===706)Object.assign(o,eastPillar);
   op.mine!.rock=0;
   if(s.life)s.life.holds=[];
   if(s.capture)Object.assign(s.capture,s.wave===52?junction:lift,{name:s.wave===52?'Развилка':'Подъёмник'});
@@ -99,7 +100,7 @@ function collapse(s:Simulation,op:Operation,i:number){
   if(s.wave===59)return;
   for(const t of s.targetPlayers())if(under(t,i,CONFIG.player.radius))s.damageTank(t,26,undefined,'rockfall');
   const e=s.enemies.find(e=>e.kind==='drill');
-  if(!e||!under(e,i))return;
+  if(!e||e.excavator?.buried||!under(e,i))return;
   const damage=Math.min(e.hp,e.maxHp*.08);
   e.hp-=damage;s.creditDamage(source,damage);
   s.emit('hit',e,undefined,'roma',{source,target:e.id,damage,weapon:'rockfall'});

@@ -2,12 +2,14 @@
 import type { Simulation, Point, Input } from './simulation';
 export function autopilot(sim: Simulation): Input {
   const dist = (p: Point) => Math.hypot(p.x - sim.player.x, p.z - sim.player.z);
-  const visible = sim.enemies.filter(e => sim.lineOfSight(sim.player, e));
+  // The moving mound advertises the drill's route. It cannot be shot.
+  const surface=sim.enemies.filter(e=>!e.excavator?.buried);
+  const visible = surface.filter(e => sim.lineOfSight(sim.player, e));
   const targets = visible.sort((a,b) => {
     const priority = (e: typeof a) => (e.kind === 'medic' ? -20 : 0) + (sim.capture && Math.hypot(e.x-sim.capture.x,e.z-sim.capture.z)<4 ? -30 : 0) + dist(e);
     return priority(a)-priority(b);
   });
-  const target = targets[0], any = target ?? sim.enemies[0];
+  const target = targets[0], any = target ?? surface[0];
   let goal: Point | undefined = sim.capture?.status !== 'complete' && sim.capture ? sim.capture : !target ? any : undefined;
   if (goal && dist(goal) < 0.5) goal = undefined;
   if (!sim.capture && target?.kind === 'barrier' && target.state === 'move') goal = { x: target.x + Math.cos(target.angle)*4, z: target.z - Math.sin(target.angle)*4 };

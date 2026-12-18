@@ -9,7 +9,7 @@ import { prepareStation, updateStation } from './polar';
 import { advanceWorks, prepareWorks } from './works';
 import { settleBatch } from './factory';
 import { reserved } from './factory-shape';
-import { radiusOf } from './boss-size';
+import { excavatorWave, radiusOf } from './boss-size';
 import { rangedKind } from './ranged-shape';
 import { advancePrincipal, cancelAttack, operation, sabotageComplete, ticks } from './operation';
 import { trial } from './encounters';
@@ -18,7 +18,7 @@ import { animateDistrict, react, type WorldLife } from './living-world';
 import { expireSupport, markedUntil, protector, resetSupport, supporting, SUPPORT, type SquadSupport } from './squad-support';
 import { FIRST_DARK, nextBlackout, seconds, echoWaiting, isHidden, advanceEclipse, eclipse, infect, shadeDeath, stage, updateShade } from './eclipse';
 import { assess, expedition, result, voting, type Expedition } from './expedition';
-import { sawSpec } from './melee-shape';
+import { boreSpec, sawSpec } from './melee-shape';
 import { arenaObstacles, arrivalAt, FIELDS, millStacks, type ArenaId } from './arenas';
 import { composition,chargePercent } from './cohesion';
 import { advancePairs,partner,shieldFire } from './pairings';
@@ -236,12 +236,14 @@ export class CoopSimulation extends Simulation {
     }
     this.deaths.clear();this.roster=new Set([...this.members.values()].filter(m=>m.present).map(m=>m.id));this.peak=Math.max(1,this.roster.size);
     super.beginWave();
-    if(run?.operation&&(this.wave===18||this.wave===19)){
+    if(run?.operation&&(this.wave===18||this.wave===19||this.wave===20)){
+      // Open the narrow western notch for the wider auger and its exit ring.
+      if(this.wave===20)this.obstacles=this.obstacles.filter(o=>o.id!==605);
       // Never rebuild a felled stack under a player on the next wave.
       for(const o of this.obstacles){
         const stack=millStacks.find(t=>t.id===o.id);
         if(!stack)continue;
-        o.kind=this.wave===18?'crate':'cover';o.hp=this.wave===18?stack.hp:Infinity;
+        o.kind=this.wave===19?'cover':'crate';o.hp=this.wave===19?Infinity:stack.hp;
       }
     }
     if(run?.operation?.works)prepareWorks(this,run.operation);
@@ -339,7 +341,7 @@ export class CoopSimulation extends Simulation {
     const saw=op&&kind==='saw'?sawSpec(op.variant):undefined;
     if(this.wave<5)return saw?saw.health[n]:1+.65*(n-1);
     const solo=op?.mine&&kind==='barrier'?.9:this.wave>30&&this.wave!==FINALE?.6:.78;
-    const base=saw?saw.health[n]:n===1?solo:1+.65*(n-1);
+    const base=op&&kind==='drill'&&excavatorWave(this.wave)?boreSpec(op.variant).health[n]:saw?saw.health[n]:n===1?solo:1+.65*(n-1);
     return base*(1+this.expedition.pressure*(n===4?.07:.035));
   }
   private raiseDifficulty(id:number){
@@ -352,6 +354,7 @@ export class CoopSimulation extends Simulation {
   }
   override createEnemy(kind:EnemyKind,p:Point,id?:number){
     const e=super.createEnemy(kind,p,id);
+    if(this.expedition?.operation&&excavatorWave(this.wave)&&kind==='drill')e.excavator={heat:0,buried:false,vent:'closed'};
     if(this.expedition?.operation&&rangedKind(kind)){
       const target=this.targetPlayers().sort((a,b)=>Math.hypot(a.x-p.x,a.z-p.z)-Math.hypot(b.x-p.x,b.z-p.z))[0];
       if(target)e.bodyAngle=e.angle=Math.atan2(target.x-p.x,target.z-p.z);
@@ -730,7 +733,7 @@ export class CoopSimulation extends Simulation {
       if(e.shade&&visible)updateShade(this,e,dt,visible);
       else this.updateEnemy(e,dt);
     }
-    for(const e of this.enemies)for(const q of this.enemies)if(q.id<e.id&&!(op?.fort&&e.kind==='citadel')&&op?.melee?.source!==e.id&&op?.ranged?.source!==e.id&&op?.production?.cycle?.source!==e.id){const d=Math.hypot(e.x-q.x,e.z-q.z);const radius=radiusOf(e.kind,!!op);if(d<radius+radiusOf(q.kind,!!op))this.move(e,(e.x-q.x||.1)/Math.max(d,.1)*dt*2,(e.z-q.z)/Math.max(d,.1)*dt*2,radius);}
+    for(const e of this.enemies)for(const q of this.enemies)if(q.id<e.id&&!q.excavator?.buried&&!(op?.fort&&e.kind==='citadel')&&op?.melee?.source!==e.id&&op?.ranged?.source!==e.id&&op?.production?.cycle?.source!==e.id){const d=Math.hypot(e.x-q.x,e.z-q.z);const radius=radiusOf(e.kind,!!op,this.wave);if(d<radius+radiusOf(q.kind,!!op,this.wave))this.move(e,(e.x-q.x||.1)/Math.max(d,.1)*dt*2,(e.z-q.z)/Math.max(d,.1)*dt*2,radius);}
     this.updateBullets(dt);this.updateHazards(dt);
     const salvo=op?.ranged;
     if(op&&salvo?.kind==='hail'&&salvo.orbital&&op.tick>=salvo.end)salvo.orbital.armed=false;

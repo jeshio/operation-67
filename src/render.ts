@@ -3,13 +3,14 @@ import { PolarView } from './polar-view';
 import { WorksView } from './works-view';
 import { buildFactory } from './factory-model';
 import { FactoryWarning } from './factory-warning';
-import { principalKind, sizes } from './boss-size';
+import { drillSize, excavatorWave, principalKind, sizes } from './boss-size';
 import { buildGunner } from './ranged-model';
 import { GATE, rangedKind } from './ranged-shape';
 import { RangedWarning } from './ranged-warning';
 import { artilleryPosition } from './artillery';
+import { borerShake } from './borer-camera';
 import { buildMachine } from './melee-model';
-import { toolKind } from './melee-shape';
+import { borerCues as cue, toolKind } from './melee-shape';
 import { MeleeWarning } from './melee-warning';
 import type { Operation } from './operation';
 import { CoreWarning } from './core-warning';
@@ -390,7 +391,7 @@ export class GameRenderer {
     const paint=info?.skin!==undefined?skinPaint[info.skin]:id===0?materials.blue:id===1?materials.yellow:enemyPaint[kind];
     const shade=(info as Enemy|undefined)?.shade;
     const echo=shade?.type==='echo';
-    const machine=op&&kind==='citadel'?buildCitadel():op&&kind==='factory'?buildFactory():op&&toolKind(kind)?buildMachine(kind):op&&rangedKind(kind)?buildGunner(kind):undefined;
+    const machine=op&&kind==='citadel'?buildCitadel():op&&kind==='factory'?buildFactory():op&&toolKind(kind)?buildMachine(kind,op.variant):op&&rangedKind(kind)?buildGunner(kind):undefined;
     const model=machine??buildTankModel(kind,friendly||echo,paint,kit,!register,info?.role);
     const {body,turret,gun,powerGuns}=model,vents=shade?undefined:model.vents;
     if(friendly)body.name='tank-chassis-'+id;
@@ -417,7 +418,8 @@ export class GameRenderer {
       const {radius,height}=sizes[kind];root.scale.set(radius,height,radius);
     }else if(!friendly&&!machine)root.scale.setScalar(enemyModelScale(kind));
     if((friendly||echo)&&info?.modules?.length)addModuleParts(info.modules,body,turret,gun,powerGuns);
-    this.scene.add(root); const view = { machine,form,animateShade,kind,kit,vents,condition:new TankCondition(root,body,turret), root, body, turret, gun, powerGuns, shield, health, warning, label: tag,appearance:`${info?.skin}:${info?.displayName}:${info?.role??''}:${info?.modules?.join(',')??''}` }; if(register)this.tanks.set(id, view); return view;
+    const chassis=machine&&'hull' in machine&&machine.hull instanceof THREE.Group?machine.hull:body;
+    this.scene.add(root); const view = { machine,form,animateShade,kind,kit,vents,condition:new TankCondition(root,chassis,turret), root, body, turret, gun, powerGuns, shield, health, warning, label: tag,appearance:`${info?.skin}:${info?.displayName}:${info?.role??''}:${info?.modules?.join(',')??''}` }; if(register)this.tanks.set(id, view); return view;
   }
   hangar(skin:number,rect?:DOMRect,role?:Role){
     this.previewRect=rect;
@@ -633,6 +635,9 @@ export class GameRenderer {
         this.roleEffects.block(e,sim.allies,this.clock,sim.elapsed);
       if(e.type==='upgrade')this.installFlash.set(e.actorId??0,this.clock+1);
       if(e.type==='scenery'&&e.owner&&toolKind(e.owner)&&!this.reducedMotion){
+        if(e.weapon==='heave'){
+          for(let i=0;i<(this.mobile?4:9);i++)this.particle({...e,y:.6},i%3?'debris':'smoke',i%3?.16:.38,.36);
+        }
         const smoke=e.weapon==='surge'||e.weapon==='open'||e.weapon==='chain';
         if(smoke||e.weapon==='metal'||e.weapon==='cut'||e.weapon==='brake'||e.weapon==='reel'){
           const count=this.mobile?3:7;
@@ -662,6 +667,12 @@ export class GameRenderer {
       }
       if(e.type==='explode'&&e.owner==='hazard'&&e.weapon==='sniper')continue;
       if(night&&e.type==='explode'&&e.owner==='hazard'&&(e.weapon==='circle'||e.weapon==='ring'))continue;
+      // This machine breaks apart on its own timeline. Do not hide its
+      // moving drill behind the generic sequence of random boss blasts.
+      if(e.type==='explode'&&e.weapon==='drill'&&sim?.expedition?.operation&&excavatorWave(sim.wave)&&
+        e.target!==undefined&&this.tanks.get(e.target)?.lastEnemy?.excavator){
+        continue;
+      }
       if (e.type === 'explode' || e.type === 'crate') {
         const scale=e.blastRadius!==undefined?Math.min(3.1,.75+e.blastRadius*.56)
           :e.tier==='boss'?2.2:e.tier==='mini'?1.4:e.owner==='hazard' ? 0.65 : .9;
@@ -878,17 +889,23 @@ export class GameRenderer {
     const tactical=(sim.player.role??(sim.intercept??sim.race??sim.sector)?.roles[sim.player.id])==='artillery'&&sim.phase==='playing'&&sim.player.hp>0;
     this.camera.zoom=(tactical&&!opening ? .9:1)-(this.layout.portrait ? 0.65 : .27)*opening-(this.layout.portrait ? 0.44 : .21)*wide;
     let center=wide?{x:focus.x*(1-wide),z:focus.z*(1-wide)}:focus;
-    if(sim.expedition?.operation&&(this.layout.portrait||this.layout.phoneLandscape)){
-      const boss=sim.enemies.find(e=>principalKind(e.kind));
-      if(boss&&principalKind(boss.kind)&&sizes[boss.kind].radius>2.5){
+    const operation=sim.expedition?.operation;
+    const arrival=operation&&excavatorWave(sim.wave)?sim.portals.find(p=>p.kind==='drill'):undefined;
+    const wreck=operation?.issued&&excavatorWave(sim.wave)?[...this.tanks.values()].find(v=>v.lastEnemy?.excavator):undefined;
+    if(operation&&(this.layout.portrait||this.layout.phoneLandscape)){
+      const boss=arrival??sim.enemies.find(e=>principalKind(e.kind))??wreck?.lastEnemy;
+      const radius=boss&&principalKind(boss.kind)?(boss.kind==='drill'?drillSize(sim.wave):sizes[boss.kind]).radius:0;
+      if(boss&&radius>2.5){
         const dx=boss.x-focus.x,dz=boss.z-focus.z;
         const near=Math.max(0,Math.min(1,(22-Math.hypot(dx,dz))/8));
         // Keep the controls anchored to the driver while fitting the near side
         // of a large chassis and its firing lane in portrait.
-        const weight=near*near*(3-2*near);
+        const stage=arrival?Math.min(1,(C.waves.warning-arrival.remaining)/.52):
+          wreck?.retired!==undefined?Math.max(0,1-(this.clock-wreck.retired)/cue.clear):1;
+        const weight=near*near*(3-2*near)*stage*stage*(3-2*stage);
         const look=Math.min(.32,3.5/Math.max(1,Math.hypot(dx,dz)))*weight;
         center={x:focus.x+dx*look,z:focus.z+dz*look};
-        this.camera.zoom*=1-.035*weight*sizes[boss.kind].radius;
+        this.camera.zoom*=1-.035*weight*radius;
       }
     }
     if(sim.race&&sim.phase!=='menu'){
@@ -938,7 +955,7 @@ export class GameRenderer {
     // change of district, power state or static cover.
     const launchPad=!!sim.expedition?.operation?.fort;
     const eastPass=!!sim.expedition?.operation?.mine&&sim.wave===60;
-    const alteredCover=!!sim.expedition?.operation&&(sim.wave===18||sim.wave===35);
+    const alteredCover=!!sim.expedition?.operation&&(sim.wave===18||sim.wave===20||sim.wave===35);
     if(arena!==undefined&&(this.north?.id!==arena||this.north.blackout!==blackout||this.north.launchPad!==launchPad||this.north.eastPass!==eastPass||this.north.alteredCover!==alteredCover)){
       this.north?.dispose();
       this.north=new NorthWorld(arena,blackout,sim.obstacles,eastPass,launchPad,alteredCover);
@@ -997,9 +1014,28 @@ export class GameRenderer {
     }
     const friends=sim.allies??[sim.player,sim.lev];
     const present = new Set([...friends.map(t=>t.id), ...sim.enemies.map(e => e.id)]);
-    const operation=sim.expedition?.operation;
+    if(arrival&&operation){
+      // Render the real rig during the portal countdown and keep it under
+      // the same id at handoff. No collidable enemy exists until spawn.
+      present.add(arrival.id);
+      const v=this.tanks.get(arrival.id)??this.makeTank(arrival.id,arrival.kind,undefined,true,0,0,operation);
+      if(v.machine&&'enter' in v.machine){
+        const gap=(p:Point)=>Math.hypot(p.x-arrival.x,p.z-arrival.z);
+        const target=friends.reduce((best,p)=>p.hp>0&&(best.hp<=0||gap(p)<gap(best))?p:best,sim.player);
+        v.root.position.set(arrival.x,GUN.rootY,arrival.z);
+        v.machine.enter(arrival,operation.tick,Math.atan2(target.x-arrival.x,target.z-arrival.z),this.reducedMotion);
+      }
+    }
     for (const [id, view] of this.tanks) if (!present.has(id)) {
-      if(view.machine&&operation&&view.lastEnemy&&!this.reducedMotion){
+      if(view.machine&&'retire' in view.machine&&view.lastEnemy&&operation?.issued&&excavatorWave(sim.wave)){
+        view.retired??=this.clock;
+        const age=this.clock-view.retired;
+        if(age<cue.clear){
+          view.health.visible=view.shield.visible=false;
+          view.machine.retire(view.lastEnemy,age,this.reducedMotion);
+          continue;
+        }
+      }else if(view.machine&&operation&&view.lastEnemy&&!this.reducedMotion){
         view.retired??=this.clock;
         const age=(this.clock-view.retired)/(view.kind==='citadel'?1.35:.46);
         if(age<1){
@@ -1067,7 +1103,7 @@ export class GameRenderer {
         v.gun.visible=!v.powerGuns.visible;
         if(e.role==='scout'&&e.shade?.power)v.root.visible=this.reducedMotion||Math.cos(this.clock*4)>.15;
       }
-      v.shield.rotation.y = this.clock * 0.5; v.health.visible = (t.id > 1 || sim.pvp && t.id!==sim.localId) && t.hp > 0 && t.hp < t.maxHp; v.health.scale.x = 1.3 * t.hp / t.maxHp;
+      v.shield.rotation.y = this.clock * 0.5; v.health.visible = (t.id > 1 || sim.pvp && t.id!==sim.localId) && t.hp > 0 && t.hp < t.maxHp && !(t as Enemy).excavator?.buried; v.health.scale.x = 1.3 * t.hp / t.maxHp;
       return v;
     };
     const mode=sim.intercept??sim.race??sim.sector;
@@ -1153,6 +1189,7 @@ export class GameRenderer {
     const portalIds = new Set(sim.portals.map(p => p.id));
     for (const [id, group] of this.portalViews) if (!portalIds.has(id)) { this.disposeGroup(group); group.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); if (o.material instanceof THREE.Material) o.material.dispose(); } }); this.portalViews.delete(id); }
     for (const p of sim.portals) {
+      if(p===arrival)continue;
       let group = this.portalViews.get(p.id);
       const meta=ENEMY_META[p.kind],boss=meta.tier!=='regular';
       if(!group){
@@ -1231,7 +1268,22 @@ export class GameRenderer {
     this.damagePulse.advance(dt);
     this.shake = Math.max(0, this.shake - delta * 1.2);
     const sx = !this.reducedMotion && moving ? Math.sin(this.clock * 101) * this.shake : 0, sy = !this.reducedMotion && moving ? Math.cos(this.clock * 83) * this.shake * 0.6 : 0;
-    this.camera.position.x += sx; this.camera.position.y += sy; this.renderer.render(this.scene, this.camera); this.camera.position.x -= sx; this.camera.position.y -= sy; this.camera.updateMatrixWorld();
+    const {x,y,z}=this.camera.position;
+    this.camera.position.x+=sx;this.camera.position.y+=sy;
+    if(moving&&operation&&excavatorWave(sim.wave)){
+      const m=operation.melee;
+      const source=arrival??wreck?.lastEnemy??sim.enemies.find(e=>e.excavator);
+      const moment=arrival??(wreck?.retired!==undefined?{age:this.clock-wreck.retired}:
+        m?.kind==='drill'&&m.bore?{charge:m,tick:operation.tick}:undefined);
+      if(source&&moment){
+        const kick=borerShake(moment,Math.hypot(focus.x-source.x,focus.z-source.z),this.reducedMotion);
+        // Let the driver's own hit feedback take priority over the ground shock.
+        const mix=1-Math.min(1,this.shake*2.5);
+        this.camera.translateX(kick.x*mix);this.camera.translateY(kick.y*mix);
+      }
+    }
+    this.renderer.render(this.scene,this.camera);
+    this.camera.position.set(x,y,z);this.camera.updateMatrixWorld();
   }
   stats() { return { pixelRatio:this.renderer.getPixelRatio(),friendlySkins:[...this.tanks.entries()].filter(([id])=>id<2).map(([id,v])=>({id,appearance:v.appearance,color:((v.body.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHexString()})),drawCalls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures, trails:this.shotTrails.stats(),laser:this.aimSector.root.visible,particles: this.particles.length, tanks: this.tanks.size+this.raceBossViews.size, bullets: this.bulletViews.size+this.eclipseShots.bullets, portals: this.portalViews.size, hazards: this.hazardViews.size+this.eclipseHazards.count+this.sniperEffects.count, pickups: this.pickupViews.size, particlePool: this.particlePool.length, pickupNotices: this.pickupNotices.length }; }
 }

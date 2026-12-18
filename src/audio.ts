@@ -1,3 +1,6 @@
+import { CONFIG } from './config';
+import { excavatorWave } from './boss-size';
+import { BORER, borerCues as cue } from './melee-shape';
 import { powered } from './mine-shape';
 import { INTRO, MIRRORS, PULSE, seconds, stage } from './eclipse';
 import { AudioRecovery } from './audio-recovery';
@@ -136,9 +139,9 @@ export class GameAudio {
   pressAction() {
     if (this.ctx?.state === 'running') this.tone(620, .045, 'triangle', .16, 125);
   }
-  private burst(volume: number, duration: number, pan = 0) {
+  private burst(volume: number, duration: number, pan = 0, delay = 0) {
     if (!this.ctx || !this.noise || this.options.muted) return;
-    const b = this.ctx.createBufferSource(); b.buffer = this.noise; b.playbackRate.value = 0.5 + Math.random() * 0.4; this.play(b, duration, 'sfx', volume, 0, pan);
+    const b = this.ctx.createBufferSource(); b.buffer = this.noise; b.playbackRate.value = 0.5 + Math.random() * 0.4; this.play(b, duration, 'sfx', volume, delay, pan);
   }
   private weaponReport(report:WeaponReport,volume:number,pan:number,pitch=1) {
     if(!this.ctx||!this.reports||this.options.muted)return;
@@ -297,12 +300,46 @@ export class GameAudio {
       }
       if(e.type==='scenery'&&(e.owner==='saw'||e.owner==='drill')){
         const saw=e.owner==='saw',gain=volume*(saw?.11:.17);
-        if(e.weapon==='pin-shot'){
+        if(e.weapon==='dig'){
+          const dig=BORER.dig/60;
+          this.tone(76,.21,'triangle',gain,185,0,pan);
+          this.burst(.29*volume,dig*.72,pan,dig*.32);
+          this.tone(213,dig*.68,'sawtooth',gain,34,dig*.32,pan);
+          this.tone(91,.3,'triangle',gain*1.7,28,dig*.72,pan);
+        }else if(e.weapon==='rumble'){
+          this.tone(46,.33,'triangle',gain*2.1,77,0,pan);
+          this.burst(.11*volume,.27,pan);
+        }else if(e.weapon==='heave'){
+          this.tone(126,.21,'triangle',gain*2,38,0,pan);
+          this.burst(.24*volume,.16,pan);
+        }else if(e.weapon==='fault'){
+          this.tone(102,.58,'sine',gain*3,21,0,pan);
+          for(let i=0;i<3;i++)this.burst(volume*(.31-.066*i),.36,pan,i*.084);
+        }else if(e.weapon==='erupt'){
+          this.burst(.52*volume,.53,pan);
+          this.tone(135,.56,'triangle',gain*2.6,28,0,pan);
+          this.tone(72,.27,'sawtooth',gain,220,.1,pan);
+        }else if(e.weapon==='plough'){
+          this.burst(.25*volume,.29,pan);
+          this.tone(98,.32,'sawtooth',gain*.64,282,0,pan);
+          for(const side of [-1,1])this.tone(173,.15,'triangle',gain*1.7,40,.33,pan+side*.23);
+        }else if(e.weapon==='outrigger'){
+          this.tone(220,.38,'square',gain*.55,550,0,pan);
+        }else if(e.weapon==='pin-shot'){
           this.tone(948,.21,'triangle',.28*volume,374,0,pan);
           this.tone(224,.97,'sawtooth',.1*volume,66,.16,pan);
         }else if(e.weapon==='rockfall'||e.weapon==='seam-break'){
           this.burst(.43*volume,.44,pan);
           this.tone(102,.48,'triangle',.45*volume,29,0,pan);
+        }else if(e.weapon==='entry'&&!saw&&excavatorWave(sim.wave)&&sim.expedition?.operation){
+          const duration=CONFIG.waves.warning;
+          this.tone(31,duration*.76,'triangle',gain*2.2,88,0,pan);
+          this.burst(.19*volume,.55,pan);
+          this.tone(74,.81,'sawtooth',gain*.83,203,cue.pierce*duration,pan);
+          this.burst(.35*volume,.47,pan,cue.breakthrough*duration);
+          this.tone(108,.37,'sine',.48*volume,26,cue.breakthrough*duration,pan);
+          this.tone(129,.34,'triangle',.48*volume,28,cue.land*duration,pan);
+          this.burst(.28*volume,.19,pan,cue.land*duration);
         }else if(e.weapon==='entry'){
           this.tone(saw?294:73,.28,'triangle',gain*1.4,saw?587:49,0,pan);
           this.tone(saw?587:98,.27,'sawtooth',gain,saw?880:42,.22,pan);
@@ -327,6 +364,16 @@ export class GameAudio {
           this.burst(.12*volume,.41,pan);
           this.tone(saw?370:120,.42,'triangle',gain,31,0,pan);
         }else if(e.weapon==='restart')this.tone(98,.17,'triangle',gain,277,0,pan);
+        continue;
+      }
+      if(sim.expedition?.operation&&excavatorWave(sim.wave)&&e.weapon==='drill'&&e.type==='explode'){
+        this.burst(.27*volume,.38,pan);
+        this.tone(234,.39,'sawtooth',.16*volume,29,0,pan);
+        for(let j=0;j<3;j++)this.tone(842-j*193,.22,'triangle',.21*volume,92,cue.shear+j*.043,pan);
+        this.burst(.58*volume,.57,pan,cue.rupture);
+        this.tone(109,.82,'sine',.76*volume,21,cue.rupture,pan);
+        this.burst(.26*volume,.59,pan,cue.collapse);
+        this.tone(68,.49,'triangle',.32*volume,23,cue.collapse,pan);
         continue;
       }
       if(sim.expedition?.operation&&(e.weapon==='saw'||e.weapon==='drill')&&(e.type==='explode'||e.type==='phase')){

@@ -16,12 +16,15 @@ import { campaignPlan, mission } from '../campaign';
 import { BASE, systems } from '../launch-shape';
 import { CORE, pattern, spans, warnings, azimuth, type Strike } from '../citadel-shape';
 import { POLAR, lightStage, receiver } from '../polar-shape';
-import { cargoMask, cleared, MINE, partition as mineWall, seam, seamMask } from '../mine-shape';
+import { cargoMask, cleared, eastPillar, MINE, partition as mineWall, seam, seamMask } from '../mine-shape';
 import { partition, WORKS } from '../works-shape';
 import { capacity, reserved, FACTORY } from '../factory-shape';
 import { FAN, GATE, RACK, fanDelay, rangedKind } from '../ranged-shape';
-import { ALIGN, DISC, RAM, millLength, millMoves, millOpen, millRepeat, returnAt, sawBase, sawSpec, sweepTicks, swingAt, toolKind, type Sweep } from '../melee-shape';
+import { ALIGN, DISC, millLength, millMoves, millOpen, millRepeat, returnAt, sawBase, sawSpec, sweepTicks, swingAt, toolKind, type Sweep } from '../melee-shape';
 import { sizes as bossSizes } from '../boss-size';
+import { validBorePath } from '../borer';
+import { excavatorWave } from '../boss-size';
+import { boreSpec, boreModes, boreAlign, boreEnd, boreOpen, boreVent, boreHold, submerged, tunnel, wingStart, type Charge } from '../melee-shape';
 import { validMillPath } from '../sawmill';
 import { ticks, transitionTicks } from '../operation';
 import { FIELDS } from '../arenas';
@@ -337,6 +340,7 @@ function validMine(v:Data,op:Data,players:Data[]){
    !integer(w.cycle)||w.cycle<0||w.cycle>Math.ceil(t/MINE.interval)||!integer(w.next)||
    !integer(w.rock)||w.rock<0||w.rock>3||(w.rock&seamMask(n))!==w.rock)return false;
  if(v.obstacles.some((o:Data)=>o&&cleared(n,o.id)))return false;
+ if(n===60&&v.obstacles.some((o:Data)=>o?.id===706&&(o.x!==eastPillar.x||o.w!==eastPillar.w)))return false;
  if(n===55){
    if(w.cycle?(w.next<=w.cycle*MINE.interval||w.next>t+MINE.interval||!op.issued&&!op.settled&&w.next<=t):w.next!==0)return false;
  }else{
@@ -478,6 +482,14 @@ function validOperation(v:Data,players:Data[],round:number){
      ||!Array.isArray(w.roster)||w.roster.length!==plan.roster.length||plan.roster.some((kind,i)=>w.roster[i]!==kind))return false;
  }
  const a=op.attack,m=op.melee,g=op.ranged,f=op.production;
+ if(excavatorWave(v.wave)){
+   const drill=v.enemies.find((q:Data)=>q.kind==='drill');
+   if(drill){
+     const motor=drill.excavator;
+     if(!obj(motor)||!integer(motor.heat)||motor.heat<0||motor.heat>3||
+        m===undefined&&(motor.heat===3||motor.buried!==false||motor.vent!=='closed'))return false;
+   }
+ }else if(m?.bore!==undefined)return false;
  if(row.boss!=='factory'&&f!==undefined)return false;
  if(row.boss==='factory'){
    const cap=capacity(row.variant);
@@ -547,7 +559,7 @@ function validOperation(v:Data,players:Data[],round:number){
    if(!obj(m)||a!==undefined||op.settled||op.changingUntil||m.kind!==row.boss||!toolKind(m.kind)
      ||!integer(m.source)||m.source<=0||!playerId(m.target)||!players.some(p=>p.id===m.target)
      ||!within(m.origin)||!onLand(row.arena,m.origin.x,m.origin.z)||!finite(m.angle)||Math.abs(m.angle)>Math.PI
-     ||!tick(m.start)||m.start>op.tick||m.lock!==m.start+(m.kind==='saw'?sawSpec(row.variant).align:ALIGN)||op.tick>=m.recover||typeof m.repeat!=='boolean'
+     ||!tick(m.start)||m.start>op.tick||m.lock!==m.start+(m.kind==='saw'?sawSpec(row.variant).align:excavatorWave(v.wave)?boreAlign(m.bore?.mode):ALIGN)||op.tick>=m.recover||typeof m.repeat!=='boolean'
      ||!list(m.hit,id=>integer(id)&&id!==0&&id!==m.source,64)||new Set(m.hit).size!==m.hit.length
      ||op.tick<m.fire&&m.hit.length||m.kind==='drill'&&(m.mill!==undefined||m.repeat&&(row.variant<2||op.phase!==2)))return false;
    const e=v.enemies.find((e:Data)=>e.id===m.source&&e.kind===row.boss);
@@ -571,14 +583,24 @@ function validOperation(v:Data,players:Data[],round:number){
      const base=sawBase(sweep,swingAt(sweep,op.tick),repeat&&op.tick>=returnAt(sweep));
      return Math.hypot(base.x-e.x,base.z-e.z)<1e-5&&validMillPath(v.obstacles,sweep,op.tick,op.phase);
    }
-   const chain=op.phase===2&&row.variant>=2&&!m.repeat&&!m.wall;
-   const landed=e.attackHit&&op.tick>=m.fire+RAM.drive-1;
-   return m.fire===m.lock+RAM.warning&&m.end===m.fire+RAM.drive+(op.phase===2?RAM.push:0)
-     &&m.recover===m.end+(landed?(chain?RAM.turn:RAM.reset):RAM.open)
-     &&time(m.length)&&m.length<=RAM.run&&m.wall===(m.length<RAM.run)
-     &&list(m.wings,d=>time(d)&&d<=RAM.wing,2)&&m.wings.length===(op.phase===2?2:0)
-     &&list(m.pushed,id=>playerId(id)&&players.some(p=>p.id===id),NET.players)
-     &&new Set(m.pushed).size===m.pushed.length&&(!m.pushed.length||op.tick>=m.fire+RAM.drive);
+   if(excavatorWave(v.wave)){
+     const b=m.bore,c=m as Charge,motor=e.excavator,B=boreSpec(row.variant);
+     if(!obj(b)||b.variant!==row.variant||v.wave===5&&!['ram','hunt','ford'].includes(b.mode)||
+       b.mode==='ford'&&v.wave!==5||b.mode==='fault'&&v.wave!==60||!boreModes.includes(b.mode)||!within(b.from)||typeof b.careful!=='boolean'
+       ||!list(b.crossings,q=>obj(q)&&tunnel(b.mode)&&playerId(q.id)&&players.some(p=>p.id===q.id)
+         &&tick(q.tick)&&q.tick>m.start+B.dig&&q.tick<=op.tick&&q.tick<=m.fire,NET.players)
+       ||new Set(b.crossings.map((q:Data)=>q.id)).size!==b.crossings.length
+       ||m.repeat&&b.mode!=='ram'||b.mode==='breach'&&op.phase!==2
+       ||!motor.heat||motor.buried!==submerged(c,op.tick)||motor.vent!==boreVent(c,op.tick,motor.heat,e.attackHit)
+       ||!time(m.length)||m.length>B.run||((b.mode==='ram'||b.mode==='breach')&&m.length<1)
+       ||!list(m.wings,d=>time(d)&&d<=B.wing,2)
+       ||!list(m.pushed,id=>playerId(id)&&players.some(p=>p.id===id),NET.players)
+       ||new Set(m.pushed).size!==m.pushed.length||m.pushed.length&&(!m.wings.length||op.tick<=wingStart(c))
+       ||!list(v.obstacles,o=>obj(o)&&point(o)&&nums(o,'w d')&&optional(o.yaw,finite),64))return false;
+     return m.fire===m.lock+boreHold(c)&&m.end===boreEnd(c)
+       &&m.recover===m.end+boreOpen(c,op.phase,motor.heat,op.tick>=m.end&&e.attackHit)&&validBorePath(c,op.phase,v.obstacles,e,op.tick);
+   }
+   return false;
  }
  if(a===undefined)return !op.pending||op.changingUntil!==undefined||v.wave===35&&op.works.jamUntil>op.tick||v.wave===67&&op.next>op.tick;
  if(!obj(a)||row.boss!=='citadel'||op.settled||op.changingUntil||op.fort.stage!==op.phase||!op.fort.series)return false;
@@ -705,6 +727,7 @@ function world(v:unknown,players:unknown,context:BattleContext):boolean {
     &&integer(p.side)&&p.side>=0&&p.side<4&&time(p.at)&&p.at<=v.elapsed&&time(p.until)
     &&p.until>=p.at+2&&p.until<=p.at+ASSAULT.exposure+.001)
   &&optional(e.elite,k=>!!v.expedition&&v.wave>=6&&ENEMY_META[e.kind as EnemyKind].tier==='regular'&&typeof k==='string'&&Object.hasOwn(ELITES,k))
+  &&(e.excavator===undefined||excavatorWave(v.wave)&&v.expedition?.operation&&e.kind==='drill')
   &&bossCombat(e)&&optional(e.lane,lane)&&typeof e.attackHit==='boolean'&&point(e.target)&&list(e.path,point,1024)&&nums(e,'shotDelay pathTimer stateTime attack burst')&&['move','windup','execute','recover'].includes(e.state))
   &&list(v.bullets,b=>point(b)&&nums(b,'id vx vz damage life')&&['roma','lev','enemy'].includes(b.owner)&&typeof b.power==='boolean'
     &&optional(b.assaultOrigin,o=>!!v.expedition&&b.owner==='roma'&&b.weapon==='roma'&&playerId(b.source)

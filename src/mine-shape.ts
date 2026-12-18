@@ -3,8 +3,10 @@ import type { Operation } from './operation';
 import type { Point } from './simulation';
 
 export const MINE={tutorial:54,warning:90,active:300,interval:450,stagger:120,fall:72,shadow:3.05,reach:.74,pin:.5};
+// Trim the inner face only. This never builds cover underneath a driver.
+export const eastPillar={x:11.25,w:1.5};
 const replacedGates=new Set([712,713,714,3000,3001]);
-export const cleared=(wave:number,id:number)=>replacedGates.has(id)||wave===60&&(id===708||id===710);
+export const cleared=(wave:number,id:number)=>replacedGates.has(id)||wave===60&&(id===703||id===704||id===708||id===710);
 export const relays=[{x:-2,z:2.4},{x:5.8,z:7.35}];
 export const anchors=[{x:6.34,z:-4.64},{x:6.36,z:7.34}];
 export const drops=[{x:0,z:-1.5},{x:3,z:5.55}];
@@ -33,6 +35,15 @@ export const under=(p:Point,i:number,r=0)=>Math.hypot(p.x-drops[i].x,p.z-drops[i
 export function unlocked(wave:number,op:Operation){
   return wave===59||wave===60&&op.melee?.kind==='drill'&&op.tick>=op.melee.lock;
 }
+// Highlight the latch for a jam, or time the fall between the eruption
+// and the ring. The central marker alone does not mean the drill is up.
+export function pinnedLoad(op:Operation){
+  const m=op.melee,impact=op.tick+MINE.fall;
+  if(m?.kind!=='drill'||op.tick<m.lock||impact>=m.recover)return -1;
+  if(!m.wall&&!(m.bore?.mode==='fault'&&impact>m.fire&&impact<m.end))return -1;
+  const stop={x:m.origin.x+Math.sin(m.angle)*m.length,z:m.origin.z+Math.cos(m.angle)*m.length};
+  return op.mine!.loads.findIndex((v,i)=>v===0&&under(stop,i));
+}
 export function mineTarget(wave:number,op:Operation,p:Point){
   const w=op.mine!;
   if(op.settled||op.issued)return;
@@ -41,7 +52,8 @@ export function mineTarget(wave:number,op:Operation,p:Point){
   const choices=[0,1].filter(i=>load?(load&(1<<i))&&w.loads[i]===0:w.lines[i]>0);
   const points=load?anchors:relays;
   const distance=(i:number)=>Math.hypot(points[i].x-p.x,points[i].z-p.z);
-  const i=choices.sort((a,b)=>distance(a)-distance(b))[0];
+  const pin=wave===60?pinnedLoad(op):-1;
+  const i=pin>=0?pin:choices.sort((a,b)=>distance(a)-distance(b))[0];
   if(i!==undefined)return {point:points[i],label:load?'◆':'ϟ'};
 }
 export function mineHint(wave:number,op:Operation,p:Point){
@@ -50,8 +62,7 @@ export function mineHint(wave:number,op:Operation,p:Point){
   if(w.loads.some((due,i)=>due>0&&under(p,i,.64)))return wave===59?'УЧЕБНАЯ ОСЫПЬ':'ИЗ ТЕНИ!';
   if(w.loads.some(due=>due>0))return wave===59?'УЧЕБНАЯ ОСЫПЬ':'ОБВАЛ · ОТОЙДИ';
   const m=op.melee;
-  if(m?.kind==='drill'&&op.tick>=m.end&&m.wall&&w.loads.some((v,i)=>!v&&under({
-    x:m.origin.x+Math.sin(m.angle)*m.length,z:m.origin.z+Math.cos(m.angle)*m.length},i)))return 'СБЕЙ КРЕПЛЕНИЕ';
+  if(m&&op.tick>=m.end&&pinnedLoad(op)>=0)return 'СБЕЙ КРЕПЛЕНИЕ';
   if(w.lines.some((v,i)=>v>0&&!powered(op,i)))return 'СТЕНА · ВЫЙДИ ЗА ПУНКТИР';
   if(op.ranged&&op.tick<op.ranged.fire)return '';
   if(w.lines.some(v=>v>0))return 'БЕЙ ПО ИСТОЧНИКУ ϟ';

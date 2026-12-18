@@ -8,13 +8,13 @@ import { validCheckpoint, validSnapshot } from '../src/net/validation';
 import { boiler, canSwitch, feed, generator, hot, panel, spans, trialCart } from '../src/works-shape';
 import { lightStage, panelsAvailable, switches, snow } from '../src/polar-shape';
 import { autopilot } from '../src/autopilot';
-import { blade, firstPassEnd, offset, returnAt, sawBase, swingAt } from '../src/melee-shape';
+import { boreSpec, FAULT, blade, firstPassEnd, offset, returnAt, sawBase, swingAt, tunnel, wingStart } from '../src/melee-shape';
 import { FACTORY, exposed, hinge } from '../src/factory-shape';
 import { mission } from '../src/campaign';
-import { anchors, relays, unlocked, under, MINE } from '../src/mine-shape';
+import { anchors, drops, relays, unlocked, pinnedLoad, MINE } from '../src/mine-shape';
 import { CoopSimulation } from '../src/coop';
 import type { Role } from '../src/roles';
-import { emptyInput, type Input } from '../src/simulation';
+import { emptyInput, type Input, type Point } from '../src/simulation';
 import { offerAfter, talentWave } from '../src/tactics';
 
 const teams:Role[][]=[['assault'],['engineer','guardian'],['scout','artillery','assault'],
@@ -197,6 +197,40 @@ while(s.phase==='playing'&&s.wave<=end){
                 cmd.x=q.x-p.x;cmd.z=q.z-p.z;break;
               }
             }
+          }else if(m?.kind==='drill'&&m.bore&&op.tick>=m.lock&&op.tick<m.end){
+            // Choose a clear side of the marked track, not just a two-metre
+            // sidestep into the nearest corner. Also clear the surfacing ring.
+            const spec=boreSpec(m.bore.variant);
+            const angle=m.angle,sin=Math.sin(angle),cos=Math.cos(angle);
+            const clearance=(q:Point)=>{
+              const x=q.x-m.origin.x,z=q.z-m.origin.z;
+              const along=x*sin+z*cos,side=Math.abs(x*cos-z*sin);
+              let gap=Infinity;
+              if(tunnel(m.bore!.mode)&&op.tick<m.fire)gap=Math.hypot(x,z)-spec.blast;
+              if(m.bore!.mode==='fault'){
+                const radius=Math.hypot(x,z);
+                gap=Math.min(gap,Math.max(radius-FAULT.outer,FAULT.inner-radius));
+                if(op.tick>=m.fire)gap=Math.min(gap,radius-spec.radius);
+              }
+              if(m.length&&op.tick<wingStart(m)){
+                const beyond=Math.max(0,-along,along-m.length);
+                gap=Math.min(gap,Math.hypot(side,beyond)-spec.radius,
+                  Math.hypot(side,Math.max(0,along-m.length-spec.tip))-spec.bit);
+              }
+              if(m.wings.length)gap=Math.min(gap,Math.hypot(along-m.length,Math.max(0,side-spec.wing))-spec.width);
+              return gap;
+            };
+            let best=clearance(p);
+            if(best<1.5)for(let j=0;j<16;j++){
+              const a=angle+j*Math.PI/8;
+              for(const span of [5,3,1.5]){
+                const q=offset(p,a,span);
+                if(!s.walkable(q.x,q.z,.64)||!s.canDrive(p,q,.64))continue;
+                const score=clearance(q);
+                if(score>best){best=score;cmd.x=q.x-p.x;cmd.z=q.z-p.z;urgent=true;}
+                break;
+              }
+            }
           }else if(m&&op.tick>=m.lock&&op.tick<m.end){
             const a=m.angle+Math.PI/2;
             const x=Math.sin(a),z=Math.cos(a);
@@ -279,23 +313,35 @@ while(s.phase==='playing'&&s.wave<=end){
       }
       if(op.mine&&!s.breakTime){
         const p=m.tank,w=op.mine;
-        if(lure&&wave===60&&op.melee?.kind==='drill'&&op.tick>=op.melee.lock&&op.tick<op.melee.recover){
-          const a=op.melee;
-          const stop={x:a.origin.x+Math.sin(a.angle)*a.length,z:a.origin.z+Math.cos(a.angle)*a.length};
-          // One driver draws the charge while the other moves to the east latch.
-          if(under(stop,1)&&m.id!==a.target&&op.tick<a.end+45&&!w.loads[1]){
-            const dest={x:6.56,z:3.42},q=s.canDrive(p,dest,.64)?dest:s.findPath(p,dest)[0]??dest;
-            i.x=q.x-p.x;i.z=q.z-p.z;i.aim=anchors[1];
-            i.fire=op.tick>=a.end&&s.lineOfSight(p,i.aim);i.skill=false;i.power=false;i.dash=false;
-          }
+        const saving=lure&&wave===60;
+        if(saving&&unlocked(wave,op)){
+          // Keep automatic fire and area attacks away from the spare latch.
+          i.skill=false;i.power=false;
         }
-        if(skip&&(wave===53||wave===54||wave===55||wave===59||wave===60)){
+        if(saving||skip&&(wave===53||wave===54||wave===55||wave===59||wave===60)){
           const dx=i.aim.x-p.x,dz=i.aim.z-p.z,d=Math.hypot(dx,dz)||1;
           for(const q of wave<59?relays:anchors){
             const x=q.x-p.x,z=q.z-p.z;
             if(x*dx+z*dz>0&&Math.abs(x*dz-z*dx)/d<1.65){
               i.fire=false;i.power=false;i.skill=false;
             }
+          }
+        }
+        if(saving&&w.loads.every(t=>!t)&&(!op.melee||op.tick<op.melee.lock||op.tick>=op.melee.end)){
+          const dest=m===members[0]?drops[0]:anchors[0];
+          const q=s.canDrive(p,dest,.64)?dest:s.findPath(p,dest)[0]??dest;
+          i.x=q.x-p.x;i.z=q.z-p.z;
+        }
+        if(saving&&op.melee?.kind==='drill'&&w.loads.every(t=>!t)){
+          const a=op.melee;
+          // A locked fault stays put between eruption and the ring. Drop
+          // the rocks during that window, or wait for a jam after a ram.
+          const j=pinnedLoad(op);
+          if(j>=0&&m.id!==a.target){
+            const pin=anchors[j],dest={x:pin.x,z:pin.z+(j?-2:2)};
+            const q=s.canDrive(p,dest,.64)?dest:s.findPath(p,dest)[0]??dest;
+            i.x=q.x-p.x;i.z=q.z-p.z;i.aim=pin;
+            i.fire=(a.bore?.mode==='fault'||op.tick>=a.end)&&s.lineOfSight(p,pin);i.skill=false;i.power=false;i.dash=false;
           }
         }
         if(use&&m===members[0]){
