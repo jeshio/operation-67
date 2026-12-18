@@ -29,8 +29,6 @@ export class GameAudio {
   private nextWallHum=0;
   private nextBeat=0;
   private nextImpact=0;
-  private rearDanger=false;
-  private nextRearAlert=0;
   private nextBrass=0;
   private nextRicochet=0;
   private music?: BattleMusic;
@@ -115,7 +113,6 @@ export class GameAudio {
     if (this.engine) { try { this.engine.stop(); } catch {} this.engine.disconnect(); } this.engine = undefined; this.engineGain?.disconnect(); this.engineGain = undefined;
   }
   reset(){this.stopSources();
-    this.rearDanger=false;this.nextRearAlert=0;
     this.nightTime=undefined;this.nextBeat=0;this.nextImpact=0;this.victory=false;
     this.music?.reset(); this.gate.reset(); this.duckUntil = this.lastMoved = 0;
   }
@@ -710,14 +707,8 @@ export class GameAudio {
       voice.onended=()=>{voice.disconnect();behind?.disconnect();if(this.voice===voice)this.voice=undefined;};
     }
   }
-  update(sim: Simulation,rearDanger=false) {
+  update(sim: Simulation) {
     if (!this.ctx || this.ctx.state!=='running' || !this.buses || sim.phase === 'paused') return;
-    if(rearDanger&&!this.rearDanger&&this.ctx.currentTime>=this.nextRearAlert){
-      this.tone(865,.085,'triangle',.19,720);
-      this.tone(1120,.10,'triangle',.18,920,.115);
-      this.nextRearAlert=this.ctx.currentTime+1.2;
-    }
-    this.rearDanger=rearDanger;
     const active = sim.phase==='playing'&&!sim.opening||sim.phase==='intro';
     if(sim.expedition?.won&&!this.victory){
       this.victory=true;

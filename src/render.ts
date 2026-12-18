@@ -158,7 +158,6 @@ export class GameRenderer {
   kit=0;
   private previewKit=-1;
   private roleEffects=new RoleEffects(this.scene);
-  get rearDanger(){return this.roleEffects.assault.rearDanger;}
   private fortressWaves=new FortressWaves(this.scene);
   private previewRole?:Role;
   private preview?:TankView;private previewSkin=-1;private previewRect?:DOMRect;
@@ -1171,7 +1170,7 @@ export class GameRenderer {
     });
     const guide=sim.phase==='playing'&&!sim.breakTime&&!sim.opening&&sim.player.hp>0
       ?{id:sim.localId,aim:preview||this.aiming?area:undefined}:undefined;
-    this.roleEffects.update(displayed,this.clock,this.reducedMotion,sim.soloCrew&&friends.length===1,t=>this.motion.point(t),sim.wave,sim.elapsed,guide,members,sim);
+    this.roleEffects.update(displayed,this.clock,this.reducedMotion,sim.soloCrew&&friends.length===1,t=>this.motion.point(t),sim.wave,sim.elapsed,guide,members);
     const bossIds=new Set<number>();
     for(const enemy of sim.enemies){
       if(!isRaceBossKind(enemy.kind)){updateTank(enemy,enemy.kind);continue;}

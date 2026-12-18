@@ -10,7 +10,6 @@ import type {Role} from '../src/roles';
 import {flyDrones} from '../src/drones';
 import {assaultShotFactor,hullFactor,ASSAULT,dashWait,stages,exposedSide,clearRange} from '../src/assault';
 import {AssaultView} from '../src/assault-view';
-import {rearThreat} from '../src/assault-warning';
 import {GameAudio} from '../src/audio';
 
 const dt=1/60,aim={x:10,z:0},skill={...emptyInput(),skill:true,aim},power={...emptyInput(),power:true};
@@ -312,42 +311,43 @@ test('dash, spawn protection, allied fortress and other roles retain their immun
   }
 });
 
-test('rear warning leads an incoming round, ignores misses and respects changing cover',()=>{
-  const {s,t,boss,team}=setup(['assault','guardian']);
-  s.localId=t.id;s.player=t;t.angle=-Math.PI/2;t.netPower=3;
-  const ally=team[1].tank,warning=()=>rearThreat(s,[t,ally]);
-  const b:Bullet={id:800,x:-6,z:0,vx:10,vz:0,life:1,damage:20,power:false,source:boss.id,owner:'enemy'};
-  s.bullets=[b];assert(warning());near(t.hp,100);
-  t.bodyAngle=0;assert(!warning());t.bodyAngle=Math.PI/2;
-  b.z=1.1;assert(!warning());b.z=0;
-  b.life=.2;assert(!warning());b.life=1;
-  b.vx=-10;assert(!warning());b.vx=10;
-  b.owner='roma';assert(!warning());b.owner='enemy';
-  t.netShield=1;assert(!warning());t.netShield=0;
-  ally.netPower=3;assert(!warning());ally.netPower=0;
-  ally.kit!.mods[50]=0;
-  ally.kit!.field={x:-3,z:0,r:3,until:s.elapsed+2,wall:{hp:200,angle:-Math.PI/2}};
-  assert(!warning());ally.kit!.field.until=s.elapsed+.1;assert(warning());
-  delete ally.kit!.field;
-  s.obstacles=[{id:9,x:-3,z:0,w:1,d:2,kind:'cover',hp:Infinity}];assert(!warning());
-  s.obstacles=[];assert(warning());
-  s.bullets=[];assert(!warning());
-  s.hazards=[{id:20,x:-5,z:0,angle:Math.PI/2,kind:'line',length:9,radius:.2,delay:.4,life:.1,hit:false,blockedByCover:true,source:boss.id,damage:10}];
-  assert(warning());s.hazards[0].hitPlayers=[t.id];assert(!warning());
+test('rear vents stay steady until impact, then return to their original color',()=>{
+  const {t}=setup();
+  const scene=new THREE.Scene(),view=new AssaultView(scene);
+  const lights=scene.getObjectByName('assault-glow') as THREE.InstancedMesh;
+  const vents=(clock:number)=>{
+    view.update([t],clock,false,q=>q,clock);
+    const result=[];
+    for(let i=0;i<lights.count;i++){
+      const matrix=new THREE.Matrix4(),color=new THREE.Color();
+      lights.getMatrixAt(i,matrix);
+      if(matrix.elements[12]>=-.9||Math.abs(matrix.elements[14])>.4)continue;
+      lights.getColorAt(i,color);
+      result.push({color:color.getHex(),pose:matrix.elements});
+    }
+    return result;
+  };
+  for(const power of [0,3]){
+    t.netPower=power;
+    const steady=vents(1);
+    assert.equal(steady.length,3);
+    assert.deepEqual(vents(1.14),steady);
+    view.impact(t.id,'rear',1.15);
+    assert.notEqual(vents(1.18)[0].color,steady[0].color);
+    assert.deepEqual(vents(1.5),steady);
+  }
 });
 
-test('rear alert sounds twice per new threat, with a cooldown, and impacts distinguish front and rear',()=>{
-  const {s}=setup();
+test('incoming rounds stay silent until contact and impacts distinguish front and rear',()=>{
+  const {s,t,boss}=setup();
+  s.localId=t.id;s.player=t;
+  s.bullets=[{id:800,x:-6,z:0,vx:10,vz:0,life:1,damage:20,power:false,source:boss.id,owner:'enemy'}];
   const audio=new GameAudio({muted:false,musicMuted:true,narratorMuted:true});
   const ctx={state:'running',currentTime:1},sounds:string[]=[];
   Object.assign(audio,{ctx,buses:{},engine:{},weaponReport:(name:string)=>sounds.push(name),
     tone:(frequency:number)=>sounds.push(String(frequency)),burst:()=>sounds.push('burst')});
-  audio.update(s,true);audio.update(s,true);
-  ctx.currentTime+=.1;audio.update(s,false);audio.update(s,true);
-  ctx.currentTime+=2;audio.update(s,true);
-  assert.deepEqual(sounds,['865','1120']);
-  audio.update(s,false);audio.update(s,true);assert.equal(sounds.length,4);
-  sounds.length=0;
+  audio.update(s);
+  assert.deepEqual(sounds,[]);
   const hit={type:'hit' as const,target:0,x:0,z:0,damage:8};
   audio.handle([{...hit,armorSide:'front'}],s);
   ctx.currentTime+=.2;

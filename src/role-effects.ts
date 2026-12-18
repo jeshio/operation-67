@@ -17,7 +17,7 @@ import { BoundaryTracker, skillSupport, supportFields } from './skill-zones';
 import { ZoneView, type AimArea } from './zone-view';
 import { roleField, personalField } from './role-fields';
 import { RoleParticles } from './role-particles';
-import type { GameEvent, Point, Simulation, Tank } from './simulation';
+import type { GameEvent, Point, Tank } from './simulation';
 
 export const powerFields={
   artillery:personalField(0xff5743),assault:personalField(0xff811b),guardian:personalField(0x33baff),
@@ -146,14 +146,14 @@ export class RoleEffects {
   }
 
   update(friends:Tank[],clock:number,reduced:boolean,solo=false,point:(t:Tank)=>Point=t=>t,wave=1,elapsed=0,
-    guide?:{id:number;aim?:AimArea},members:readonly Member[]=[],world?:Simulation){
+    guide?:{id:number;aim?:AimArea},members:readonly Member[]=[]){
     this.scouts.update(friends,point,clock,reduced,elapsed);
     this.fortress.update(friends,reduced,point);
     this.energy.update(friends,clock,reduced,point);
     this.workshop.update(friends,clock,reduced,point,elapsed,guide?.id,members);
     this.drones.update(friends,clock,reduced,point,wave,elapsed,this.workshop.carriers);
     this.tempest.update(friends,clock,reduced,point,elapsed,guide?.id);
-    this.assault.update(friends,clock,reduced,point,elapsed,members,world);
+    this.assault.update(friends,clock,reduced,point,elapsed);
     const fields=supportFields(friends,elapsed);
     const local=guide&&friends.find(t=>t.id===guide.id&&t.hp>0&&!t.netInactive);
     this.walls.update(friends,clock,reduced,elapsed,point,local?guide?.aim:undefined);
