@@ -542,7 +542,8 @@ export class GameUI {
       const ring=arrivalTime<Infinity;
       const dodge=arrivalTime<=.32&&!dashBlocked&&sim.dashTime<=0&&sim.powerTime<=0;
       const trial=trialHint(e,sim.elapsed);
-      const warning=!!trial||ring||e.state==='windup'||!!(op?.melee||op?.production||op?.attack)&&e.state==='execute';
+      const drum=op?.ranged&&'mode' in op.ranged?op.ranged:undefined;
+      const warning=!!trial||ring||e.state==='windup'||!!(op?.melee||op?.production||op?.attack||drum?.mode==='spin')&&e.state==='execute';
       bossWarning||=warning;
       const percent=Math.max(0,Math.ceil(hp/maxHp*100));
       const full=eclipseTitle(e);
@@ -577,8 +578,7 @@ export class GameUI {
         tool.kind==='drill'&&op.phase===2&&op.variant>=2&&!tool.repeat&&!tool.wall?'РАЗВОРОТ':'ОТКАТ'):
         millHint|| (step==='push'?'К КОРМЕ':step==='return'?'ЕЩЁ ВЗМАХ':tool.kind==='saw'?(tool.repeat&&op.tick<returnAt(tool)?'ДВА ВЗМАХА':'ЗА ДУГУ'):
         tool.repeat?'ЕЩЁ ТАРАН':'ВБОК!'):undefined);
-      const drum=op?.ranged&&'mode' in op.ranged?op.ranged:undefined;
-      const phaseLabel=drum&&op&&!compact&&op.tick<drum.end?
+      const phaseLabel=drum?.mode==='spin'?'АВАРИЯ':drum&&op&&!compact&&op.tick<drum.end?
         'ФАЗА '+op.phase+(touch?' · ':' · НАГРЕВ ')+Math.floor(rotaryHeat(drum,op.tick)*100)+'%':motor&&!compact&&motor.heat&&motor.vent==='closed'?'ФАЗА '+op?.phase+' · НАГРЕВ '+motor.heat+'/3':e.kind==='saw'&&op&&op.variant>1&&percent<=20?'АВАРИЯ':'ФАЗА '+op?.phase;
       const status=op?(phaseLabel+' · '+((op.fort&&coreHint(op))||(op.mine&&mineHint(sim.wave,op,sim.player))||(op.polar&&polarHint(sim.wave,op))||(op.works&&(!tool||op.works.spans.some(t=>t>0))&&worksHint(sim.wave,op))||(op.production&&productionHint(op.production,op.tick))||(op.ranged&&rangedHint(op.ranged,op.tick))||toolHint||action||(plate?flank+' +35%':percent+'%'))):plate&&!warning?(exposedSide(e,sim.player,sim.elapsed)?'БЕЙ! +35%':flank+' ОТКРЫТ')+' · '+Math.ceil(plate.until-sim.elapsed)+' с':trial?(compact?trial.split(' · ').at(-1):trial):compact?(
         ring?(dodge?'РЫВОК!':'ВОЛНА!'):pattern?pattern.toUpperCase()+'!':warning?(e.kind==='drill'?'ВБОК!':'АТАКА!'):

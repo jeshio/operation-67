@@ -7,7 +7,7 @@ import { offset } from './melee-shape';
 import type { Operation } from './operation';
 import type { Enemy, Point, Simulation, Tank } from './simulation';
 import { lightOn } from './polar-shape';
-import { gunOffline, patternAt, rotarySpec, rotorRay, timing, volley, type Pattern, type Rotary } from './squall-shape';
+import { gunOffline, patternAt, rotarySpec, rotorRay, runaway, spinSide, spinTravel, timing, volley, type Pattern, type Rotary } from './squall-shape';
 
 const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z);
 const angle=(a:Point,b:Point)=>Math.atan2(b.x-a.x,b.z-a.z);
@@ -21,13 +21,13 @@ function face(e:Enemy,a:number,speed:number){
   return Math.abs(delta)<=speed/60;
 }
 function battery(s:Simulation,e:Enemy,op:Operation,p:Point & Pick<Tank,'id'>,mode:Pattern,side:number,replace=false){
-  const count=e.attack+(replace?0:1),hot=count%2===0;
+  const count=e.attack+(replace?0:1),hot=mode==='spin'||count%2===0;
   const g:Rotary={kind:'squall',variant:op.variant,mode,side,hot,source:e.id,target:p.id,origin:{x:e.x,z:e.z},
     angle:e.angle,range:aimDistance(dist(e,p)),...timing(mode,op.phase,op.tick,hot,op.variant)};
   if(s.bullets.length+shells(g,op.tick)>CONFIG.limits.bullets)return false;
   op.ranged=g;
   e.attack=count;e.targetId=p.id;e.target={x:p.x,z:p.z};e.state='windup';e.stateTime=(g.fire-op.tick)/60;
-  s.emit('scenery',e,undefined,'squall',{source:e.id,weapon:mode==='escape'?'reverse':'spool'});
+  s.emit('scenery',e,undefined,'squall',{source:e.id,weapon:mode==='spin'?'runaway':mode==='escape'?'reverse':'spool'});
   return true;
 }
 
@@ -57,6 +57,13 @@ export function huntSquall(s:Simulation,e:Enemy,op:Operation,dt:number){
   const radius=rotarySize(op.variant).radius;
   if(advanceKnockback(e,dt,radius,(x,z,r)=>s.walkable(x,z,r)))return;
   const crew=s.targetPlayers().sort((a,b)=>dist(e,a)-dist(e,b));
+  // A blind sweep needs neither a firing lane nor a fresh target lock.
+  // Keep the last radar fix in a whiteout, even in the targeting metadata.
+  if(op.phase===2&&runaway(e.hp,e.maxHp)){
+    const p=crew.find(q=>q.id===e.targetId)??crew[0];
+    if(p)battery(s,e,op,station?.track?{...station.track,id:p.id}:p,'spin',spinSide(e.attack+1));
+    return;
+  }
   // A crate can be broken by the rounds. A concrete corner can still
   // obstruct both guns even when the centre of the chassis sees the player.
   const steel=s.obstacles.filter(o=>o.kind==='cover'),spec=rotarySpec(op.variant);
@@ -101,12 +108,14 @@ export function advanceSquall(s:Simulation,e:Enemy,op:Operation,g:Rotary,dt:numb
   const crew=s.targetPlayers();
   const track=op.polar?.track;
   const p=track??crew.find(p=>p.id===g.target);
-  const near=!track&&crew.find(q=>dist(q,e)<radius+2.4&&s.lineOfSight(e,q));
+  const near=g.mode!=='spin'&&!track&&crew.find(q=>dist(q,e)<radius+2.4&&s.lineOfSight(e,q));
   // A rush can interrupt a long burst once, with a fresh warning. It
   // never cancels a cooling window or resets the accumulated heat.
   if(near&&t<g.end&&g.mode!=='escape'&&battery(s,e,op,near,'escape',g.side,true))return;
   const pushed=advanceKnockback(e,dt,radius,(x,z,r)=>s.walkable(x,z,r));
-  if(p&&t<g.end){
+  if(g.mode==='spin'){
+    if(t>g.fire&&t<=g.end)e.angle=wrap(e.angle+spinTravel(g,t)-spinTravel(g,t-1));
+  }else if(p&&t<g.end){
     const d=dist(e,p),a=angle(e,p),charging=t<g.fire;
     const retreat=g.mode==='escape',orbit=g.mode==='orbit',tracking=g.mode==='rain'||orbit;
     const lock=g.variant===1?21:10;
@@ -135,7 +144,7 @@ export function advanceSquall(s:Simulation,e:Enemy,op:Operation,g:Rotary,dt:numb
     }
   }
   if(g.mode==='return'&&t===(g.fire+g.end)/2-11)s.emit('scenery',e,undefined,'squall',{source:e.id,weapon:'turn'});
-  if(t===g.end)s.emit('scenery',e,undefined,'squall',{source:e.id,weapon:g.hot?'steam':'coast'});
+  if(t===g.end)s.emit('scenery',e,undefined,'squall',{source:e.id,weapon:g.mode==='spin'?'purge':g.hot?'steam':'coast'});
   e.state=t<g.fire?'windup':t<g.end?'execute':'recover';
   e.stateTime=((t<g.fire?g.fire:t<g.end?g.end:g.recover)-t)/60;
   if(t<g.recover)return;

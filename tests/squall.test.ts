@@ -217,6 +217,102 @@ test('a made-up fire schedule, mount, heat, side or mode fails both packet check
   }
 });
 
+test('critical batteries fire a whole turn, vent briefly and reverse even at contact range',()=>{
+  for(const [wave,rounds,pause] of [[6,66,45],[24,108,36],[45,90,29]]){
+    const {s,e,p}=setup(0,10,2,wave);
+    e.hp=e.maxHp*.201;step(s);
+    const initial=op(s).ranged as Rotary;
+    assert.notEqual(initial.mode,'spin');
+    step(s,initial.fire+3-op(s).tick);s.drainEvents();
+    e.hp=e.maxHp*.2;
+    Object.assign(p,{x:e.x,z:e.z+radiusOf('squall',true,wave)+.8});
+    step(s);
+    const first=op(s).ranged as Rotary;
+    assert.equal(first.mode,'spin');
+    assert.equal(shells(first,op(s).tick),rounds);
+    assert.ok(s.drainEvents().some(a=>a.weapon==='runaway'));
+    const position={x:e.x,z:e.z};
+    for(let i=0;i<2;i++){
+      const g=op(s).ranged as Rotary;
+      assert.equal(g.mode,'spin');
+      if(i){
+        assert.equal(g.side,-first.side);
+        assert.equal(g.fire-first.end,pause);
+      }
+      let last=e.angle,total=0,count=0;
+      while(op(s).tick<g.end){
+        step(s);
+        const t=op(s).tick;
+        const delta=Math.atan2(Math.sin(e.angle-last),Math.cos(e.angle-last));
+        assert.ok(delta*g.side>=-1e-9);
+        total+=delta;last=e.angle;
+        assert.equal(e.bodyAngle,g.angle);
+        assert.deepEqual(g.origin,position);
+        for(const event of s.drainEvents())if(event.type==='shot'&&event.weapon==='squall'){
+          assert.equal(t,g.fire+count*(wave===6?2:1));
+          const {vx,vz,barrel}=event.muzzles![0];
+          assert.equal(barrel,count%2);
+          assert.ok(Math.abs(Math.atan2(vx,vz)-e.angle)<1e-6);
+          count++;
+        }
+      }
+      assert.ok(Math.abs(total-g.side*2*Math.PI)<1e-6);
+      assert.equal(count,rounds);
+      assert.ok(radiatorOpen(op(s),e.id));
+      step(s,g.recover-g.end+1);
+      assert.ok(!s.drainEvents().some(a=>a.type==='shot'&&a.weapon==='squall'));
+    }
+  }
+});
+
+test('an open radiator keeps its full window when damage trips the emergency threshold',()=>{
+  const {s,e}=setup(1,10,2);
+  step(s);
+  const g=op(s).ranged as Rotary;
+  step(s,g.end-op(s).tick);e.hp=e.maxHp*.19;
+  step(s,g.recover-g.end-1);
+  assert.ok(radiatorOpen(op(s),e.id));
+  step(s,2);
+  assert.equal((op(s).ranged as Rotary).mode,'spin');
+});
+
+test('the emergency bearing survives handover and cannot be forged at full health',()=>{
+  const {s,e}=setup(0,10,2);
+  e.hp=e.maxHp*.19;step(s,68);
+  const g=op(s).ranged as Rotary;
+  assert.equal(g.mode,'spin');
+  const {snap,cp,context}=packets(s);
+  for(const v of [cp.simulation.core,snap.state])v.enemies[0].hp=e.maxHp;
+  assert.ok(!validSnapshot(snap,context)&&!validCheckpoint(cp,context));
+  const other=transfer(s);
+  for(const t of [g.end-1,g.recover-1,g.recover+35]){
+    step(s,t-op(s).tick);step(other,t-op(other).tick);
+    assert.deepEqual(op(s),op(other));
+    assert.deepEqual(s.bullets,other.bullets);
+    assert.deepEqual(s.enemies,other.enemies);
+    packets(other);
+  }
+});
+
+test('polar emergency fire respects both a jammed feed and the searchlight brake',()=>{
+  const {s,e}=setup(0,10,2,45);
+  e.hp=e.maxHp*.18;
+  const station=op(s).polar!;
+  Object.assign(station.guns![0],{hp:0,repairAt:410});
+  step(s,55);
+  assert.equal((op(s).ranged as Rotary).mode,'spin');
+  const shots=s.drainEvents().filter(a=>a.type==='shot'&&a.weapon==='squall');
+  assert.ok(shots.length>10&&shots.every(a=>a.muzzles![0].barrel===1));
+  station.brake=true;step(s);
+  assert.equal(op(s).ranged,undefined);
+  assert.ok(radiatorOpen(op(s),e.id,'squall'));
+  step(s,station.stoppedUntil-op(s).tick);
+  const g=op(s).ranged as Rotary;
+  assert.equal(g.mode,'spin');
+  assert.ok(g.fire>op(s).tick);
+  assert.ok(!s.drainEvents().some(a=>a.type==='shot'&&a.weapon==='squall'));
+});
+
 test('batteries find a clear barrel even when the chassis cannot enter a narrow alley',()=>{
   for(const [wave,x,z] of [[6,-12,14],[24,-27,12],[24,27,-12],[24,-27.5,-10],[24,2.5,-2],[24,0,6.5],
     [45,-14,-10],[45,-12,-8]]){

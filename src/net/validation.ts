@@ -19,7 +19,7 @@ import { POLAR, lightStage, receiver } from '../polar-shape';
 import { cargoMask, cleared, eastPillar, MINE, partition as mineWall, seam, seamMask } from '../mine-shape';
 import { partition, WORKS } from '../works-shape';
 import { capacity, reserved, FACTORY } from '../factory-shape';
-import { patternAt, timing as rotaryTiming } from '../squall-shape';
+import { patternAt, runaway, spinSide, timing as rotaryTiming } from '../squall-shape';
 import { GATE, RACK, rangedKind } from '../ranged-shape';
 import { ALIGN, DISC, millLength, millMoves, millOpen, millRepeat, returnAt, sawBase, sawSpec, sweepTicks, swingAt, toolKind, type Sweep } from '../melee-shape';
 import { sizes as bossSizes } from '../boss-size';
@@ -557,9 +557,12 @@ function validOperation(v:Data,players:Data[],round:number){
    if(g.kind==='squall'){
      const e=v.enemies.find((b:Data)=>b.id===g.source);
      if(g.variant!==row.variant||!integer(g.side)||Math.abs(g.side)!==1||
-        !finite(g.range)||g.range<3.2||g.range>20||!integer(e.attack)||e.attack<1||g.hot!==(e.attack%2===0)||
+     const spin=g.mode==='spin';
+        !finite(g.range)||g.range<3.2||g.range>20||!integer(e.attack)||e.attack<1||g.hot!==(spin||e.attack%2===0)||
         e.bodyAngle!==g.angle||e.state!==(op.tick<g.fire?'windup':op.tick<g.end?'execute':'recover'))return false;
-     if(g.mode!=='escape'&&g.mode!==patternAt(row.variant,op.phase,e.attack-1))return false;
+     if(spin){
+       if(op.phase!==2||!runaway(e.hp,e.maxHp)||g.side!==spinSide(e.attack))return false;
+     }else if(g.mode!=='escape'&&g.mode!==patternAt(row.variant,op.phase,e.attack-1))return false;
      const schedule=rotaryTiming(g.mode,op.phase,g.start,g.hot,row.variant);
      return g.fire===schedule.fire&&g.end===schedule.end&&g.recover===schedule.recover;
    }

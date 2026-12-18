@@ -1,4 +1,4 @@
-import { rotarySpec } from './squall-shape';
+import { rotarySpec, runaway } from './squall-shape';
 import { advanceSquall, huntSquall } from './squall';
 import { mine, type Mine } from './mine-shape';
 import { polar, type Polar } from './polar-shape';
@@ -65,6 +65,13 @@ export function advancePrincipal(s:Simulation,e:Enemy,op:Operation,dt:number){
   }
   if(e.kind==='saw'&&op.works?.jamUntil===now)e.state='move';
   if(desired>op.phase)op.pending=desired;
+  // Interrupt normal aim or fire at critical health. Let a radiator window
+  // that has already opened run its full course.
+  const burst=op.ranged;
+  if(burst?.kind==='squall'&&burst.source===e.id&&burst.mode!=='spin'&&now<burst.end&&runaway(e.hp,e.maxHp)){
+    delete op.ranged;
+    e.state='move';e.stateTime=0;
+  }
   e.pathTimer-=dt;
   e.recoil=Math.max(0,e.recoil-7*dt);
   if(op.production?.cycle){

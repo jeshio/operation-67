@@ -1,4 +1,4 @@
-import { gunOffline, markedGap, rotorRay } from './squall-shape';
+import { gunOffline, markedGap, rotarySpec, rotorRay, spinTravel, type Rotary } from './squall-shape';
 import { GroundMarks } from './melee-warning';
 import { clamp01, offset } from './melee-shape';
 import { GATE, localPoint, pulseLanes } from './ranged-shape';
@@ -16,6 +16,21 @@ export function clipped(s:Simulation,p:Point,a:number,length:number){
   return offset(p,a,d);
 }
 export class RangedWarning extends GroundMarks {
+  private spin(s:Simulation,g:Rotary,t:number){
+    const r=rotarySpec(g.variant).scale*4.7;
+    // Show the whole turn before firing, then just the approaching arc.
+    const winding=t<g.fire;
+    const arc=winding?g.side*2*Math.PI:spinTravel(g,t+21)-spinTravel(g,t);
+    const n=winding?48:12;
+    for(let i=0;i<n;i++){
+      const a=g.angle+arc*i/n,b=a+arc/n;
+      const p=offset(g.origin,a,r),q=offset(g.origin,b,r);
+      if(!s.lineOfSight(g.origin,p)||!s.lineOfSight(g.origin,q))continue;
+      const arrow=(i+1)%(winding?8:6)===0;
+      this.line(p,q,.22,arrow?ivory:0xff591a);
+      if(arrow)this.arrow(q,b+g.side*Math.PI/2,ivory);
+    }
+  }
   update(s:Simulation){
     const op=s.expedition!.operation!,g=op.ranged,t=op.tick;
     this.marks.count=this.wash.count=0;
@@ -25,6 +40,7 @@ export class RangedWarning extends GroundMarks {
     if('mode' in g&&t<g.end){
       const active=t>=g.fire;
       const progress=clamp01((t-g.start)/(g.fire-g.start));
+      if(g.mode==='spin'&&!op.polar?.guns?.every(gun=>!gun.hp))this.spin(s,g,t);
       for(const side of [-1,1]){
         if(gunOffline(op,side))continue;
         const {tip,angle}=rotorRay(g,side,t,op);

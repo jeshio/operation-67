@@ -21,8 +21,10 @@ function rig(variant:1|3,tuning:Tuning){
 const street=rig(1,{barrels:4,damage:4,speed:19,phase:.58,open:114,reset:39,health:[0,3.2,5,7,9.6]});
 const polar=rig(3,{barrels:8,damage:5,speed:27,phase:.68,open:165,reset:18,health:[0,8.8,12.5,18,26]});
 export const rotarySpec=(variant:number)=>variant===3?polar:variant===1?street:ROTOR;
-export const patterns=['rain','cross','sweep','orbit','escape','pin','split','corridor','return'] as const;
+export const patterns=['rain','cross','sweep','orbit','escape','pin','split','corridor','return','spin'] as const;
 export type Pattern=typeof patterns[number];
+export const runaway=(hp:number,maxHp:number)=>hp<=maxHp*(.2+Number.EPSILON);
+export const spinSide=(attack:number)=>attack%2?1:-1;
 const cycles:Pattern[][][]=[
   [['pin','split'],['cross','pin','split']],
   [['rain','cross','sweep','orbit'],['cross','sweep','rain','orbit']],
@@ -36,6 +38,11 @@ export interface Rotary extends Volley {
   kind:'squall'; variant:number; mode:Pattern; side:number; range:number; hot:boolean;
 }
 export function timing(mode:Pattern,phase:number,start:number,hot:boolean,variant:number){
+  if(mode==='spin'){
+    const fire=start+(variant===1?26:variant===2?20:16);
+    const end=fire+(variant===1?132:variant===2?108:90);
+    return {start,fire,end,recover:end+(variant===1?18:variant===2?15:12)};
+  }
   const spec=rotarySpec(variant),fast=phase===2,escape=mode==='escape';
   const warning=variant===1?(escape?38:57):variant===3?(escape?24:mode==='orbit'?34:42):
     escape?27:mode==='cross'?47:mode==='sweep'?44:40;
@@ -60,6 +67,11 @@ function feed(length:number,fast:boolean,variant:number){
 }
 const feeds=[1,2,3].map(v=>patterns.map(mode=>[1,2].map(phase=>{
   const t=timing(mode,phase,0,false,v);
+  // The drums stay up to speed between turns, including the first shot.
+  if(mode==='spin'){
+    const step=v===1?2:1;
+    return Array.from({length:(t.end-t.fire)/step},(_,i)=>i*step);
+  }
   return feed(t.end-t.fire,phase===2,v);
 })));
 export function volley(g:Rotary){
@@ -84,8 +96,15 @@ export function chamber(g:Rotary,side:number,t:number){
 }
 export const rotaryHeat=(g:Rotary,t:number)=>{
   const cooling=clamp01((t-g.end)/(g.recover-g.end));
+  if(g.mode==='spin')return .8+.2*(clamp01((t-g.start)/(g.end-g.start))-cooling);
   return ((g.hot?.5:0)+.5*clamp01((t-g.start)/(g.end-g.start)))*(g.hot?1-cooling:1);
 };
+// A full turn with a surge halfway round. Integrate only the current tick
+// so a new host can resume from the chassis bearing in the checkpoint.
+export function spinTravel(g:Rotary,t:number){
+  const a=2*Math.PI*clamp01((t-g.fire)/(g.end-g.fire));
+  return g.side*(a-.32*Math.sin(a));
+}
 export function radiatorOpen(op:Operation|undefined,id:number,kind?:string){
   if(kind==='squall'&&op?.polar&&op.polar.stoppedUntil>op.tick)return true;
   const g=op?.ranged;
@@ -111,6 +130,7 @@ export function rotorRay(g:Rotary,side:number,tick:number,op?:Operation){
   const pivot=offset(offset(g.origin,g.angle,spec.mount),g.angle+Math.PI/2,side*spec.pivot);
   let aim=0;
   switch(g.mode){
+    case 'spin':aim=side*spec.pivot;break;
     case 'pin':aim=side*.36;break;
     case 'split':aim=side*(2.8-1.32*Math.sin(Math.PI*u));break;
     case 'corridor':aim=gapAt(g,tick)+side*1.72;break;
@@ -128,6 +148,7 @@ export function rotorRay(g:Rotary,side:number,tick:number,op?:Operation){
   return {angle,pivot,tip:{...offset(pivot,angle,spec.length),y:spec.height+spec.drumRadius+GUN.rootY,barrel:side<0?0:1,speed:spec.speed}};
 }
 export function rotorHint(g:Rotary,t:number){
+  if(g.mode==='spin')return t>=g.end?'БЕЙ · ×1,75':'КРУГОВОЙ ОГОНЬ';
   if(t>=g.end)return g.hot?'ПЕРЕГРЕВ · УРОН ×1,75':'СМЕНА ПОЗИЦИИ';
   if(g.mode==='return')return t<(g.fire+g.end)/2?'ДУГА · БУДЕТ ВОЗВРАТ':'ОБРАТНЫЙ ХОД';
   return ({pin:'ОЧЕРЕДЬ · ВБОК',split:'В ПРОСВЕТ',corridor:'ЗА ПРОСВЕТОМ',

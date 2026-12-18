@@ -364,6 +364,13 @@ export class GameAudio {
           }
         }else if(e.weapon==='prime'){
           if(e.owner==='squall')this.tone(133,.92,'sawtooth',.11*volume,735,0,pan);
+        }else if(e.owner==='squall'&&e.weapon==='runaway'){
+          this.tone(395,.13,'triangle',.32*volume,848,0,pan);
+          this.tone(540,.13,'triangle',.35*volume,1190,.13,pan);
+          this.tone(70,.31,'sawtooth',.14*volume,390,0,pan);
+        }else if(e.owner==='squall'&&e.weapon==='purge'){
+          this.burst(.28*volume,.19,pan);
+          this.tone(172,.16,'triangle',.28*volume,42,0,pan);
           if(e.owner==='barrier')this.tone(83,1.08,'triangle',.33*volume,52,0,pan);
           if(e.owner==='hail')for(let i=0;i<3;i++)this.tone(148,.11,'square',.065*volume,92,.12*i,pan);
         }else if(e.weapon==='incoming')this.tone(1280,.34,'sine',.22*volume,340,0,pan);

@@ -302,9 +302,10 @@ while(s.phase==='playing'&&s.wave<=end){
               if(b.owner!=='enemy')continue;
               const dx=p.x-b.x,dz=p.z-b.z,d=(dx*b.vx+dz*b.vz)/(b.vx*b.vx+b.vz*b.vz);
               if(d<=0||d>=.36||Math.hypot(dx-b.vx*d,dz-b.vz*d)>=1.03)continue;
-              // A solo driver circles in one direction. Split the squad
-              // to either side of the sustained burst.
-              const side=(wave===24||wave===45)&&team.length>1&&dx*b.vz>dz*b.vx?-1:1;
+              // Cross the rotating stream against its arrows. For the
+              // sustained dock and station bursts, take the shorter exit.
+              const side=salvo?.kind==='squall'&&salvo.mode==='spin'&&b.weapon==='squall'?salvo.side:
+                (wave===24||wave===45)&&dx*b.vz>dz*b.vx?-1:1;
               if(avoid(-b.vz*side,b.vx*side,d))break;
             }
           }
