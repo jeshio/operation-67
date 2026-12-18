@@ -152,13 +152,19 @@ try {
     if(network)network.render(dt,accumulator*60);else recordSolo();
     const alive=simulation.player.hp>0;if(alive!==wasAlive){clearInput();wasAlive=alive;}
     if(network){const blocked=ui.settingsOpen||!!onlineUI?.blocked;if(blocked!==networkAudioBlocked){networkAudioBlocked=blocked;if(blocked)audio.pause();else audio.resume();}}
-    const events = network?network.events.splice(0):simulation.drainEvents(); renderer.handle(events,simulation); if(!ui.settingsOpen&&(!network||!onlineUI?.blocked)){audio.handle(events, simulation);audio.update(simulation);} ui.handle(events,simulation);guide.handle(events,simulation);
+    const events = network?network.events.splice(0):simulation.drainEvents();
+    const audible=!ui.settingsOpen&&(!network||!onlineUI?.blocked);
+    renderer.handle(events,simulation);
+    if(audible)audio.handle(events,simulation);
+    ui.handle(events,simulation);guide.handle(events,simulation);
     // Prepare the arena under the lobby before the host starts sending battle frames.
     renderer.kit=profile.career.equipped;
     renderer.hangar(profile.skin,!network&&simulation.phase==='menu'?document.querySelector<HTMLElement>('#hangar-preview')!.getBoundingClientRect():undefined,profile.roleChosen?profile.role:undefined);
     const controllable=simulation.phase==='playing'&&!simulation.opening&&alive&&!ui.settingsOpen&&(!network||!onlineUI?.controlsBlocked);
     renderer.aimAllowed=controllable;renderer.aiming=controllable&&(controls.aiming||!!input.firePressed);
-    if(!graphicsLost)renderer.render(simulation, dt, network?1:accumulator*60,network?.state?.players); ui.update(simulation, dt, renderer);onlineUI?.update(events,renderer);
+    if(!graphicsLost)renderer.render(simulation, dt, network?1:accumulator*60,network?.state?.players);
+    if(audible)audio.update(simulation,controllable&&!graphicsLost&&renderer.rearDanger);
+    ui.update(simulation, dt, renderer);onlineUI?.update(events,renderer);
     ui.audioRecovery(inBattle()&&audio.needsAction);
     const state=controllable?'active':'inactive';
     if(document.body.dataset.controls!==state)document.body.dataset.controls=state;

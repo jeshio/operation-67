@@ -106,7 +106,8 @@ export class TankCondition {
   const heat=!!t.adrenaline&&t.hp>0;
   for(const p of this.paints){p.material.color.copy(p.base);p.material.emissive.copy(p.emissive);p.material.emissiveIntensity=p.intensity;
    if(heat){p.material.color.lerp(hot,.66);p.material.emissive.setHex(0x9d2307);p.material.emissiveIntensity=.4;}
-   if(fury&&!p.module){p.material.emissive.setHex(0xff630d);p.material.emissiveIntensity=reduced?.52:.52+.09*Math.sin(time*5);}
+   // Keep the driver's paint readable behind the illuminated armour.
+   if(fury&&!heat&&!p.module){p.material.emissive.setHex(0xff8c25);p.material.emissiveIntensity=reduced?0.09:.09+.035*Math.sin(time*5);}
    if(flash&&p.module){p.material.emissive.copy(p.base);p.material.emissiveIntensity=.8;}
    if(breached){
     p.material.emissive.setHex(0xf63b03);p.material.emissiveIntensity=reduced?.1:.12+.05*Math.sin(time*8);

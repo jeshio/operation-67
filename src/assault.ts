@@ -129,10 +129,20 @@ export function assaultShotFactor(metres:number){
 }
 
 // The incoming vector points towards the source. Each side occupies a 90° sector.
-export function hullFactor(yaw:number,x:number,z:number){
+export type HullSide='front'|'left'|'right'|'rear';
+export function hullSide(yaw:number,x:number,z:number):HullSide{
   const forward=Math.sin(yaw)*x+Math.cos(yaw)*z;
-  const side=Math.abs(Math.cos(yaw)*x-Math.sin(yaw)*z);
-  return forward>side+1e-8?.9:forward< -side-1e-8?1.3:1;
+  const lateral=Math.cos(yaw)*x-Math.sin(yaw)*z;
+  const side=Math.abs(lateral)+1e-8;
+  return forward>side?'front':forward< -side?'rear':lateral>0?'left':'right';
+}
+export function armorMultiplier(side:HullSide,fury:boolean){
+  if(side==='rear')return 1.3;
+  if(side==='front')return fury?0.4:0.9;
+  return fury?0.7:1;
+}
+export function hullFactor(yaw:number,x:number,z:number,fury=false){
+  return armorMultiplier(hullSide(yaw,x,z),fury);
 }
 export function stages(t:Tank){
   const h=t.kit?.heat;

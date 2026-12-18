@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { NET } from './net/config';
 import { powerDuration } from './roles';
 import type { Member } from './coop';
-import { cannonAngle,chargeLevel,overheatLeft,rallying,sprinting,stages,type Slug } from './assault';
+import { cannonAngle,chargeLevel,overheatLeft,rallying,sprinting,stages,type HullSide,type Slug } from './assault';
+import { rearThreat } from './assault-warning';
 import type { Point,Simulation,Tank } from './simulation';
 
 const steel=0x193247,orange=0xff681b,gold=0xffb424,white=0xfff4b4,ceramic=0x526178;
@@ -15,26 +16,85 @@ function ease(v:number){
 // Both the engine glow and the three heat lamps use the host's current level.
 export class AssaultView{
   private body=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial(),NET.players*56);
-  private light=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial({toneMapped:false}),NET.players*125);
+  private light=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial({toneMapped:false}),NET.players*144);
   private pose=new THREE.Object3D();
   private tint=new THREE.Color();
   private x=0;private z=0;private yaw=0;private sin=0;private cos=1;
   private time=0;
+  private hits=new Map<number,{at:number;side:HullSide}>();
+  rearDanger=false;
   constructor(scene:THREE.Scene){
     this.body.name='assault-vanes';this.light.name='assault-glow';
     this.body.frustumCulled=this.light.frustumCulled=false;
     scene.add(this.body,this.light);this.reset();
   }
-  reset(){this.body.visible=this.light.visible=false;}
+  reset(){this.body.visible=this.light.visible=this.rearDanger=false;this.hits.clear();}
+  impact(id:number,side:HullSide,clock:number){this.hits.set(id,{side,at:clock});}
   private face(p:Point,a:number){
     this.x=p.x;this.z=p.z;this.yaw=a;this.sin=Math.sin(a);this.cos=Math.cos(a);
   }
-  private box(c:number,x:number,y:number,z:number,w:number,h:number,d:number,lit=false,pitch=0,roll=0){
+  private box(c:number,x:number,y:number,z:number,w:number,h:number,d:number,lit=false,pitch=0,roll=0,turn=0){
     const b=lit?this.light:this.body;
     this.pose.position.set(this.x+this.cos*x+this.sin*z,y,this.z-this.sin*x+this.cos*z);
-    this.pose.rotation.set(pitch,this.yaw,roll,'YXZ');
+    this.pose.rotation.set(pitch,this.yaw+turn,roll,'YXZ');
     this.pose.scale.set(w,h,d);this.pose.updateMatrix();
     b.setMatrixAt(b.count,this.pose.matrix);b.setColorAt(b.count++,this.tint.setHex(c));
+  }
+  private armor(t:Tank,p:Point,extension:number,engine:number,danger:boolean,clock:number,still:boolean){
+    this.face(p,t.bodyAngle);
+    const hit=this.hits.get(t.id),age=hit?clock-hit.at:1;
+    const flash=hit&&age<.19?hit.side:undefined;
+    const live=(t.netPower??0)>0;
+    const nose=1.04+.36*extension,high=.98+.19*extension;
+    const cyan=flash==='front'?0xe0ffff:live?0x51ffec:0x55b8b5;
+    const half=.80+.38*extension;
+    // The nose slides forward on two runners. Its light is continuous,
+    // unlike the three separated segments along each track.
+    this.box(steel,0,high-.16,nose,2*half,.37,.27+.14*extension);
+    if(extension>0)this.box(steel,0,.86,1.03,1.86,.24,.62*extension);
+    this.box(cyan,0,high+.032,nose+.05,2*half,.095,.13+.10*extension,true);
+    for(const s of [-1,1]){
+      if(extension>0){
+        this.box(ceramic,s*.52,.77,1,.24,.22,.68);
+        this.box(steel,s*(.9+.52*extension),high-.19,.81,.96*extension,.27,.23);
+      }
+      const corner=half+.11+.13*extension;
+      const bevel=.34+.43*extension;
+      this.box(steel,s*corner,high-.16,nose-.11-.12*extension,bevel,.37,.26,false,0,0,s*.72);
+      this.box(cyan,s*corner,high+.032,nose-.04-.12*extension,bevel,.095,.13+.1*extension,true,0,0,s*.72);
+      const struck=flash===(s>0?'left':'right');
+      const span=s*(1+.7*engine+.11*extension),y=.91+.48*engine;
+      this.box(steel,span,y-.14,.08,.21+.11*extension,.35,1.92);
+      for(let j=-1;j<=1;j++){
+        this.box(struck?0xfff2ad:live?0xffb338:0xb77b3d,span,y+.06,.08+j*.64,
+          struck?0.32:.12+.1*extension,.1,.46,true);
+      }
+      if(struck&&!still)for(let j=-2;j<=2;j++)
+        this.box(j%2?0xff7515:gold,span+s*(.2+age*(4-.4*j*j)),y+.17,.08+j*(.22+age*2),
+          .67*(1-age/.19),.09,.09,true,0,0,-s*j*.31);
+    }
+    const pulse=danger?(still?1:.59+.41*Math.cos(clock*17)):0;
+    const back=-1-.22*extension,y=1+.27*extension;
+    this.box(steel,0,y-.12,back,1.03,.36,.35+.24*extension);
+    for(let i=-1;i<=1;i++){
+      const red=flash==='rear'?0xffc7a7:danger?0xff151d+Math.round(90*pulse)*0x101:live?0xff3942:0xb84943;
+      this.box(red,.29*i,y+.086,back-.035,.147+.045*pulse,.1,.26+.23*extension+.18*pulse,true,0,0,.24);
+    }
+    if(danger)for(const s of [-1,1])for(let j=0;j<2;j++){
+      const z=back-.57-j*.39-.12*pulse;
+      this.box(0x5f1c26,s*.23,y+.09,z,.65,.1,.26,true,0,0,s*.52);
+      this.box(j?0xff3438:0xff8b79,s*.23,y+.16,z,.57,.09,.12+.07*pulse,true,0,0,s*.52);
+    }
+    if(still||age>=.23||!hit)return;
+    const u=age/.23;
+    if(hit.side==='front')for(let i=-3;i<=3;i++){
+      const spread=i*.36;
+      this.box(i%2?0x8cfff5:0xfffabf,spread*(.36+u),high+.12+u*(1.5-.15*Math.abs(i))-u*u,
+        nose+.2+u*(1.2+.25*Math.cos(i*4)),.082,.09,.58*(1-u),true,-.32,0,spread);
+    }
+    if(hit.side==='rear')for(let i=-3;i<=3;i++)
+      this.box(i%2?0xffb831:0xff4834,i*(.095+.51*u),y+.12+.58*u,back-.29-u*(1.4+.47*Math.cos(i*4)),
+        .13*(1-u),.14*(1-u),.68*(1-u),true,.34,0,-i*.23);
   }
   private reactor(t:Tank,p:Point,open:number,boost:boolean,side:number){
     const heat=stages(t);
@@ -115,6 +175,8 @@ export class AssaultView{
   }
   update(crew:Tank[],clock:number,still:boolean,point:(t:Tank)=>Point,now:number,members:readonly Member[]=[],world?:Simulation){
     this.time=still?0:clock;
+    this.rearDanger=!!world&&rearThreat(world,crew);
+    for(const [id,hit] of this.hits)if(clock-hit.at>=.23)this.hits.delete(id);
     this.body.count=this.light.count=0;
     for(const t of crew){
       if(t.hp<=0||t.netInactive||!t.kit)continue;
@@ -124,6 +186,8 @@ export class AssaultView{
       if(assault){
         const k=t.kit,f=k.field,b=k.slug,age=b?now-b.at:0,hot=overheatLeft(t,now);
         const open=still?1:ease(Math.min(left>0?powerDuration(t)-left:1,Math.max(left,(k.sprintUntil??0)-now))*3.2);
+        const extension=left<=0?0:still?1:ease(Math.min(powerDuration(t)-left,left)*3.2);
+        this.armor(t,p,extension,left>0||boost?open:0,this.rearDanger&&t.id===world?.localId,clock,still);
         if(f)this.cannon(p,cannonAngle(p,f),chargeLevel(k.last,now),still?1:ease((now-k.last)/.26),0,still);
         else if(b&&age>=0&&age<.43)this.cannon(p,b.angle,b.charge,still?1:1-ease((age-.18)/.25),still?0:.53*(1-ease(age/.23)),still);
         if(b&&age>=0)this.tracer(b,age,now,still);

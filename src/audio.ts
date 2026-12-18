@@ -29,6 +29,8 @@ export class GameAudio {
   private nextWallHum=0;
   private nextBeat=0;
   private nextImpact=0;
+  private rearDanger=false;
+  private nextRearAlert=0;
   private nextBrass=0;
   private nextRicochet=0;
   private music?: BattleMusic;
@@ -113,6 +115,7 @@ export class GameAudio {
     if (this.engine) { try { this.engine.stop(); } catch {} this.engine.disconnect(); } this.engine = undefined; this.engineGain?.disconnect(); this.engineGain = undefined;
   }
   reset(){this.stopSources();
+    this.rearDanger=false;this.nextRearAlert=0;
     this.nightTime=undefined;this.nextBeat=0;this.nextImpact=0;this.victory=false;
     this.music?.reset(); this.gate.reset(); this.duckUntil = this.lastMoved = 0;
   }
@@ -187,6 +190,21 @@ export class GameAudio {
     let firstRound:number|undefined;
     let alliedWaves=0;
     for (const e of events) {
+      if(armorHit(e)&&(e.armorSide==='front'||e.armorSide==='rear')){
+        if(this.ctx.currentTime>=this.nextImpact){
+          this.nextImpact=this.ctx.currentTime+.075;
+          const level=hitFeedback(e,sim.player.hp,sim.player.maxHp).volume;
+          if(e.armorSide==='front'){
+            this.weaponReport('deflect',.48+level*.42,0,1.18);
+            this.tone(1860,.16,'sine',.085,1410);
+          }else{
+            this.weaponReport('armor',.84+level,0,.79);
+            this.tone(142,.31,'triangle',.52,37);
+            this.burst(.18,.14);
+          }
+        }
+        continue;
+      }
       if(e.type==='scenery'&&e.weapon==='heat'&&e.actorId===sim.localId){
         const pitch=260+110*(e.amount??1);
         this.tone(pitch,.12,'triangle',.082,pitch*1.35);continue;
@@ -692,8 +710,14 @@ export class GameAudio {
       voice.onended=()=>{voice.disconnect();behind?.disconnect();if(this.voice===voice)this.voice=undefined;};
     }
   }
-  update(sim: Simulation) {
+  update(sim: Simulation,rearDanger=false) {
     if (!this.ctx || this.ctx.state!=='running' || !this.buses || sim.phase === 'paused') return;
+    if(rearDanger&&!this.rearDanger&&this.ctx.currentTime>=this.nextRearAlert){
+      this.tone(865,.085,'triangle',.19,720);
+      this.tone(1120,.10,'triangle',.18,920,.115);
+      this.nextRearAlert=this.ctx.currentTime+1.2;
+    }
+    this.rearDanger=rearDanger;
     const active = sim.phase==='playing'&&!sim.opening||sim.phase==='intro';
     if(sim.expedition?.won&&!this.victory){
       this.victory=true;

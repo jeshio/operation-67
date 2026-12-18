@@ -10,6 +10,8 @@ import type {Role} from '../src/roles';
 import {flyDrones} from '../src/drones';
 import {assaultShotFactor,hullFactor,ASSAULT,dashWait,stages,exposedSide,clearRange} from '../src/assault';
 import {AssaultView} from '../src/assault-view';
+import {rearThreat} from '../src/assault-warning';
+import {GameAudio} from '../src/audio';
 
 const dt=1/60,aim={x:10,z:0},skill={...emptyInput(),skill:true,aim},power={...emptyInput(),power:true};
 const near=(x:number,y:number)=>assert(Math.abs(x-y)<1e-6,x+' vs '+y);
@@ -268,6 +270,89 @@ test('front and rear follow the hull and the incoming projectile, not the turret
   }
   const {s,t}=setup(['engineer']);
   const hp=t.hp;s.damageTank(t,10,4,'shot',{x:-1,z:0});near(t.hp,hp-10);
+});
+
+test('Fury replaces the normal directional factors and sends the struck panel to the crew',()=>{
+  for(const [x,z,side,damage] of [[1,0,'front',8],[0,-1,'left',14],[0,1,'right',14],[-1,0,'rear',26]] as const){
+    const {s,m,t,step,host,boss,context}=setup();
+    m.charge=67;step(1,power);assert(m.powerTime>6);
+    t.angle=-Math.PI/2;t.bodyAngle=Math.PI/2;
+    s.bullets=[{id:800,x:x*2,z:z*2,vx:-x*20,vz:-z*20,life:1,damage:20,power:false,source:boss.id,owner:'enemy'}];
+    s.updateBullets(.1);near(t.hp,100-damage);
+    host.step(1);
+    const snap=host.snapshot(),hit=snap.events.find(e=>e.type==='hit'&&e.target===t.id)!;
+    assert.equal(hit.armorSide,side);near(hit.damage!,damage);
+    assert(validSnapshot(snap,context));
+    Object.assign(hit,{armorSide:'turret'});assert(!validSnapshot(snap,context));
+  }
+});
+
+test('Fury leaves area damage intact, ends before residual boost and can be lethal from behind',()=>{
+  const {s,t,m,k,step}=setup();
+  m.powerTime=1;s.damageTank(t,20,8,'circle');near(t.hp,80);
+  assert.equal(s.drainEvents().find(e=>e.type==='hit')?.armorSide,undefined);
+  k.heat={hits:12};m.powerTime=.005;step(1);
+  assert((k.sprintUntil??0)>s.elapsed);assert.equal(m.powerTime,0);
+  s.damageTank(t,20,8,'shot',{x:1,z:0});near(t.hp,62);
+  m.powerTime=2;s.damageTank(t,50,8,'shot',{x:-1,z:0});
+  assert.equal(t.hp,0);assert.equal(m.powerTime,0);
+});
+
+test('dash, spawn protection, allied fortress and other roles retain their immunity',()=>{
+  const {s,t,m,team}=setup(['assault','guardian']);
+  const guard=team[1];m.powerTime=guard.powerTime=3;
+  const hit=()=>s.damageTank(t,20,8,'shot',{x:-1,z:0});
+  m.dashTime=.1;hit();m.dashTime=0;m.shield=.2;hit();m.shield=0;
+  near(t.hp,100);near(guard.tank.kit!.core?.energy??0,0);
+  hit();near(t.hp,100);near(guard.tank.kit!.core!.energy,20);
+  guard.powerTime=0;hit();near(t.hp,100-26*.85);
+  for(const role of ['engineer','scout','artillery'] as const){
+    const q=setup([role]);q.m.powerTime=3;
+    const hp=q.t.hp;q.s.damageTank(q.t,20,8,'shot',{x:-1,z:0});near(q.t.hp,hp);
+  }
+});
+
+test('rear warning leads an incoming round, ignores misses and respects changing cover',()=>{
+  const {s,t,boss,team}=setup(['assault','guardian']);
+  s.localId=t.id;s.player=t;t.angle=-Math.PI/2;t.netPower=3;
+  const ally=team[1].tank,warning=()=>rearThreat(s,[t,ally]);
+  const b:Bullet={id:800,x:-6,z:0,vx:10,vz:0,life:1,damage:20,power:false,source:boss.id,owner:'enemy'};
+  s.bullets=[b];assert(warning());near(t.hp,100);
+  t.bodyAngle=0;assert(!warning());t.bodyAngle=Math.PI/2;
+  b.z=1.1;assert(!warning());b.z=0;
+  b.life=.2;assert(!warning());b.life=1;
+  b.vx=-10;assert(!warning());b.vx=10;
+  b.owner='roma';assert(!warning());b.owner='enemy';
+  t.netShield=1;assert(!warning());t.netShield=0;
+  ally.netPower=3;assert(!warning());ally.netPower=0;
+  ally.kit!.mods[50]=0;
+  ally.kit!.field={x:-3,z:0,r:3,until:s.elapsed+2,wall:{hp:200,angle:-Math.PI/2}};
+  assert(!warning());ally.kit!.field.until=s.elapsed+.1;assert(warning());
+  delete ally.kit!.field;
+  s.obstacles=[{id:9,x:-3,z:0,w:1,d:2,kind:'cover',hp:Infinity}];assert(!warning());
+  s.obstacles=[];assert(warning());
+  s.bullets=[];assert(!warning());
+  s.hazards=[{id:20,x:-5,z:0,angle:Math.PI/2,kind:'line',length:9,radius:.2,delay:.4,life:.1,hit:false,blockedByCover:true,source:boss.id,damage:10}];
+  assert(warning());s.hazards[0].hitPlayers=[t.id];assert(!warning());
+});
+
+test('rear alert sounds twice per new threat, with a cooldown, and impacts distinguish front and rear',()=>{
+  const {s}=setup();
+  const audio=new GameAudio({muted:false,musicMuted:true,narratorMuted:true});
+  const ctx={state:'running',currentTime:1},sounds:string[]=[];
+  Object.assign(audio,{ctx,buses:{},engine:{},weaponReport:(name:string)=>sounds.push(name),
+    tone:(frequency:number)=>sounds.push(String(frequency)),burst:()=>sounds.push('burst')});
+  audio.update(s,true);audio.update(s,true);
+  ctx.currentTime+=.1;audio.update(s,false);audio.update(s,true);
+  ctx.currentTime+=2;audio.update(s,true);
+  assert.deepEqual(sounds,['865','1120']);
+  audio.update(s,false);audio.update(s,true);assert.equal(sounds.length,4);
+  sounds.length=0;
+  const hit={type:'hit' as const,target:0,x:0,z:0,damage:8};
+  audio.handle([{...hit,armorSide:'front'}],s);
+  ctx.currentTime+=.2;
+  audio.handle([{...hit,armorSide:'rear',damage:26}],s);
+  assert.deepEqual(sounds,['deflect','1860','armor','142','burst']);
 });
 
 test('a piercing shot across two marks credits the pair once and halves heat across migration',()=>{

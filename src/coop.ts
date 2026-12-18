@@ -1,5 +1,5 @@
 import { serviceDrones } from './workshop';
-import { ASSAULT,exposedSide,hullFactor,clearAssault,recordHeat,overdrive } from './assault';
+import { ASSAULT,exposedSide,hullSide,armorMultiplier,clearAssault,recordHeat,overdrive } from './assault';
 import { advanceWing } from './scout';
 import { echoArmor, echoHit, rescueEcho } from './echoes';
 import { mission, reduction, waveBudget } from './campaign';
@@ -498,13 +498,16 @@ export class CoopSimulation extends Simulation {
     }
     const guard=this.expedition?protector(this.members.values(),m):undefined;
     const bubble=this.expedition&&barrier(this,t);
-    if(bubble?.tank.kit&&m.shield<=0&&m.powerTime<=0&&m.dashTime<=0){
+    const assault=this.expedition&&t.role==='assault';
+    const protectedByPower=m.powerTime>0&&!assault;
+    const personalShield=m.shield>0||m.dashTime>0;
+    if(bubble?.tank.kit&&!personalShield&&!protectedByPower){
       absorb(bubble,amount);
       this.emit('shield',t,undefined,'roma',{target:t.id,source});return;
     }
-    if(guard?.tank.kit&&m.shield<=0&&m.powerTime<=0&&m.dashTime<=0)absorb(guard,amount*(guard.powerTime>0?1:SUPPORT.guard));
+    if(guard?.tank.kit&&!personalShield&&!protectedByPower)absorb(guard,amount*(guard.powerTime>0?1:SUPPORT.guard));
     const fortress=this.expedition&&t.role==='guardian'&&m.powerTime>0;
-    if(m.shield>0||m.powerTime>0&&!fortress||m.dashTime>0||gift===1||(guard?.powerTime??0)>0){this.emit('shield',t,undefined,'roma',{actorId:t.id,source,target:t.id,damage:0,weapon});return;}
+    if(personalShield||protectedByPower&&!fortress||gift===1||(guard?.powerTime??0)>0){this.emit('shield',t,undefined,'roma',{actorId:t.id,source,target:t.id,damage:0,weapon});return;}
     if(guard&&this.elapsed>=(guard.guardReadyAt??0)){
       guard.guardReadyAt=this.elapsed+SUPPORT.chargeDelay;
       this.inPlayer(guard,()=>this.addCharge(1));
@@ -512,7 +515,9 @@ export class CoopSimulation extends Simulation {
     if(this.expedition?.eclipse&&source!==undefined&&source>0)
       amount=echoHit(this,t,source,weapon,amount);
     let incoming=amount*(1-gift)*(guard?1-SUPPORT.guard:1)*(this.districtBonus(t)===7?.75:1)*(hasTalent(t,'plating')?.88:1)*(t.tactic==='guard'?.8:1);
-    if(incomingFrom&&this.expedition&&t.role==='assault')incoming*=hullFactor(t.bodyAngle,incomingFrom.x,incomingFrom.z);
+    const armorSide=assault&&incomingFrom&&(incomingFrom.x||incomingFrom.z)
+      ?hullSide(t.bodyAngle,incomingFrom.x,incomingFrom.z):undefined;
+    if(armorSide)incoming*=armorMultiplier(armorSide,m.powerTime>0);
     if(fortress){absorb(m,incoming*.9);incoming*=.1;}
     if(m.reserve&&m.reserve.until>this.elapsed){
       const absorbed=Math.min(incoming,m.reserve.hp);
@@ -522,7 +527,7 @@ export class CoopSimulation extends Simulation {
     }
     if(t.kit?.dodge)t.kit.dodge.streak=0;
     const damage=Math.min(t.hp,incoming);t.hp-=damage;t.lastDamageAt=this.elapsed;m.streak=0;
-    this.emit('hit',t,undefined,'roma',{actorId:t.id,source,target:t.id,damage,weapon,hpAfter:t.hp,maxHp:t.maxHp});
+    this.emit('hit',t,undefined,'roma',{actorId:t.id,source,target:t.id,damage,weapon,hpAfter:t.hp,maxHp:t.maxHp,armorSide});
     if(t.hp===0){
       if(this.expedition){
         this.expedition.downs++;

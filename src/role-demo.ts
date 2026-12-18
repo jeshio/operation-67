@@ -1,3 +1,4 @@
+import { armorMultiplier } from './assault';
 import { ROLES,type Role } from './roles';
 import { rolePaths } from './ui-icons';
 
@@ -42,7 +43,7 @@ export function drawing(canvas:HTMLCanvasElement,role:Role){
       rect(x+2,y+1,26,4,'#95bbc9',2);line(x+6,y+21,x+23,y+9,'#335873',3);
     }
   }
-  function tank(x:number,y:number,tint:string=color,size=1,yaw=0,alpha=1,twin=false){
+  function tank(x:number,y:number,tint:string=color,size=1,yaw=0,alpha=1,twin=false,extension=0){
     c.save();c.translate(x,y);c.rotate(yaw);c.scale(size,size);c.globalAlpha*=alpha;
     rect(-28,-19,56,45,'#0006',8);
     for(const side of [-1,1]){
@@ -55,6 +56,18 @@ export function drawing(canvas:HTMLCanvasElement,role:Role){
     rect(-22,10,45,6,'#00193148',2);
     for(const side of [-1,1])rect(19,side*11-2,5,4,'#ffe7a1',1);
     for(const i of [-17,-13,-9])rect(i,-8,2,16,'#10293c88');
+    if(role==='assault'&&tint===color){
+      const front=26+6*extension,back=-26-4*extension;
+      rect(front-3,-21,7,42,'#10283e',3);
+      rect(front,-20,3,40,twin?'#57ffec':'#51afac',2);
+      for(const s of [-1,1]){
+        const track=s*(21+6*extension);
+        rect(-26,track-3,53,7,'#10283e',2);
+        for(let i=-1;i<=1;i++)rect(i*17-6,track-1,13,3,twin?'#ffb338':'#ba8546',1);
+      }
+      rect(back-4,-11,10,22,'#10283e',2);
+      for(let i=-1;i<=1;i++)line(back-1,i*6+1,back+3,i*6-1,twin?'#ff3942':'#ca5148',3);
+    }
     circle(0,0,15,'#052133');
     for(const d of twin?[-7,7]:[0]){
       rect(9,d-4,26,8,'#061a2a',2);rect(11,d-3,25,4,'#a4c0cc',2);
@@ -180,7 +193,7 @@ function scene(canvas:HTMLCanvasElement,role:Role,lesson:Lesson){
     if(ultimate){
       for(const offset of [-14,14])line(x-22,108+offset,8,108+offset,'#ffb45090',4);
     }
-    tank(x,108,color,1,0,1,ultimate);
+    tank(x,108,color,1,0,1,ultimate,ultimate?ease(t*8):0);
     foe(target,108,1.12);
     if(charging){
       foe(205,108,.65);
@@ -201,6 +214,21 @@ function scene(canvas:HTMLCanvasElement,role:Role,lesson:Lesson){
     }else{
       fire(x+40,ultimate?101:108,297,108,t*(ultimate?9:4)%1,hot,passive?16+t*24:29);
       if(ultimate)fire(x+40,115,297,119,(t*9+.5)%1);
+      c.save();
+      rect(0,175,400,49,'#071c2edb');
+      c.textAlign='center';c.font='bold 16px system-ui';
+      for(const [side,name,at,tint] of [['front','Лоб',66,'#6dfff1'],['left','Борт',200,'#ffbf63'],['rear','Корма',334,'#ff8177']] as const){
+        const delta=Math.round((armorMultiplier(side,ultimate)-1)*100);
+        const sign=delta<0?'−':delta>0?'+':'';
+        c.fillStyle=tint;c.fillText(name+' '+sign+Math.abs(delta)+'%',at,211);
+        if(side==='front')line(at-18,186,at+18,186,tint,4);
+        else for(let i=-1;i<=1;i++){
+          const a=at+i*13;
+          if(side==='rear')line(a-2,189,a+2,183,tint,4);
+          else line(a-3,186,a+3,186,tint,4);
+        }
+      }
+      c.restore();
     }
     health(target,65,charging?(t>.64?.45:1):1-.82*t,enemy);
   }

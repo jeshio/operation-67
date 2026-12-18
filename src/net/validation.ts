@@ -767,6 +767,7 @@ function world(v:unknown,players:unknown,context:BattleContext):boolean {
   &&optional(v.repairZone,z=>z===null||point(z)&&finite(z.until)&&record(z.healed,finite)&&record(z.pending,finite)&&record(z.noticeAt,finite));
 }
 const events=(v:unknown)=>list(v,e=>point(e)&&typeof e.type==='string'&&optional(e.eventId,integer)&&optional(e.muzzles,m=>list(m,x=>point(x)&&nums(x,'y bulletId vx vz'),2))
+ &&optional(e.armorSide,side=>e.type==='hit'&&(side==='front'||side==='rear'||side==='left'||side==='right'))
  &&optional(e.artillery,artilleryKind)&&optional(e.y,finite)&&optional(e.blastRadius,n=>time(n)&&n<=16)&&optional(e.impacts,p=>list(p,point,4))
  &&(e.type==='holiday'?isHolidayEffect(e.holiday):e.holiday===undefined)
  &&(e.type!=='launch'||artilleryKind(e.artillery)&&artilleryOrigin(e)),NET.maxEvents);

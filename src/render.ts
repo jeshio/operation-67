@@ -158,6 +158,7 @@ export class GameRenderer {
   kit=0;
   private previewKit=-1;
   private roleEffects=new RoleEffects(this.scene);
+  get rearDanger(){return this.roleEffects.assault.rearDanger;}
   private fortressWaves=new FortressWaves(this.scene);
   private previewRole?:Role;
   private preview?:TankView;private previewSkin=-1;private previewRect?:DOMRect;
@@ -559,6 +560,8 @@ export class GameRenderer {
     if(night&&events.length&&!this.reducedMotion)this.eclipseShots.handle(events,this.clock);
     const lastTick=events.at(-1)?.tick;
     for (const e of events) {
+      if(e.type==='hit'&&e.armorSide&&e.actorId!==undefined)
+        this.roleEffects.assault.impact(e.actorId,e.armorSide,this.clock);
       const rotary=e.weapon==='squall'&&sim?.expedition?.operation&&
         (e.type==='shot'||e.type==='hit'||e.type==='shield');
       if(rotary){
@@ -667,7 +670,7 @@ export class GameRenderer {
         const impact=hitFeedback(e,sim?.player.hp,sim?.player.maxHp);
         this.damagePulse.strike(impact.opacity);
         this.shake=Math.max(this.shake,impact.shake);
-        if(rotary)continue;
+        if(rotary||e.armorSide&&e.armorSide!=='rear')continue;
         if(!night||this.reducedMotion)this.particle({...e,y:1},'fire',impact.blast,impact.duration);
         const sparks=this.reducedMotion?2:this.mobile?Math.min(6,impact.sparks):impact.sparks;
         for(let i=0;i<sparks;i++)this.particle({...e,y:1},'spark',.1,impact.duration);
@@ -1125,8 +1128,13 @@ export class GameRenderer {
         if(shot)v.gun.position.z=-.42*(shot.life/SNIPER.duration)**2;
       }
       if(t.id<0&&t.role){
-        v.shield.material=powered?powerFields[t.role]:shieldMaterial;
-        if(powered&&!t.netInactive)v.shield.visible=false;
+        if(t.role==='assault'&&sim.expedition){
+          v.shield.material=shieldMaterial;
+          v.shield.visible=(t.netShield??0)>0;
+        }else{
+          v.shield.material=powered?powerFields[t.role]:shieldMaterial;
+          if(powered&&!t.netInactive)v.shield.visible=false;
+        }
       }
       if(v.label&&t.id>1)v.label.visible=!dim||dim.depth<.5;
       if(v.machine&&operation){

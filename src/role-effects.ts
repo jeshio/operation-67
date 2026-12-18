@@ -59,7 +59,7 @@ export class RoleEffects {
   private drones:DroneView;
   private workshop:WorkshopView;
   readonly tempest:TempestView;
-  private assault:AssaultView;
+  readonly assault:AssaultView;
   private boundary=new BoundaryTracker();
   private guidance:ZoneView;
   constructor(scene:THREE.Scene){
@@ -100,7 +100,7 @@ export class RoleEffects {
     const active=domes(friends,supportFields(friends,elapsed),elapsed,t=>t);
     const covers=(d:Dome)=>Math.hypot(event.x-d.center.x,event.z-d.center.z)<=d.r+.01;
     const shield=active.find(d=>d.fortress===(event.actorId!==undefined)&&covers(d))??active.find(covers);
-    if(!shield||shield.id!==target.id&&(target.netPower??0)>0)return;
+    if(!shield||shield.id!==target.id&&target.role!=='assault'&&(target.netPower??0)>0)return;
     this.hits.set(shield.id,{at:clock,x:(event.x-shield.center.x)/shield.r,z:(event.z-shield.center.z)/shield.r});
   }
 

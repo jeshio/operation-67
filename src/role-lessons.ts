@@ -13,10 +13,10 @@ type Summary={
 };
 const lessons:Record<Role,Summary>={
   assault:{
-    passive:'Подъезжай ближе для усиленного выстрела. Держи врага перед собой, чтобы лобовая броня приняла удар.',
+    passive:'Вблизи пушка мощнее. Разворачивай корпус бирюзовой плитой к врагу. Красные прорези на корме мигают перед попаданием.',
     skill:'Наведи орудие. Через 2 с снаряд пробьёт цепочку врагов и сорвёт бронеплиту с босса.',
     again:['Выстрел','Выстрели раньше с меньшим уроном.'],
-    power:'Стреляй из двух орудий. Попадания заряжают форсаж для тебя и отряда.',
+    power:'Стреляй из двух пушек, чтобы зарядить форсаж. Пластины снижают урон спереди и по бокам. Береги корму!',
     powerAgain:['Форсаж','Включи форсаж после 4 попаданий или дождись конца «Ярости».'],
   },
   guardian:{
@@ -95,7 +95,7 @@ export function showAbilities(panel:HTMLElement,role:Role,initial:Lesson,onChang
     ${active?`<div class="gain"><b>Накопи ${power.max} очков</b> · ${hit}, +${power.kill} за уничтожение. ${duties[role][1]} (раз в секунду).</div>`:''}
     <details class="fine-print">
       <summary>${icon('info')}Подробности и ограничения</summary>
-      <p>${guide[role][part]}${active&&role!=='guardian'?' Пока действует «67», ты неуязвим.':''}</p>
+      <p>${guide[role][part]}${active&&role!=='guardian'&&role!=='assault'?' Пока действует «67», ты неуязвим.':''}</p>
     </details>`;
     stop=runDemo(area,role,part);
   }
