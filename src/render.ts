@@ -3,11 +3,13 @@ import { PolarView } from './polar-view';
 import { WorksView } from './works-view';
 import { buildFactory } from './factory-model';
 import { FactoryWarning } from './factory-warning';
-import { drillSize, excavatorWave, principalKind, sizes } from './boss-size';
+import { principalSize, excavatorWave, principalKind, sizes } from './boss-size';
 import { buildGunner } from './ranged-model';
 import { GATE, rangedKind } from './ranged-shape';
 import { RangedWarning } from './ranged-warning';
 import { artilleryPosition } from './artillery';
+import { SquallRounds } from './squall-rounds';
+import { rotarySpec } from './squall-shape';
 import { borerShake } from './borer-camera';
 import { buildMachine } from './melee-model';
 import { borerCues as cue, breakerDeath, clamp01, toolKind } from './melee-shape';
@@ -151,6 +153,7 @@ export class GameRenderer {
   private supportView=new SupportView();private installFlash=new Map<number,number>();
   skillPreview?:{x:number;z:number};
   skillAim?:{x:number;z:number};
+  private readonly squallRounds=new SquallRounds();
   private aimSector = new AimSector(); private shotTrails=new ShotTrails(); aiming=false; aimAllowed=false;
   kit=0;
   private previewKit=-1;
@@ -189,7 +192,6 @@ export class GameRenderer {
   private worksView?:WorksView;
   private factoryWarning?:FactoryWarning;
   private rangedWarning?:RangedWarning;
-  private tracer=new THREE.MeshBasicMaterial({color:0xff89c6,toneMapped:false});
   private slug=new THREE.MeshBasicMaterial({color:0xffb331,toneMapped:false});
   private countdown=new THREE.MeshBasicMaterial({color:0xfff7a1,transparent:true,depthWrite:false,depthTest:false,toneMapped:false});
   private missileShadow=new THREE.MeshBasicMaterial({color:0x2a1523,transparent:true,opacity:.67,depthWrite:false});
@@ -246,7 +248,7 @@ export class GameRenderer {
     this.buildWorld();
     this.buildYard();
     this.buildStation();
-    this.scene.add(this.aimSector.root,this.shotTrails.root,this.artilleryView.root);
+    this.scene.add(this.aimSector.root,this.squallRounds.root,this.shotTrails.root,this.artilleryView.root);
     const hangar = new THREE.Group(); hangar.position.set(0, 0, 13.6);
     hangar.add(this.hangarBuilding);
     this.doorLeft = box(2.9, 2.8, 0.2, materials.metal, -1.48, 1.4, -1.5); this.doorRight = box(2.9, 2.8, 0.2, materials.metal, 1.48, 1.4, -1.5); hangar.add(this.doorLeft, this.doorRight);
@@ -391,7 +393,7 @@ export class GameRenderer {
     const paint=info?.skin!==undefined?skinPaint[info.skin]:id===0?materials.blue:id===1?materials.yellow:enemyPaint[kind];
     const shade=(info as Enemy|undefined)?.shade;
     const echo=shade?.type==='echo';
-    const machine=op&&kind==='citadel'?buildCitadel():op&&kind==='factory'?buildFactory():op&&toolKind(kind)?buildMachine(kind,op.variant):op&&rangedKind(kind)?buildGunner(kind):undefined;
+    const machine=op&&kind==='citadel'?buildCitadel():op&&kind==='factory'?buildFactory():op&&toolKind(kind)?buildMachine(kind,op.variant):op&&rangedKind(kind)?buildGunner(kind,op.variant):undefined;
     const model=machine??buildTankModel(kind,friendly||echo,paint,kit,!register,info?.role);
     const {body,turret,gun,powerGuns}=model,vents=shade?undefined:model.vents;
     if(friendly)body.name='tank-chassis-'+id;
@@ -478,7 +480,7 @@ export class GameRenderer {
     this.hudExclusions.length=0;
     this.fortressWaves.reset();this.roleEffects.reset();this.blindness?.reset();this.eclipseShots.reset();this.eclipseHazards.reset();
     this.damagePulse.reset();
-    this.aimSector.reset();this.shotTrails.reset();this.sniperEffects.reset();this.skillPreview=undefined;this.aiming=this.aimAllowed=false;this.supportView.reset();this.installFlash.clear();
+    this.aimSector.reset();this.squallRounds.reset();this.shotTrails.reset();this.sniperEffects.reset();this.skillPreview=undefined;this.aiming=this.aimAllowed=false;this.supportView.reset();this.installFlash.clear();
     this.cameraRig.reset();
     this.motion.reset();
     for (const v of this.tanks.values()) this.disposeGroup(v.root); this.tanks.clear();
@@ -555,7 +557,15 @@ export class GameRenderer {
     this.streets.handle(events);
     const night=sim?.expedition?.eclipse;
     if(night&&events.length&&!this.reducedMotion)this.eclipseShots.handle(events,this.clock);
+    const lastTick=events.at(-1)?.tick;
     for (const e of events) {
+      const rotary=e.weapon==='squall'&&sim?.expedition?.operation&&
+        (e.type==='shot'||e.type==='hit'||e.type==='shield');
+      if(rotary){
+        const age=lastTick!==undefined&&e.tick!==undefined?Math.max(0,lastTick-e.tick)/60:0;
+        this.squallRounds.event(e,this.clock-age);
+        if(e.type==='shot')continue;
+      }
       if(e.type==='scenery'&&e.owner==='factory'){
         if(e.weapon==='beam-down')for(let i=-3;i<=3;i++)
           this.particle({...e,x:e.x+i*1.11,y:.38},'smoke',1.12,.47);
@@ -657,6 +667,7 @@ export class GameRenderer {
         const impact=hitFeedback(e,sim?.player.hp,sim?.player.maxHp);
         this.damagePulse.strike(impact.opacity);
         this.shake=Math.max(this.shake,impact.shake);
+        if(rotary)continue;
         if(!night||this.reducedMotion)this.particle({...e,y:1},'fire',impact.blast,impact.duration);
         const sparks=this.reducedMotion?2:this.mobile?Math.min(6,impact.sparks):impact.sparks;
         for(let i=0;i<sparks;i++)this.particle({...e,y:1},'spark',.1,impact.duration);
@@ -678,8 +689,17 @@ export class GameRenderer {
           :e.tier==='boss'?2.2:e.tier==='mini'?1.4:e.owner==='hazard' ? 0.65 : .9;
         const quick=e.weapon==='breaker'||e.weapon==='arc'&&sim?.allies?.some(t=>t.id===e.source&&t.role==='assault');
         for(const impact of e.impacts??[e])this.blast(impact,scale,quick);
+        if(!this.reducedMotion&&sim?.expedition?.operation&&e.weapon==='squall'&&e.type==='explode'){
+          const spec=rotarySpec(sim.expedition.operation.variant);
+          const a=this.tanks.get(e.target!)?.body.rotation.y??0;
+          for(const side of [-1,1]){
+            const at={x:e.x+side*spec.pivot*Math.cos(a),z:e.z-side*spec.pivot*Math.sin(a),y:spec.height};
+            this.delayedBlasts.push({at,delay:side<0?.18:.46});
+          }
+        }
         if (e.tier === 'boss') { this.shake = .28; for (let i = 1; i <= 4; i++) this.delayedBlasts.push({ at: { x: e.x + (Math.random() - 0.5) * 3, z: e.z + (Math.random() - 0.5) * 3 }, delay: i * 0.16 }); }
       }
+      if(rotary)continue;
       const count = e.type === 'power' ? 30 : e.type === 'heal' || e.type === 'pickup' ? 12 : e.type === 'hit' ? 4 : e.type === 'shield' || e.type === 'dash' ? 10 : 0;
       for (let i = 0; i < count*(this.reducedMotion ? 0.2 : this.mobile ? 0.6 : 1); i++) this.particle(e, 'spark', 0.07 + Math.random() * 0.07, 0.4 + Math.random() * 0.6, ['power', 'heal', 'shield', 'dash'].includes(e.type));
       if (e.type === 'phase') { this.particle(e, 'ring', 2.5, 0.9); this.particle(e, 'fire', 1.5, 0.25); }
@@ -899,7 +919,7 @@ export class GameRenderer {
     const wreck=operation?.issued&&!operation.wreck&&excavatorWave(sim.wave)?[...this.tanks.values()].find(v=>v.lastEnemy?.excavator):undefined;
     if(operation&&(this.layout.portrait||this.layout.phoneLandscape)){
       const boss=arrival??sim.enemies.find(e=>principalKind(e.kind))??(finale?{...finale,kind:'drill' as const}:wreck?.lastEnemy);
-      const radius=boss&&principalKind(boss.kind)?(boss.kind==='drill'?drillSize(sim.wave):sizes[boss.kind]).radius:0;
+      const radius=boss&&principalKind(boss.kind)?principalSize(boss.kind,sim.wave).radius:0;
       if(boss&&radius>2.5){
         const dx=boss.x-focus.x,dz=boss.z-focus.z;
         const near=Math.max(0,Math.min(1,(22-Math.hypot(dx,dz))/8));
@@ -969,7 +989,7 @@ export class GameRenderer {
     // change of district, power state or static cover.
     const launchPad=!!sim.expedition?.operation?.fort;
     const eastPass=!!sim.expedition?.operation?.mine&&sim.wave===60;
-    const alteredCover=!!sim.expedition?.operation&&(sim.wave===18||sim.wave===20||sim.wave===35);
+    const alteredCover=!!sim.expedition?.operation&&(sim.wave===18||sim.wave===20||sim.wave===35||sim.wave===45);
     if(arena!==undefined&&(this.north?.id!==arena||this.north.blackout!==blackout||this.north.launchPad!==launchPad||this.north.eastPass!==eastPass||this.north.alteredCover!==alteredCover)){
       this.north?.dispose();
       this.north=new NorthWorld(arena,blackout,sim.obstacles,eastPass,launchPad,alteredCover);
@@ -1065,7 +1085,7 @@ export class GameRenderer {
         }
       }else if(view.machine&&operation&&view.lastEnemy&&!this.reducedMotion){
         view.retired??=this.clock;
-        const age=(this.clock-view.retired)/(view.kind==='citadel'?1.35:.46);
+        const age=(this.clock-view.retired)/(view.kind==='citadel'?1.35:view.kind==='squall'?(.7+operation.variant*.18):.46);
         if(age<1){
           view.machine.update(view.lastEnemy,operation,false,age);
           view.health.visible=false;view.root.position.y=-.55*age*age;
@@ -1167,14 +1187,18 @@ export class GameRenderer {
     this.aimSector.update({ ...playerPose, recoil:sim.player.recoil, angle: playerPose.angle ?? sim.player.angle }, sim.obstacles, !tactical && !sim.fortressActive && this.aimAllowed && sim.player.hp > 0 && sim.phase === 'playing', sim.powerTime > 0&&fury(sim.player),delta,this.reducedMotion,this.aiming);
     const open = sim.phase === 'menu' ? 0.85 : sim.phase === 'intro' || (sim.phase === 'paused' && sim.previousPhase === 'intro') ? Math.min(1, sim.introTime / 1.5) : 1;
     this.doorLeft.position.x = -1.48 - open * 2.4; this.doorRight.position.x = 1.48 + open * 2.4;
+    this.squallRounds.begin(this.clock-delta,this.reducedMotion,operation?.variant);
     const bulletIds = new Set<number>();
     const traces:TrailShot[]=[];
     for (const b of sim.bullets) {
       const pose=this.motion.sample(b,alpha,!moving);
       if(night&&b.owner==='enemy'&&this.eclipseShots.add(b,pose,this.reducedMotion))continue;
+      if(operation&&b.owner==='enemy'&&b.weapon==='squall'){
+        this.squallRounds.add(b,pose);continue;
+      }
       bulletIds.add(b.id);
       const heavy=isHeavyShell(b);
-      const gun=operation&&b.owner==='enemy'?(b.weapon==='squall'?this.tracer:b.weapon==='barrier'?this.slug:undefined):undefined;
+      const gun=operation&&b.owner==='enemy'&&b.weapon==='barrier'?this.slug:undefined;
       let mesh=this.bulletViews.get(b.id);
       if(!mesh){
         mesh=heavy?new THREE.Mesh(heavyShellGeometry,heavyShellMaterial):new THREE.Mesh(boxGeometry,this.shotMaterial);
@@ -1183,8 +1207,7 @@ export class GameRenderer {
       }
       const own = b.owner === 'roma' && (!sim.network || b.source === sim.localId);
       if(gun){
-        if(gun===this.slug)mesh.scale.set(.32,.29,.47);
-        else mesh.scale.set(.115,.13,.96);
+        mesh.scale.set(.32,.29,.47);
         mesh.material=gun;
       }else if(heavy){
         mesh.scale.set(HEAVY_SHELL.radius,HEAVY_SHELL.radius,HEAVY_SHELL.length);
@@ -1208,8 +1231,9 @@ export class GameRenderer {
       const speed=Math.hypot(b.vx,b.vz)||1;
       const behind=mesh.scale.z/2-(heavy?HEAVY_SHELL.radius:PROJECTILE.radius);
       mesh.position.set(pose.x-b.vx/speed*behind, b.y ?? .75, pose.z-b.vz/speed*behind); mesh.rotation.y = Math.atan2(b.vx, b.vz);
-      if(own||heavy||gun)traces.push({id:b.id,tint:gun===this.slug?0xff921e:gun?0xff3883:undefined,x:pose.x,z:pose.z,y:b.y??.75,vx:b.vx,vz:b.vz,power:b.power,heavy});
+      if(own||heavy||gun)traces.push({id:b.id,tint:gun?0xff921e:undefined,x:pose.x,z:pose.z,y:b.y??.75,vx:b.vx,vz:b.vz,power:b.power,heavy});
     }
+    this.squallRounds.flush();
     if(night)this.eclipseShots.flush();
     for (const [id, mesh] of this.bulletViews) if (!bulletIds.has(id)) { this.scene.remove(mesh); this.bulletViews.delete(id); }
     this.shotTrails.root.renderOrder=dim?1:0;
@@ -1246,7 +1270,7 @@ export class GameRenderer {
         this.scene.add(group);this.portalViews.set(p.id,group);
       }
       group.position.set(p.x,.07,p.z);
-      group.scale.setScalar((operation&&principalKind(p.kind)?sizes[p.kind].radius:boss?1.38:1)+(this.reducedMotion?0:Math.sin(this.clock*10)*.06));
+      group.scale.setScalar((operation&&principalKind(p.kind)?principalSize(p.kind,sim.wave).radius:boss?1.38:1)+(this.reducedMotion?0:Math.sin(this.clock*10)*.06));
       const column=group.getObjectByName('column');
       if(column){column.scale.y=this.reducedMotion?1:1.8-1.6*p.remaining/C.waves.warning;column.position.y=column.scale.y/2;}
     }
@@ -1313,5 +1337,5 @@ export class GameRenderer {
     this.renderer.render(this.scene,this.camera);
     this.camera.position.set(x,y,z);this.camera.updateMatrixWorld();
   }
-  stats() { return { pixelRatio:this.renderer.getPixelRatio(),friendlySkins:[...this.tanks.entries()].filter(([id])=>id<2).map(([id,v])=>({id,appearance:v.appearance,color:((v.body.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHexString()})),drawCalls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures, trails:this.shotTrails.stats(),laser:this.aimSector.root.visible,particles: this.particles.length, tanks: this.tanks.size+this.raceBossViews.size, bullets: this.bulletViews.size+this.eclipseShots.bullets, portals: this.portalViews.size, hazards: this.hazardViews.size+this.eclipseHazards.count+this.sniperEffects.count, pickups: this.pickupViews.size, particlePool: this.particlePool.length, pickupNotices: this.pickupNotices.length }; }
+  stats() { return { pixelRatio:this.renderer.getPixelRatio(),friendlySkins:[...this.tanks.entries()].filter(([id])=>id<2).map(([id,v])=>({id,appearance:v.appearance,color:((v.body.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHexString()})),drawCalls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures, trails:this.shotTrails.stats(),laser:this.aimSector.root.visible,particles: this.particles.length, tanks: this.tanks.size+this.raceBossViews.size, bullets: this.bulletViews.size+this.squallRounds.count+this.eclipseShots.bullets, portals: this.portalViews.size, hazards: this.hazardViews.size+this.eclipseHazards.count+this.sniperEffects.count, pickups: this.pickupViews.size, particlePool: this.particlePool.length, pickupNotices: this.pickupNotices.length }; }
 }

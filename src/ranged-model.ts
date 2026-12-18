@@ -1,20 +1,22 @@
 import * as THREE from 'three';
+import { buildSquall } from './squall-model';
 import { rigScale, sizes } from './boss-size';
 import { miniature } from './miniature';
 import { clamp01 } from './melee-shape';
-import { FAN, GATE, RACK, fanIndex, fanRay, gatePanel, redirect, socket, type Gunner } from './ranged-shape';
+import { GATE, RACK, gatePanel, socket, type Gunner } from './ranged-shape';
 import type { Operation } from './operation';
 import type { Enemy } from './simulation';
 
-const steel=0x536981,ink=0x101b2d,rim=0xbfd9ed,orange=0xff761f,ice=0x5defff,pink=0xff53ac;
+const steel=0x536981,ink=0x101b2d,rim=0xbfd9ed,orange=0xff761f,ice=0x5defff;
 const lit=new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false});
-export function buildGunner(kind:Gunner){
+export function buildGunner(kind:Gunner,variant=1){
+  if(kind==='squall')return buildSquall(variant);
   const body=new THREE.Group(),turret=new THREE.Group(),gun=new THREE.Group(),powerGuns=new THREE.Group();
   const scale=rigScale(kind);
   body.scale.set(scale,sizes[kind].height,scale);
   body.name='operation-'+kind;
-  const hail=kind==='hail',fan=kind==='squall',x=fan?.9:hail?1.25:1,z=x*(hail?1.28:1.08);
-  const paint=fan?0x9e278b:hail?0xd25521:0x246699;
+  const hail=kind==='hail',x=hail?1.25:1,z=x*(hail?1.28:1.08);
+  const paint=hail?0xd25521:0x246699;
   const hull=miniature('battery/'+kind,m=>{
     m.block(ink,0,.36,0,1.8*x,.52,1.91*z,.25,.06);
     m.block(paint,0,.62,0,1.61*x,.32,1.87*z,.18,.07);
@@ -38,43 +40,7 @@ export function buildGunner(kind:Gunner){
   body.add(hull);
   const updates:((op:Operation,t:number,dead:number,reduced:boolean)=>void)[]=[];
   for(const side of [-1,1]){
-    if(fan){
-      const bank=new THREE.Group();body.add(bank);bank.position.set(side*FAN.pivot/scale,FAN.y,0);
-      bank.add(miniature('fan/housing',m=>{
-        m.block(paint,0,0,-.17,.67,.52,1.13,.15,.06);
-        m.drum(ink,0,0,.36,.27,.21,'z');
-        m.drum(rim,0,0,.47,.22,.07,'z');
-      }));
-      const heat=miniature('fan/heat',m=>{
-        for(let j=0;j<4;j++)m.block(pink,0,.28,-.55+.15*j,.47,.05,.085);
-      },lit);
-      bank.add(heat);
-      const barrels=[0,1].map(()=>{
-        const b=miniature('fan/rotor',m=>{
-          m.drum(ink,0,0,.8,.12,.72,'z');
-          for(let i=0;i<3;i++){
-            const a=i*2*Math.PI/3;
-            m.drum(rim,.12*Math.cos(a),.12*Math.sin(a),.82,.055,.8,'z');
-          }
-          m.drum(ink,0,0,FAN.tip/scale-.09,.185,.18,'z');
-          m.drum(pink,0,0,FAN.tip/scale-.05,.19,.055,'z');
-        });
-        bank.add(b);return b;
-      });
-      updates.push((op,t,dead,reduced)=>{
-        const g=op.ranged?.kind==='squall'?op.ranged:undefined;
-        const repeat=!!g?.second&&t>=redirect(g);
-        bank.rotation.y=g?fanRay(g,fanIndex(g,side,t,repeat),repeat).angle-g.angle:side*.12;
-        const raised=op.phase===2?1:op.changingUntil?clamp01(1-(op.changingUntil-t)/48):0;
-        barrels[1].position.y=.33*raised;barrels[1].visible=raised>.1;
-        const heatLevel=g?clamp01((t-g.start)/60)*clamp01((g.recover-t)/78):0;
-        heat.scale.x=Math.max(.01,heatLevel);heat.visible=heatLevel>.05;
-        bank.rotation.x=dead*(side>0?.52:.23);
-        const elapsed=g?Math.min(g.end,t)-g.start:0;
-        const spin=elapsed<FAN.spin?elapsed*elapsed/(2*FAN.spin):elapsed-FAN.spin/2;
-        for(const b of barrels)b.rotation.z=reduced?0:side*(spin*.33+Math.min(dead,side>0?.85:.38)*7);
-      });
-    }else if(!hail){
+    if(!hail){
       const panel=new THREE.Group();body.add(panel);
       panel.add(miniature('gate/panel',m=>{
         m.block(ink,0,0,0,GATE.width/scale,1.46,GATE.depth/scale,.08,.04);

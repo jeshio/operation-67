@@ -1,6 +1,7 @@
+import { gunOffline, markedGap, rotorRay } from './squall-shape';
 import { GroundMarks } from './melee-warning';
 import { clamp01, offset } from './melee-shape';
-import { FAN, GATE, fanRay, localPoint, pulseLanes, redirect } from './ranged-shape';
+import { GATE, localPoint, pulseLanes } from './ranged-shape';
 import { coverHitTime } from './tank-shape';
 import type { Point, Simulation } from './simulation';
 
@@ -21,27 +22,42 @@ export class RangedWarning extends GroundMarks {
     this.root.visible=!!g;
     if(!g)return;
     const at=(x:number,z:number)=>localPoint(g.origin,g.angle,x,z);
-    if(g.kind==='squall'&&t<g.end){
-      const second=!!g.second&&t>=redirect(g);
-      const fire=second?g.second:g.fire;
-      const progress=clamp01(1-(fire-t)/(second?FAN.warning:FAN.spin));
-      if(t<fire+FAN.length||g.second&&!second){
-        for(let i=0;i<4;i++){
-          const {tip,angle}=fanRay(g,i,second);
-          if(!s.lineOfSight(g.origin,tip))continue;
-          const end=clipped(s,tip,angle,Math.max(17,g.range+4));
-          if(t>=fire+FAN.length)continue;
-          this.line(tip,end,.34);
-          this.line(tip,end,.11,pink);
-          this.line(tip,{x:tip.x+(end.x-tip.x)*progress,z:tip.z+(end.z-tip.z)*progress},.055,ivory);
+    if('mode' in g&&t<g.end){
+      const active=t>=g.fire;
+      const progress=clamp01((t-g.start)/(g.fire-g.start));
+      for(const side of [-1,1]){
+        if(gunOffline(op,side))continue;
+        const {tip,angle}=rotorRay(g,side,t,op);
+        if(!s.lineOfSight(g.origin,tip))continue;
+        const end=clipped(s,tip,angle,Math.max(18,g.range+5));
+        const d=Math.hypot(end.x-tip.x,end.z-tip.z);
+        if(!active){
+          this.line(tip,end,.42);
+          this.line(tip,end,.12,pink);
+          this.line(tip,offset(tip,angle,d*progress),.045,ivory);
         }
-        const gap=g.gap+(second?g.shift:0);
-        for(const sign of [-1,1]){
-          const a=at(gap+sign*.72,g.range-1.45),b=at(gap+sign*.72,g.range+1.45);
-          if(op.polar)this.line(a,b,.44,0x075464);
-          this.line(a,b,.22,teal);
-          this.line(a,at(gap+sign*.34,g.range-1.45),.22,ivory);
-          this.line(b,at(gap+sign*.34,g.range+1.45),.22,ivory);
+        // A row of chevrons indicates the direction of the sweep only.
+        // It is clipped against the same cover as the actual firing line.
+        if(g.mode==='cross'||g.mode==='sweep'||g.mode==='return'||g.mode==='corridor'){
+          const back=g.mode==='return'&&t>=(g.fire+g.end)/2-11;
+          const turn=g.mode==='cross'?-side:back?-g.side:g.side;
+          const across=angle+turn*Math.PI/2;
+          for(let j=1;j<4;j++){
+            const ahead=rotorRay(g,side,Math.max(t,g.fire)+j*8,op);
+            const point=offset(ahead.tip,ahead.angle,Math.max(.5,g.range-2.6));
+            if(d>g.range-2.6&&s.lineOfSight(ahead.tip,point))this.arrow(point,across,0xffb83d);
+          }
+        }
+      }
+      if((g.mode==='split'||g.mode==='corridor')&&!op.polar?.guns?.some(gun=>!gun.hp)){
+        const gap=markedGap(g,t);
+        for(const side of [-1,1]){
+          const a=at(gap+side*.68,g.range-.93),b=at(gap+side*.68,g.range+.93);
+          if(!s.lineOfSight(g.origin,b))continue;
+          this.line(a,b,.38,0x075464);
+          this.line(a,b,.19,teal);
+          this.line(a,at(gap+side*.34,g.range-.93),.18,ivory);
+          this.line(b,at(gap+side*.34,g.range+.93),.18,ivory);
         }
       }
     }else if(g.kind==='barrier'){

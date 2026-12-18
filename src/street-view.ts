@@ -1,5 +1,5 @@
 import { cleared, eastPillar } from './mine-shape';
-import { millStacks, worksFreight } from './arenas';
+import { millStacks, polarFreight, worksFreight } from './arenas';
 import { paintSkills } from './skill-view';
 import type { AimArea } from './zone-view';
 import type { GameEvent, Point, Simulation } from './simulation';
@@ -42,7 +42,7 @@ export class StreetView {
       (s.sector&&sectorWeather(s.sector,s.elapsed)==='blackout');
     b.begin();
     paintSkills(b,s,still,aim);
-    if(!s.expedition?.operation?.base)this.barriers(s,plan,a?.kind==='crane');
+    if(!s.expedition?.operation?.base)this.barriers(s,plan,a?.kind==='crane',still);
     if(a)districtEvent(b,a,still,small);
     for(const [i,p] of plan.props.entries()){
       if(!close(p,focus))continue;
@@ -72,7 +72,7 @@ export class StreetView {
     }
     for(const block of plan.blocks){
       if(s.expedition?.operation&&s.wave===20&&block.id===605)continue;
-      if(s.expedition?.operation?.works&&s.wave>=35&&!s.obstacles.some(o=>o.id===block.id&&o.kind==='cover'))continue;
+      if((s.expedition?.operation?.works&&s.wave>=35||s.expedition?.operation?.polar&&s.wave>=45)&&!s.obstacles.some(o=>o.id===block.id&&o.kind==='cover'))continue;
       if(s.expedition?.operation?.base&&block.id>=813&&block.id<=816)continue;
       if(!close(block,focus)||!l.damaged.includes(block.id)||s.expedition?.operation?.mine&&cleared(s.wave,block.id))continue;
       const {x,z,w,d}=s.expedition?.operation?.mine&&s.wave===60&&block.id===706?{...block,...eastPillar}:block;
@@ -115,13 +115,13 @@ export class StreetView {
     if(night)hauntedStreets(b,night,plan,focus,still,small);
     b.end();
   }
-  private barriers(s:Simulation,plan:StreetPlan,crane:boolean){
+  private barriers(s:Simulation,plan:StreetPlan,crane:boolean,still:boolean){
     const b=this.b,l=s.life!;
-    const extra=s.expedition?.operation&&(s.wave===18||s.wave===20?millStacks:s.wave===35?worksFreight:undefined);
+    const extra=s.expedition?.operation&&(s.wave===18||s.wave===20?millStacks:s.wave===35?worksFreight:s.wave===45?polarFreight:undefined);
     for(const gate of extra?[...plan.gates,...extra]:plan.gates){
       if(s.expedition?.operation?.mine&&cleared(s.wave,gate.id))continue;
       const {x,z,w,d,id}=gate;
-      const type=extra?.includes(gate)?s.wave===35?'freight':'logs':barrierType(plan.district,id);
+      const type=extra?.includes(gate)?s.wave===35||s.wave===45?'freight':'logs':barrierType(plan.district,id);
       const o=s.obstacles.find(v=>v.id===id);
       const vertical=d>w,yaw=vertical?Math.PI/2:0;
       if(!o){
@@ -132,8 +132,20 @@ export class StreetView {
           b.put(type,white,x,height,z,Math.max(w,d),1-f*f,Math.min(w,d),yaw);
           if(crane)for(const side of [-1,1])b.put('box',iron,x+side*w*.4,height+2.35,z+side*d*.4,.04,3.8,.04);
         }else if(!l.opened.includes(id)){
+          // Throw fragments from across the full footprint of a collapsing
+          // station shelter. The same pieces settle into the rubble below.
+          const breach=s.wave===45&&extra?.includes(gate)?this.hits.find(h=>h.e.type==='crate'&&h.e.target===id):undefined;
           for(let j=0;j<5;j++){
             const angle=id+j*2.7;
+            if(breach){
+              const t=breach.t,y=1.18+t*(2+j*.57)-10*t*t;
+              if(y>0){
+                const dx=Math.sin(angle),dz=Math.cos(angle);
+                b.put('box',j%2?0x23818e:iron,x+dx*w*(.25+.29*t),y,z+dz*d*(.25+.29*t),.64,.17,.34,angle,t*6,t*8);
+                b.put('stone',0xdbf6ff,x+dx*(w*.3+2*t),y+.28,z+dz*(d*.3+2*t),.21,.27,.23,angle,t*8);
+                continue;
+              }
+            }
             b.put('box',type==='brick'?0xb56047:type==='wood'||type==='logs'?0xa67546:iron,
               x+Math.sin(angle)*w*.42,.09,z+Math.cos(angle)*d*.42,.43,.14,.24,angle,0,.12);
           }
@@ -142,13 +154,29 @@ export class StreetView {
       }
       const fraction=o.hp/gate.hp;
       const h=fraction>.67?1:fraction>.34 ? .84 : .67;
+      const cracked=s.wave===45&&extra?.includes(gate)&&fraction<=.67;
+      const critical=cracked&&fraction<=.34;
+      const stripe=critical?(still||Math.floor(l.age*4)%2?0xff2e17:0x9e1e16):0xffb120;
       b.put(type,fraction<.67?0xc6b7b4:white,x,0,z,Math.max(w,d),h,Math.min(w,d),yaw);
       const top=barrierHeight(type);
       const length=Math.max(w,d),band=Math.min(.59,Math.min(w,d)*.58);
       b.put('box',0x1b262f,x,top*h+.088,z,length*.94,.092,band,yaw);
       for(let j=0;j<5;j++){
         const span=length*(j-2)*.176;
-        b.put('lit',0xffb120,x+(vertical?0:span),top*h+.143,z+(vertical?span:0),length*.1,.034,band*.94,yaw+.25);
+        b.put('lit',stripe,x+(vertical?0:span),top*h+.143,z+(vertical?span:0),length*.1,.034,band*.94,yaw+.25);
+      }
+      if(cracked){
+        for(const side of [-1,1]){
+          const edge=side*length*.24;
+          for(let j=-1;j<=1;j++){
+            const a=edge+j*.11,bend=j*.47;
+            b.put('box',coal,x+(vertical?bend:a),top*h+.166,z+(vertical?a:bend),.092,.04,.62,yaw+(j?.48:-.54));
+          }
+        }
+        if(!still)for(let j=0;j<(critical?5:2);j++){
+          const age=(l.age*1.1+j*.31)%1,r=(.13+.22*age)*(critical?1.34:1);
+          b.put('stone',0x526174,x+.47*Math.sin(id+j)+age*.8,top*h+.25+age*1.34,z+.59*Math.cos(id+j),r,r*1.24,r,age);
+        }
       }
       if(fraction<1){
         for(let i=0;i<(fraction>.5?2:4);i++)b.put('stone',coal,x+Math.sin(i*3)*w*.19,top*h+.133,z+Math.cos(i*3)*d*.21,.19,.119,.19,i);

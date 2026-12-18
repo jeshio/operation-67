@@ -1,3 +1,4 @@
+import { ROTOR } from './squall-shape';
 import { CONFIG } from './config';
 import { excavatorWave } from './boss-size';
 import { BORER, borerCues as cue, breakerDeath } from './melee-shape';
@@ -28,6 +29,8 @@ export class GameAudio {
   private nextWallHum=0;
   private nextBeat=0;
   private nextImpact=0;
+  private nextBrass=0;
+  private nextRicochet=0;
   private music?: BattleMusic;
   private duckUntil = 0; private lastMoved = 0;
   private engine?: OscillatorNode; private engineGain?: GainNode;
@@ -105,6 +108,7 @@ export class GameAudio {
   }
   private stopVoice() { if (this.voice) { try { this.voice.stop(); } catch {} this.voice.disconnect();this.voice = undefined; } }
   private stopSources() {
+    this.nextBrass=this.nextRicochet=0;
     for (const [s,dispose] of this.cleanup) { try { s.stop(); } catch {} dispose(); } this.sources.clear(); this.stopVoice();
     if (this.engine) { try { this.engine.stop(); } catch {} this.engine.disconnect(); } this.engine = undefined; this.engineGain?.disconnect(); this.engineGain = undefined;
   }
@@ -119,14 +123,14 @@ export class GameAudio {
     this.playbackMode(false);
   }
   resume() { return this.unlock(); }
-  private play(source: OscillatorNode | AudioBufferSourceNode, duration: number, bus: 'sfx' | 'voice' | 'test', volume: number, delay = 0, pan = 0, release = duration, priority=false) {
+  private play(source: OscillatorNode | AudioBufferSourceNode, duration: number, bus: 'sfx' | 'voice' | 'test', volume: number, delay = 0, pan = 0, release = duration, priority=false, attack=.008) {
     // Keep the last voice available for a hit on the local tank.
     if (!this.ctx || !this.buses || this.sources.size >= (priority?48:47)) return;
     const ctx = this.ctx, start = ctx.currentTime + delay, gain = ctx.createGain(), panner = ctx.createStereoPanner();
     panner.pan.value = Math.max(-0.85, Math.min(0.85, pan));
     const level=Math.max(.002,volume);
     gain.gain.setValueAtTime(.001,start);
-    gain.gain.exponentialRampToValueAtTime(level,start+.008);
+    gain.gain.exponentialRampToValueAtTime(level,start+attack);
     if(release<duration)gain.gain.setValueAtTime(level,start+duration-release);
     gain.gain.exponentialRampToValueAtTime(.001,start+duration);
     source.connect(gain); gain.connect(panner); panner.connect(bus==='test'?ctx.destination:this.buses[bus]); source.start(start); source.stop(start + duration + 0.025); this.sources.add(source);
@@ -143,17 +147,44 @@ export class GameAudio {
     if (!this.ctx || !this.noise || this.options.muted) return;
     const b = this.ctx.createBufferSource(); b.buffer = this.noise; b.playbackRate.value = 0.5 + Math.random() * 0.4; this.play(b, duration, 'sfx', volume, delay, pan);
   }
-  private weaponReport(report:WeaponReport,volume:number,pan:number,pitch=1) {
+  private weaponReport(report:WeaponReport,volume:number,pan:number,pitch=1,delay=0,attack=.008) {
     if(!this.ctx||!this.reports||this.options.muted)return;
     const source=this.ctx.createBufferSource(), buffer=this.reports[report];
     source.buffer=buffer;
     source.playbackRate.value=pitch*(.95+Math.random()*.1);
-    this.play(source,buffer.duration/source.playbackRate.value,'sfx',volume,0,pan,.009,report==='armor');
+    this.play(source,buffer.duration/source.playbackRate.value,'sfx',volume,delay,pan,.009,report==='armor'||report==='plate',attack);
+  }
+  private rotarySound(e:GameEvent,volume:number,pan:number,delay:number,variant:number){
+    if(!this.ctx||this.options.muted)return;
+    const at=this.ctx.currentTime+delay;
+    const sound=(name:WeaponReport,level:number,position:number,pitch=1,wait=delay)=>
+      this.weaponReport(name,level,position,pitch,wait,.0005);
+    if(e.type==='shot'){
+      const side=e.muzzles?.[0]?.barrel===0?-1:1;
+      sound(side<0?'rotorLeft':'rotorRight',1.16*volume,pan*.78+side*.22,variant===1?1.15:variant===3?.84:1);
+      // A cascade of brass shares one voice. Keep the delay in sync with
+      // the first bounce, leaving room for local damage and other tanks.
+      if(at>=this.nextBrass&&this.sources.size<34){
+        this.nextBrass=at+.09+Math.random()*.043;
+        sound('brass',.84*Math.sqrt(volume),pan*.69+side*.31,.89+Math.random()*.22,delay+ROTOR.caseDrop);
+      }
+    }else if(armorHit(e)){
+      if(at>=this.nextImpact){
+        this.nextImpact=at+.043;
+        sound('plate',.92+hitFeedback(e).volume*.45,0);
+      }
+    }else if(at>=this.nextRicochet){
+      this.nextRicochet=at+.032;
+      const shield=e.type==='shield';
+      const surface=shield?'deflect':e.surface==='crate'?'timber':e.target!==undefined?'plate':'steel';
+      sound(surface,(shield?.62:.89)*volume,pan,.88+Math.random()*.24);
+    }
   }
   handle(events: GameEvent[], sim: Simulation) {
     if(this.ctx?.state!=='running'||sim.opening)return;
     const night=sim.expedition?.eclipse;
     const salvos=new Set<string>();
+    let firstRound:number|undefined;
     let alliedWaves=0;
     for (const e of events) {
       if(e.type==='scenery'&&e.weapon==='heat'&&e.actorId===sim.localId){
@@ -284,11 +315,38 @@ export class GameAudio {
           this.tone(587,.37,'triangle',.34*volume,e.weapon==='redirected'?988:740,.17,pan);
         }else if(e.weapon==='light-on'||e.weapon==='light-lock'){
           this.tone(118,.33,'triangle',.31*volume,640,0,pan);
+          if(e.weapon==='light-lock'){
+            this.tone(410,.64,'sawtooth',.14*volume,38,0,pan);
+            this.burst(.18*volume,.53,pan);
+          }
+        }else if(e.owner==='squall'&&e.weapon==='repair'){
+          for(let j=0;j<3;j++)this.tone(380+j*150,.115,'triangle',.28*volume,680+j*210,j*.21,pan);
+          this.tone(68,.88,'sawtooth',.12*volume,330,0,pan);
+        }else if(e.owner==='squall'&&e.weapon==='jam'){
+          this.weaponReport('steel',volume,pan);
+          this.tone(544,.42,'sawtooth',.18*volume,47,.04,pan);
         }else if(e.weapon==='training-pair'){
           this.burst(.2*volume,.09,pan);
           this.tone(615,.115,'triangle',.15*volume,135,0,pan);
         }else if(e.weapon==='training-hit'||e.weapon==='training-launch'){
           this.burst(.22*volume,.22,pan);
+        }else if(e.owner==='squall'&&e.weapon==='turn'){
+          this.tone(1220,.13,'triangle',.36*volume,330,0,pan);
+          this.tone(540,.14,'triangle',.32*volume,1580,.1,pan);
+        }else if(e.owner==='squall'&&(e.weapon==='spool'||e.weapon==='reverse')){
+          const g=sim.expedition?.operation?.ranged;
+          const duration=g?.kind==='squall'?(g.fire-g.start)/60:.62;
+          this.tone(66,duration,'sawtooth',.14*volume,338,0,pan);
+          this.tone(139,duration,'triangle',.25*volume,769,0,pan);
+          if(e.weapon==='reverse')this.burst(.41*volume,.19,pan);
+        }else if(e.owner==='squall'&&(e.weapon==='steam'||e.weapon==='coast')){
+          const vent=e.weapon==='steam';
+          this.tone(325,vent?.67:.31,'triangle',.23*volume,42,0,pan);
+          if(vent){
+            this.burst(.23*volume,.86,pan);
+            this.tone(94,.36,'sine',.38*volume,29,0,pan);
+            this.burst(.14*volume,.53,pan,.31);
+          }
         }else if(e.weapon==='prime'){
           if(e.owner==='squall')this.tone(133,.92,'sawtooth',.11*volume,735,0,pan);
           if(e.owner==='barrier')this.tone(83,1.08,'triangle',.33*volume,52,0,pan);
@@ -388,6 +446,30 @@ export class GameAudio {
         this.tone(68,.49,'triangle',.32*volume,23,death.collapse,pan);
         continue;
       }
+      if(sim.expedition?.operation){
+        const guarded=e.type==='shield'&&e.source!==undefined&&
+          (e.weapon==='wall'||e.weapon==='reflect')&&sim.enemies.some(t=>t.id===e.source&&t.kind==='squall');
+        if(guarded||e.weapon==='squall'&&(e.type==='shot'||e.type==='hit'||e.type==='shield')){
+          // Preserve the tick spacing when a guest receives several rounds together.
+          const tick=e.tick??0;
+          firstRound??=tick;
+          this.rotarySound(e,volume,pan,Math.max(0,Math.min(.1,(tick-firstRound)/60)),sim.expedition.operation.variant);
+          continue;
+        }
+        if(e.weapon==='squall'&&e.type==='phase'){
+          this.tone(77,.68,'sawtooth',.16*volume,452,0,pan);
+          this.burst(.29*volume,.18,pan,.39);
+          this.tone(192,.24,'triangle',.26*volume,38,.53,pan);
+          continue;
+        }
+        if(e.weapon==='squall'&&e.type==='explode'){
+          this.tone(359,.85,'sawtooth',.12*volume,34,0,pan);
+          for(const delay of [.18,.46]){
+            this.burst(.35*volume,.32,pan,delay);
+            this.tone(109,.46,'sine',.42*volume,29,delay,pan);
+          }
+        }
+      }
       if(sim.expedition?.operation&&(e.weapon==='saw'||e.weapon==='drill')&&(e.type==='explode'||e.type==='phase')){
         const saw=e.weapon==='saw';
         this.tone(saw?812:131,e.type==='phase'?.3:.62,'sawtooth',.14*volume,e.type==='phase'?368:32,0,pan);
@@ -443,10 +525,7 @@ export class GameAudio {
         continue;
       }
       if (e.type === 'shot') {
-        if(sim.expedition?.operation&&e.owner==='enemy'&&e.weapon==='squall'){
-          this.tone(720,.09,'triangle',.31*volume,176,0,pan);
-          this.burst(.085*volume,.052,pan);
-        }else if(sim.expedition?.operation&&e.owner==='enemy'&&e.weapon==='barrier'){
+        if(sim.expedition?.operation&&e.owner==='enemy'&&e.weapon==='barrier'){
           this.weaponReport('heavy',volume,pan,.76);
         }else if(night&&e.owner==='enemy'){
           const key=e.source+'/'+e.tick;

@@ -30,7 +30,15 @@ export function autopilot(sim: Simulation): Input {
   let x=0,z=0;
   if (goal) {
     if (sim.canDrive(sim.player,goal,0.72)) {x=goal.x-sim.player.x;z=goal.z-sim.player.z;}
-    else {const path=sim.findPath(sim.player,goal);if(path[0]){x=path[0].x-sim.player.x;z=path[0].z-sim.player.z;}}
+    else {
+      let path=sim.findPath(sim.player,goal);
+      // A target can fit behind a wall between grid points. If the route
+      // ends without a shot, drive to a reachable firing position.
+      if(goal===any&&!sim.lineOfSight(path.at(-1)??sim.player,any)){
+        path=sim.findPath(sim.player,any,.7,Infinity,sim.obstacles,p=>sim.lineOfSight(p,any));
+      }
+      if(path[0]){x=path[0].x-sim.player.x;z=path[0].z-sim.player.z;}
+    }
   }
   return {x,z,aim:target??any??{x:0,z:0},fire:!!target,power:sim.charge===67};
 }

@@ -9,7 +9,8 @@ import { flyDrones } from '../src/drones';
 import { HostSimulation } from '../src/net/host';
 import { pack, unpack } from '../src/net/codec';
 import { validCheckpoint, validSnapshot } from '../src/net/validation';
-import { GATE, RACK, fanOrder, fanRay, gatePanel, gateShot, redirect, rocket, type Fan, type Gate, type Salvo } from '../src/ranged-shape';
+import { rotorRay, volley, type Rotary } from '../src/squall-shape';
+import { GATE, RACK, gatePanel, gateShot, rocket, type Gate, type Salvo } from '../src/ranged-shape';
 import { enemyHitTime, panelHit } from '../src/tank-shape';
 import { clipped } from '../src/ranged-warning';
 
@@ -42,43 +43,46 @@ function transfer(s:CoopSimulation){
 }
 const wall=(x:number,z:number,w:number,d:number,id=201)=>({id,x,z,w,d,kind:'cover' as const,hp:Infinity});
 
-test('paired tracers leave four actual barrels, repeat only after warning and keep the marked lane safe',()=>{
-  for(const wave of [6,24]){
-    const {s,p,op}=setup(wave,true);step(s);
-    const g=op.ranged as Fan;
-    assert.equal(g.fire-op.tick,60);assert.equal(g.second-redirect(g),54);
-    assert.equal(Math.abs(g.shift),wave===6?0:1.55);
-    p.x=g.gap;
-    for(const second of [false,true]){
-      if(second){until(s,redirect(g));p.x+=g.shift;}
-      const first=second?g.second:g.fire;
-      for(let i=0;i<8;i++){
-        until(s,first+i*4);
-        const tips=s.drainEvents().filter(e=>e.type==='shot').flatMap(e=>e.muzzles!);
-        assert.equal(tips.length,1);
-        const {tip,angle}=fanRay(g,fanOrder[i>>1],second);
-        const {vx,vz,bulletId,...actual}=tips[0];
-        assert.deepEqual(actual,tip);
-        assert.ok(Math.abs(Math.hypot(vx,vz)-12)<1e-6&&Math.abs(Math.atan2(vx,vz)-angle)<1e-6);
-      }
+test('street and polar batteries fire at the indicated angles and hold a gap for the driver',()=>{
+  for(const wave of [6,45]){
+    const {s,p,op,e,driver}=setup(wave);
+    if(wave===6)e.attack=1;
+    step(s);
+    const g=op.ranged as Rotary;
+    assert.equal(g.mode,wave===6?'split':'corridor');
+    assert.equal(g.fire-g.start,wave===6?57:42);
+    const shots=volley(g);
+    // Follow the opening at the target range, including time of flight.
+    for(let t=op.tick+1;t<g.end+16;t++){
+      if(wave===45)p.x=g.side*(2*Math.min(1,Math.max(0,(t-g.fire-10)/(g.end-g.fire)))-1)*2.75;
+      step(s);
+      const index=shots.indexOf(t-g.fire);
+      const tips=s.drainEvents().filter(event=>event.type==='shot').flatMap(event=>event.muzzles!);
+      assert.equal(tips.length,index<0?0:1);
+      if(index<0)continue;
+      const {tip,angle}=rotorRay(g,index%2?1:-1,t);
+      const {vx,vz,bulletId,...actual}=tips[0];
+      assert.deepEqual(actual,tip);
+      assert.ok(Math.abs(Math.hypot(vx,vz)-tip.speed)<1e-6&&Math.abs(Math.atan2(vx,vz)-angle)<1e-6);
     }
-    until(s,g.recover);assert.equal(p.hp,100);assert.equal(op.firstDone,true);
-    assert.equal(g.recover-g.end,78);
+    assert.equal(driver.tank.hp,driver.tank.maxHp);
+    until(s,g.recover);assert.equal(op.firstDone,true);
   }
 });
-test('squall backs out of point blank range, never shoots through cover or retargets past lock',()=>{
+test('squall backs out of point blank range and every round stops at solid cover',()=>{
   const near=setup(6,false,2);
-  step(near.s,24);assert.equal(near.op.ranged,undefined);assert.ok(near.e.z< -4);
+  step(near.s,24);assert.equal((near.op.ranged as Rotary).mode,'escape');assert.ok(near.e.z< -4);
   const {s,e,p,op}=setup(6);
   s.obstacles.push(wall(0,0,10,.7));step(s);assert.ok(!s.expedition!.operation!.ranged);
   s.obstacles=[];e.x=0;e.z=-4;step(s);
-  const g=op.ranged as Fan;s.obstacles=[wall(0,0,14,.7)];
-  until(s,g.recover);
+  const g=op.ranged as Rotary;s.obstacles=[wall(0,0,14,.7)];
+  const locked=g.angle;until(s,g.fire);p.x=4;until(s,g.recover);
+  assert.equal(g.angle,locked);
   const impacts=s.drainEvents().filter(e=>e.type==='hit');
-  assert.equal(impacts.length,8);assert.equal(p.hp,100);
+  assert.equal(impacts.length,volley(g).length);assert.equal(p.hp,100);
   for(const h of impacts)assert.ok(Math.abs(h.z+.47)<1e-6);
-  const {tip,angle}=fanRay(g,1,false);
-  assert.ok(Math.abs(clipped(s,tip,angle,17).z-impacts[4].z)<1e-6);
+  const {tip,angle}=rotorRay(g,-1,g.fire);
+  assert.ok(Math.abs(clipped(s,tip,angle,17).z-impacts[0].z)<1e-6);
 });
 test('shield uses the visible sections for direct hits, at the same angle in both phases',()=>{
   for(const split of [false,true]){
@@ -238,18 +242,20 @@ test('released shots and rocket marks survive destruction, the defeated source c
   }
 });
 
-test('the whole fan or rack waits for capacity before announcing, then keeps its slots',()=>{
+test('the whole rotary burst or rack waits for capacity before announcing, then keeps its slots',()=>{
   const {s,e,op,p}=setup(6,true);
   const {bullets}=s;
   s.shoot(e,'enemy',10);
-  while(bullets.length<145)bullets.push({...bullets[0],id:1000+bullets.length});
+  const control=setup(6,true);step(control.s);
+  const limit=160-volley(control.op.ranged as Rotary).length;
+  while(bullets.length<limit+1)bullets.push({...bullets[0],id:1000+bullets.length});
   const fire=()=>s.shoot(p,'roma',10);
   advancePrincipal(s,e,op,1/60);
   assert.equal(op.ranged,undefined);assert.equal(e.attack,0);
   bullets.pop();advancePrincipal(s,e,op,1/60);
-  const g=op.ranged as unknown as Fan;
+  const g=op.ranged as unknown as Rotary;
   assert.equal(g.kind,'squall');assert.equal(fire(),0);
-  op.tick=g.fire;advancePrincipal(s,e,op,1/60);assert.equal(bullets.length,145);
+  op.tick=g.fire;advancePrincipal(s,e,op,1/60);assert.equal(bullets.length,limit+1);
   op.tick++;assert.equal(fire(),0);
   bullets.pop();assert.ok(fire());
 

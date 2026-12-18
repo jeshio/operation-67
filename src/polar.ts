@@ -1,6 +1,7 @@
+import { outerShelters, polarFreight } from './arenas';
 import type { CoopSimulation } from './coop';
 import type { Operation } from './operation';
-import { dish, junction, lightOn, lightStage, panelsAvailable, POLAR, receiver, switches } from './polar-shape';
+import { dish, junction, lightCooldown, lightOn, lightStage, panelsAvailable, POLAR, receiver, snow, stationPanels } from './polar-shape';
 import { FAN, RACK, rocket, type Salvo } from './ranged-shape';
 import type { Enemy, Hazard, Point, Simulation } from './simulation';
 
@@ -9,7 +10,35 @@ const point=(p:Point)=>({x:p.x,z:p.z});
 function signal(s:Simulation,p:Point,weapon:string){
   s.emit('scenery',p,undefined,lightStage(s.wave)?'squall':'hail',{weapon});
 }
+// Only the boss wave uses the outer ice. Return anything on it to the
+// nearest free sector without respawning drivers or resetting their kits.
+function leaveOuterIce(s:Simulation){
+  s.obstacles=s.obstacles.filter(o=>!outerShelters.some(w=>w.id===o.id));
+  const crew=s.lootParticipants();
+  const spots:Point[]=[...crew,...s.pickups,...s.deliveries];
+  if(s.repairZone)spots.push(s.repairZone);
+  for(const p of spots){
+    if(s.walkable(p.x,p.z,.64))continue;
+    const a=Math.atan2(p.x,p.z);
+    for(let i=0;i<96;i++){
+      const angle=a+Math.ceil(i/2)*(i%2?1:-1)*Math.PI/48;
+      const q={x:19*Math.sin(angle),z:19*Math.cos(angle)};
+      if(!s.walkable(q.x,q.z,.8)||spots.some(other=>other!==p&&distance(other,q)<1.7))continue;
+      Object.assign(p,q);
+      break;
+    }
+  }
+}
 export function prepareStation(s:Simulation){
+  if(s.wave===45)s.obstacles.push(...outerShelters.map(o=>({...o})));
+  if(s.wave===46)leaveOuterIce(s);
+  // Re-arm only surviving stacks: never rebuild cover under a tank.
+  if(s.wave===45||s.wave===46)for(const o of s.obstacles){
+    const stack=polarFreight.find(q=>q.id===o.id);
+    if(!stack)continue;
+    o.kind=s.wave===45?'crate':'cover';
+    o.hp=s.wave===45?stack.hp:Infinity;
+  }
   if(s.capture)Object.assign(s.capture,junction,{name:s.wave===43?'Генератор':'Радар'});
   if(s.wave===46)s.scatterRepair(junction,s.targetPlayers().length);
 }
@@ -27,17 +56,20 @@ export function updateStation(s:CoopSimulation,op:Operation){
   const lights=lightStage(wave),duration=lights?POLAR.lightHold:POLAR.hold;
   const players=s.targetPlayers();
   if(panelsAvailable(wave,op)){
-    for(const [i,at] of switches.entries()){
+    for(const [i,at] of stationPanels(wave).entries()){
       const driver=players.find(p=>{
         const m=s.members.get(p.id);
         return m?.connected&&!m.away&&distance(p,at)<=POLAR.radius;
       });
       if(!driver){w.hold[i]=0;continue;}
-      if(w.hold[i]>=duration||lightOn(op,i)||w.ready)continue;
+      if(w.hold[i]>=duration||lightOn(op,i)||lightCooldown(op)||w.ready)continue;
       if(++w.hold[i]!==duration)continue;
       if(lights){
         w.until[i]=t+POLAR.light;
-        if(wave===45)w.brake=true;
+        if(wave===45){
+          w.brake=true;
+          w.hold.fill(duration);
+        }
         signal(s,at,'light-on');
       }else{
         // The switches share one charge. Neither a second driver nor parking
@@ -46,6 +78,33 @@ export function updateStation(s:CoopSimulation,op:Operation){
         w.hold.fill(POLAR.hold);
         signal(s,at,'radar-ready');
       }
+    }
+  }
+  if(w.guns){
+    const boss=s.enemies.find(e=>e.kind==='squall');
+    for(const gun of w.guns){
+      if(!gun.repairAt)continue;
+      if(boss&&gun.repairAt===t+POLAR.restart)signal(s,boss,'repair');
+      if(gun.repairAt<=t){gun.repairAt=0;gun.hp=POLAR.gunHP;}
+    }
+    if(!snow(wave,op))delete w.track;
+    else if(boss&&!w.track){
+      const seen=players.find(p=>p.id===boss.targetId)??players.slice().sort((a,b)=>distance(a,boss)-distance(b,boss))[0];
+      if(seen)w.track=point(seen);
+    }
+    if(boss&&w.brake){
+      w.brake=false;w.stoppedUntil=t+POLAR.brake;
+      const g=op.ranged;
+      // Never steal a longer cooling window. An interrupted burst must
+      // start with a fresh warning, even on the tick of a host transfer.
+      if(g?.kind==='squall'&&t<g.end){
+        delete op.ranged;
+        op.firstDone=true;
+      }
+      op.next=Math.max(op.next,w.stoppedUntil);
+      delete boss.targetId;
+      boss.recoil=0;
+      signal(s,boss,'light-lock');
     }
   }
   if(wave===44){
@@ -98,12 +157,19 @@ export function orbitalImpact(s:Simulation,h:Hazard){
     return;
   }
 }
-export function delayFlank(s:Simulation,e:Enemy,op:Operation){
-  const w=op.polar!;
-  if(w.brake){
-    w.brake=false;w.stoppedUntil=op.tick+POLAR.brake;
-    op.next=Math.max(op.next,w.stoppedUntil+43);
-    signal(s,e,'light-lock');
+export function damageFeed(s:Simulation,op:Operation,e:Enemy,hit:Point,damage:number){
+  const guns=op.polar?.guns;
+  if(!guns)return;
+  // Direct hits on the front and flanks reach the feed behind that side's
+  // armour. A centre mass or rear hit only damages the main hull.
+  const dx=hit.x-e.x,dz=hit.z-e.z,c=Math.cos(e.bodyAngle),sn=Math.sin(e.bodyAngle);
+  const x=dx*c-dz*sn,z=dx*sn+dz*c;
+  if(Math.abs(x)<.85||z< -1.75)return;
+  const gun=guns[x<0?0:1];
+  if(!gun.hp)return;
+  gun.hp=Math.max(0,gun.hp-Math.round(damage));
+  if(!gun.hp){
+    gun.repairAt=op.tick+POLAR.repair;
+    signal(s,hit,'jam');
   }
-  return w.stoppedUntil>op.tick;
 }

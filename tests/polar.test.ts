@@ -5,8 +5,12 @@ import { practiceCampaign } from '../src/qa-eclipse-scenario';
 import { HostSimulation } from '../src/net/host';
 import { validCheckpoint, validSnapshot } from '../src/net/validation';
 import { packets, transfer } from './campaign-packets';
-import { lightOn, POLAR, snow, switches, receiver, junction, polarHint } from '../src/polar-shape';
-import { RACK, rocket, type Fan, type Salvo } from '../src/ranged-shape';
+import { lightOn, lightCooldown, ringLights, stationPanels, POLAR, snow, switches, receiver, junction, polarHint } from '../src/polar-shape';
+import { radiatorOpen, type Rotary } from '../src/squall-shape';
+import { RACK, rocket, type Salvo } from '../src/ranged-shape';
+import { PolarView } from '../src/polar-view';
+import { prepareStation } from '../src/polar';
+import { polarFreight, outerShelters, FIELDS, polarField } from '../src/arenas';
 import { clipped } from '../src/ranged-warning';
 
 const op=(s:CoopSimulation)=>s.expedition!.operation!;
@@ -30,7 +34,7 @@ function scene(wave:number,second=false,extra=false){
     Object.assign(m.tank,switches[1]);
   }
   if(wave===45||wave===50){
-    const e=s.createEnemy(s.wavePlan.bosses[0],wave===45?{x:-2.75,z:11.18}:{x:0,z:-5.35});
+    const e=s.createEnemy(s.wavePlan.bosses[0],wave===45?{x:-5.9,z:12.15}:{x:0,z:-5.35});
     s.enemies=[e];s.spawnIndex=1;s.remainingToSpawn--;
     if(second){op(s).phase=2;e.hp=e.maxHp*.45;e.enraged=true;}
   }
@@ -40,9 +44,9 @@ function scene(wave:number,second=false,extra=false){
 test('both station controls have a normal driving route and each approach teaches its own task',()=>{
   for(let n=41;n<=50;n++){
     const {sim:s}=practiceCampaign('assault',n);
-    for(const p of switches){
+    for(const p of stationPanels(n)){
       assert.ok(s.walkable(p.x,p.z,POLAR.radius));
-      assert.ok(s.canDrive(junction,p,.65));
+      assert.ok(s.canDrive(junction,p,.65)||s.findPath(junction,p).length);
       assert.ok(s.canDrive(driver(s),p,.65)||s.findPath(driver(s),p).length);
     }
     if(n===43||n===47)assert.equal(s.capture!.z,junction.z);
@@ -76,29 +80,176 @@ test('training spin-up precedes harmless pairs and never consumes the enemy budg
   assert.equal(q.drainEvents().filter(e=>e.weapon==='training-pair').length,4);
   assert.equal(driver(q).hp,p.hp);assert.equal(q.remainingToSpawn,count);assert.equal(q.score,0);
 });
-test('one powered lamp outlives its driver leaving, preserves the fan and delays the next flank only once',()=>{
-  const s=scene(45,true);
-  step(s,35);assert.equal(lightOn(op(s),0),false);
-  const q=transfer(s);step(q);
-  assert.equal(state(q).until[0],36+360);
-  const g=op(q).ranged as Fan;
-  const {x,z}=q.enemies[0];
-  assert.ok(g.shift);Object.assign(driver(q),junction);
-  until(q,g.recover);assert.equal(q.drainEvents().filter(e=>e.weapon==='squall'&&e.type==='shot').length,16);
-  step(q);assert.equal(state(q).stoppedUntil,g.recover+61);
-  const next=transfer(q);step(next,59);
-  assert.equal(next.enemies[0].x,x);assert.equal(next.enemies[0].z,z);
-  step(next,10);assert.ok(next.enemies[0].x!==x||next.enemies[0].z!==z);
-  until(next,396);assert.equal(lightOn(op(next),0),false);
-  assert.equal(next.drainEvents().filter(e=>e.weapon==='light-lock').length,0);
+test('the whiteout veils the scene only on 45, below aim marks, and keeps the lit boss in view',()=>{
+  const view=new PolarView(),s=scene(45);
+  const wind=view.wind,u=wind.material.uniforms;
+  op(s).tick=151;state(s).until[0]=420;
+  s.inPlayer(s.members.get(-1)!,()=>view.update(s,true,true));
+  assert.ok(wind.visible&&u.whiteout.value&&!wind.material.depthTest);
+  assert.equal(u.wind.value,1);assert.equal(u.clock.value,0);
+  assert.equal(u.count.value,1);
+  assert.deepEqual(u.a.value.toArray(),[ringLights[0].x,ringLights[0].z,s.enemies[0].x,s.enemies[0].z]);
+  assert.deepEqual(u.focus.value.toArray(),[driver(s).x,driver(s).z]);
+  assert.ok(wind.renderOrder<view.lights.wash.renderOrder);
+  op(s).issued=true;view.update(s,false,false);assert.equal(wind.visible,false);
+  const lesson=scene(42);op(lesson).tick=124;view.update(lesson,false,false);
+  assert.ok(wind.visible&&!u.whiteout.value&&wind.material.depthTest);
 });
-test('no panel is required for the fan and the tracer stops at a solid wall',()=>{
+
+test('every station obstacle can fall on 45 and only surviving walls harden on 46',()=>{
+  const s=scene(45);
+  assert.equal(s.obstacles.length,24);
+  assert.ok(s.obstacles.every(o=>o.kind==='crate'&&Number.isFinite(o.hp)));
+  const walls=s.obstacles.filter(o=>polarFreight.some(f=>f.id===o.id));
+  assert.equal(walls.length,16);
+  assert.equal(walls.filter(o=>o.hp===144).length,5);
+  assert.equal(walls.filter(o=>o.hp===120).length,11);
+  const gone=walls.shift()!;
+  s.obstacles=s.obstacles.filter(o=>o!==gone);
+  s.wave=46;prepareStation(s);
+  assert.ok(s.obstacles.filter(o=>walls.includes(o)).every(o=>o.kind==='cover'&&o.hp===Infinity));
+  assert.equal(s.obstacles.filter(o=>o.kind==='cover').length,8);
+  assert.ok(!outerShelters.some(o=>s.obstacles.some(q=>q.id===o.id)));
+  assert.ok(!s.obstacles.some(o=>o.id===gone.id));
+  assert.equal(scene(44).obstacles.filter(o=>o.kind==='cover').length,9);
+});
+
+test('a polar barrel against the central shelter chips it until the lane opens, including across handover',()=>{
+  const s=scene(45);
+  Object.assign(s.enemies[0],{x:0,z:-4.26});
+  const fire=(q:CoopSimulation)=>{
+    const e=q.enemies[0];
+    assert.equal(q.shoot(e,'enemy',5,false,'squall',0,undefined,{x:0,y:3,z:-.9,barrel:0,speed:27}),1);
+    q.updateBullets(1/60);
+  };
+  const wall=(q:CoopSimulation)=>q.obstacles.find(o=>o.id===404);
+  fire(s);
+  assert.equal(wall(s)!.hp,143);
+  assert.ok(s.drainEvents().some(e=>e.type==='hit'&&e.surface==='cover'));
+  assert.equal(s.bullets.length,0);
+  const next=transfer(s);
+  for(let i=0;i<142;i++)fire(next);
+  assert.equal(wall(next)!.hp,1);
+  fire(next);
+  assert.equal(wall(next),undefined);
+  assert.equal(next.bullets.length,0);
+  assert.equal(next.drainEvents().filter(e=>e.type==='crate'&&e.target===404).length,1);
+  fire(next);assert.equal(next.bullets[0].damage,5);
+  assert.ok(next.bullets[0].z>-.9);
+  packets(next);
+});
+
+test('a strafing polar battery crushes the central shelter on contact',()=>{
+  const s=scene(45);
+  Object.assign(s.enemies[0],{x:0,z:-4.26,angle:-Math.PI/2,attack:1});
+  Object.assign(driver(s),{x:-10,z:-4.26});
+  step(s,8);
+  assert.equal((op(s).ranged as Rotary).mode,'orbit');
+  assert.ok(!s.obstacles.some(o=>o.id===404));
+  assert.ok(s.walkable(s.enemies[0].x,s.enemies[0].z,3.24));
+});
+
+test('the expanded ice is exclusive to wave 45 and all seven lamp circles are reachable',()=>{
+  assert.ok(Math.abs(polarField.ratio/FIELDS[4].ratio-2)<1e-8);
+  assert.equal(ringLights.length,7);
+  for(const [i,p] of ringLights.entries()){
+    const s=scene(45);
+    assert.equal(s.arenaBounds,polarField);
+    assert.ok(s.walkable(p.x,p.z,POLAR.radius));
+    Object.assign(driver(s),p);
+    step(s,POLAR.lightHold);
+    assert.ok(lightOn(op(s),i));
+    assert.equal(state(s).stoppedUntil,POLAR.lightHold+90);
+    packets(s);
+  }
+  const s=scene(45,false,true);
+  Object.assign(driver(s),{x:0,z:27});Object.assign(s.members.get(-2)!.tank,{x:1.9,z:27});
+  s.pickups.push({id:s.nextId++,kind:'heal',life:25,x:0,z:28});
+  s.enemies=[];s.beginWave();
+  assert.equal(s.wave,46);assert.equal(s.arenaBounds,FIELDS[4]);
+  const restored=transfer(s),crew=restored.targetPlayers();
+  for(const p of [...crew,...restored.pickups])assert.ok(restored.walkable(p.x,p.z,.64));
+  assert.ok(Math.hypot(crew[0].x-crew[1].x,crew[0].z-crew[1].z)>1.6);
+});
+test('a searchlight interrupts fire immediately, opens armour for 90 ticks and locks every panel',()=>{
+  const s=scene(45,true);
+  aim(s);const g=op(s).ranged as Rotary;
+  until(s,g.fire+8);
+  Object.assign(driver(s),ringLights[0]);
+  step(s,35);assert.equal(lightOn(op(s),0),false);
+  assert.ok(s.drainEvents().some(e=>e.type==='shot'&&e.weapon==='squall'));
+  const q=transfer(s);step(q);
+  const t=op(q).tick;
+  assert.equal(state(q).until[0],t+360);
+  assert.equal(state(q).stoppedUntil,t+90);
+  assert.equal(op(q).ranged,undefined);
+  const next=transfer(q),boss=next.enemies[0],hp=boss.hp,{x,z}=boss;
+  next.hurtEnemy(boss,100,driver(next),'roma',-1,'roma',true);
+  assert.equal(hp-boss.hp,175);
+  Object.assign(driver(next),ringLights[1]);
+  step(next,89);
+  assert.equal(boss.x,x);assert.equal(boss.z,z);
+  assert.ok(!next.drainEvents().some(e=>e.type==='shot'&&e.weapon==='squall'));
+  assert.ok(radiatorOpen(op(next),boss.id,boss.kind));
+  step(next);assert.ok(!radiatorOpen(op(next),boss.id,boss.kind));
+  until(next,t+360);assert.equal(lightOn(op(next),0),false);
+  assert.equal(lightCooldown(op(next)),360);
+  until(next,t+719);assert.equal(state(next).until[1],0);
+  step(next,36);assert.ok(lightOn(op(next),1));
+  assert.equal(next.drainEvents().filter(e=>e.weapon==='light-lock').length,1);
+});
+test('a whiteout freezes the target through migration and close flanking cannot trigger a reverse burst',()=>{
+  const s=scene(45);
+  until(s,90);
+  assert.deepEqual(state(s).track,{x:driver(s).x,z:driver(s).z});
+  const a=transfer(s),b=transfer(s);
+  Object.assign(driver(a),{x:-15,z:10});
+  Object.assign(driver(b),{x:14,z:-12});
+  step(a,158);step(b,158);
+  assert.deepEqual(op(a).ranged,op(b).ranged);
+  assert.deepEqual(state(a).track,state(b).track);
+  until(a,330);assert.equal(state(a).track,undefined);
+});
+test('direct shots disable either bank for seven seconds and the other keeps its own firing ticks',()=>{
+  for(const side of [-1,1]){
+    const s=scene(45),e=s.enemies[0];
+    s.obstacles=[];Object.assign(e,{x:0,z:0,angle:0,bodyAngle:0});
+    Object.assign(driver(s),{x:side*1.9,z:10,angle:Math.PI});
+    const fire=()=>{
+      s.shoot(driver(s),'roma',120);
+      for(let i=0;i<40&&s.bullets.length;i++)s.updateBullets(1/60);
+    };
+    fire();fire();
+    const index=side<0?0:1;
+    assert.equal(state(s).guns![index].hp,0);
+    assert.equal(state(s).guns![1-index].hp,POLAR.gunHP);
+    step(s,55);
+    const next=transfer(s);
+    step(next,75);
+    const shots=next.drainEvents().filter(e=>e.type==='shot'&&e.weapon==='squall');
+    assert.ok(shots.length>15&&shots.every(e=>e.muzzles![0].barrel===1-index));
+    until(next,419);assert.equal(state(next).guns![index].hp,0);
+    assert.ok(next.drainEvents().some(e=>e.weapon==='repair'));
+    step(next);assert.deepEqual(state(next).guns![index],{hp:POLAR.gunHP,repairAt:0});
+  }
+});
+test('a heavy series holds its exposed radiators open for 2.75 seconds',()=>{
+  const s=scene(45);s.enemies[0].attack=1;aim(s);
+  const g=op(s).ranged as Rotary;
+  assert.equal(g.recover-g.end,165);
+  until(s,g.end);
+  const next=transfer(s),e=next.enemies[0],{x,z}=e;
+  step(next,164);assert.equal(e.x,x);assert.equal(e.z,z);
+  assert.ok(radiatorOpen(op(next),e.id,e.kind));
+  step(next);assert.ok(!radiatorOpen(op(next),e.id,e.kind));
+});
+test('no panel is required for the corridor and the tracer stops at an intact shelter',()=>{
   const s=scene(45,true);Object.assign(driver(s),junction);
   const edge=clipped(s,{x:0,z:4},Math.PI,9);
   assert.ok(edge.z>=1&&edge.z<1.5);
-  aim(s);const g=op(s).ranged as Fan;
+  aim(s);const g=op(s).ranged as Rotary;
   until(s,g.recover+1);
-  assert.deepEqual(state(s).until,[0,0]);assert.equal(state(s).stoppedUntil,0);
+  assert.deepEqual(state(s).until,Array(7).fill(0));assert.equal(state(s).stoppedUntil,0);
   assert.equal(s.drainEvents().filter(e=>e.weapon==='light-on').length,0);
 });
 test('a missed training return remains harmless and a successful one lands on the fixed receiver',()=>{
@@ -196,6 +347,19 @@ test('without a radar activation the rocket follows the driver until lock, then 
   assert.ok(s.hazards.some(h=>Math.hypot(h.x-center.x,h.z-center.z)<.01));
   assert.equal(state(s).used,0);assert.equal(polarHint(50,op(s)),'УЙДИ ОТ МЕТКИ');
 });
+test('host packets reject extra lights, fabricated repairs and a remembered target off the ice',()=>{
+  const s=scene(45);step(s,107);
+  for(const edit of [
+    (w:any)=>w.hold.pop(),(w:any)=>w.until.push(30),(w:any)=>w.until.fill(170),
+    (w:any)=>w.guns[0].hp=POLAR.gunHP+1,(w:any)=>w.guns[1].repairAt=108,
+    (w:any)=>w.guns[0]={hp:0,repairAt:528},(w:any)=>w.track={x:30,z:30}]){
+    const {cp,snap,context}=packets(s);
+    for(const state of [cp.simulation.core,snap.state])edit(state.expedition!.operation!.polar);
+    assert.equal(validCheckpoint(cp,context),false);
+    assert.equal(validSnapshot(snap,context),false);
+  }
+});
+
 test('station packets reject forged timing, bogus target positions and cross-wave controls',()=>{
   const s=scene(50);step(s,150);
   for(const edit of [

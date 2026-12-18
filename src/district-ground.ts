@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {DISTRICTS,FIELDS,PAD_RADIUS,type ArenaId} from './arenas';
+import {DISTRICTS,FIELDS,PAD_RADIUS,lightCount,lightRadius,polarField,type ArenaId} from './arenas';
 import type { Obstacle } from './config';
 
 type Ctx=CanvasRenderingContext2D;
@@ -69,16 +69,15 @@ function outside(c:Ctx,id:ArenaId,rand:Random){
   }
   scatter(c,rand,100,100,3800);
 }
-export function districtPath(id:ArenaId){
-  const field=FIELDS[id];
+export function districtPath(id:ArenaId,field=FIELDS[id]){
   const path=new Path2D();
   field.outline.forEach(([x,z],i)=>i?path.lineTo(x,z):path.moveTo(x,z));
   path.closePath();
   for(const b of field.water)path.rect(b.x-b.w/2,b.z-b.d/2,b.w,b.d);
   return path;
 }
-function yard(c:Ctx,id:ArenaId,rand:Random,dark:boolean,walls:readonly Obstacle[]){
-  const {halfWidth:w,halfDepth:h}=FIELDS[id],path=districtPath(id);
+function yard(c:Ctx,id:ArenaId,rand:Random,dark:boolean,walls:readonly Obstacle[],field=FIELDS[id]){
+  const {halfWidth:w,halfDepth:h}=field,path=districtPath(id,field);
   c.clip(path,'evenodd');
   const [,ground,asphalt]=palette[id];
   c.fillStyle=ground;c.fillRect(-w,-h,2*w,2*h);
@@ -134,12 +133,18 @@ function yard(c:Ctx,id:ArenaId,rand:Random,dark:boolean,walls:readonly Obstacle[
       }
     }
   }else if(id===4){
-    for(const r of [6,13,19]){
+    for(const r of (field===polarField?[6,13,lightRadius,27.6]:[6,13,19])){
       circle(c,0,0,r,2.4,asphalt+'ac');circle(c,0,0,r+.96,.13,'#5e93a3');
       c.setLineDash([.6,.9]);circle(c,0,0,r,.12,'#ffffff');c.setLineDash([]);
     }
-    for(let i=0;i<12;i++){
-      c.save();c.rotate(i*tau/12);stripe(c,0,17,.22,6,'#327f926b');c.restore();
+    const rays=field===polarField?lightCount:12;
+    for(let i=0;i<rays;i++){
+      c.save();c.rotate(i*tau/rays);stripe(c,0,17,.22,6,'#327f926b');
+      if(field===polarField){
+        circle(c,0,lightRadius,2.12,.14,'#b17a30');
+        for(const x of [-.27,.27])stripe(c,x,24.2,.095,4.6,'#327f9291');
+      }
+      c.restore();
     }
   }else if(id===6){
     for(const d of [-1,1]){
@@ -177,13 +182,13 @@ function yard(c:Ctx,id:ArenaId,rand:Random,dark:boolean,walls:readonly Obstacle[
 }
 
 const plane=new THREE.PlaneGeometry(1,1);
-export function ground(id:ArenaId,outer:boolean,dark:boolean,rand:Random,walls:readonly Obstacle[]){
-  const field=FIELDS[id],w=outer?144:field.halfWidth*2,h=outer?144:field.halfDepth*2;
+export function ground(id:ArenaId,outer:boolean,dark:boolean,rand:Random,walls:readonly Obstacle[],field=FIELDS[id]){
+  const w=outer?144:field.halfWidth*2,h=outer?144:field.halfDepth*2;
   const canvas=document.createElement('canvas');
   canvas.width=outer?768:1024;canvas.height=Math.round(canvas.width*h/w);
   const c=canvas.getContext('2d')!;
   c.translate(canvas.width/2,canvas.height/2);c.scale(canvas.width/w,canvas.height/h);
-  if(outer)outside(c,id,rand);else yard(c,id,rand,dark,walls);
+  if(outer)outside(c,id,rand);else yard(c,id,rand,dark,walls,field);
   const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;
   const mesh=new THREE.Mesh(plane,new THREE.MeshStandardMaterial({map,roughness:.92,alphaTest:outer?0:.5}));
   mesh.scale.set(w,h,1);mesh.rotation.x=-Math.PI/2;mesh.position.y=outer?-.89:-.015;mesh.receiveShadow=true;

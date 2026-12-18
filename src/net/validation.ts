@@ -19,7 +19,8 @@ import { POLAR, lightStage, receiver } from '../polar-shape';
 import { cargoMask, cleared, eastPillar, MINE, partition as mineWall, seam, seamMask } from '../mine-shape';
 import { partition, WORKS } from '../works-shape';
 import { capacity, reserved, FACTORY } from '../factory-shape';
-import { FAN, GATE, RACK, fanDelay, rangedKind } from '../ranged-shape';
+import { patternAt, timing as rotaryTiming } from '../squall-shape';
+import { GATE, RACK, rangedKind } from '../ranged-shape';
 import { ALIGN, DISC, millLength, millMoves, millOpen, millRepeat, returnAt, sawBase, sawSpec, sweepTicks, swingAt, toolKind, type Sweep } from '../melee-shape';
 import { sizes as bossSizes } from '../boss-size';
 import { validBorePath } from '../borer';
@@ -27,7 +28,7 @@ import { excavatorWave } from '../boss-size';
 import { breakerDeath, boreSpec, boreModes, boreAlign, boreEnd, boreOpen, boreVent, boreHold, submerged, tunnel, wingStart, type Charge } from '../melee-shape';
 import { validMillPath } from '../sawmill';
 import { ticks, transitionTicks } from '../operation';
-import { FIELDS } from '../arenas';
+import { fieldFor,lightCount } from '../arenas';
 import { ELITES } from '../expedition';
 import { fortressBlast,isRole,isTalent,TALENTS } from '../roles';
 import { talentWave, RESCUE, TACTICS } from '../tactics';
@@ -372,14 +373,21 @@ function validPolar(v:Data,op:Data,players:Data[]){
  if(n<41||n>50)return w===undefined&&g?.orbital===undefined;
  const lights=lightStage(n),canArm=n===48||n===50;
  const count=(x:unknown,max:number)=>integer(x)&&Number(x)>=0&&Number(x)<=max;
- const pair=(a:unknown,max:number)=>Array.isArray(a)&&a.length===2&&list(a,x=>count(x,max),2);
+ const size=n===45?lightCount:2;
+ const panels=(a:unknown,max:number)=>Array.isArray(a)&&a.length===size&&list(a,x=>count(x,max),size);
  const participant=(id:unknown)=>playerId(id)&&players.some(q=>q.id===id);
- if(!obj(w)||!pair(w.hold,lights?POLAR.lightHold:canArm?POLAR.hold:0)
-   ||!pair(w.until,lights?t+POLAR.light:0)||typeof w.brake!=='boolean'
+ if(!obj(w)||!panels(w.hold,lights?POLAR.lightHold:canArm?POLAR.hold:0)
+   ||!panels(w.until,lights?t+POLAR.light:0)||typeof w.brake!=='boolean'
    ||!count(w.stoppedUntil,n===45?t+POLAR.brake:0)||w.brake&&n!==45
    ||w.ready!==0&&(!canArm||t<POLAR.hold||!participant(w.ready))
    ||!count(w.used,n===50?(1<<op.phase)-1:0)||!count(w.paid,3)||(w.paid&w.used)!==w.paid||!count(w.stage,n===50?op.phase:0)
    ||!count(w.series,t)||!!w.stage!==!!w.series)return false;
+ if(n===45){
+   if(!Array.isArray(w.guns)||w.guns.length!==2||!list(w.guns,gun=>obj(gun)&&count(gun.hp,POLAR.gunHP)
+     &&count(gun.repairAt,t+POLAR.repair)&&(gun.hp>0?gun.repairAt===0:gun.repairAt>t),2)
+     ||w.until.filter((end:number)=>end>t).length>1
+     ||!optional(w.track,p=>point(p)&&onLand(4,p.x,p.z,0,45)))return false;
+ }else if(w.guns!==undefined||w.track!==undefined)return false;
  if(n===48&&t>=POLAR.practiceLock){
    const r=w.training;
    if(!obj(r)||!point(r.center)||!onLand(4,r.center.x,r.center.z)||typeof r.returned!=='boolean'||w.ready||
@@ -455,7 +463,7 @@ function validBase(v:Data,op:Data,round:number){
 function validOperation(v:Data,players:Data[],round:number){
  const r=v.expedition,op=r.operation;
  if(!obj(op)||r.eclipse||r.standalone||!integer(v.wave)||v.wave<1||v.wave>FINALE)return false;
- const row=mission(v.wave),field=FIELDS[row.arena];
+ const row=mission(v.wave),field=fieldFor(row.arena,v.wave);
  if(row.arena!==r.arena||op.variant!==row.variant||!Array.isArray(v.obstacles)
    ||v.enemies.length+v.portals.length>CONFIG.waves.maxActive
    ||!Array.isArray(v.bullets)||v.bullets.length>CONFIG.limits.bullets
@@ -543,16 +551,19 @@ function validOperation(v:Data,players:Data[],round:number){
  if(g!==undefined){
    if(!obj(g)||a!==undefined||m!==undefined||op.settled||op.changingUntil||g.kind!==row.boss||!rangedKind(g.kind)
      ||!integer(g.source)||g.source<=0||!playerId(g.target)||!players.some(p=>p.id===g.target)
-     ||!within(g.origin)||!onLand(row.arena,g.origin.x,g.origin.z)||!finite(g.angle)||Math.abs(g.angle)>Math.PI
+     ||!within(g.origin)||!onLand(row.arena,g.origin.x,g.origin.z,0,v.wave)||!finite(g.angle)||Math.abs(g.angle)>Math.PI
      ||!tick(g.start)||g.start>op.tick||op.tick>=g.recover
      ||!v.enemies.some((e:Data)=>e.id===g.source&&e.kind===g.kind&&e.x===g.origin.x&&e.z===g.origin.z&&e.angle===g.angle))return false;
    if(g.kind==='squall'){
-     if(!finite(g.range)||g.range<4||g.range>13||![0,1.55,-1.55].includes(g.gap))return false;
-     const shift=op.phase===2&&row.variant>=2?-g.gap:0;
-     const delay=fanDelay(g.range,shift);
-     return g.fire===g.start+FAN.spin&&g.shift===shift&&g.second===(op.phase===2?g.fire+FAN.length+delay:0)
-       &&g.end===(g.second||g.fire)+FAN.length&&g.recover===g.end+FAN.cool;
+     const e=v.enemies.find((b:Data)=>b.id===g.source);
+     if(g.variant!==row.variant||!integer(g.side)||Math.abs(g.side)!==1||
+        !finite(g.range)||g.range<3.2||g.range>20||!integer(e.attack)||e.attack<1||g.hot!==(e.attack%2===0)||
+        e.bodyAngle!==g.angle||e.state!==(op.tick<g.fire?'windup':op.tick<g.end?'execute':'recover'))return false;
+     if(g.mode!=='escape'&&g.mode!==patternAt(row.variant,op.phase,e.attack-1))return false;
+     const schedule=rotaryTiming(g.mode,op.phase,g.start,g.hot,row.variant);
+     return g.fire===schedule.fire&&g.end===schedule.end&&g.recover===schedule.recover;
    }
+   if('mode' in g)return false;
    if(g.kind==='barrier')return g.split===(op.phase===2)&&(row.variant>=2?Math.abs(g.first)===1&&integer(g.first):g.first===0)
      &&typeof g.delayed==='boolean'&&(!g.delayed||!!g.first)
      &&g.fire===g.start+GATE.lock+(g.delayed?GATE.delay:0)&&g.end===g.fire&&g.recover===g.fire+GATE.open;
@@ -672,7 +683,7 @@ function districtState(v:Data) {
  const terminal=(id:number)=>plan.panels.some(t=>t.gate===id);
  const closed=(id:number)=>v.race?v.race.crossings[id-3000]>0:v.obstacles.some((o:Data)=>o.id===id);
  return unique(l.fallen,plan.props.length,i=>i>=0&&i<plan.props.length)
-   &&optional(l.fronts,fronts=>!!v.expedition&&list(fronts,f=>point(f)&&onLand(l.key,f.x,f.z)
+   &&optional(l.fronts,fronts=>!!v.expedition&&list(fronts,f=>point(f)&&onLand(l.key,f.x,f.z,0,v.expedition?.operation&&v.wave)
      &&typeof f.final==='boolean'&&(f.final?f.reach===11||f.reach===13:f.reach===7||f.reach===9)
      &&optional(f.peak,n=>f.final?finite(n)&&Number(n)>=fortressBlast.empty.center&&Number(n)<=fortressBlast.full.center:n===fortressBlast.opening.center)
      &&time(f.at)&&f.at<=v.elapsed&&v.elapsed-f.at<=frontLifetime(f.final)+.01,maxFronts))

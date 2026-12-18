@@ -9,6 +9,7 @@ import { prepareStation, updateStation } from './polar';
 import { advanceWorks, prepareWorks } from './works';
 import { settleBatch } from './factory';
 import { reserved } from './factory-shape';
+import { rotarySpec } from './squall-shape';
 import { excavatorWave, radiusOf } from './boss-size';
 import { rangedKind } from './ranged-shape';
 import { advancePrincipal, cancelAttack, operation, sabotageComplete, ticks } from './operation';
@@ -350,7 +351,8 @@ export class CoopSimulation extends Simulation {
     const saw=op&&kind==='saw'?sawSpec(op.variant):undefined;
     if(this.wave<5)return saw?saw.health[n]:1+.65*(n-1);
     const solo=op?.mine&&kind==='barrier'?.9:this.wave>30&&this.wave!==FINALE?.6:.78;
-    const base=op&&kind==='drill'&&excavatorWave(this.wave)?boreSpec(op.variant).health[n]:saw?saw.health[n]:n===1?solo:1+.65*(n-1);
+    const base=op&&kind==='squall'?rotarySpec(op.variant).health[n]:
+      op&&kind==='drill'&&excavatorWave(this.wave)?boreSpec(op.variant).health[n]:saw?saw.health[n]:n===1?solo:1+.65*(n-1);
     return base*(1+this.expedition.pressure*(n===4?.07:.035));
   }
   private raiseDifficulty(id:number){

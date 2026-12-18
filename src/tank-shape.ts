@@ -1,7 +1,7 @@
 import { azimuth, port } from './citadel-shape';
 import { boiler, hot } from './works-shape';
 import { FACTORY, hinge, exposed } from './factory-shape';
-import { principalKind, sizes } from './boss-size';
+import { principalKind, sizes, rotarySize } from './boss-size';
 import { GATE, gatePanel, localPoint, rangedKind, type Gate } from './ranged-shape';
 import type { Operation } from './operation';
 import { boreSpec, submerged, mountedBlade, offset, DISC, toolKind } from './melee-shape';
@@ -116,7 +116,7 @@ export function enemyHitTime(from: Point, to: Point, e: Pick<Enemy,'x'|'z'|'body
     return earliest;
   }
   if(op&&rangedKind(e.kind)){
-    const r=sizes[e.kind].radius;
+    const r=(e.kind==='squall'?rotarySize(op.variant):sizes[e.kind]).radius;
     const body=obstacleHitTime(from,to,{x:e.x,z:e.z,w:2*r,d:2*r*(e.kind==='hail'?1.28:1.08),
       yaw:e.bodyAngle,id:0,hp:Infinity,kind:'cover'},PROJECTILE.radius);
     const g=op.ranged;

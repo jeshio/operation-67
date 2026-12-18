@@ -7,7 +7,7 @@ import { aliveWorld, breakLightCover, clipScenery, damageGate, terrainSpeed, typ
 import { worldKey } from './world-layout';
 import { SOUND_WAVE, isHidden, echoWaiting, type Mutation, type Shade } from './eclipse';
 import { citadelVolley, evolution, windup } from './boss-patterns';
-import { arrivalAt,FIELDS,onLand,onPad } from './arenas';
+import { arrivalAt,fieldFor,FIELDS,onLand,onPad,polarFreight } from './arenas';
 import type { Elite, Expedition } from './expedition';
 import { FORTRESS_SLOW_PERCENT, fortressBlast, hasTalent,fury, powerDuration, type Loadout } from './roles';
 import { DRILL_OPENING, vulnerability, type Choice, type Tactic } from './tactics';
@@ -16,12 +16,13 @@ import { inSector, SECTOR, type SectorState } from './sector';
 import { RACE, nearCart, type RaceState } from './race';
 import { cargoSpeed, INTERCEPT, type InterceptState } from './intercept';
 import { viableDrillEntry } from './melee';
-import { drillSize, principalKind, radiusOf, sizes } from './boss-size';
+import { rotarySpec, radiatorOpen } from './squall-shape';
+import { principalKind, principalSize, radiusOf, sizes } from './boss-size';
 import { systemHit, hitSystem } from './launch';
 import { protection } from './citadel-shape';
 import { clearWalls, hitMine, mineHit, shatter, tunnelEntry } from './mine';
 import { loose } from './mine-shape';
-import { orbitalImpact, stationEntry } from './polar';
+import { damageFeed, orbitalImpact, stationEntry } from './polar';
 import { beltBoost, boiler, hot, mill } from './works-shape';
 import { hitWork, workHit } from './works';
 import { berths } from './factory-shape';
@@ -53,7 +54,7 @@ export interface Hazard extends Point { echo?:'salvo'|'ice'|'storm'|'drain'; rin
 export interface Pickup extends Point { id: number; kind: 'heal' | 'charge' | 'rapid' | 'module'; life: number; module?: ModuleId; flight?: { from: Point; remaining: number; delay: number }; landedAt?: number; batchId?: number; deliveryId?:number; reward?:'mini'|'boss'|'emergency'; }
 export interface LootBatch { id:number; eligible:number[]; claimed:number[]; }
 export interface Capture extends Point { name: string; progress: number; hold: number; duration: number; status: 'capture' | 'hold' | 'contested' | 'away' | 'complete'; }
-export interface GameEvent extends Point { shotId?: string; type: 'scenery' | 'shot' | 'launch' | 'hit' | 'explode' | 'heal' | 'power' | 'ready' | 'holiday' | 'wave' | 'over' | 'line' | 'crate' | 'shield' | 'dash' | 'pickup' | 'capture' | 'warning' | 'phase' | 'achievement' | 'lastStand' | 'landing' | 'upgrade' | 'supply' | 'supplyLand' | 'zoneRepair' | 'knockback' | 'rescue' | 'evade'; owner?: string; text?: string; source?: number; target?: number; weapon?: string; damage?: number; hpAfter?: number; maxHp?: number; tier?: 'regular' | 'mini' | 'boss'; module?: ModuleId; pickupKind?: Pickup['kind']; amount?: number; callout?: Callout; actorId?: number; eventId?: number; tick?: number; powered?: boolean; y?:number; artillery?:ArtilleryKind; holiday?:HolidayEffect; blastRadius?:number; impacts?:Point[]; muzzles?: (Muzzle & { bulletId: number; vx: number; vz: number })[]; }
+export interface GameEvent extends Point { surface?:Obstacle['kind']; shotId?: string; type: 'scenery' | 'shot' | 'launch' | 'hit' | 'explode' | 'heal' | 'power' | 'ready' | 'holiday' | 'wave' | 'over' | 'line' | 'crate' | 'shield' | 'dash' | 'pickup' | 'capture' | 'warning' | 'phase' | 'achievement' | 'lastStand' | 'landing' | 'upgrade' | 'supply' | 'supplyLand' | 'zoneRepair' | 'knockback' | 'rescue' | 'evade'; owner?: string; text?: string; source?: number; target?: number; weapon?: string; damage?: number; hpAfter?: number; maxHp?: number; tier?: 'regular' | 'mini' | 'boss'; module?: ModuleId; pickupKind?: Pickup['kind']; amount?: number; callout?: Callout; actorId?: number; eventId?: number; tick?: number; powered?: boolean; y?:number; artillery?:ArtilleryKind; holiday?:HolidayEffect; blastRadius?:number; impacts?:Point[]; muzzles?: (Muzzle & { bulletId: number; vx: number; vz: number })[]; }
 export const emptyInput = (): Input => ({ x: 0, z: 0, aim: { x: 0, z: -4 }, fire: false, power: false, dash: false });
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const tank = (id: number, x: number, z: number, hp: number): Tank => ({ id, x, z, hp, maxHp: hp, angle: Math.PI, bodyAngle: Math.PI, cooldown: 0, recoil: 0 });
@@ -307,11 +308,11 @@ export class Simulation {
     if (this.player.hp === 0) { this.phase = 'dying'; this.stopSupport(); this.deathTime = 0.8; this.emit('explode', this.player, undefined, 'roma', { tier: 'mini' }); }
   }
   get pvp() { return !!(this.intercept || this.sector || this.race); }
-  get arenaBounds() { return this.race ? RACE.arena : this.sector ? SECTOR.arena : this.intercept ? INTERCEPT.arena : this.expedition ? FIELDS[this.expedition.arena] : C.arena; }
+  get arenaBounds() { return this.race ? RACE.arena : this.sector ? SECTOR.arena : this.intercept ? INTERCEPT.arena : this.expedition ? fieldFor(this.expedition.arena,this.expedition.operation&&this.wave) : C.arena; }
   walkable(x: number, z: number, radius: number, obstacles=this.obstacles) {
     const {halfWidth, halfDepth} = this.arenaBounds;
     return Math.abs(x) <= halfWidth - radius && Math.abs(z) <= halfDepth - radius
-      && (!this.expedition||onLand(this.expedition.arena,x,z,radius))
+      && (!this.expedition||onLand(this.expedition.arena,x,z,radius,this.expedition.operation&&this.wave))
       && !obstacles.some(o => circleBox(x, z, radius, o));
   }
   move(t: Tank, dx: number, dz: number, radius: number) {
@@ -349,7 +350,8 @@ export class Simulation {
       &&this.lineOfSight(a,b,r,undefined,obstacles);
   }
   // Small bounded grid search keeps every route inside the arena and outside cover.
-  findPath(from: Point, to: Point, radius = 0.7, visitLimit = Infinity, obstacles=this.obstacles): Point[] {
+  findPath(from: Point, to: Point, radius = 0.7, visitLimit = Infinity, obstacles=this.obstacles,
+    arrived?:(p:Point)=>boolean): Point[] {
     const size = 1.5, {halfWidth, halfDepth} = this.arenaBounds;
     const halfCols = Math.floor(halfWidth / size - .5), halfRows = Math.floor(halfDepth / size - .5);
     const cols = halfCols * 2 + 1, rows = halfRows * 2 + 1;
@@ -369,7 +371,12 @@ export class Simulation {
       const center = index(point), candidates: number[] = [];
       for (let dz=-2;dz<=2;dz++) for (let dx=-2;dx<=2;dx++) { const col=center%cols+dx,row=Math.floor(center/cols)+dz; if(col>=0&&col<cols&&row>=0&&row<rows)candidates.push(row*cols+col); }
       candidates.sort((a,b)=>distance(world(a),point)-distance(world(b),point));
-      return candidates.find(id=>{const p=world(id);return this.walkable(p.x,p.z,radius,obstacles)&&(!requireConnection||this.canDrive(point,p,exitRadius,obstacles));}) ?? center;
+      return candidates.find(id=>{
+        const p=world(id);
+        // A firing route needs an outgoing edge even at a rounded corner.
+        return this.walkable(p.x,p.z,radius,obstacles)&&(!arrived||!requireConnection||this.canDrive(p,p,radius,obstacles))
+          &&(!requireConnection||this.canDrive(point,p,exitRadius,obstacles));
+      }) ?? center;
     };
     const start = nearest(from,true), goal = nearest(to,false), open = [start], came = new Map<number, number>(), cost = new Map([[start, 0]]), closed = new Set<number>();
     let best = start, bestDist = distance(world(start), to);
@@ -379,7 +386,9 @@ export class Simulation {
       open.sort((a, b) => priority.get(a)! - priority.get(b)!);
       const current = open.shift()!; if (closed.has(current)) continue; closed.add(current);
       const p = world(current), d = distance(p, to); if (d < bestDist) { best = current; bestDist = d; }
-      if (current === goal) { best = current; break; }
+      // A large gun platform can finish at a reachable firing position
+      // even when the driver is parked inside a much narrower alley.
+      if (arrived ? arrived(p) : current === goal) { best = current; break; }
       for (const [dx, dz] of moves) {
         const col = current % cols + dx, row = Math.floor(current / cols) + dz;
         if (col < 0 || col >= cols || row < 0 || row >= rows) continue;
@@ -396,6 +405,7 @@ export class Simulation {
     }
     const path: Point[] = []; let at = best;
     while (at !== start && came.has(at)) { path.unshift(world(at)); at = came.get(at)!; }
+    if(arrived&&!path.length&&arrived(world(start))&&walkable(start))path.push(world(start));
     if (path.length && !this.canDrive(from,path[0],radius,obstacles) && distance(from,world(start)) > 0.3) path.unshift(world(start));
     return path;
   }
@@ -415,9 +425,19 @@ export class Simulation {
       : muzzles({ ...t, angle, recoil: 1 }, power, owner === 'lev' ? GUN.levScale : 1);
     const shots: NonNullable<GameEvent['muzzles']> = [];
     const limit=C.limits.bullets-reservedShells(this.expedition?.operation,t.id);
-    for (const tip of tips) {
+    for (let tip of tips) {
       if (this.bullets.length >= limit) break;
-      if (!this.lineOfSight(t,tip,heavy?HEAVY_SHELL.radius:undefined)) { this.emit('hit', t); continue; }
+      if (!this.lineOfSight(t,tip,heavy?HEAVY_SHELL.radius:undefined)) {
+        if(!(owner==='enemy'&&weapon==='squall'&&this.wave===45&&this.expedition?.operation?.polar)){
+          this.emit('hit', t); continue;
+        }
+        // A long barrel can overlap a wall. Start the round at first contact
+        // so the normal projectile sweep hits that wall even at point blank.
+        let contact=1;
+        for(const o of this.obstacles)contact=Math.min(contact,coverHitTime(t,tip,o)??1);
+        const u=Math.min(1,contact+1e-6);
+        tip={...tip,x:t.x+(tip.x-t.x)*u,z:t.z+(tip.z-t.z)*u};
+      }
       const id = this.nextId++, vx = sx * speed, vz = sz * speed;
       this.bullets.push({ ...tip, id, vx, vz, owner, ...(assaultOrigin?{assaultOrigin}:{}), damage:impactDamage, life: BULLET_LIFETIME, power, weapon, source: t.id, pierce:hasModule(t,'pierce')||owner==='roma'&&t.role==='assault'&&this.comboPierce(t), splash:hasModule(t,'splash')||(power&&t.role==='assault'), splashDamage:12*tankStats(t).damageMultiplier, hitIds:[], ...(predictionId ? {predictionId: `${predictionId}:${tip.barrel}`} : {}) });
       shots.push({ ...tip, bulletId: id, vx, vz });
@@ -434,7 +454,7 @@ export class Simulation {
       ...(isRaceBossKind(kind)&&{raceBoss:makeRaceBossCombat(kind,base.bodyAngle,this.elapsed)}) };
   }
   private entryPoint(radius:number,kind:EnemyKind){
-    const field=FIELDS[this.expedition!.arena],targets=this.targetPlayers();
+    const field=fieldFor(this.expedition!.arena,this.expedition!.operation&&this.wave),targets=this.targetPlayers();
     const occupied=[...this.portals,...this.enemies];
     if(this.expedition?.operation?.fort){
       if(kind==='citadel')return {x:0,z:0};
@@ -479,7 +499,7 @@ export class Simulation {
     if(this.expedition?.operation&&principalKind(kind)){
       // A wide chassis must start in a clearing. Prefer a direct approach,
       // even if a narrow street would make the shorter path impassable.
-      const clearance=(kind==='drill'?drillSize(this.wave):sizes[kind]).clearance;
+      const clearance=principalSize(kind,this.wave).clearance;
       if(kind==='factory'&&this.wave===40)return {...mill};
       if(kind==='factory'&&this.wave===30){
         const dock=berths.filter(q=>this.walkable(q.x,q.z,clearance)&&targets.every(t=>distance(q,t)>7))
@@ -1120,8 +1140,9 @@ export class Simulation {
     const previous=!op&&e.kind==='citadel'&&!e.shade?evolution(this.wave,e):0;
     // Only shots into the exposed rear reach the engine.
     const rear=(from.x-e.x)*Math.sin(e.bodyAngle)+(from.z-e.z)*Math.cos(e.bodyAngle)<0;
-    const bonus=e.excavator?.vent==='engine'&&this.wave!==5&&!rear?1:vulnerability(e);
+    const bonus=radiatorOpen(op,e.id,e.kind)?1.75:e.excavator?.vent==='engine'&&this.wave!==5&&!rear?1:vulnerability(e);
     const damage=Math.min(e.hp,amount*bonus*this.squadDamage(e,source,direct&&weapon!=='copy',b,weapon==='breaker'?from:undefined));e.hp-=damage;
+    if(e.kind==='squall'&&op?.polar&&direct&&b&&e.hp>0)damageFeed(this,op,e,b,damage);
     if(previous&&e.hp>0&&evolution(this.wave,e)>previous){
       e.enraged=true;
       this.emit('phase',e,'ЦИТАДЕЛЬ · ФАЗА '+evolution(this.wave,e),'enemy',{tier:'boss',weapon:e.kind});
@@ -1152,10 +1173,14 @@ export class Simulation {
     for (const b of this.bullets) {
       if (this.phase !== 'playing') break;
       b.life-=dt;
+      const rotary=b.owner==='enemy'&&b.weapon==='squall'&&this.expedition?.operation
+        ?rotarySpec(this.expedition.operation.variant):undefined;
+      // Sweep the falling round through the guardian's curved wall in 3D.
+      const height=rotary?1.1+(rotary.height+rotary.drumRadius+GUN.rootY-1.1)*Math.max(0,1-(BULLET_LIFETIME-b.life)/.22):undefined;
       let hit=false, directTarget:number|undefined;
       const heavy=isHeavyShell(b), radius=heavy?HEAVY_SHELL.radius:PROJECTILE.radius;
       const coverRadius=heavy?HEAVY_SHELL.radius:PROJECTILE.coverRadius;
-      const end={x:b.x+b.vx*dt,z:b.z+b.vz*dt};
+      const end={x:b.x+b.vx*dt,z:b.z+b.vz*dt,y:height};
       const teams=b.owner==='enemy'?undefined:this.intercept?.teams?.sides ?? this.sector?.teams?.sides ?? (this.race?.teams ? this.race.lanes : undefined);
       const side=b.source===undefined?undefined:teams?.[b.source];
       // Sweep the complete segment, choosing the nearest surface, not array order.
@@ -1182,6 +1207,7 @@ export class Simulation {
           b.life=0;
           break;
         }
+        if(height!==undefined)b.y=found&&b.y!==undefined?b.y+(height-b.y)*time:height;
         b.x=from.x+(end.x-from.x)*time;b.z=from.z+(end.z-from.z)*time;
         clipScenery(this,from,b);
         if(!found)break;
@@ -1191,10 +1217,14 @@ export class Simulation {
           else if(op?.mine)hitMine(this,machine.index,b.source??this.player.id);
           else hitWork(this,machine);
         }else if(obstacle){
-          if(b.owner==='enemy'&&this.expedition?.eclipse)this.emit('hit',b,undefined,'enemy',{weapon:b.weapon,y:b.y});
+          const breaching=rotary&&op?.polar&&this.wave===45;
+          const steel=breaching&&polarFreight.some(o=>o.id===obstacle.id);
+          if(rotary)this.emit('hit',b,undefined,'enemy',{weapon:b.weapon,y:b.y,surface:steel?'cover':obstacle.kind});
+          else if(b.owner==='enemy'&&this.expedition?.eclipse)this.emit('hit',b,undefined,'enemy',{weapon:b.weapon,y:b.y});
           else this.emit('hit',b);
           if(op?.mine&&loose(obstacle.id)&&b.owner!=='enemy')shatter(this,obstacle);
-          else damageGate(this,obstacle,b.damage);
+          // A station shelter absorbs 120–144 rounds at 50–60 rounds/s.
+          else damageGate(this,obstacle,steel?1:breaching?b.damage*3:b.damage);
           // Keep a splash on the near side of the surface.
           b.x=from.x+(end.x-from.x)*Math.max(0,time-1e-6);b.z=from.z+(end.z-from.z)*Math.max(0,time-1e-6);
         }else if(player){

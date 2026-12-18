@@ -1,3 +1,4 @@
+import { squallReports } from './squall-audio';
 import { fortressSound } from './fortress-audio';
 
 // Short, pre-rendered reports keep each shot to one Web Audio voice.
@@ -8,7 +9,7 @@ const profiles = {
   mortar: { duration:.37, crack:.48, body:.52, boom:.40, tail:.24, pitch:106, floor:57 },
   rocket: { duration:.74, crack:.64, body:.46, boom:.31, tail:.48, pitch:198, floor:80 },
 } as const;
-export type WeaponReport = keyof typeof profiles|'toll'|'armor'|'deploy'|'rupture';
+export type WeaponReport = keyof typeof profiles|keyof ReturnType<typeof squallReports>|'toll'|'armor'|'deploy'|'rupture';
 
 // Short metallic attack and a dull knock, mixed once for small speakers.
 function armorImpact(context:BaseAudioContext,rate:number){
@@ -39,7 +40,7 @@ function toll(context:BaseAudioContext,rate:number){
 
 export function buildWeaponReports(context:BaseAudioContext) {
   const rate=24000;
-  const reports={} as Record<WeaponReport,AudioBuffer>;
+  const reports=squallReports(context,rate) as Record<WeaponReport,AudioBuffer>;
   const envelope=(time:number,attack:number,decay:number)=>(1-Math.exp(-time/attack))*Math.exp(-time/decay);
   reports.toll=toll(context,rate);
   reports.armor=armorImpact(context,rate);

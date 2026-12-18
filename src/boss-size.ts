@@ -6,7 +6,7 @@ import { GUN } from './weapons';
 // missile carrier and the final fortress reserve extra room when deploying.
 export const sizes={
   saw:     {radius:1.65,height:1.55,clearance:1.85},
-  squall:  {radius:1.8, height:1.6, clearance:2.1},
+  squall:  {radius:2.16,height:1.92,clearance:2.28},
   barrier: {radius:1.95,height:1.65,clearance:2.35},
   drill:   {radius:2.45,height:2,   clearance:2.65},
   hail:    {radius:2.9, height:2.05,clearance:3.85},
@@ -14,11 +14,16 @@ export const sizes={
   citadel: {radius:4.15,height:3,   clearance:4.65},
 } as const satisfies Record<Principal,{radius:number;height:number;clearance:number}>;
 export const principalKind=(kind:EnemyKind):kind is Principal=>Object.hasOwn(sizes,kind);
+export const squallSize={radius:2.7,height:2.4,clearance:2.82};
+const polarSquall={radius:3.24,height:2.88,clearance:3.36};
+export const rotarySize=(variant:number)=>variant===3?polarSquall:variant===2?squallSize:sizes.squall;
 export const excavatorSize={radius:3.05,height:2.7,clearance:3.16};
 export const breakerSize={radius:3.55,height:3.24,clearance:3.67};
 export const excavatorWave=(wave?:number)=>wave===5||wave===20||wave===60;
 export const drillSize=(wave?:number)=>wave===60?breakerSize:wave===20?excavatorSize:sizes.drill;
+export const principalSize=(kind:Principal,wave?:number)=>kind==='drill'?drillSize(wave):
+  kind==='squall'?rotarySize(wave===45?3:wave===24?2:1):sizes[kind];
 export const radiusOf=(kind:EnemyKind,campaign:boolean,wave?:number)=>campaign&&principalKind(kind)?
-  (kind==='drill'?drillSize(wave):sizes[kind]).radius:CONFIG.enemy[kind].radius;
+  principalSize(kind,wave).radius:CONFIG.enemy[kind].radius;
 export const gunHeight=(kind:Principal)=>GUN.rootY+sizes[kind].height*(GUN.turretY+GUN.y);
 export const rigScale=(kind:Principal)=>sizes[kind].radius/CONFIG.enemy[kind].radius;

@@ -1,9 +1,10 @@
+import { rotorHint, type Rotary } from './squall-shape';
 import { rigScale, sizes } from './boss-size';
 import { clamp01, offset } from './melee-shape';
 import type { Point } from './simulation';
 import { GUN } from './weapons';
 
-interface Volley {
+export interface Volley {
   source:number; target:number; origin:Point; angle:number;
   start:number; fire:number; end:number; recover:number;
 }
@@ -17,7 +18,7 @@ export interface Salvo extends Volley {
   kind:'hail'; center:Point; rows:1|2|3;
   orbital?:{returned:number;armed:boolean};
 }
-export type Ranged=Fan|Gate|Salvo;
+export type Ranged=Rotary|Gate|Salvo;
 export type Gunner=Ranged['kind'];
 export const rangedKind=(kind:string):kind is Gunner=>kind==='squall'||kind==='barrier'||kind==='hail';
 
@@ -27,8 +28,6 @@ export const FAN={spin:60,step:4,length:32,warning:54,cool:78,speed:12,pivot:.62
 export const GATE={lock:66,delay:24,open:84,width:1.58*gate,z:1.64*gate,depth:.23*gate,range:10,cannon:1.04*gate,tip:1.95*gate,y:1.17};
 export const RACK={lift:36,flight:90,step:39,cool:108,radius:1.66,spacing:3.1,y:1.82};
 export const localPoint=(o:Point,a:number,x:number,z:number)=>offset(offset(o,a,z),a+Math.PI/2,x);
-export const fanDelay=(range:number,shift:number)=>FAN.warning+(shift?Math.ceil(range*60/FAN.speed)+6:0);
-export const redirect=(f:Fan)=>f.second-FAN.warning;
 export function fanRay(f:Fan,index:number,second:boolean){
   const side=index<2?-1:1,inner=index===1||index===2;
   const gap=f.gap+(second?f.shift:0);
@@ -38,10 +37,6 @@ export function fanRay(f:Fan,index:number,second:boolean){
   return {angle,tip:{...offset(mount,angle,FAN.tip),y:y*sizes.squall.height+GUN.rootY,barrel:index,speed:FAN.speed}};
 }
 export const fanOrder=[0,3,1,2] as const;
-export function fanIndex(f:Fan,side:number,now:number,second:boolean){
-  const t=now-(second?f.second:f.fire);
-  return side<0?(t<6?0:1):(t<14?3:2);
-}
 export function gatePanel(g:Gate,side:number,t:number){
   const wait=g.first&&side!==g.first?24:0;
   const lift=clamp01((t-g.start-wait-(g.delayed?GATE.delay:0))/12)*clamp01(1-(t-g.fire)/10);
@@ -71,8 +66,8 @@ export function rocket(g:Salvo,i:number){
   return {point,delay,from:{...localPoint(g.origin,g.angle,x*rack,z*rack),y:RACK.y*sizes.hail.height+GUN.rootY}};
 }
 export function rangedHint(g:Ranged,now:number){
-  if(now>=g.end)return g.kind==='barrier'?'ЩИТ ОПУЩЕН':g.kind==='squall'?'ОХЛАЖДЕНИЕ':'ПЕРЕЗАРЯДКА';
+  if('mode' in g)return rotorHint(g,now);
+  if(now>=g.end)return g.kind==='barrier'?'ЩИТ ОПУЩЕН':'ПЕРЕЗАРЯДКА';
   if(g.kind==='barrier')return g.delayed?'ПРИВОД СБИТ':g.split?'В ЦЕНТР':'ОБОЙДИ';
-  if(g.kind==='squall')return g.shift&&now>=redirect(g)?'СМЕСТИСЬ':'В ПРОСВЕТ';
   return g.rows===2?'ВБОК ИЗ РЯДОВ':g.rows===3?'ЗА РАЗРЫВОМ':'ВНЕ КОЛЕЦ';
 }

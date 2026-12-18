@@ -1,4 +1,5 @@
-import { DISTRICTS, FIELDS, PAD_RADIUS } from './arenas';
+import { ringLights, lightOn, lightCooldown } from './polar-shape';
+import { DISTRICTS, fieldFor, PAD_RADIUS } from './arenas';
 import { ENEMY_META } from './config';
 import { darkness,isHidden } from './eclipse';
 import type { Simulation,Point } from './simulation';
@@ -24,10 +25,11 @@ export class DistrictMap {
   }
   update(sim:Simulation){
     const run=sim.expedition;
-    if(!run||FIELDS[run.arena].percent<130||sim.phase!=='playing'||sim.breakTime>0||sim.opening){
+    const field=run&&fieldFor(run.arena,run.operation&&sim.wave);
+    if(!run||!field||field.percent<130||sim.phase!=='playing'||sim.breakTime>0||sim.opening){
       this.canvas.hidden=true;return;
     }
-    const field=FIELDS[run.arena];
+    const op=run.operation;
     if(!this.canvas.hidden&&this.arena===run.arena&&sim.elapsed>=this.last&&sim.elapsed-this.last<.1)return;
     this.last=sim.elapsed;this.canvas.hidden=false;
     if(this.arena!==run.arena){
@@ -60,7 +62,10 @@ export class DistrictMap {
       c.lineWidth=shape==='open'?3:2;c.strokeStyle=shape==='open'?color:'#0d1b25';c.stroke();
     };
     if(sim.capture&&sim.capture.status!=='complete')dot(sim.capture,14,'#acfa86','open');
-    if(!run.eclipse||!darkness(run.eclipse)){
+    if(op?.polar?.guns&&!op.issued){
+      ringLights.forEach((p,i)=>dot(p,6,lightOn(op,i)?'#48ffda':lightCooldown(op)?'#7196a4':'#ffcb57','open'));
+    }
+    if((!run.eclipse||!darkness(run.eclipse))&&(!op?.polar?.track||op.polar.until.some(n=>n>op.tick))){
       for(const p of sim.portals)dot(p,7,'#ffb672','open');
       for(const e of sim.enemies){
         if(e.hp<=0||isHidden(e))continue;

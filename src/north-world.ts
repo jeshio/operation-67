@@ -3,7 +3,7 @@ import { eastPillar } from './mine-shape';
 import { incident } from './living-world';
 import { seconds } from './eclipse';
 import type { Simulation } from './simulation';
-import { FIELDS, arenaObstacles, type ArenaId } from './arenas';
+import { fieldFor, arenaObstacles, type ArenaId } from './arenas';
 import { ground } from './district-ground';
 import type { Obstacle } from './config';
 import { cover, crane, crystal, harbourShip, pine, rocket, timber } from './district-models';
@@ -48,10 +48,11 @@ export class NorthWorld {
     const standing=new Set(obstacles.filter(o=>o.kind==='cover').map(o=>o.id));
     const walls=arenaObstacles(id).filter(o=>o.kind==='cover'&&standing.has(o.id));
     if(eastPass)for(const o of walls)if(o.id===706)Object.assign(o,eastPillar);
-    this.surfaces=[ground(id,true,blackout,random,walls),ground(id,false,blackout,random,walls)];
+    const field=fieldFor(id,id===4&&alteredCover?45:undefined);
+    this.surfaces=[ground(id,true,blackout,random,walls,field),ground(id,false,blackout,random,walls,field)];
     this.root.add(...this.surfaces);
     const m=new Miniature(),l=new Miniature();
-    const {halfWidth:w,halfDepth:h,sides,water}=FIELDS[id];
+    const {halfWidth:w,halfDepth:h,sides,water}=field;
     const glow=[0xffba57,0xff728e,0xffac32,0xff6b23,0x54fcd4,0xffba57,0xffda73,0xd9a1ff,0x66e8ff][id];
     for(const o of walls){
       const start=l.vertices;
@@ -176,8 +177,9 @@ export class NorthWorld {
         for(let i=0;i<3;i++)m.drum(i===1?rust:steel,d*(w+2+i*.9),.61,d*2,.47,28,'z');
         chimney(-d*(w+4),d*6,7);
       }else if(id===4){
-        dome(-d*15,d*19);dome(-d*24,-d*6);
-        const x=d*5,z=d*24;
+        const k=alteredCover?Math.SQRT2:1;
+        dome(-d*15*k,d*19*k);dome(-d*24*k,-d*6*k);
+        const x=d*5*k,z=d*24*k;
         m.drum(steel,x,1.31,z,.78,4.52);
         m.drum(0x288094,x,.08,z,2.1,1.9);
         l.drum(0x55ffde,x,.8,z,2.13,.14);
@@ -190,7 +192,7 @@ export class NorthWorld {
         pivot.position.set(x,3.8,z);pivot.add(mesh);this.root.add(pivot);
         this.radars.push(pivot);this.solids.push(mesh);
         for(let i=0;i<16;i++){
-          const a=Math.PI*i/16,x=Math.cos(a)*d*26,z=Math.sin(a)*d*26;
+          const a=Math.PI*i/16,x=Math.cos(a)*d*26*k,z=Math.sin(a)*d*26*k;
           m.drum(0x98cace,x,-.9,z,2.39,random()*2.2,'y',6);
         }
       }else if(id===5){

@@ -1,4 +1,4 @@
-import { worksFreight } from './arenas';
+import { polarFreight, worksFreight } from './arenas';
 import { CONFIG, ENEMY_META, type Obstacle } from './config';
 import type { Simulation, Point, GameEvent, Tank } from './simulation';
 import { segmentCircle } from './tank-shape';
@@ -86,7 +86,8 @@ export function damageGate(s:Simulation,o:Obstacle,amount:number,opened=false,we
   }
   if(opened)s.emit('scenery',o,undefined,'gate',{target:o.id});
   else s.emit('crate',o,undefined,undefined,{target:o.id,weapon});
-  const freight=s.wave===35&&s.expedition?.operation?.works&&worksFreight.some(box=>box.id===o.id);
+  const freight=s.wave===35&&s.expedition?.operation?.works&&worksFreight.some(box=>box.id===o.id)
+    ||s.wave===45&&s.expedition?.operation?.polar&&polarFreight.some(box=>box.id===o.id);
   if(!s.pvp&&!opened&&o.id<3000&&!freight)s.dropCrateBonus(o);
 }
 

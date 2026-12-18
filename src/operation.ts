@@ -1,3 +1,5 @@
+import { rotarySpec } from './squall-shape';
+import { advanceSquall, huntSquall } from './squall';
 import { mine, type Mine } from './mine-shape';
 import { polar, type Polar } from './polar-shape';
 import { works, type Works } from './works-shape';
@@ -54,7 +56,8 @@ export function transitionTicks(kind:Enemy['kind']){
 }
 export function advancePrincipal(s:Simulation,e:Enemy,op:Operation,dt:number){
   const mill=e.kind==='saw'?sawSpec(op.variant):undefined;
-  const threshold=e.kind==='drill'&&op.variant===1?RAM.phase:mill?.phase;
+  const threshold=e.kind==='drill'&&op.variant===1?RAM.phase:
+    e.kind==='squall'?rotarySpec(op.variant).phase:mill?.phase;
   const now=op.tick,desired=threshold&&e.hp<=threshold*e.maxHp?2:phaseFor(e);
   if(op.fort)delete e.knockback;
   if(e.kind==='saw'&&op.works&&op.works.jamUntil>now){
@@ -71,7 +74,8 @@ export function advancePrincipal(s:Simulation,e:Enemy,op:Operation,dt:number){
   }
   if(op.ranged){
     if(op.ranged.source!==e.id)return;
-    advanceRanged(s,e,op,op.ranged);
+    if('mode' in op.ranged)advanceSquall(s,e,op,op.ranged,dt);
+    else advanceRanged(s,e,op,op.ranged);
     if(op.ranged||!op.pending)return;
   }
   if(op.melee){
@@ -98,6 +102,7 @@ export function advancePrincipal(s:Simulation,e:Enemy,op:Operation,dt:number){
     e.enraged=true;op.next=now;
   }
   if(e.kind==='factory')return startFactory(s,e,op,dt);
+  if(e.kind==='squall')return huntSquall(s,e,op,dt);
   if(rangedKind(e.kind))return approachRanged(s,e,op,e.kind,dt);
   if(mill)return huntMill(s,e,op,dt);
   if(e.excavator)return startBorer(s,e,op,dt);

@@ -6,7 +6,9 @@ import { pack, unpack } from '../src/net/codec';
 import { HostSimulation } from '../src/net/host';
 import { validCheckpoint, validSnapshot } from '../src/net/validation';
 import { boiler, canSwitch, feed, generator, hot, panel, spans, trialCart } from '../src/works-shape';
-import { lightStage, panelsAvailable, switches, snow } from '../src/polar-shape';
+import { lightCooldown, panelsAvailable, stationPanels, snow } from '../src/polar-shape';
+import { markedGap } from '../src/squall-shape';
+import { localPoint } from '../src/ranged-shape';
 import { autopilot } from '../src/autopilot';
 import { boreSpec, FAULT, blade, firstPassEnd, offset, returnAt, sawBase, swingAt, tunnel, wingStart } from '../src/melee-shape';
 import { FACTORY, exposed, hinge } from '../src/factory-shape';
@@ -242,6 +244,28 @@ while(s.phase==='playing'&&s.wave<=end){
               }
             }
           }
+          const salvo=op.ranged;
+          if(salvo?.kind==='squall'&&salvo.mode==='corridor'&&salvo.target===p.id&&op.tick>=salvo.fire-10&&op.tick<salvo.end){
+            // Follow the same brackets the driver sees instead of steering across both streams.
+            const gap=localPoint(salvo.origin,salvo.angle,markedGap(salvo,op.tick),salvo.range);
+            if(s.canDrive(p,gap,.64)){
+              cmd.x=gap.x-p.x;cmd.z=gap.z-p.z;urgent=true;
+            }
+          }else if(salvo&&'mode' in salvo&&op.tick>=salvo.fire-12&&op.tick<(wave===24&&team.length===1?salvo.end:salvo.fire+18)&&s.lineOfSight(p,salvo.origin)){
+            // The dock gunner follows a lone driver throughout the burst.
+            // Squads spread out after the initial sidestep.
+            const a=Math.atan2(p.x-salvo.origin.x,p.z-salvo.origin.z);
+            let best=0;
+            for(const side of [-1,1]){
+              const angle=a+side*Math.PI/2;
+              for(const span of [6,3,1.5]){
+                const q=offset(p,angle,span);
+                if(!s.walkable(q.x,q.z,.64)||!s.canDrive(p,q,.64))continue;
+                if(span>best){best=span;cmd.x=q.x-p.x;cmd.z=q.z-p.z;}
+                break;
+              }
+            }
+          }
           if(!urgent&&p.hp<p.maxHp*.84){
             const d=(q:{x:number;z:number})=>Math.hypot(q.x-p.x,q.z-p.z);
             const heal=s.pickups.filter(q=>q.kind==='heal'&&d(q)<13&&s.canDrive(p,q,.64)).sort((a,b)=>d(a)-d(b))[0];
@@ -257,7 +281,7 @@ while(s.phase==='playing'&&s.wave<=end){
           if(!urgent){
             const avoid=(x:number,z:number,time:number)=>{
               const norm=Math.hypot(x,z)||1;
-              const angles=team.length===1&&(p.role==='guardian'||p.role==='artillery')?[0,Math.PI,.78,-.78,1.57,-1.57]:[0,Math.PI];
+              const angles=wave===45||wave===24&&team.length>1||team.length===1&&(p.role==='guardian'||p.role==='artillery')?[0,Math.PI,.78,-.78,1.57,-1.57]:[0,Math.PI];
               for(const angle of angles){
                 const a=angle===Math.PI?-1:Math.cos(angle),b=angle===Math.PI?0:Math.sin(angle);
                 const dx=(a*x-b*z)/norm,dz=(a*z+b*x)/norm,q={x:p.x+dx*1.8,z:p.z+dz*1.8};
@@ -277,7 +301,11 @@ while(s.phase==='playing'&&s.wave<=end){
             if(!urgent)for(const b of s.bullets){
               if(b.owner!=='enemy')continue;
               const dx=p.x-b.x,dz=p.z-b.z,d=(dx*b.vx+dz*b.vz)/(b.vx*b.vx+b.vz*b.vz);
-              if(d>0&&d<.36&&Math.hypot(dx-b.vx*d,dz-b.vz*d)<1.03&&avoid(-b.vz,b.vx,d))break;
+              if(d<=0||d>=.36||Math.hypot(dx-b.vx*d,dz-b.vz*d)>=1.03)continue;
+              // A solo driver circles in one direction. Split the squad
+              // to either side of the sustained burst.
+              const side=(wave===24||wave===45)&&team.length>1&&dx*b.vz>dz*b.vx?-1:1;
+              if(avoid(-b.vz*side,b.vx*side,d))break;
             }
           }
           return {...cmd,dash,skill:cmd.fire,skillAim:'auto' as const};
@@ -363,7 +391,7 @@ while(s.phase==='playing'&&s.wave<=end){
         }
       }
       if(op.polar&&(!mine||districts)&&!s.breakTime){
-        const p=m.tank,w=op.polar;
+        const p=m.tank,w=op.polar,switches=stationPanels(wave);
         const dist=(q:{x:number;z:number})=>Math.hypot(q.x-p.x,q.z-p.z);
         const drive=(dest:{x:number;z:number})=>{
           const q=s.canDrive(p,dest,.64)?dest:s.findPath(p,dest)[0]??dest;
@@ -381,10 +409,9 @@ while(s.phase==='playing'&&s.wave<=end){
           });
         }
         if(use&&m===members[0]&&panelsAvailable(wave,op)){
-          if(wave===45&&!delayed&&op.tick<460){i.fire=false;i.power=false;i.skill=false;}
-          if(lightStage(wave)&&wave===45&&!lights.has(wave)||wave===48&&!w.ready||wave===50&&!w.ready&&!w.used){
-            drive([...switches].sort((a,b)=>dist(a)-dist(b))[0]);
-          }
+          const nearest=[...switches].sort((a,b)=>dist(a)-dist(b))[0];
+          if(wave===45&&!lightCooldown(op)&&(!lights.has(wave)||dist(nearest)<9)
+            ||wave===48&&!w.ready||wave===50&&!w.ready&&!w.used)drive(nearest);
         }
       }
       if(op.works&&(!polar&&!mine||districts)&&!s.breakTime){
