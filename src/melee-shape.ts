@@ -76,8 +76,13 @@ export const FAULT={inner:6.25,outer:9.25,delay:42,damage:48};
 export const inFault=(gap:number,r:number)=>gap+r>=FAULT.inner&&gap-r<=FAULT.outer;
 export const boreSpec=(variant:number)=>variant===1?RAM:variant===3?BREAKER:BORER;
 // Entry cues are fractions of the existing portal warning. Wreck cues are
-// seconds after the kill and never extend the simulation or its hitboxes.
+// seconds after the kill. The first two rigs do not delay wave completion.
 export const borerCues={pierce:.33,breakthrough:.59,land:.88,shear:.3,rupture:.56,collapse:1.04,clear:1.86};
+// Seconds after the last hit. Allow the reserved modules to land before
+// starting the choice timer. These cues never create combat hitboxes.
+export const breakerDeath={
+  shear:.9,left:1.38,right:1.82,rupture:2.42,collapse:3.16,clear:4.5,choice:5.4,
+} as const;
 export const boreModes=['ram','flank','hunt','cutoff','breach','fault','ford'] as const;
 export type BoreMode=typeof boreModes[number];
 export interface Excavator { heat:number; buried:boolean; vent:'closed'|'engine'|'belly' }

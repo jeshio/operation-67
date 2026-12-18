@@ -7,7 +7,7 @@ import { advanceRanged, approachRanged } from './ranged';
 import { rangedKind, type Ranged } from './ranged-shape';
 import { startBorer, advanceBorer } from './borer';
 import { advanceMill, huntMill } from './sawmill';
-import { RAM, sawSpec, type Melee } from './melee-shape';
+import { breakerDeath, RAM, sawSpec, type Melee } from './melee-shape';
 import { mission } from './campaign';
 import { ENEMY_META } from './config';
 import { NET } from './net/config';
@@ -18,11 +18,13 @@ import { BASE, type Base, type Mechanism } from './launch-shape';
 
 export type Phase=1|2|3;
 export interface Operation {
+  wreck?:{id:number;start:number;x:number;z:number;angle:number};
   variant:number; tick:number; phase:Phase; pending?:Phase; changingUntil?:number;
   mine?:Mine; polar?:Polar; works?:Works; production?:Production; ranged?:Ranged; melee?:Melee; attack?:Strike; next:number; escortsAt:number; firstDone:boolean;
   base?:Base; fort?:Fortress; objects:Mechanism[]; issued:boolean; settled:boolean;
 }
 export const ticks=(seconds:number)=>Math.round(seconds*NET.tickRate);
+export const wreckActive=(op?:Operation)=>!!op?.wreck&&op.tick-op.wreck.start<ticks(breakerDeath.clear);
 export function operation(wave:number,previous?:Works):Operation{
   const row=mission(wave);
   return {...(row.arena===7?{mine:mine()}:{}),...(row.arena===4?{polar:polar(wave)}:{}),...(row.arena===3?{works:works(wave,previous)}:{}),variant:row.variant,tick:0,phase:1,next:0,escortsAt:ticks(row.escort.opening),

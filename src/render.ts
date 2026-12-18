@@ -10,9 +10,9 @@ import { RangedWarning } from './ranged-warning';
 import { artilleryPosition } from './artillery';
 import { borerShake } from './borer-camera';
 import { buildMachine } from './melee-model';
-import { borerCues as cue, toolKind } from './melee-shape';
+import { borerCues as cue, breakerDeath, clamp01, toolKind } from './melee-shape';
 import { MeleeWarning } from './melee-warning';
-import type { Operation } from './operation';
+import { wreckActive, type Operation } from './operation';
 import { CoreWarning } from './core-warning';
 import { buildCitadel } from './citadel-model';
 import { LaunchView } from './launch-view';
@@ -670,7 +670,7 @@ export class GameRenderer {
       // This machine breaks apart on its own timeline. Do not hide its
       // moving drill behind the generic sequence of random boss blasts.
       if(e.type==='explode'&&e.weapon==='drill'&&sim?.expedition?.operation&&excavatorWave(sim.wave)&&
-        e.target!==undefined&&this.tanks.get(e.target)?.lastEnemy?.excavator){
+        e.target!==undefined&&(sim.expedition.operation.wreck?.id===e.target||this.tanks.get(e.target)?.lastEnemy?.excavator)){
         continue;
       }
       if (e.type === 'explode' || e.type === 'crate') {
@@ -817,6 +817,9 @@ export class GameRenderer {
       if(g&&g.userData.displayKey!==key){this.disposeGroup(g);this.pickupViews.delete(p.id);g=undefined;}
       if(!g){g=makePickup(p,this.mobile?undefined:label);g.userData.displayKey=key;this.scene.add(g);this.pickupViews.set(p.id,g);}
       const lock=g.getObjectByName('pickup-lock');if(lock)lock.visible=!!block;
+      if(p.kind==='module'&&p.batchId&&p.batchId===sim.lootBatch?.id&&wreckActive(sim.expedition?.operation)){
+        g.visible=false;continue;
+      }
       updatePickup(g,p,this.clock,(this.camera.right-this.camera.left)/this.layout.width,this.mobile,this.reducedMotion,sim.elapsed,this.layout.phoneLandscape);
     }
     // On touch the crate itself is the legend. Skip all texture, projection and packing work.
@@ -891,9 +894,11 @@ export class GameRenderer {
     let center=wide?{x:focus.x*(1-wide),z:focus.z*(1-wide)}:focus;
     const operation=sim.expedition?.operation;
     const arrival=operation&&excavatorWave(sim.wave)?sim.portals.find(p=>p.kind==='drill'):undefined;
-    const wreck=operation?.issued&&excavatorWave(sim.wave)?[...this.tanks.values()].find(v=>v.lastEnemy?.excavator):undefined;
+    const finale=wreckActive(operation)?operation!.wreck:undefined;
+    const age=finale?(operation!.tick-finale.start)/60:0;
+    const wreck=operation?.issued&&!operation.wreck&&excavatorWave(sim.wave)?[...this.tanks.values()].find(v=>v.lastEnemy?.excavator):undefined;
     if(operation&&(this.layout.portrait||this.layout.phoneLandscape)){
-      const boss=arrival??sim.enemies.find(e=>principalKind(e.kind))??wreck?.lastEnemy;
+      const boss=arrival??sim.enemies.find(e=>principalKind(e.kind))??(finale?{...finale,kind:'drill' as const}:wreck?.lastEnemy);
       const radius=boss&&principalKind(boss.kind)?(boss.kind==='drill'?drillSize(sim.wave):sizes[boss.kind]).radius:0;
       if(boss&&radius>2.5){
         const dx=boss.x-focus.x,dz=boss.z-focus.z;
@@ -901,12 +906,21 @@ export class GameRenderer {
         // Keep the controls anchored to the driver while fitting the near side
         // of a large chassis and its firing lane in portrait.
         const stage=arrival?Math.min(1,(C.waves.warning-arrival.remaining)/.52):
+          finale?clamp01((breakerDeath.clear-age)/1.16):
           wreck?.retired!==undefined?Math.max(0,1-(this.clock-wreck.retired)/cue.clear):1;
         const weight=near*near*(3-2*near)*stage*stage*(3-2*stage);
         const look=Math.min(.32,3.5/Math.max(1,Math.hypot(dx,dz)))*weight;
         center={x:focus.x+dx*look,z:focus.z+dz*look};
         this.camera.zoom*=1-.035*weight*radius;
       }
+    }
+    if(finale&&!this.reducedMotion&&!sim.remainingToSpawn&&!sim.enemies.length&&!sim.portals.length&&
+        !operation?.mine?.loads.some(t=>t>0)){
+      // Keep the driver in shot. Ease back to the play view before loot lands.
+      const u=clamp01(Math.min(age/1.2,(breakerDeath.clear-age)/1.35));
+      const dx=finale.x-center.x,dz=finale.z-center.z;
+      const pull=u*u*(3-2*u)*Math.min(.62,6/Math.max(1,Math.hypot(dx,dz)));
+      center={x:center.x+dx*pull,z:center.z+dz*pull};
     }
     if(sim.race&&sim.phase!=='menu'){
       const station=RACE.stops.find(s=>Math.abs(s.x-focus.x)<25);
@@ -1026,7 +1040,21 @@ export class GameRenderer {
         v.machine.enter(arrival,operation.tick,Math.atan2(target.x-arrival.x,target.z-arrival.z),this.reducedMotion);
       }
     }
+    if(finale&&operation){
+      present.add(finale.id);
+      const v=this.tanks.get(finale.id)??this.makeTank(finale.id,'drill',undefined,true,0,0,operation);
+      if(v.machine&&'retire' in v.machine){
+        v.root.visible=true;
+        v.health.visible=v.shield.visible=v.turret.visible=v.warning.visible=false;
+        v.root.position.set(finale.x,GUN.rootY,finale.z);
+        v.body.rotation.y=finale.angle;
+        v.machine.retire(finale,age,this.reducedMotion);
+      }
+    }
     for (const [id, view] of this.tanks) if (!present.has(id)) {
+      if(id===operation?.wreck?.id){
+        this.disposeGroup(view.root);this.tanks.delete(id);continue;
+      }
       if(view.machine&&'retire' in view.machine&&view.lastEnemy&&operation?.issued&&excavatorWave(sim.wave)){
         view.retired??=this.clock;
         const age=this.clock-view.retired;
@@ -1272,8 +1300,8 @@ export class GameRenderer {
     this.camera.position.x+=sx;this.camera.position.y+=sy;
     if(moving&&operation&&excavatorWave(sim.wave)){
       const m=operation.melee;
-      const source=arrival??wreck?.lastEnemy??sim.enemies.find(e=>e.excavator);
-      const moment=arrival??(wreck?.retired!==undefined?{age:this.clock-wreck.retired}:
+      const source=arrival??finale??wreck?.lastEnemy??sim.enemies.find(e=>e.excavator);
+      const moment=arrival??(finale?{age,final:true}:wreck?.retired!==undefined?{age:this.clock-wreck.retired}:
         m?.kind==='drill'&&m.bore?{charge:m,tick:operation.tick}:undefined);
       if(source&&moment){
         const kick=borerShake(moment,Math.hypot(focus.x-source.x,focus.z-source.z),this.reducedMotion);

@@ -1,6 +1,6 @@
 import { CONFIG } from './config';
 import { excavatorWave } from './boss-size';
-import { BORER, borerCues as cue } from './melee-shape';
+import { BORER, borerCues as cue, breakerDeath } from './melee-shape';
 import { powered } from './mine-shape';
 import { INTRO, MIRRORS, PULSE, seconds, stage } from './eclipse';
 import { AudioRecovery } from './audio-recovery';
@@ -368,12 +368,24 @@ export class GameAudio {
       }
       if(sim.expedition?.operation&&excavatorWave(sim.wave)&&e.weapon==='drill'&&e.type==='explode'){
         this.burst(.27*volume,.38,pan);
-        this.tone(234,.39,'sawtooth',.16*volume,29,0,pan);
-        for(let j=0;j<3;j++)this.tone(842-j*193,.22,'triangle',.21*volume,92,cue.shear+j*.043,pan);
-        this.burst(.58*volume,.57,pan,cue.rupture);
-        this.tone(109,.82,'sine',.76*volume,21,cue.rupture,pan);
-        this.burst(.26*volume,.59,pan,cue.collapse);
-        this.tone(68,.49,'triangle',.32*volume,23,cue.collapse,pan);
+        const final=sim.wave===60,death=final?breakerDeath:cue;
+        this.tone(234,final?.86:.39,'sawtooth',.16*volume,29,0,pan);
+        for(let j=0;j<3;j++)this.tone(842-j*193,.22,'triangle',.21*volume,92,death.shear+j*(final?.1:.043),pan);
+        if(final){
+          for(const [i,t] of [breakerDeath.left,breakerDeath.right].entries()){
+            const side=pan*.67+(i?1:-1)*.33;
+            this.burst(.29*volume,.28,side,t);
+            this.tone(159-i*29,.39,'triangle',.42*volume,36,t,side);
+          }
+          this.tone(53,1.35,'triangle',.29*volume,189,death.shear,pan);
+          this.tone(207,.31,'triangle',.43*volume,45,death.rupture,pan);
+          this.burst(.18*volume,.85,pan,death.collapse+.28);
+          this.tone(47,1.1,'sine',.39*volume,23,death.collapse,pan);
+        }
+        this.burst(.58*volume,final?.86:.57,pan,death.rupture);
+        this.tone(109,final?1.26:.82,'sine',.76*volume,21,death.rupture,pan);
+        this.burst(.26*volume,.59,pan,death.collapse);
+        this.tone(68,.49,'triangle',.32*volume,23,death.collapse,pan);
         continue;
       }
       if(sim.expedition?.operation&&(e.weapon==='saw'||e.weapon==='drill')&&(e.type==='explode'||e.type==='phase')){

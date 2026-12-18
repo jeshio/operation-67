@@ -24,7 +24,7 @@ import { ALIGN, DISC, millLength, millMoves, millOpen, millRepeat, returnAt, saw
 import { sizes as bossSizes } from '../boss-size';
 import { validBorePath } from '../borer';
 import { excavatorWave } from '../boss-size';
-import { boreSpec, boreModes, boreAlign, boreEnd, boreOpen, boreVent, boreHold, submerged, tunnel, wingStart, type Charge } from '../melee-shape';
+import { breakerDeath, boreSpec, boreModes, boreAlign, boreEnd, boreOpen, boreVent, boreHold, submerged, tunnel, wingStart, type Charge } from '../melee-shape';
 import { validMillPath } from '../sawmill';
 import { ticks, transitionTicks } from '../operation';
 import { FIELDS } from '../arenas';
@@ -475,6 +475,12 @@ function validOperation(v:Data,players:Data[],round:number){
  const principals=[...v.enemies,...v.portals].filter(e=>ENEMY_META[e.kind as EnemyKind].tier!=='regular');
  if(principals.length>1||principals.some(e=>e.kind!==row.boss)||op.issued&&(!row.boss||principals.length)
    ||op.pending&&!principals.length||op.settled&&principals.length)return false;
+ if(v.wave===60&&op.issued){
+   const w=op.wreck;
+   if(!obj(w)||!integer(w.id)||w.id<=1||!within(w)||!onLand(7,w.x,w.z)||!finite(w.angle)||
+      !tick(w.start)||w.start>op.tick||op.settled&&op.tick-w.start<ticks(breakerDeath.choice)||
+      v.enemies.some((e:Data)=>e.id===w.id)||v.portals.some((p:Data)=>p.id===w.id))return false;
+ }else if(op.wreck!==undefined)return false;
  if(v.wavePlan){
    const plan=campaignPlan(v.wave),w=v.wavePlan;
    if(w.wave!==v.wave||w.cycle!==plan.cycle||w.captureIndex!==plan.captureIndex||!integer(w.count)||w.count<1||w.count>35

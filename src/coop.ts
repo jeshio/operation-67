@@ -18,7 +18,7 @@ import { animateDistrict, react, type WorldLife } from './living-world';
 import { expireSupport, markedUntil, protector, resetSupport, supporting, SUPPORT, type SquadSupport } from './squad-support';
 import { FIRST_DARK, nextBlackout, seconds, echoWaiting, isHidden, advanceEclipse, eclipse, infect, shadeDeath, stage, updateShade } from './eclipse';
 import { assess, expedition, result, voting, type Expedition } from './expedition';
-import { boreSpec, sawSpec } from './melee-shape';
+import { breakerDeath, boreSpec, sawSpec } from './melee-shape';
 import { arenaObstacles, arrivalAt, FIELDS, millStacks, type ArenaId } from './arenas';
 import { composition,chargePercent } from './cohesion';
 import { advancePairs,partner,shieldFire } from './pairings';
@@ -257,6 +257,15 @@ export class CoopSimulation extends Simulation {
     const op=this.expedition?.operation;
     if(this.breakTime>0||this.expedition?.eclipse||op?.settled)return;
     if(op){
+      if(op.wreck&&op.tick-op.wreck.start<ticks(breakerDeath.choice)){
+        // Once the last escort is gone, old shots must not turn the
+        // victory scene into a loss. An already falling load still lands.
+        if(!this.remainingToSpawn&&!this.enemies.length&&!this.portals.length){
+          this.hazards=[];
+          this.bullets=this.bullets.filter(b=>b.owner!=='enemy');
+        }
+        return;
+      }
       const row=mission(this.wave);
       if(row.finish==='timer-or-systems'&&(!sabotageComplete(op)||this.enemies.length))return;
       if(op.fort&&(!op.issued||this.enemies.length||this.portals.length))return;
@@ -719,6 +728,11 @@ export class CoopSimulation extends Simulation {
     const visible=night?this.targetPlayers().filter(t=>!this.concealed(t)):undefined;
     const op=this.expedition?.operation;
     if(op)op.tick++;
+    if(op?.wreck&&op.tick-op.wreck.start===ticks(breakerDeath.clear)){
+      this.announce('boss');
+      const delivery=this.deliveries.find(d=>d.source==='boss');
+      if(delivery)this.emit('supply',delivery,'Ремонт с воздуха через 5 с');
+    }
     if(op?.works)advanceWorks(this,op);
     if(op?.polar)updateStation(this,op);
     if(op?.mine)advanceMine(this,op);

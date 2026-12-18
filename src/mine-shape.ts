@@ -68,6 +68,6 @@ export function mineHint(wave:number,op:Operation,p:Point){
   if(w.lines.some(v=>v>0))return 'БЕЙ ПО ИСТОЧНИКУ ϟ';
   if(wave===53&&w.lines[0]===-1)return 'ПРОЕЗД ОТКРЫТ';
   if(wave===59&&w.loads[0]<0)return 'КРЕПЛЕНИЕ СБИТО';
-  if(wave===60&&w.loads.every(n=>n<0)&&!m)return 'ЗАМАНИ К СКАЛЕ';
+  if(wave===60&&!op.issued&&w.loads.every(n=>n<0)&&!m)return 'ЗАМАНИ К СКАЛЕ';
   return '';
 }

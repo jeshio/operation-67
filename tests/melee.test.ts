@@ -8,7 +8,7 @@ import { practiceCampaign } from '../src/qa-eclipse-scenario';
 import { CoopSimulation } from '../src/coop';
 import { emptyInput, type Point } from '../src/simulation';
 import { vulnerability } from '../src/tactics';
-import { BORER, borerCues, boreDelay, blade, DISC, drive, guiding, mountedBlade, RAM, returnAt, swingAt, wingStart, type Charge, type Sweep } from '../src/melee-shape';
+import { BORER, borerCues, breakerDeath, boreDelay, blade, DISC, drive, guiding, mountedBlade, RAM, returnAt, swingAt, wingStart, type Charge, type Sweep } from '../src/melee-shape';
 import { enemyHitTime, obstacleClearance } from '../src/tank-shape';
 import { HostSimulation } from '../src/net/host';
 import { pack, unpack } from '../src/net/codec';
@@ -616,6 +616,8 @@ test('drill shake follows distance and impact size, falls silent between beats a
   assert.ok(power(blast,16)<power(blast));
   assert.equal(power(blast,24),0);assert.equal(power({age:borerCues.clear}),0);
   assert.equal(power({charge,tick:charge.recover-1}),0);
+  assert.ok(power({age:breakerDeath.rupture,final:true})>power(blast));
+  assert.equal(power({age:breakerDeath.clear,final:true}),0);
 });
 
 test('the excavator rises during the portal and its wreck cannot extend the attack or repeat the loot',()=>{
@@ -640,8 +642,10 @@ test('the excavator rises during the portal and its wreck cannot extend the atta
     s.hurtEnemy(e,e.maxHp*4,driver.tank,'roma',driver.id,'roma',true);
     assert.ok(op.issued&&!op.melee&&!s.enemies.includes(e));
     const count=rig.body.children.length;
-    for(let frame=0;frame<borerCues.clear*60;frame+=3){
+    const death=wave===60?breakerDeath:borerCues;
+    for(let frame=0;frame<death.clear*60;frame+=3){
       rig.retire(e,frame/60,reduced);
+      if(wave===60&&frame===120)assert.ok(rig.hull.position.y> -1);
       rig.body.updateMatrixWorld(true);
       rig.body.traverse(o=>assert.ok(o.matrixWorld.elements.every(Number.isFinite)));
     }

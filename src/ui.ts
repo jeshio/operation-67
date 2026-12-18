@@ -9,7 +9,7 @@ import { FORTRESS_SLOW_PERCENT,fortressBlast,fortressDamage,powerDuration,powerE
 import { openCareer } from './career-view';
 import { DistrictMap } from './district-map';
 import { ARENAS, DISTRICTS, arenaId, arrivalAt } from './arenas';
-import { bonusLabel, nearbyModule, phoneStatus, pickupCaption, rescueName } from './phone-hud';
+import { bonusLabel, nearbyModule, nextDelivery, phoneStatus, pickupCaption, rescueName } from './phone-hud';
 import { icon } from './ui-icons';
 import appIcon from './app-icon.svg?no-inline';
 import { TACTICS, vulnerability } from './tactics';
@@ -252,7 +252,7 @@ export class GameUI {
     for(const marker of this.markerEls)marker.hidden=true;
     this.show('point-marker',false);this.show('supply-marker',false);
     this.show('second-marker',false);this.show('relay-marker',false);
-    const destination=sim.intercept?undefined:(sim.deliveries.find(d=>!d.landed)??sim.deliveries[0]);
+    const destination=nextDelivery(sim);
     if(playing&&destination){
       const target=renderer.screen(destination),r=layout.free;
       const panelsBottom=Math.max(0,...['boss-bars','objective','support-status','adrenaline-status','break-note'].filter(id=>!this.el[id].hidden).map(id=>this.el[id].getBoundingClientRect().bottom));
@@ -579,7 +579,7 @@ export class GameUI {
       ?ARENAS[sim.expedition.arena]:'';
     const operation=sim.expedition?.operation;
     const sabotage=operation?.base&&!operation.fort?baseHint(sim.wave,operation,sim.player):'';
-    const tip=sabotage||(!bosses.length&&operation?.mine&&mineHint(sim.wave,operation,sim.player))||(!bosses.length&&operation?.polar&&polarHint(sim.wave,operation))||(!bosses.length&&operation?.works&&worksHint(sim.wave,operation))||nearby||arrivalName||worldHint(sim)||(operation?(bosses.length?'':mission(sim.wave).hint):responseHint(sim))||'';
+    const tip=sabotage||(!bosses.length&&operation?.mine&&mineHint(sim.wave,operation,sim.player))||(!bosses.length&&operation?.polar&&polarHint(sim.wave,operation))||(!bosses.length&&operation?.works&&worksHint(sim.wave,operation))||nearby||arrivalName||worldHint(sim)||(operation?(bosses.length||operation.wreck?'':mission(sim.wave).hint):responseHint(sim))||'';
     const status=compactCrew?phoneStatus(sim,{boss,warning:bossWarning,upgrade:this.upgrades.waiting,lastStand,hint:tip}):null;
     // Wave 2 has a permanent capture objective and wave 3 a mini-boss.
     // Button-local hints fit alongside both, but yield to attack warnings and rescues.
@@ -731,7 +731,7 @@ export class GameUI {
     this.text('hp', String(Math.ceil(sim.player.hp))); this.text('max-hp',String(sim.player.maxHp)); moduleList(this.el['solo-modules'],sim.player.modules??[],!!night); this.el['health-fill'].style.width = `${100*sim.player.hp/sim.player.maxHp}%`; this.el['health-fill'].classList.toggle('low', sim.player.hp/sim.player.maxHp < .35);
     this.text('solo-supply',`Экстренный ремонт с воздуха: ${sim.elapsed>=sim.emergencyReadyAt?'готов':`через ${Math.ceil(sim.emergencyReadyAt-sim.elapsed)} с`}`);
     this.show('adrenaline-status',compactCrew?status==='adrenaline-status':playing&&!!sim.player.adrenaline&&alive);
-    const delivery=intercept?undefined:(sim.deliveries.find(d=>!d.landed)??sim.deliveries[0]),zone=sim.repairZone;
+    const delivery=nextDelivery(sim),zone=sim.repairZone;
     const supplyText=delivery?(sim.elapsed<delivery.startAt?`Ремонт с воздуха через ${Math.ceil(delivery.startAt-sim.elapsed)} с`:!delivery.landed?'Снабжение · ящик в центре арены':'Ремонт доставлен · к зелёной метке'):'';
     this.text('support-status',[supplyText,zone?`Ремонтная зона · ${Math.ceil(zone.until-sim.elapsed)} с`:null].filter(Boolean).join(' / '));this.show('support-status',compactCrew?status==='support-status':playing&&!!(delivery||zone));
     this.text('heal-status', sim.healTimer > 0 ? `${Math.ceil(sim.healTimer)} С` : 'ГОТОВ');

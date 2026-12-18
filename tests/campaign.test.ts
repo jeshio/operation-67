@@ -8,6 +8,7 @@ import { CoopSimulation } from '../src/coop';
 import { breakHint } from '../src/break-hint';
 import { HostSimulation } from '../src/net/host';
 import { validCheckpoint, validSnapshot } from '../src/net/validation';
+import { breakerDeath } from '../src/melee-shape';
 import { operation, stage, ticks, sabotageTimeout } from '../src/operation';
 import { beams, CORE, touches } from '../src/citadel-shape';
 import { practiceCampaign } from '../src/qa-eclipse-scenario';
@@ -120,6 +121,11 @@ test('cargo, mini repairs and score survive early travel and handoff exactly onc
       steps(s,1);assert.equal(s.expedition!.pressure,0);
     }
     const before=s.score,charge=s.members.get(-1)!.charge,kills=s.kills;
+    if(wave===60){
+      s.remainingToSpawn=0;
+      s.finishWave();assert.equal(s.breakTime,0);
+      steps(s,ticks(breakerDeath.choice));
+    }
     s.finishWave();s.finishWave();
     assert.equal(s.score,wave===65?3250:before+250+row.reward.bonus+row.reward.district);
     assert.equal(s.kills,kills);assert.equal(s.members.get(-1)!.charge,charge);

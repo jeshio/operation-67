@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { borerEffects } from './borer-effects';
 import { borerWreck } from './borer-wreck';
 import { CONFIG } from './config';
-import { BORER as B, boreSpec, FAULT, borerCues as cue, boreRun, type Charge, clamp01, tunnel, wingStart } from './melee-shape';
+import { BORER as B, boreSpec, FAULT, borerCues as cue, breakerDeath, boreRun, type Charge, clamp01, tunnel, wingStart } from './melee-shape';
 import { circle, miniature } from './miniature';
 import type { Operation } from './operation';
-import type { Enemy, Portal } from './simulation';
+import type { Enemy, Point, Portal } from './simulation';
 
 const iron=0x243044,steel=0x556677,black=0x111b29,silver=0xc4dfeb;
 const lit=new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false});
@@ -232,10 +232,16 @@ export function buildBorer(variant=2){
     attachments(undefined,t,reduced?0:arc*.78+land*.43,0,0);
     effects.entry(p,t,p.remaining,reduced);
   }
-  function retire(e:Enemy,age:number,reduced:boolean){
-    wreck??=borerWreck(body,hull,bit,sides);
-    heat.forEach((v,k)=>v.visible=!reduced&&age<cue.shear-.05*k);
-    teeth.forEach(v=>v.visible=!reduced&&age<cue.rupture);
+  function retire(e:Point,age:number,reduced:boolean){
+    const death=mine?breakerDeath:cue;
+    if(!wreck&&previous<0){
+      // A spectator may first see this rig after the lethal tick.
+      bit.position.set(0,1.42,spindle);
+      attachments(undefined,0,0,0,1);
+    }
+    wreck??=borerWreck(body,hull,bit,sides,mine);
+    heat.forEach((v,k)=>v.visible=!reduced&&age<death.shear-.05*k);
+    teeth.forEach(v=>v.visible=!reduced&&age<death.rupture);
     belly.visible=false;
     wreck(age,reduced);
     effects.wreck(e,previous+age*60,age,reduced);

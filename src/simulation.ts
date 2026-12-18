@@ -34,7 +34,8 @@ import { advanceKnockback, RAM_PUSH, type Knockback } from './knockback';
 import { breakDuration, type Delivery, type RepairZone } from './support';
 import { MODULES, hasModule, tankStats, chooseModules, type ModuleId, type BigBoss } from './modules';
 import { campaignPlan, mission, nextBoss } from './campaign';
-import { cancelAttack } from './operation';
+import { cancelAttack, wreckActive } from './operation';
+import { breakerDeath } from './melee-shape';
 import { enemyMuzzle, BULLET_LIFETIME, HEAVY_SHELL, isHeavyShell, isSniperLine, muzzles, GUN, SNIPER, type Muzzle } from './weapons';
 import { CONFIG as C, BALANCE as B, ENEMY_META, POINTS, makeObstacles, type EnemyKind, type Obstacle } from './config';
 import { planWave, bossScale, bossCaption, captureDuration, wavePacing, type WavePlan } from './waves';
@@ -773,8 +774,10 @@ export class Simulation {
       if(op.mine)clearWalls(this,op);
       cancelAttack(op);
       const {reward,boss}=mission(this.wave);
-      if(tier==='boss')this.announce('boss');
       if(!op.issued&&boss===e.kind){
+        if(this.wave===60&&e.kind==='drill'){
+          op.wreck={id:e.id,x:e.x,z:e.z,angle:e.bodyAngle,start:op.tick};
+        }else if(tier==='boss')this.announce('boss');
         if(reward.source==='boss'&&reward.family)this.dropBossLoot(e,reward.family);
         if(reward.mini)this.scatterRepair(e,this.lootParticipants().length,{reward:'mini'});
         op.issued=true;
@@ -810,8 +813,11 @@ export class Simulation {
     const start=this.random()*Math.PI*2;
     // Reserve the outer choices first, leaving a separate inner ring for repairs.
     const spots=modules.map((_,i)=>{const p=this.landingSpot(from,4,start+i*Math.PI*2/Math.max(1,modules.length),occupied);occupied.push(p);return p;});
-    modules.forEach((module,i)=>this.launchPickup(from,'module',{module,batchId:id,spot:spots[i],delay:i*.04,life:1e9}));
-    this.scheduleDelivery('boss',2*n+1-modules.length,5,id);
+    // Reserve the same loot for the same crew on the lethal tick, even
+    // when the rig is still visible and the host is about to change.
+    const wait=wreckActive(this.expedition?.operation)?breakerDeath.clear:0;
+    modules.forEach((module,i)=>this.launchPickup(from,'module',{module,batchId:id,spot:spots[i],delay:wait+i*.04,life:1e9}));
+    this.scheduleDelivery('boss',2*n+1-modules.length,5+wait,id);
   }
   scatterRepair(from:Point,count:number,options:{batchId?:number;deliveryId?:number;reward?:Pickup['reward']}={}) {
     const occupied:Point[]=this.pickups.filter(p=>p.kind==='module').map(p=>({x:p.x,z:p.z}));
@@ -827,6 +833,7 @@ export class Simulation {
     }
     const startAt=Math.max(this.elapsed+delay,...this.deliveries.filter(d=>!d.landed).map(d=>d.startAt+3.01));
     const delivery:Delivery={...spot,id:this.nextId++,source,count,startAt,batchId,landed:false};this.deliveries.push(delivery);
+    if(source==='boss'&&wreckActive(this.expedition?.operation))return;
     this.emit('supply',spot,source==='boss'?'Ремонт с воздуха через 5 с':'Экстренная помощь в пути');
   }
   checkEmergency() {

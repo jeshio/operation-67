@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FIELDS } from './arenas';
 import { CONFIG } from './config';
-import { boreSpec, BORER, FAULT, borerCues as cue, boreRun, clamp01, tunnel, wingStart, type Charge } from './melee-shape';
+import { boreSpec, BORER, FAULT, borerCues as cue, breakerDeath, boreRun, clamp01, tunnel, wingStart, type Charge } from './melee-shape';
 import type { Enemy, Point } from './simulation';
 
 const shard=new THREE.DodecahedronGeometry(1);
@@ -21,8 +21,8 @@ export function borerEffects(body:THREE.Group,variant:number){
   const B=boreSpec(variant),scale=B.radius/BORER.radius;
   const root=new THREE.Group(),transform=new THREE.Object3D(),tint=new THREE.Color();
   const soil=new THREE.InstancedMesh(shard,earth,variant===3?540:410);
-  const mist=new THREE.InstancedMesh(shard,powder,72);
-  const light=new THREE.InstancedMesh(facet,hot,108);
+  const mist=new THREE.InstancedMesh(shard,powder,variant===3?112:72);
+  const light=new THREE.InstancedMesh(facet,hot,variant===3?208:108);
   const batches=[soil,mist,light];
   for(const batch of batches){batch.frustumCulled=false;batch.count=0;root.add(batch);}
   soil.receiveShadow=true;
@@ -348,40 +348,96 @@ export function borerEffects(body:THREE.Group,variant:number){
       else put(soil,i%2?0x525262:0x1f2027,x,h,z,.19*s,.26*s,.36*s,a,9*v,i+5*v);
     }
   }
+  // The mine splits outwards under pressure, then folds back into the shaft.
+  // No continuous warning ring: this is debris, not a second fault attack.
+  function caveIn(p:Point,age:number){
+    const blast=age-breakerDeath.rupture,fall=age-breakerDeath.collapse;
+    const cool=clamp01((breakerDeath.clear-age)/.86);
+    for(let i=0;i<11;i++){
+      const a=i*tau/11+.24*noise(i);
+      let x=p.x+Math.sin(a)*2,z=p.z+Math.cos(a)*2;
+      for(let j=0;j<5;j++){
+        const seed=i*5+j,dir=a+(noise(seed+2)-.5)*1.32;
+        const length=.75+noise(seed)*.61;
+        const u=clamp01((age-.52-j*.28-noise(i+7)*.54)/.26);
+        const dx=length*Math.sin(dir),dz=length*Math.cos(dir);
+        const w=u*cool*(.12+.15*clamp01(1-Math.abs(blast)*2));
+        put(soil,0x392232,x+.5*dx,.05,z+.5*dz,w*1.84,.11*w,.79*length,dir);
+        put(light,blast<0?0xff701c:0xffb13c,x+.5*dx,.108,z+.5*dz,w,.41*w,.7*length,dir);
+        x+=dx;z+=dz;
+      }
+    }
+    if(blast<0)return;
+    for(let i=0;i<38;i++){
+      const a=tau*i/38,k=noise(i+5),d=3+noise(i)*2.55;
+      const u=clamp01((blast-.21*k)/(.97+.43*k)),v=clamp01((u-.45)/.55);
+      const r=d*(1-.62*v*v),h=Math.sin(Math.PI*u)*(.42+.77*k);
+      const x=p.x+r*Math.sin(a),z=p.z+r*Math.cos(a);
+      put(soil,i%2?0x523d51:0x77484b,x,h*.27,z,h*.72,h*1.22,h*.84,a,-.51+v*2);
+      put(light,i%3?0xff5916:0xffca63,x,h*.56,z,h*.29,h,h*.39,a,-.54+v*2);
+      const wind=clamp01((blast-.22*noise(i+7))/1.2);
+      const b=1.55+wind*5.3,w=(.75+k)*Math.sin(wind*Math.PI);
+      put(mist,i%3?0xd7b194:0x584454,p.x+b*Math.sin(a),wind*1.82,p.z+b*Math.cos(a),w,w*.84,w,a);
+    }
+    if(fall<0)return;
+    for(let i=0;i<56;i++){
+      const a=i*2.4,u=clamp01((fall-.34*noise(i))/(.58+.39*noise(i+2)));
+      const r=1.4+noise(i+3)*3.5+u*.84,size=.092*Math.sin(u*Math.PI);
+      const y=u*(3+noise(i+5)*4);
+      put(light,i%2?0xff9026:0xffd461,p.x+Math.sin(a)*r,y,p.z+Math.cos(a)*r,size,size*2.8,size,a,.25);
+    }
+  }
   function wreck(p:Point,t:number,age:number,reduced:boolean){
     begin(p);
     const a=body.rotation.y;
     const at=(x:number,z:number)=>({x:p.x+x*Math.cos(a)+z*Math.sin(a),z:p.z+z*Math.cos(a)-x*Math.sin(a)});
-    const sink=clamp01((age-cue.rupture)/.44),fade=clamp01((cue.clear-age)/.36);
+    const final=variant===3,death=final?breakerDeath:cue;
+    const sink=clamp01((age-death.rupture)/.44),fade=clamp01((death.clear-age)/(final?.68:.36));
     crater(p,3.38*scale,sink*fade);
     if(!reduced){
+      if(final){
+        // A valve goes first. Escaping steam gives a visible response
+        // to the killing blow even when the bit points away from us.
+        rupture(at(0,-.14*scale),3.46*scale,age,.93);
+        caveIn(p,age);
+      }
       // First a pressure jet through each stack, then the engine fails.
       for(const k of [-1,1]){
-        const v=clamp01((age-(k<0?0:.09))/.66),h=Math.sin(v*Math.PI);
-        const p=at(k*1.55*scale,-1.74*scale);
-        put(light,0xff5312,p.x,3.08*scale+.81*h,p.z,.48*h,1.89*h,.56*h,0,.12*k,.17*k);
-        put(light,0xffeb82,p.x,3.04*scale+.48*h,p.z,.34*h,1.4*h,.44*h,0,-.13*k,.07*k);
+        const v=clamp01((age-(k<0?0:.09))/(final?death.rupture:.66));
+        const h=Math.sin(v*Math.PI)*(final?1.26+.25*Math.sin(age*19+k):1);
+        const p=at(k*1.55*scale,(final?-2.06:-1.74)*scale);
+        const y=(final?3.53:3.08)*scale;
+        if(final&&age<death.rupture){
+          for(let i=0;i<10;i++){
+            const u=(age*1.54+noise(i))%1,r=Math.sin(u*Math.PI)*(.38+noise(i+2)*.28)*Math.min(1,h*2);
+            put(mist,i%3?0xb2b4c3:0xfaf2da,p.x+k*u*.8,y+u*3.2,p.z-u*.84,r,r*1.4,r,u*3);
+          }
+        }
+        put(light,0xff5312,p.x,y+.81*h,p.z,.48*h,1.89*h,.56*h,0,.12*k,.17*k);
+        put(light,0xffeb82,p.x,y-.04*scale+.48*h,p.z,.34*h,1.4*h,.44*h,0,-.13*k,.07*k);
         for(let i=0;i<6;i++){
           const u=(age*2.6+noise(i))%1,f=h*(1-u);
-          put(light,0xffd577,p.x+k*u*(.44+noise(i)),3.46+u*2.4,p.z+u*(noise(i+1)-.5)*2,.066*f,.3*f,.075*f,0,.2,-k*.42);
+          put(light,0xffd577,p.x+k*u*(.44+noise(i)),(final?y:3.46)+u*2.4,p.z+u*(noise(i+1)-.5)*2,.066*f,.3*f,.075*f,0,.2,-k*.42);
         }
       }
-      rupture(at(0,3.22),1.94,age-cue.shear,1.08);
-      rupture(at(0,-1.58*scale),3.16*scale,age-cue.rupture,1.72);
-      const wave=clamp01((age-cue.rupture)/.33);
+      rupture(at(0,final?3.22*scale:3.22),1.94,age-death.shear,final?1.54:1.08);
+      rupture(at(0,-1.58*scale),3.16*scale,age-death.rupture,final?2.66:1.72);
+      if(final)rupture(at(0,.86),2.63,age-death.rupture-.17,2.15);
+      const wave=clamp01((age-death.rupture)/(final?.52:.33));
       if(wave>0&&wave<1){
         for(let i=0;i<34;i++){
-          const a=i*tau/34,r=1.8+3.12*Math.sqrt(wave),f=1-wave;
+          const a=i*tau/34,r=1.8+(final?6.9:3.12)*Math.sqrt(wave),f=1-wave;
           put(light,i%2?0xff791c:0xffce59,p.x+r*Math.sin(a),.66*f,p.z+r*Math.cos(a),r*.16,.17*f,.28*f,a);
         }
       }
       for(const k of [-1,1]){
-        rupture(at(k*2.68,-.42),1.69,age-(k<0?.08:.78),.91);
+        const when=final?(k<0?breakerDeath.left:breakerDeath.right):(k<0?.08:.78);
+        rupture(at(k*2.68,-.42),1.69,age-when,final?1.41:.91);
       }
-      snow(p,(age-cue.collapse)/.57);
-      spray(p,(age-cue.collapse)*60,.86);
+      snow(p,(age-death.collapse)/(final?.98:.57));
+      spray(p,(age-death.collapse)*60,final?1.35:.86);
     }
-    if(age>cue.rupture)for(let i=0;i<19;i++){
+    if(age>death.rupture)for(let i=0;i<19;i++){
       const a=i*2.4,r=1.5+noise(i)*1.48,d=.12*fade;
       const h=reduced?.14:fade*(.2+.18*Math.sin(age*21+i));
       put(light,i%3?0xfa5613:0xffbb3a,p.x+Math.sin(a)*r,.22,p.z+Math.cos(a)*r,d,h,d*1.8,a);

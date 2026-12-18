@@ -1,7 +1,7 @@
 import { CONFIG } from './config';
-import { BORER as B, borerCues as cue, boreRun, clamp01, tunnel, wingStart, type Charge } from './melee-shape';
+import { BORER as B, borerCues as cue, breakerDeath, boreRun, clamp01, tunnel, wingStart, type Charge } from './melee-shape';
 
-type Moment={remaining:number}|{age:number}|{charge:Charge;tick:number};
+type Moment={remaining:number}|{age:number;final?:boolean}|{charge:Charge;tick:number};
 
 // Displacements in the camera plane. Each impact has a short rebound,
 // while the rumble follows the distance to the travelling drill head.
@@ -29,9 +29,16 @@ export function borerShake(moment:Moment,distance:number,reduced:boolean){
   }else if('age' in moment){
     const t=moment.age;
     hit(t,.13,.19);
-    hit(t-cue.shear,.17,.19,1.15);
-    hit(t-cue.rupture,.43,.44);
-    hit(t-cue.collapse,.18,.29);
+    const death=moment.final?breakerDeath:cue;
+    if(moment.final){
+      const {left,right,rupture}=breakerDeath;
+      if(t<rupture)rumble(t,.065*(t/rupture)**2);
+      hit(t-left,.14,.26,-1.36);
+      hit(t-right,.17,.28,1.36);
+    }
+    hit(t-death.shear,.17,.19,1.15);
+    hit(t-death.rupture,moment.final?.52:.43,moment.final?.6:.44);
+    hit(t-death.collapse,moment.final?.31:.18,moment.final?.54:.29);
   }else{
     const {charge:m,tick}=moment;
     if(m.bore&&tunnel(m.bore.mode)){

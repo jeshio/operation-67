@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { practiceCampaign } from '../src/qa-eclipse-scenario';
 import { emptyInput, type Point } from '../src/simulation';
 import type { CoopSimulation } from '../src/coop';
-import { BREAKER, FAULT, wingStart } from '../src/melee-shape';
+import { ticks, wreckActive } from '../src/operation';
+import { breakDuration } from '../src/support';
+import { BREAKER, breakerDeath, FAULT, wingStart } from '../src/melee-shape';
 import { anchors, drops, MINE, under, mineHint, mineTarget, pinnedLoad, partition, powered, relays, seam, unlocked } from '../src/mine-shape';
 import { drillRock, mineHit, mineStrike, prepareMine } from '../src/mine';
 import { HostSimulation } from '../src/net/host';
@@ -179,8 +181,48 @@ test('the last falling load settles before wave transition, with one kill and on
   const last=state(s).loads[1];
   until(s,due);assert.equal(s.kills,1);assert.equal(s.breakTime,0);assert.ok(op(s).issued);
   const q=transfer(s);until(q,last);
-  assert.ok(q.breakTime>0);assert.equal(q.kills,1);assert.equal(q.lootBatch!.id,s.lootBatch!.id);
-  assert.equal(q.deliveries.filter(d=>d.source==='boss').length,1);transfer(q);
+  assert.equal(op(q).wreck!.start,due);
+  assert.equal(mineHint(60,op(q),tank(q)),'');
+  const clear=due+ticks(breakerDeath.clear),choice=due+ticks(breakerDeath.choice);
+  until(q,clear-1);
+  assert.ok(wreckActive(op(q)));assert.equal(q.breakTime,0);assert.ok(!q.members.get(-1)!.offer);
+  assert.ok(q.pickups.find(p=>p.module)!.flight!.delay>0);
+  assert.equal(q.drainEvents().filter(e=>e.type==='supply').length,0);
+  const host=transfer(q);until(host,clear);
+  assert.ok(!wreckActive(op(host)));
+  assert.equal(host.drainEvents().filter(e=>e.type==='supply').length,1);
+  until(host,choice-1);
+  assert.equal(host.breakTime,0);assert.ok(!host.members.get(-1)!.offer);
+  assert.ok(host.pickups.some(p=>p.module&&!p.flight));
+  const end=transfer(host);until(end,choice);
+  assert.equal(end.breakTime,breakDuration(60));assert.ok(end.members.get(-1)!.offer);
+  assert.equal(end.kills,1);assert.equal(end.lootBatch!.id,s.lootBatch!.id);
+  assert.equal(end.deliveries.filter(d=>d.source==='boss').length,1);transfer(end);
+});
+test('surviving escorts keep fighting, with no second delay after the last kill',()=>{
+  const s=fixture(60),e=s.enemies[0];
+  const guard=s.createEnemy('light',{x:0,z:-5});
+  s.enemies.push(guard);s.remainingToSpawn=0;
+  s.killEnemy(e);s.killEnemy(e);
+  until(s,ticks(breakerDeath.choice)+30);
+  assert.equal(s.breakTime,0);assert.equal(s.kills,1);
+  assert.ok(s.enemies.includes(guard)&&guard.z> -5);
+  s.killEnemy(guard);until(s,op(s).tick+1);
+  assert.equal(s.breakTime,breakDuration(60));assert.equal(s.kills,2);
+});
+test('reject a forged final drill pose, kill tick or premature reward in both network packets',()=>{
+  const s=fixture(60);
+  s.remainingToSpawn=0;s.killEnemy(s.enemies[0]);
+  until(s,ticks(breakerDeath.choice));
+  for(const change of [{start:1},{start:-1},{start:999},{x:999},{id:-1},{angle:NaN},null]){
+    const {context,cp,snap}=packets(s);
+    for(const v of [cp.simulation.core,snap.state]){
+      const o=v.expedition!.operation!;
+      if(change)Object.assign(o.wreck!,change);
+      else delete o.wreck;
+    }
+    assert.equal(validCheckpoint(cp,context),false);assert.equal(validSnapshot(snap,context),false);
+  }
 });
 test('disconnect while a load is falling keeps its coordinates, credit and deadline',()=>{
   const s=fixture(60);until(s,190,168);

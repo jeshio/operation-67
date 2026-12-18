@@ -1,3 +1,4 @@
+import { wreckActive } from './operation';
 import type { GameEvent, Simulation } from './simulation';
 import { rescueFlight } from './workshop';
 import { MODULES } from './modules';
@@ -6,6 +7,12 @@ import type { HolidayEffect } from './holiday';
 export const bonusLabel:Record<HolidayEffect,string>={
   rapid:'×2',repair:'Щит',blizzard:'−25%',tailwind:'+30%',express:'+65%',
 };
+
+export function nextDelivery(s:Simulation){
+  if(s.intercept)return;
+  const list=wreckActive(s.expedition?.operation)?s.deliveries.filter(d=>d.source!=='boss'):s.deliveries;
+  return list.find(d=>!d.landed)??list[0];
+}
 
 export function rescueName(s:Simulation){
   let nearest, distance=Infinity;
@@ -37,7 +44,7 @@ export function phoneStatus(s:Simulation,{boss,warning,upgrade,lastStand,hint}:P
   if(boss)return 'boss-bars';
   if(hint)return 'world-hint';
   if(me.hp>0&&me.adrenaline)return 'adrenaline-status';
-  if(s.deliveries.some(d=>!d.landed))return 'support-status';
+  if(nextDelivery(s)?.landed===false)return 'support-status';
   return null;
 }
 
