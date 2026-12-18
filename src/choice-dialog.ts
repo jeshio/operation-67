@@ -83,7 +83,7 @@ export class ChoiceDialog {
   private selection='';
   get open(){return this.panel.open;}
 
-  constructor(private game:NetworkGame,root:HTMLElement,private clearInput?:()=>void){
+  constructor(private game:Pick<NetworkGame,'chooseTactic'>,root:HTMLElement,private clearInput?:()=>void){
     const d=this.panel;
     d.id='tactic-offer';
     d.setAttribute('aria-labelledby','decision-title');

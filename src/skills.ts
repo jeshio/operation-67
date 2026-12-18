@@ -1,3 +1,7 @@
+import { systemStrike } from './launch';
+import { mineStrike } from './mine';
+import { workStrike } from './works';
+import { hitHinge } from './factory';
 import { SHOP,canDispatch,dispatch,type Delivery,type Airlift } from './workshop';
 import { ASSAULT,advanceBreaker,cannonAngle,clearRange,fireBreaker,clearAssault,type Heat,type Slug } from './assault';
 import { TEMPEST,canShift,shift,drift,plant,discharge,readyRods,type Drift,type Circuit } from './tempest';
@@ -105,8 +109,10 @@ function quickTarget(s:Simulation,t:Tank,from?:Point){
   return best??from??{x:t.x+Math.sin(t.angle)*6,z:t.z+Math.cos(t.angle)*6};
 }
 function strike(s:Simulation,t:Tank,p:Point,r:number,value:number,primary=false){
+  const joint=primary&&t.role==='artillery'&&(systemStrike(s,p)||mineStrike(s,p,t.id)||workStrike(s,p)||hitHinge(s,p,0));
   let hits=0,opening=false;
   for(const e of enemies(s,p,r)){
+    if(joint&&e.kind==='factory')continue;
     const ice=(e.chilled??0)>s.elapsed&&t.role==='assault';
     if(s.hurtEnemy(e,value*(ice?1.5:1),p,'roma',t.id,'arc',false)){
       if(ice)delete e.chilled;

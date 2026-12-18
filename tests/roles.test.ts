@@ -1,3 +1,4 @@
+import { enter } from './helpers/campaign';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GameProfile } from '../src/profile';
@@ -107,7 +108,7 @@ test('last two picks rotate, permanent talents and choices persist across migrat
   const {host,assignment,s,members:[a]}=crew();
   const pick={...emptyInput(),tactic:{wave:5,slot:2,talent:true} as const};
   assert(validInput(pick));assert(!validInput({...pick,tactic:{wave:4,slot:2,talent:true}}));
-  s.wave=5;s.finishWave();const offer=a.offer!;
+  enter(s,5);s.finishWave();const offer=a.offer!;
   assert.equal(new Set(offer).size,3);
   assert.deepEqual(offer.map(id=>TALENTS[id].role),['assault','assault',null]);
   s.updateAll(dt,new Map([[a.id,pick]]));
@@ -229,7 +230,8 @@ test('only direct scout hits move focus, allies gain 20% once for three seconds'
 });
 test('Ghost scan respects cover, survives a new focus and host migration, rejects invalid support state',()=>{
   const {host,assignment,s,members:[a,b,c,d]}=crew();
-  const e=s.createEnemy('drill',{x:6,z:-5}),other=s.createEnemy('drill',{x:10,z:-5});
+  enter(s,5);s.spawnTimer=999;
+  const e=s.createEnemy('drill',{x:6,z:-5}),other=s.createEnemy('shooter',{x:10,z:-5});
   const hidden=s.createEnemy('shooter',{x:6,z:7});
   s.enemies=[e,other,hidden];s.obstacles=[{id:1000,kind:'cover',x:6,z:4,w:2,d:1,hp:Infinity}];
   s.damageTank(a.tank,10);

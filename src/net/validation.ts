@@ -12,6 +12,19 @@ import { PANEL_TIME, streetPlan } from '../world-layout';
 import { FIRST_DARK, INTRO, nightWindow, SHADES, shadeKind, type Shade } from '../eclipse';
 import { SUPPORT } from '../squad-support';
 import { isArena, onLand, type ArenaId } from '../arenas';
+import { campaignPlan, mission } from '../campaign';
+import { BASE, systems } from '../launch-shape';
+import { CORE, pattern, spans, warnings, azimuth, type Strike } from '../citadel-shape';
+import { POLAR, lightStage, receiver } from '../polar-shape';
+import { cargoMask, cleared, MINE, partition as mineWall, seam, seamMask } from '../mine-shape';
+import { partition, WORKS } from '../works-shape';
+import { capacity, reserved, FACTORY } from '../factory-shape';
+import { FAN, GATE, RACK, fanDelay, rangedKind } from '../ranged-shape';
+import { ALIGN, DISC, RAM, millLength, millMoves, millOpen, millRepeat, returnAt, sawBase, sawSpec, sweepTicks, swingAt, toolKind, type Sweep } from '../melee-shape';
+import { sizes as bossSizes } from '../boss-size';
+import { validMillPath } from '../sawmill';
+import { ticks, transitionTicks } from '../operation';
+import { FIELDS } from '../arenas';
 import { ELITES } from '../expedition';
 import { fortressBlast,isRole,isTalent,TALENTS } from '../roles';
 import { talentWave, RESCUE, TACTICS } from '../tactics';
@@ -22,7 +35,7 @@ import { RACE, RACE_TEAMS, SUPPLY, type RaceState } from '../race';
 import { HOLIDAY, HOLIDAY_EFFECTS, isHolidayEffect } from '../holiday';
 import { isRaceBossKind, RACE_BOSSES, TITAN_CHARGE } from '../race-boss';
 import type { BattleMode } from '../battle-mode';
-import { CONFIG, FINALE, ENEMY_META, type EnemyKind } from '../config';
+import { BALANCE, CONFIG, FINALE, ENEMY_META, type EnemyKind } from '../config';
 import { MODULES } from '../modules';
 import { matches, type BattleCheckpoint, type Envelope, type Participant, type WorldSnapshot } from '../protocol';
 import { NET } from './config';
@@ -315,6 +328,272 @@ function mutation(e:Data,night:boolean,arena:ArenaId,now:number){
   &&optional(m.destination,p=>point(p)&&onLand(arena,p.x,p.z,CONFIG.enemy.light.radius))
   &&!!m.vanish===!!m.destination;
 }
+function validMine(v:Data,op:Data,players:Data[]){
+ const w=op.mine,n=v.wave,t=op.tick;
+ if(n<51||n>60)return w===undefined;
+ const electric=n>=53&&n<=55;
+ const pair=(a:unknown)=>Array.isArray(a)&&a.length===2&&list(a,integer,2);
+ if(!obj(w)||!Array.isArray(v.obstacles)||!pair(w.lines)||!pair(w.operators)||!pair(w.loads)||
+   !integer(w.cycle)||w.cycle<0||w.cycle>Math.ceil(t/MINE.interval)||!integer(w.next)||
+   !integer(w.rock)||w.rock<0||w.rock>3||(w.rock&seamMask(n))!==w.rock)return false;
+ if(v.obstacles.some((o:Data)=>o&&cleared(n,o.id)))return false;
+ if(n===55){
+   if(w.cycle?(w.next<=w.cycle*MINE.interval||w.next>t+MINE.interval||!op.issued&&!op.settled&&w.next<=t):w.next!==0)return false;
+ }else{
+   const started=electric&&t>=MINE.tutorial;
+   if(w.cycle!==Number(started)||w.next!==(started?MINE.tutorial+MINE.interval:0))return false;
+ }
+ for(const i of [0,1]){
+   const start=w.lines[i],due=w.loads[i],source=w.operators[i];
+   if(start< -1||start>t||start&&(!electric||!w.cycle||i&&n!==55))return false;
+   if(start>0){
+     const delta=start-(w.next-MINE.interval);
+     if(delta<0&&w.cycle<2)return false;
+     if(op.issued||op.settled||n!==53&&t>=start+MINE.warning+MINE.active||
+        delta!==0&&!(op.phase===2&&(delta===MINE.stagger||delta===MINE.stagger-MINE.interval)))return false;
+   }
+   if(due< -t||due&&!(cargoMask(n)&(1<<i))||due&&Math.abs(due)<MINE.fall+(n===60?1+ALIGN:0)||
+     (due>0?(op.settled||due<=t||due>t+MINE.fall||!playerId(source)||!players.some(p=>p.id===source)):source!==0))return false;
+   for(const o of [mineWall(i),seam(i)]){
+     const live=o.id<752?start>0&&t>=start+MINE.warning:!!(w.rock&(1<<i));
+     const found=v.obstacles.filter((q:Data)=>q?.id===o.id);
+     if(found.length!==Number(live)||found.some((q:Data)=>q.kind!==o.kind||q.hp!==o.hp||q.x!==o.x||q.z!==o.z||
+       q.w!==o.w||q.d!==o.d||q.yaw!==undefined))return false;
+   }
+ }
+ return op.phase===2||w.lines.filter((x:number)=>x>0).length<=1;
+}
+function validPolar(v:Data,op:Data,players:Data[]){
+ const w=op.polar,t=op.tick,n=v.wave,g=op.ranged;
+ if(n<41||n>50)return w===undefined&&g?.orbital===undefined;
+ const lights=lightStage(n),canArm=n===48||n===50;
+ const count=(x:unknown,max:number)=>integer(x)&&Number(x)>=0&&Number(x)<=max;
+ const pair=(a:unknown,max:number)=>Array.isArray(a)&&a.length===2&&list(a,x=>count(x,max),2);
+ const participant=(id:unknown)=>playerId(id)&&players.some(q=>q.id===id);
+ if(!obj(w)||!pair(w.hold,lights?POLAR.lightHold:canArm?POLAR.hold:0)
+   ||!pair(w.until,lights?t+POLAR.light:0)||typeof w.brake!=='boolean'
+   ||!count(w.stoppedUntil,n===45?t+POLAR.brake:0)||w.brake&&n!==45
+   ||w.ready!==0&&(!canArm||t<POLAR.hold||!participant(w.ready))
+   ||!count(w.used,n===50?(1<<op.phase)-1:0)||!count(w.paid,3)||(w.paid&w.used)!==w.paid||!count(w.stage,n===50?op.phase:0)
+   ||!count(w.series,t)||!!w.stage!==!!w.series)return false;
+ if(n===48&&t>=POLAR.practiceLock){
+   const r=w.training;
+   if(!obj(r)||!point(r.center)||!onLand(4,r.center.x,r.center.z)||typeof r.returned!=='boolean'||w.ready||
+      r.returned&&(r.center.x!==receiver.x||r.center.z!==receiver.z))return false;
+ }else if(w.training!==undefined)return false;
+ if(g?.orbital!==undefined&&n!==50)return false;
+ if(n!==50||g===undefined)return true;
+ if(w.stage!==op.phase||!w.series)return false;
+ if(w.series%2===0)return g?.orbital===undefined;
+ const a=g?.orbital;
+ if(!obj(a)||typeof a.armed!=='boolean'||!point(g.center)||!point(g.origin))return false;
+ if(a.returned===0)return !a.armed;
+ return participant(a.returned)&&t>=g.fire-RACK.lift&&!!(w.used&(1<<(op.phase-1)))&&
+   g.center.x===g.origin.x&&g.center.z===g.origin.z&&(!a.armed||t<g.end&&!(w.paid&(1<<(op.phase-1))));
+}
+function validWorks(v:Data,op:Data){
+ const w=op.works,wave=v.wave,t=op.tick;
+ if(wave<31||wave>40)return w===undefined;
+ if(!obj(w)||!Array.isArray(v.obstacles)||!list(w.spans,n=>integer(n)&&n>=-1&&n<=t+WORKS.fall,3)
+   ||w.lastSaw!==undefined&&(wave!==35||!millMoves.includes(w.lastSaw))
+   ||w.spans.length!==3||![w.jamUntil,w.held,w.switched,w.hits,w.hotUntil,w.caught].every(n=>integer(n)&&n>=0)
+   ||w.jamUntil>t+WORKS.jam||w.held>WORKS.hold||w.switched>t||w.hits>2||w.hotUntil>t+WORKS.hot
+   ||w.caught>3||w.caught&&wave!==39||w.jamUntil&&wave!==35
+   ||(w.held===WORKS.hold)!==!!w.switched||w.switched&&w.switched<WORKS.hold
+   ||w.held&&![33,38,40].includes(wave)||(w.hits||w.hotUntil)&&wave!==40)return false;
+ for(const [i,n] of w.spans.entries()){
+   const demo=i===2,first=demo?34:35;
+   if(wave<first&&n!==0||demo&&wave>34&&n!==-1||demo&&wave===34&&n!==(t<120?0:t<120+WORKS.fall?120+WORKS.fall:-1)
+     ||n>0&&(wave!==first||n<=t||op.settled))return false;
+   const gate=partition(i),found=v.obstacles.filter((o:Data)=>o?.id===gate.id);
+   if(found.length!==(n===-1?0:1)||found.some((o:Data)=>o.x!==gate.x||o.z!==gate.z||o.kind!=='cover'
+     ||o.w!==gate.w||o.d!==gate.d||o.hp!==Infinity||o.yaw!==undefined))return false;
+ }
+ if(w.jamUntil&&(!w.spans.slice(0,2).includes(-1)||w.jamUntil>t&&op.melee!==undefined))return false;
+ if(wave===40&&(w.hits||w.held||w.hotUntil)){
+   const g=op.production?.cycle;
+   if(!obj(g)||g.kind!=='batch'||!Array.isArray(g.lines)||w.switched&&w.switched<g.start
+     ||w.hits&&!g.lines.some((l:Data)=>l?.side===1&&(w.hits<2||l.result==='stopped'))
+     ||w.held&&!g.lines.some((l:Data)=>l?.side===-1&&(w.switched||t)-w.held+1>=l.start-WORKS.supply
+       &&(!w.switched||w.switched+WORKS.divert<=l.start+FACTORY.build))
+     ||w.hotUntil&&(!w.switched||w.hotUntil!==w.switched+WORKS.divert+WORKS.hot||
+       !g.lines.some((l:Data)=>l?.side===-1&&l.result==='stopped')))return false;
+ }
+ return true;
+}
+function validBase(v:Data,op:Data,round:number){
+ const b=op.base,n=v.wave,t=op.tick,f=op.fort;
+ if(n<61)return b===undefined&&f===undefined&&!op.objects.length;
+ if(!obj(b)||!integer(b.round)||b.round!==round||![4,6,8,10].includes(b.hits)||!integer(b.down)||b.down<0||b.down>7||n<65&&b.down
+   ||op.objects.length!==3||!integer(b.closed)||b.closed<0||b.closed>Math.min(t,BASE.limit)
+   ||!integer(b.demo)||b.demo<0||b.demo>BASE.hold||!integer(b.opened)||n===63&&b.demo!==BASE.hold&&b.opened>1||b.opened<0||b.opened>Math.max(t,1)
+   ||n!==63&&(b.opened||b.demo)||n!==65&&b.closed||!Array.isArray(v.obstacles))return false;
+ const gates=v.obstacles.filter((o:Data)=>o?.id===850);
+ if(gates.length!==Number(n===63&&!b.opened)||gates.some((o:Data)=>o.x!==-6||o.z!==3||o.w!==1||o.d!==3.8))return false;
+ if(n===65){
+   if(b.closed){
+     if(b.down!==7&&b.closed!==BASE.limit||v.portals.length||(v.remainingToSpawn??v.remaining))return false;
+   }else if(op.settled||(t>=BASE.limit||b.down===7)&&v.phase!=='dying'&&v.phase!=='over')return false;
+ }
+ if(!systems.every(({x,z},i)=>{
+   const q=op.objects[i],down=!!(b.down&(1<<i));
+   return q.id===i+1&&x===q.x&&z===q.z&&integer(q.hp)&&q.hp>=0&&q.hp<=b.hits&&down===(q.hp===0)
+     &&(n===65||down||q.hp===b.hits)&&integer(q.held)&&q.held>=0&&q.held<BASE.hold&&q.held<=t
+     &&(!q.activeUntil&&!q.held||n===65&&!down&&!b.closed&&(!q.activeUntil||
+       !q.held&&q.activeUntil>t&&q.activeUntil<=t+BASE.open&&q.activeUntil>=BASE.hold+BASE.open));
+ }))return false;
+ if(n!==67)return f===undefined;
+ return obj(f)&&integer(f.stage)&&f.stage>=0&&f.stage<=op.phase&&integer(f.since)&&f.since>=0&&f.since<=t&&(!f.guards||op.phase>=2)
+   &&integer(f.series)&&f.series>=0&&f.series<=t&&integer(f.guards)&&f.guards>=0&&f.guards<=(b.down&4?1:2)
+   &&[1,-1].includes(f.direction)&&finite(f.angle)&&Math.abs(f.angle)<=1.51*Math.PI
+   &&op.settled===!!v.expedition.won&&(!op.settled||!v.enemies.length&&!v.portals.length);
+}
+function validOperation(v:Data,players:Data[],round:number){
+ const r=v.expedition,op=r.operation;
+ if(!obj(op)||r.eclipse||r.standalone||!integer(v.wave)||v.wave<1||v.wave>FINALE)return false;
+ const row=mission(v.wave),field=FIELDS[row.arena];
+ if(row.arena!==r.arena||op.variant!==row.variant||!Array.isArray(v.obstacles)
+   ||v.enemies.length+v.portals.length>CONFIG.waves.maxActive
+   ||!Array.isArray(v.bullets)||v.bullets.length>CONFIG.limits.bullets
+   ||!Array.isArray(v.hazards)||v.hazards.length>BALANCE.hazards
+   ||!Array.isArray(v.pickups)||v.pickups.length>BALANCE.pickupLimit)return false;
+ const max=row.boss==='citadel'?3:row.boss?2:1;
+ const tick=(n:number)=>integer(n)&&n>=0&&n<=ticks(86400);
+ const within=(p:Data)=>point(p)&&Math.abs(p.x)<=field.halfWidth+1.25&&Math.abs(p.z)<=field.halfDepth+1.25;
+ if(!tick(op.tick)||op.tick>ticks(v.elapsed-r.started)+1||!tick(op.next)||!tick(op.escortsAt)
+   ||op.next>op.tick+ticks(3)||op.escortsAt>op.tick+ticks(10)
+   ||!integer(op.phase)||op.phase<1||op.phase>max||typeof op.issued!=='boolean'||typeof op.settled!=='boolean'
+   ||typeof op.firstDone!=='boolean'||op.settled!==(v.breakTime>0||r.won)
+   ||!optional(op.pending,n=>integer(n)&&n>op.phase&&n<=max)
+   ||!optional(op.changingUntil,n=>!!row.boss&&!!op.pending&&tick(n)&&n>op.tick&&n<=op.tick+(row.boss==='saw'?sawSpec(row.variant).transition:transitionTicks(row.boss)))
+   ||!list(op.objects,o=>within(o)&&integer(o.id)&&o.id>0&&o.id<=64&&time(o.hp)&&o.hp<=10000&&tick(o.activeUntil),16)
+   ||new Set(op.objects.map((o:Data)=>o.id)).size!==op.objects.length||!validBase(v,op,round)||!validWorks(v,op)||!validMine(v,op,players)||!validPolar(v,op,players))return false;
+ const principals=[...v.enemies,...v.portals].filter(e=>ENEMY_META[e.kind as EnemyKind].tier!=='regular');
+ if(principals.length>1||principals.some(e=>e.kind!==row.boss)||op.issued&&(!row.boss||principals.length)
+   ||op.pending&&!principals.length||op.settled&&principals.length)return false;
+ if(v.wavePlan){
+   const plan=campaignPlan(v.wave),w=v.wavePlan;
+   if(w.wave!==v.wave||w.cycle!==plan.cycle||w.captureIndex!==plan.captureIndex||!integer(w.count)||w.count<1||w.count>35
+     ||!Array.isArray(w.bosses)||w.bosses.length!==plan.bosses.length||w.bosses[0]!==plan.bosses[0]
+     ||!Array.isArray(w.roster)||w.roster.length!==plan.roster.length||plan.roster.some((kind,i)=>w.roster[i]!==kind))return false;
+ }
+ const a=op.attack,m=op.melee,g=op.ranged,f=op.production;
+ if(row.boss!=='factory'&&f!==undefined)return false;
+ if(row.boss==='factory'){
+   const cap=capacity(row.variant);
+   if(!obj(f)||a!==undefined||m!==undefined||g!==undefined
+     ||!list(f.built,id=>integer(id)&&id>1,cap)||new Set(f.built).size!==f.built.length
+     ||v.nextId!==undefined&&f.built.some((id:number)=>id>=v.nextId)
+     ||v.portals.some((p:Data)=>f.built.includes(p.id))
+     ||v.enemies.filter((e:Data)=>f.built.includes(e.id)).length>2
+     ||v.enemies.some((e:Data)=>f.built.includes(e.id)&&!['medic','light','flanker'].includes(e.kind))
+     ||![f.stopped,f.closed,f.returned,f.batches].every(n=>integer(n)&&n>=0)
+     ||f.batches>cap||f.closed>2||f.closed&&!op.issued
+     ||f.built.length+f.stopped+f.closed+f.returned>2*f.batches)return false;
+   const c=f.cycle;
+   if(c===undefined)return !op.pending||op.changingUntil!==undefined;
+   if(!obj(c)||op.changingUntil||op.settled||!tick(c.start)||c.start>op.tick||!tick(c.end)
+     ||op.tick>=c.recover||c.recover!==Math.max(c.end+FACTORY.cool,op.works?.hotUntil??0)||!within(c.origin)
+     ||!finite(c.angle)||Math.abs(c.angle)>Math.PI||!integer(c.source)
+     ||!v.enemies.some((e:Data)=>e.kind==='factory'&&e.id===c.source&&e.x===c.origin.x&&e.z===c.origin.z
+       &&e.angle===c.angle&&e.bodyAngle===c.angle))return false;
+   if(c.kind==='steam')return c.end===c.start+FACTORY.warning+FACTORY.jet&&[1,-1].includes(c.side)
+     &&finite(c.direction)&&Math.abs(c.direction)<=Math.PI
+     &&list(c.ranges,d=>time(d)&&d<=FACTORY.range,FACTORY.slices+1)&&c.ranges.length===FACTORY.slices+1
+     &&list(c.hit,id=>playerId(id)&&players.some(p=>p.id===id),NET.players)
+     &&new Set(c.hit).size===c.hit.length&&(!c.hit.length||op.tick>=c.start+FACTORY.warning);
+   if(c.kind!=='batch'||!f.batches||!Array.isArray(c.lines)||!c.lines.length
+     ||c.lines.length>(op.phase===1&&row.variant===1?1:2))return false;
+   const port=row.variant===2;
+   for(const [i,l] of c.lines.entries()){
+     const side=(f.batches+i)%2?-1:1;
+     if(!obj(l)||l.side!==side||l.start!==c.start+(row.variant===3?WORKS.supply:port?FACTORY.supply:0)+i*FACTORY.stagger
+       ||l.product!==(port?(side>0?'flanker':'medic'):i?'light':'medic')
+       ||![0,1,2].includes(l.hits)||!['pending','stopped','returned','built'].includes(l.result)
+       ||(l.hits===2)!==(l.result==='stopped')||l.hits&&op.tick<l.start&&!(row.variant===3&&l.result==='stopped'&&(side===1?op.works.hits===2:op.works.hotUntil))
+       ||l.result==='pending'&&op.tick>=l.start+FACTORY.build+FACTORY.wait
+       ||(l.result==='built'||l.result==='returned'&&f.built.length<cap)&&op.tick<l.start+FACTORY.build)return false;
+   }
+   const due=c.lines.at(-1).start+FACTORY.build;
+   const held=reserved(op.production);
+   return c.end>=due&&c.end<=due+FACTORY.wait&&c.end<=Math.max(due,op.tick+1)
+     &&held<=(v.remainingToSpawn??v.remaining)&&held+f.built.length+f.stopped+f.returned<=2*f.batches
+     &&c.lines.filter((l:Data)=>l.result==='built').length<=f.built.length
+     &&c.lines.filter((l:Data)=>l.result==='stopped').length<=f.stopped
+     &&c.lines.filter((l:Data)=>l.result==='returned').length<=f.returned;
+ }
+ if(g!==undefined){
+   if(!obj(g)||a!==undefined||m!==undefined||op.settled||op.changingUntil||g.kind!==row.boss||!rangedKind(g.kind)
+     ||!integer(g.source)||g.source<=0||!playerId(g.target)||!players.some(p=>p.id===g.target)
+     ||!within(g.origin)||!onLand(row.arena,g.origin.x,g.origin.z)||!finite(g.angle)||Math.abs(g.angle)>Math.PI
+     ||!tick(g.start)||g.start>op.tick||op.tick>=g.recover
+     ||!v.enemies.some((e:Data)=>e.id===g.source&&e.kind===g.kind&&e.x===g.origin.x&&e.z===g.origin.z&&e.angle===g.angle))return false;
+   if(g.kind==='squall'){
+     if(!finite(g.range)||g.range<4||g.range>13||![0,1.55,-1.55].includes(g.gap))return false;
+     const shift=op.phase===2&&row.variant>=2?-g.gap:0;
+     const delay=fanDelay(g.range,shift);
+     return g.fire===g.start+FAN.spin&&g.shift===shift&&g.second===(op.phase===2?g.fire+FAN.length+delay:0)
+       &&g.end===(g.second||g.fire)+FAN.length&&g.recover===g.end+FAN.cool;
+   }
+   if(g.kind==='barrier')return g.split===(op.phase===2)&&(row.variant>=2?Math.abs(g.first)===1&&integer(g.first):g.first===0)
+     &&typeof g.delayed==='boolean'&&(!g.delayed||!!g.first)
+     &&g.fire===g.start+GATE.lock+(g.delayed?GATE.delay:0)&&g.end===g.fire&&g.recover===g.fire+GATE.open;
+   const rows=op.phase===1?1:row.variant>=2?2:3;
+   return (g.rows===rows||g.rows===1&&op.tick>=g.fire-(g.orbital?RACK.lift:0))&&within(g.center)
+     &&g.fire===g.start+RACK.lift+(g.orbital?POLAR.signal:0)&&g.end===g.fire+RACK.flight+(g.rows-1)*RACK.step&&g.recover===g.end+RACK.cool;
+ }
+ if(a!==undefined&&row.boss&&rangedKind(row.boss))return false;
+ if(m!==undefined){
+   if(!obj(m)||a!==undefined||op.settled||op.changingUntil||m.kind!==row.boss||!toolKind(m.kind)
+     ||!integer(m.source)||m.source<=0||!playerId(m.target)||!players.some(p=>p.id===m.target)
+     ||!within(m.origin)||!onLand(row.arena,m.origin.x,m.origin.z)||!finite(m.angle)||Math.abs(m.angle)>Math.PI
+     ||!tick(m.start)||m.start>op.tick||m.lock!==m.start+(m.kind==='saw'?sawSpec(row.variant).align:ALIGN)||op.tick>=m.recover||typeof m.repeat!=='boolean'
+     ||!list(m.hit,id=>integer(id)&&id!==0&&id!==m.source,64)||new Set(m.hit).size!==m.hit.length
+     ||op.tick<m.fire&&m.hit.length||m.kind==='drill'&&(m.mill!==undefined||m.repeat&&(row.variant<2||op.phase!==2)))return false;
+   const e=v.enemies.find((e:Data)=>e.id===m.source&&e.kind===row.boss);
+   if(!e)return false;
+   if(m.kind==='saw'){
+     const mill=m.mill,spec=sawSpec(row.variant);
+     if(!obj(mill)||mill.variant!==row.variant||!millMoves.includes(mill.mode)
+       ||row.variant===3&&op.works.lastSaw!==mill.mode
+       ||typeof mill.redline!=='boolean'||!time(mill.travel)||![-1,1].includes(mill.side)
+       ||!list(v.obstacles,o=>obj(o)&&point(o)&&nums(o,'w d'),64))return false;
+     if(row.variant===1&&(mill.redline||mill.mode==='circle'||mill.mode==='intercept'&&op.phase===1))return false;
+     const {home}=mill;
+     if(row.variant===3?(!within(home)||!onLand(row.arena,home.x,home.z,bossSizes.saw.radius)
+       ||!integer(home.gates)||home.gates<0||home.gates>3):home!==undefined)return false;
+     const sweep=m as Sweep,mode=sweep.mill.mode,repeat=millRepeat(row.variant,mode,op.phase);
+     const path=(p:number[])=>list(p,d=>time(d)&&d<=spec.chain,DISC.sweep+1)&&p.length===DISC.sweep+1;
+     if(m.repeat!==repeat||m.length!==millLength(row.variant,mode,op.phase)
+       ||m.fire!==m.lock+spec.warning[mode]||m.end!==m.fire+sweepTicks(sweep)*(repeat?2:1)+(repeat?spec.hold:0)
+       ||m.recover!==m.end+millOpen(sweep.mill)||!m.hit.every((id:number)=>players.some(p=>p.id===id))
+       ||!path(m.path)||(repeat&&mode==='cut'?!path(mill.back):mill.back!==undefined))return false;
+     const base=sawBase(sweep,swingAt(sweep,op.tick),repeat&&op.tick>=returnAt(sweep));
+     return Math.hypot(base.x-e.x,base.z-e.z)<1e-5&&validMillPath(v.obstacles,sweep,op.tick,op.phase);
+   }
+   const chain=op.phase===2&&row.variant>=2&&!m.repeat&&!m.wall;
+   const landed=e.attackHit&&op.tick>=m.fire+RAM.drive-1;
+   return m.fire===m.lock+RAM.warning&&m.end===m.fire+RAM.drive+(op.phase===2?RAM.push:0)
+     &&m.recover===m.end+(landed?(chain?RAM.turn:RAM.reset):RAM.open)
+     &&time(m.length)&&m.length<=RAM.run&&m.wall===(m.length<RAM.run)
+     &&list(m.wings,d=>time(d)&&d<=RAM.wing,2)&&m.wings.length===(op.phase===2?2:0)
+     &&list(m.pushed,id=>playerId(id)&&players.some(p=>p.id===id),NET.players)
+     &&new Set(m.pushed).size===m.pushed.length&&(!m.pushed.length||op.tick>=m.fire+RAM.drive);
+ }
+ if(a===undefined)return !op.pending||op.changingUntil!==undefined||v.wave===35&&op.works.jamUntil>op.tick||v.wave===67&&op.next>op.tick;
+ if(!obj(a)||row.boss!=='citadel'||op.settled||op.changingUntil||op.fort.stage!==op.phase||!op.fort.series)return false;
+ const kind=pattern(op.phase,op.fort.series);
+ return a.kind===kind&&integer(a.source)&&a.source>0&&within(a.origin)&&a.origin.x===0&&a.origin.z===0
+   &&v.enemies.some((e:Data)=>e.id===a.source&&e.kind===row.boss&&e.x===0&&e.z===0)
+   &&playerId(a.target)&&players.some(p=>p.id===a.target)
+   &&tick(a.start)&&a.start>=op.fort.since&&a.start<=op.tick&&op.tick<a.recover
+   &&a.lock===a.start+CORE.align&&a.fire===a.lock+warnings[kind]&&a.end===a.fire+spans[kind]&&a.recover===a.end+CORE.open
+   &&finite(a.angle)&&Math.abs(a.angle)<=Math.PI&&finite(a.sweep)
+   &&(kind==='turn'?a.sweep*op.fort.direction>=0&&Math.abs(a.sweep)<=Math.PI/2:a.sweep===0)
+   &&Math.abs(azimuth(a as Strike,op.tick)-op.fort.angle)<1e-6
+   &&list(a.hit,id=>playerId(id)&&players.some(p=>p.id===id),NET.players)
+   &&new Set(a.hit).size===a.hit.length&&(op.tick>=a.fire&&kind!=='salvo'||!a.hit.length);
+}
 function validRun(v:Data,context:BattleContext){
  const r=v.expedition;
  if(!r)return r===undefined&&v.wave===0&&(context.battleMode!=='eclipse'||context.round===0&&v.phase==='menu');
@@ -379,6 +658,10 @@ function districtState(v:Data) {
 function world(v:unknown,players:unknown,context:BattleContext):boolean {
  if(!obj(v)||!phase(v.phase)||!nums(v,'score wave elapsed breakTime')||v.wave<0||v.elapsed<0||v.score<0||!list(players,member,NET.maxIdentities))return false;
  if(!validRun(v,context))return false;
+ if(v.expedition?.operation!==undefined){
+   if(context.battleMode!==undefined&&context.battleMode!=='coop'||!list(v.enemies,e=>obj(e)&&kind(e.kind),64)
+      ||!list(v.portals,p=>obj(p)&&kind(p.kind),64)||!validOperation(v,players as Data[],context.round))return false;
+ }else if(v.expedition&&v.wave>0&&v.wave<=FINALE&&!(v.wave===FINALE&&v.phase==='over'&&v.expedition?.won))return false;
  if(new Set((players as Data[]).map(p=>p.id)).size!==(players as Data[]).length)return false;
  for(const m of players as Data[]){
    const t=m.tank;

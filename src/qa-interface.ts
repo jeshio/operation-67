@@ -26,11 +26,11 @@ let online:OnlineUI;const noop=()=>{};
 const ui=new GameUI(app,storage,{pause:()=>online.toggle(),resume:noop,restart:noop,skip:noop,mute:noop,music:noop,narrator:noop,settings:()=>ui.settings(),repeat:noop,menu:noop},profile,records,records);
 online=new OnlineUI(game,app,profile,records,{gesture:noop,settings:()=>ui.settings()});
 const mode=params.get('case')??'break',module=(params.get('module')??'turbo') as ModuleId;
+// Static UI fixtures set synthetic wave numbers and carry no live campaign state.
+if(s.expedition&&!['boss','upgrade','final','capture','phone'].includes(mode))delete s.expedition.operation;
 const livePhone=mode==='phone'&&params.has('live')||mode==='skill'||mode==='combo';
 const controls=new Controls(r.renderer.domElement,r,()=>livePhone&&!online.controlsBlocked,()=>online.toggle(),()=>r.resize());controls.setTouchMode(params.get('desktop')!=='1');document.body.classList.add('network-mode');document.body.dataset.controls='active';
-if(mode==='boss'||mode==='upgrade'){s.breakTime=0;s.wave=45;s.enemies=['factory','factory','barrier','barrier'].map((kind,i)=>s.createEnemy(kind as 'factory'|'barrier',{x:-8+i*5,z:-8}));}
 if(mode==='entry'){s.breakTime=0;s.wave=5;s.portals=[{id:7,x:9,z:5,remaining:.85,kind:'drill'}];}
-if(params.has('enraged'))for(const enemy of s.enemies)if(enemy.kind==='factory'){enemy.enraged=true;enemy.hp=enemy.maxHp*.42;}
 const district=Number(params.get('arena'));
 if(s instanceof RaceSimulation){
   const index=[0,1,2,3].find(i=>i===Number(params.get('stop')))??0;
@@ -63,6 +63,20 @@ if(s instanceof RaceSimulation){
     if(!s.walkable(p.x,p.z,1.3))Object.assign(p,{x:14,z:0});
   }
 }
+function stageCrew(){
+  for(const [i,m] of [...s.members.values()].entries()){
+    const [x,z]=[[0,6],[-6,2],[5,5],[1,10]][i];
+    if(s.walkable(x,z,.67))Object.assign(m.tank,{x,z});
+  }
+}
+if(mode==='boss'||mode==='upgrade'){
+  s.wave=44;s.beginWave();s.spawnTimer=999;s.spawnIndex=1;s.remainingToSpawn--;
+  stageCrew();
+  const boss=s.createEnemy('squall',{x:0,z:-6});s.enemies=[boss];
+  if(params.has('enraged')){s.expedition!.operation!.phase=2;boss.enraged=true;boss.hp=boss.maxHp*.42;}
+  for(let i=0;i<48;i++)s.updateAll(1/60,new Map());
+  s.drainEvents();
+}
 const liveVote=mode==='victory'&&params.has('live');
 if(mode==='victory'){
   s.wave=67;s.breakTime=0;s.finishWave();
@@ -70,10 +84,13 @@ if(mode==='victory'){
   game.chooseTactic=slot=>{if(slot!==2)s.members.get(-1)!.vote=slot;};
 }
 if(mode==='final'){
-  s.wave=67;s.breakTime=0;
-  const boss=s.createEnemy('citadel',{x:0,z:-5});
-  boss.hp=boss.maxHp*.29;boss.cooldown=0;
-  s.enemies=[boss];s.updateEnemy(boss,.05);
+  s.wave=66;s.beginWave();s.spawnIndex=1;s.remainingToSpawn=0;
+  stageCrew();
+  const boss=s.createEnemy('citadel',{x:0,z:0});
+  boss.hp=boss.maxHp*.29;boss.enraged=true;
+  s.expedition!.operation!.phase=3;s.enemies=[boss];
+  for(let i=0;i<65;i++)s.updateAll(1/60,new Map());
+  s.drainEvents();
   for(const [i,elite] of (['swift','plated','unstable'] as const).entries()){
     const e=s.createEnemy('light',{x:-10+10*i,z:-10});e.elite=elite;s.enemies.push(e);
   }

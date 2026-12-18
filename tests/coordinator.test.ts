@@ -1,3 +1,4 @@
+import { enter, clearFixture } from './helpers/campaign';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RACE, railPoint } from '../src/race';
@@ -53,7 +54,7 @@ test('best host uses worst peer latency, waits five seconds and a wave boundary,
  for(const id of [-1,-2,-3])f.c.health(id,{foreground:true,stepP95:1,serverRtt:100,links:[-1,-2,-3].filter(n=>n!==id).map(peerId=>({peerId,directRtt:id===-2?30:120,relayRtt:200,loss:0,route:'direct'}))});
  for(let i=0;i<141;i++){f.c.renew(-1,{...f.c.context,nonce:i});f.advance(250);}
  assert.equal(f.c.info.host,-1);assert.equal(f.c.info.stage,'running','no planned switch mid wave');
- h.sim.breakTime=3;h.step(1);f.c.checkpoint(-1,h.checkpoint());f.advance(50);assert.equal(f.c.info.stage,'handoff');f.c.checkpoint(-1,h.checkpoint(),true);assert.equal(f.c.info.host,-2);f.activate();
+ h.sim.finishWave();h.sim.breakTime=3;h.step(1);f.c.checkpoint(-1,h.checkpoint());f.advance(50);assert.equal(f.c.info.stage,'handoff');f.c.checkpoint(-1,h.checkpoint(),true);assert.equal(f.c.info.host,-2);f.activate();
  f.advance(500);assert.equal(f.c.info.host,-2);
 });
 test('unchanged recovery does not flood room state updates',()=>{
@@ -270,7 +271,7 @@ test('winning the campaign unlocks before the fork and later arrivals do not inh
  const f=fixture(2),c=f.c,h=f.activate(),owner=c.info.owner;
  c.selectMode(owner,{...c.context,battleMode:'eclipse'});
  assert.equal(c.info.nextMode,null);
- h.sim.start(false);h.sim.wave=67;h.sim.finishWave();h.step(0);
+ h.sim.start(false);enter(h.sim,67);clearFixture(h.sim);h.step(0);
  assert(c.checkpoint(owner,h.checkpoint()));
  const winners=()=>f.messages.filter(m=>m.type==='commit').at(-1)?.data.victors;
  assert.deepEqual(winners(),[-1,-2]);

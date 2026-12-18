@@ -1,3 +1,4 @@
+import { enter, clearFixture } from './helpers/campaign';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { arenaIds, arenaObstacles, arenaId, DISTRICTS, PAD_RADIUS, type ArenaId } from '../src/arenas';
@@ -49,7 +50,7 @@ test('all nine districts have accessible objectives, pads and paths for large en
 test('host migration during skill selection preserves choices and unclaimed loot on the fixed route',()=>{
   const {s,host,assignment,players}=crew(),[a,b,c,d]=players;
   a.tank.modules=['cannon'];a.tank.hp=57;a.charge=34;
-  s.wave=5;s.dropBossLoot({x:0,z:-5},'drill');s.finishWave();
+  enter(s,5);s.dropBossLoot({x:0,z:-5},'drill');s.finishWave();
   assert.equal(s.expedition!.fork,undefined);
   assert(!validInput(vote(5,1)));
   const input={...emptyInput(),tactic:{wave:5,slot:1 as const,talent:true as const}};
@@ -105,7 +106,7 @@ test('all 67 waves follow the same route across rooms and rematches, moving only
       assert.equal(s.expedition!.arena,arena);
       assert.equal(arenaId(s.obstacles),arena);
       const world=s.life;
-      s.finishWave();
+      clearFixture(s);
       if(wave===FINALE){assert.equal(s.expedition!.fork?.maps,null);break;}
       assert.equal(s.expedition!.fork,undefined);
       assert(!validInput(vote(wave,0)));
@@ -196,13 +197,14 @@ test('skills lead directly into five seconds for tactics, stale map votes are ig
   s.updateAll(dt,new Map([[a.id,vote(10,0)],[b.id,{...emptyInput(),tactic:{wave:10,slot:1}}]]));
   s.beginWave();assert.equal(s.expedition!.arena,destination);
   assert.deepEqual(a.tank.talents,[picked]);assert.equal(b.tank.tactic,'mobility');
-  assert.notDeepEqual(planWave(45,0).bosses,planWave(45,1).bosses);
+  assert.deepEqual(planWave(45,0).bosses,planWave(45,1).bosses);
+  assert.notDeepEqual(planWave(45,0).roster,planWave(45,1).roster);
   assert.notEqual(planWave(22,0).captureIndex,planWave(22,1).captureIndex);
 });
 
 test('invalid route, mode, pressure, vote, elite and round are rejected on the wire',()=>{
   const {host,s,assignment}=crew();
-  s.wave=5;s.finishWave();s.breakTime=10;
+  enter(s,5);s.finishWave();s.breakTime=10;
   const snapshot=host.snapshot();assert(validSnapshot(snapshot,assignment));
   assert(!validSnapshot(snapshot,{...assignment,battleMode:'race'}));
   assert(!validSnapshot(snapshot,{...assignment,round:2}));

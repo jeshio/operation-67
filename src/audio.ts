@@ -1,3 +1,4 @@
+import { powered } from './mine-shape';
 import { INTRO, MIRRORS, PULSE, seconds, stage } from './eclipse';
 import { AudioRecovery } from './audio-recovery';
 import { armorHit, hitFeedback } from './feedback';
@@ -21,6 +22,7 @@ export class GameAudio {
   private radioLoading=false;
   private nightTime?:number;
   private victory=false;
+  private nextWallHum=0;
   private nextBeat=0;
   private nextImpact=0;
   private music?: BattleMusic;
@@ -226,6 +228,111 @@ export class GameAudio {
       if(sim.race && e.actorId!==sim.localId && e.type==='ready')continue;
       const pan = ((e.x - sim.player.x) * 0.76 - (e.z - sim.player.z) * 0.65) / 16;
       const volume = 1 / (1 + Math.hypot(e.x - sim.player.x, e.z - sim.player.z) * 0.07);
+      if(e.type==='scenery'&&e.owner==='citadel'){
+        const w=e.weapon;
+        if(w==='system-hit'||w==='lock-base')this.tone(266,.12,'square',.11*volume,98,0,pan);
+        else if(w==='unlock'||w==='core-open'||w==='secured'){
+          for(let i=0;i<3;i++)this.tone(310*1.5**i,.23,'triangle',.29*volume,420*1.5**i,i*.085,pan);
+        }else if(w==='core-fire'||w==='offline'||w==='hangar'){
+          this.burst(.48*volume,.35,pan);
+          this.tone(191,.46,'sawtooth',.22*volume,42,0,pan);
+        }else if(w==='radar'||w==='release'||w==='target-lock'){
+          for(let i=0;i<(w==='target-lock'?1:3);i++)this.tone(870,.14,'triangle',.34*volume,576,i*.17,pan);
+        }else{
+          this.tone(w==='ring'?112:68,1.55,'sawtooth',.1*volume,w==='turn'?404:239,0,pan);
+        }
+        continue;
+      }
+      if(e.type==='scenery'&&e.owner==='factory'){
+        if(e.weapon==='beam-cut'){
+          this.tone(640,.54,'sawtooth',.11*volume,130,0,pan);
+          this.tone(860,.86,'triangle',.23*volume,94,.61,pan);
+        }else if(e.weapon==='beam-down'){
+          this.burst(.38*volume,.42,pan);
+          this.tone(138,.52,'triangle',.48*volume,39,0,pan);
+        }else if(e.weapon==='reverse'||e.weapon==='overheat'||e.weapon==='jam'){
+          this.tone(175,.2,'square',.084*volume,372,0,pan);
+          this.tone(372,.32,'triangle',.23*volume,e.weapon==='reverse'?680:110,.18,pan);
+        }else if(e.weapon==='conveyor'||e.weapon==='hoist'){
+          this.tone(84,.58,'sawtooth',.14*volume,163,0,pan);
+          if(e.weapon==='hoist')this.tone(415,.31,'triangle',.33*volume,310,.33,pan);
+        }else if(e.weapon==='weld'){
+          for(let i=0;i<3;i++)this.tone(900,.082,'square',.045*volume,350,.13*i,pan);
+        }else if(e.weapon==='dent'||e.weapon==='snap'){
+          this.burst(.23*volume,.16,pan);
+          this.tone(810,.21,'triangle',.27*volume,e.weapon==='snap'?65:465,0,pan);
+        }else if(e.weapon==='motor')this.tone(53,.46,'sawtooth',.18*volume,198,0,pan);
+        else if(e.weapon==='vent-ready')this.tone(144,.86,'triangle',.23*volume,812,0,pan);
+        else if(e.weapon==='vent-open')this.burst(.32*volume,.4,pan);
+        continue;
+      }
+      if(e.type==='scenery'&&(e.owner==='squall'||e.owner==='barrier'||e.owner==='hail')){
+        if(e.weapon==='wall-warn'){
+          for(let i=0;i<3;i++)this.tone(286,.24,'triangle',.22*volume,536,.48*i,pan);
+        }else if(e.weapon==='wall-on'){
+          this.tone(82,.56,'sawtooth',.12*volume,52,0,pan);
+        }else if(e.weapon==='wall-down'||e.weapon==='relay-cut'){
+          this.tone(435,.32,'triangle',.34*volume,48,0,pan);
+          if(e.weapon==='relay-cut')this.burst(.22*volume,.15,pan);
+        }else if(e.weapon==='orbital'){
+          for(let i=0;i<3;i++)this.tone(178+i*42,.63,'triangle',.24*volume,380+i*58,.73*i,pan);
+        }else if(e.weapon==='redirected'||e.weapon==='radar-ready'){
+          this.tone(392,.18,'triangle',.31*volume,494,0,pan);
+          this.tone(587,.37,'triangle',.34*volume,e.weapon==='redirected'?988:740,.17,pan);
+        }else if(e.weapon==='light-on'||e.weapon==='light-lock'){
+          this.tone(118,.33,'triangle',.31*volume,640,0,pan);
+        }else if(e.weapon==='training-pair'){
+          this.burst(.2*volume,.09,pan);
+          this.tone(615,.115,'triangle',.15*volume,135,0,pan);
+        }else if(e.weapon==='training-hit'||e.weapon==='training-launch'){
+          this.burst(.22*volume,.22,pan);
+        }else if(e.weapon==='prime'){
+          if(e.owner==='squall')this.tone(133,.92,'sawtooth',.11*volume,735,0,pan);
+          if(e.owner==='barrier')this.tone(83,1.08,'triangle',.33*volume,52,0,pan);
+          if(e.owner==='hail')for(let i=0;i<3;i++)this.tone(148,.11,'square',.065*volume,92,.12*i,pan);
+        }else if(e.weapon==='incoming')this.tone(1280,.34,'sine',.22*volume,340,0,pan);
+        else if(e.weapon==='repel')this.tone(240,.29,'sawtooth',.22*volume,36,0,pan);
+        else if(e.weapon==='jam')this.tone(640,.2,'triangle',.26*volume,49,0,pan);
+        continue;
+      }
+      if(e.type==='scenery'&&(e.owner==='saw'||e.owner==='drill')){
+        const saw=e.owner==='saw',gain=volume*(saw?.11:.17);
+        if(e.weapon==='pin-shot'){
+          this.tone(948,.21,'triangle',.28*volume,374,0,pan);
+          this.tone(224,.97,'sawtooth',.1*volume,66,.16,pan);
+        }else if(e.weapon==='rockfall'||e.weapon==='seam-break'){
+          this.burst(.43*volume,.44,pan);
+          this.tone(102,.48,'triangle',.45*volume,29,0,pan);
+        }else if(e.weapon==='entry'){
+          this.tone(saw?294:73,.28,'triangle',gain*1.4,saw?587:49,0,pan);
+          this.tone(saw?587:98,.27,'sawtooth',gain,saw?880:42,.22,pan);
+        }else if(e.weapon==='spin'){
+          this.tone(saw?180:44,.36,'sawtooth',gain,saw?650:117,0,pan);
+          this.tone(saw?360:65,.32,'triangle',gain,saw?980:162,.04,pan);
+        }else if(e.weapon==='lock'){
+          this.burst(.12*volume,.065,pan);
+          this.tone(1060,.1,'triangle',gain*1.5,580,0,pan);
+        }else if(e.weapon==='chain'||e.weapon==='reel'){
+          const reel=e.weapon==='reel';
+          this.burst(.18*volume,.16,pan);
+          this.tone(reel?192:642,.62,'sawtooth',gain,reel?770:180,0,pan);
+          for(let i=0;i<6;i++)this.tone(i%2?1020:1280,.075,'triangle',gain*.82,380,i*.085,pan);
+        }else if(e.weapon==='cut'||e.weapon==='surge'){
+          this.burst(.15*volume,.38,pan);
+          this.tone(saw?920:62,.58,'sawtooth',gain,saw?330:143,0,pan);
+        }else if(e.weapon==='metal'||e.weapon==='brake'){
+          this.burst(.22*volume,.25,pan);
+          this.tone(saw?1420:123,.25,'triangle',gain*1.4,saw?710:32,0,pan);
+        }else if(e.weapon==='open'){
+          this.burst(.12*volume,.41,pan);
+          this.tone(saw?370:120,.42,'triangle',gain,31,0,pan);
+        }else if(e.weapon==='restart')this.tone(98,.17,'triangle',gain,277,0,pan);
+        continue;
+      }
+      if(sim.expedition?.operation&&(e.weapon==='saw'||e.weapon==='drill')&&(e.type==='explode'||e.type==='phase')){
+        const saw=e.weapon==='saw';
+        this.tone(saw?812:131,e.type==='phase'?.3:.62,'sawtooth',.14*volume,e.type==='phase'?368:32,0,pan);
+      }
       if(e.type==='scenery'){
         if(e.weapon==='plate'){
           this.burst(.16*volume,.21,pan);
@@ -277,7 +384,12 @@ export class GameAudio {
         continue;
       }
       if (e.type === 'shot') {
-        if(night&&e.owner==='enemy'){
+        if(sim.expedition?.operation&&e.owner==='enemy'&&e.weapon==='squall'){
+          this.tone(720,.09,'triangle',.31*volume,176,0,pan);
+          this.burst(.085*volume,.052,pan);
+        }else if(sim.expedition?.operation&&e.owner==='enemy'&&e.weapon==='barrier'){
+          this.weaponReport('heavy',volume,pan,.76);
+        }else if(night&&e.owner==='enemy'){
           const key=e.source+'/'+e.tick;
           if(salvos.has(key))continue;
           salvos.add(key);
@@ -451,6 +563,13 @@ export class GameAudio {
     }
     if(sim.expedition?.eclipse&&sim.phase==='playing')this.eclipseAudio(sim);
     if (!this.options.musicMuted) this.music?.update(sim, sim.elapsed < this.duckUntil);
+    const op=sim.expedition?.operation;
+    if(active&&op?.mine&&op.mine.lines.some((_,i)=>powered(op,i))){
+      if(this.ctx.currentTime>=this.nextWallHum){
+        this.tone(72,.16,'triangle',.115,66);
+        this.nextWallHum=this.ctx.currentTime+.106;
+      }
+    }else this.nextWallHum=0;
     if (active && !this.engine) {
       this.engine = this.ctx.createOscillator(); this.engine.type = 'triangle'; this.engineGain = this.ctx.createGain(); this.engineGain.gain.value = 0; this.engine.connect(this.engineGain); this.engineGain.connect(this.buses.sfx); this.engine.start();
     }

@@ -1,0 +1,284 @@
+import { advancePrincipal } from '../src/operation';
+import { campaign } from '../src/campaign';
+import { sizes } from '../src/boss-size';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { practiceCampaign } from '../src/qa-eclipse-scenario';
+import type { CoopSimulation } from '../src/coop';
+import { flyDrones } from '../src/drones';
+import { HostSimulation } from '../src/net/host';
+import { pack, unpack } from '../src/net/codec';
+import { validCheckpoint, validSnapshot } from '../src/net/validation';
+import { GATE, RACK, fanOrder, fanRay, gatePanel, gateShot, redirect, rocket, type Fan, type Gate, type Salvo } from '../src/ranged-shape';
+import { enemyHitTime, panelHit } from '../src/tank-shape';
+import { clipped } from '../src/ranged-warning';
+
+const context={matchId:'ranged',round:1,hostEpoch:1,battleMode:'coop' as const,
+  players:[{id:-1,name:'Рома',role:'assault' as const,skin:0,present:true,connected:true,foreground:true}]};
+function setup(wave:number,second=false,d=8){
+  const {sim:s,driver}=practiceCampaign('assault',wave);
+  const op=s.expedition!.operation!,p=driver.tank;
+  s.spawnTimer=999;s.obstacles=[];driver.shield=0;
+  Object.assign(p,{x:0,z:d-4});
+  const e=s.createEnemy(s.wavePlan.bosses[0],{x:0,z:-4});
+  s.enemies=[e];s.spawnIndex=1;s.remainingToSpawn--;
+  if(second){op.phase=2;e.hp=e.maxHp*.45;e.enraged=true;}
+  s.drainEvents();
+  return {s,e,op,p,driver};
+}
+function step(s:CoopSimulation,n=1){
+  for(let i=0;i<n;i++)s.updateAll(1/60,new Map());
+}
+function until(s:CoopSimulation,t:number){step(s,t-s.expedition!.operation!.tick);}
+function host(s:CoopSimulation){
+  const h=new HostSimulation();h.context={matchId:context.matchId,round:1,hostEpoch:1};h.sim=s;h.tick=s.tick;return h;
+}
+function transfer(s:CoopSimulation){
+  const h=host(s),snap=unpack(pack(h.snapshot())),cp=unpack(pack(h.checkpoint()));
+  assert.ok(validSnapshot(snap,context));assert.ok(validCheckpoint(cp,context));
+  const next=new HostSimulation();
+  next.load({...context,hostEpoch:2,host:-1,checkpoint:cp,nonce:'next'});
+  return next.sim;
+}
+const wall=(x:number,z:number,w:number,d:number,id=201)=>({id,x,z,w,d,kind:'cover' as const,hp:Infinity});
+
+test('paired tracers leave four actual barrels, repeat only after warning and keep the marked lane safe',()=>{
+  for(const wave of [6,24]){
+    const {s,p,op}=setup(wave,true);step(s);
+    const g=op.ranged as Fan;
+    assert.equal(g.fire-op.tick,60);assert.equal(g.second-redirect(g),54);
+    assert.equal(Math.abs(g.shift),wave===6?0:1.55);
+    p.x=g.gap;
+    for(const second of [false,true]){
+      if(second){until(s,redirect(g));p.x+=g.shift;}
+      const first=second?g.second:g.fire;
+      for(let i=0;i<8;i++){
+        until(s,first+i*4);
+        const tips=s.drainEvents().filter(e=>e.type==='shot').flatMap(e=>e.muzzles!);
+        assert.equal(tips.length,1);
+        const {tip,angle}=fanRay(g,fanOrder[i>>1],second);
+        const {vx,vz,bulletId,...actual}=tips[0];
+        assert.deepEqual(actual,tip);
+        assert.ok(Math.abs(Math.hypot(vx,vz)-12)<1e-6&&Math.abs(Math.atan2(vx,vz)-angle)<1e-6);
+      }
+    }
+    until(s,g.recover);assert.equal(p.hp,100);assert.equal(op.firstDone,true);
+    assert.equal(g.recover-g.end,78);
+  }
+});
+test('squall backs out of point blank range, never shoots through cover or retargets past lock',()=>{
+  const near=setup(6,false,2);
+  step(near.s,24);assert.equal(near.op.ranged,undefined);assert.ok(near.e.z< -4);
+  const {s,e,p,op}=setup(6);
+  s.obstacles.push(wall(0,0,10,.7));step(s);assert.ok(!s.expedition!.operation!.ranged);
+  s.obstacles=[];e.x=0;e.z=-4;step(s);
+  const g=op.ranged as Fan;s.obstacles=[wall(0,0,14,.7)];
+  until(s,g.recover);
+  const impacts=s.drainEvents().filter(e=>e.type==='hit');
+  assert.equal(impacts.length,8);assert.equal(p.hp,100);
+  for(const h of impacts)assert.ok(Math.abs(h.z+.47)<1e-6);
+  const {tip,angle}=fanRay(g,1,false);
+  assert.ok(Math.abs(clipped(s,tip,angle,17).z-impacts[4].z)<1e-6);
+});
+test('shield uses the visible sections for direct hits, at the same angle in both phases',()=>{
+  for(const split of [false,true]){
+    const {s,e,p,op}=setup(9,split);step(s,31);
+    const g=op.ranged as Gate;
+    const edge=enemyHitTime(p,e,e,op)!;
+    assert.equal(edge===panelHit(p,e,g,op.tick),!split);
+    const hp=e.hp;
+    s.shoot(p,'roma',15,false,'roma',Math.PI);step(s,24);
+    assert.equal(e.hp<hp,split);
+    assert.equal(s.drainEvents().filter(e=>e.type==='shield').length,Number(!split));
+    assert.ok(!s.bullets.length);
+    until(s,g.fire);assert.equal(!!p.knockback,!split);
+    assert.equal(s.blocksHit(e,p),false);
+    until(s,g.recover-1);assert.equal(g.recover-g.fire,84);
+    assert.deepEqual(s.drainEvents().filter(e=>e.type==='shot').map(e=>e.muzzles![0].x),
+      [-1,1].map(side=>gateShot(g,side).x));
+  }
+});
+test('a late shutter stays open, a drive hit delays it once, side hits bypass the shield',()=>{
+  const {s,op,e}=setup(27,true);step(s,17);
+  const g=op.ranged as Gate;
+  assert.ok(gatePanel(g,g.first,op.tick).active);
+  assert.ok(!gatePanel(g,-g.first,op.tick).active);
+  const old=g.fire;
+  for(let i=0;i<2;i++)s.hurtEnemy(e,3,{x:0,z:e.z+2.25},'roma',-1,'breaker',false);
+  assert.equal(g.fire,old+GATE.delay);
+  until(s,old);assert.equal(s.blocksHit(e,{x:5,z:e.z}),false);
+  assert.ok(gatePanel(g,-g.first,op.tick).active);
+  const next=transfer(s);
+  until(next,g.fire);assert.equal(next.enemies[0].state,'recover');
+});
+test('pulse pushes only through open ground and stops before a wall',()=>{
+  const {s,op,p}=setup(9);step(s);
+  s.obstacles=[wall(0,6,8,.5)];until(s,op.ranged!.fire+20);
+  assert.ok(p.z>4&&p.z<=5.11);
+  const q=setup(9);step(q.s);q.s.obstacles=[wall(0,0,8,.5)];
+  until(q.s,q.op.ranged!.fire);assert.equal(q.p.knockback,undefined);
+});
+test('one rocket per socket across cover, damage only on its exact landing tick and no ghost blast',()=>{
+  for(const [wave,phase,rows] of [[10,1,1],[10,2,3],[25,2,2]]){
+    const {s,p,op}=setup(wave,phase===2);
+    s.obstacles=[wall(0,-2,8,.5)];
+    step(s);const g=op.ranged as Salvo;
+    until(s,g.fire);assert.equal(g.rows,rows);assert.equal(s.hazards.length,rows*3);
+    const origins=new Set<string>();
+    for(const [i,h] of s.hazards.entries()){
+      const r=rocket(g,i);
+      assert.deepEqual(h.artillery!.from,r.from);
+      assert.equal(h.x,r.point.x);assert.equal(h.z,r.point.z);
+      assert.equal(h.delay,r.delay/60);origins.add(JSON.stringify(r.from));
+    }
+    assert.equal(origins.size,3*rows);
+    until(s,g.fire+RACK.flight-1);
+    const next=transfer(s);
+    assert.equal(p.hp,100);
+    for(let row=0;row<rows;row++){
+      const tick=g.fire+90+39*row;
+      until(s,tick);until(next,tick);
+      const impacts=s.drainEvents().filter(ev=>ev.type==='explode'&&ev.artillery==='rocket');
+      assert.equal(impacts.length,rows===2?(row?2:4):3);
+      assert.deepEqual(next.hazards,s.hazards);
+      assert.equal(next.targetPlayers()[0].hp,p.hp);
+    }
+    const hp=p.hp;if(rows!==2)assert.ok(hp<100);
+    until(s,g.recover-1);assert.equal(p.hp,hp);assert.equal(g.recover-g.end,108);
+  }
+});
+test('blocked lateral routes reduce the pier barrage to one row',()=>{
+  const {s,op}=setup(25,true);
+  s.obstacles=[wall(-3.8,4,.4,6),wall(3.8,4,.4,6,202)];
+  step(s,38);assert.equal((op.ranged as Salvo).rows,1);
+  assert.equal(s.hazards.length,3);transfer(s);
+});
+test('engineer interception after wave 30 removes only the chosen airborne rocket',()=>{
+  const {sim:s,driver}=practiceCampaign('engineer',50);
+  s.spawnTimer=999;s.obstacles=[];Object.assign(driver.tank,{x:0,z:4});
+  s.enemies=[s.createEnemy('hail',{x:0,z:-4})];s.spawnIndex=1;s.remainingToSpawn--;
+  driver.tank.kit!.flight={next:10,kills:0,blocks:0,beams:[]};
+  step(s);
+  const salvo=s.expedition!.operation!.ranged as Salvo;
+  until(s,salvo.fire+71);const f=driver.tank.kit!.flight!;
+  const ids=s.hazards.map(h=>h.id);
+  assert.equal(ids.length,3);f.next=0;flyDrones(s,driver);
+  assert.equal(f.blocks,1);assert.equal(s.hazards.length,2);
+  assert.ok(s.hazards.every(h=>ids.includes(h.id)));
+  step(s,20);
+  assert.equal(s.drainEvents().filter(e=>e.type==='explode'&&e.artillery==='rocket').length,2);
+});
+test('handoff preserves shots, delayed transitions and only allows a single verified attack',()=>{
+  for(const wave of [6,9,10,24,25,27]){
+    const {s,op,e}=setup(wave);step(s,28);
+    const g=op.ranged!;
+    for(const change of [{source:99},{angle:1},{fire:0},{recover:1},{target:-2},{kind:'saw'}]){
+      const packet=host(s).snapshot();
+      Object.assign(packet.state.expedition!.operation!.ranged!,change);
+      assert.ok(!validSnapshot(packet,context));
+    }
+    e.hp=e.maxHp*.45;until(s,g.fire+1);
+    assert.equal(op.pending,2);
+    const next=transfer(s);until(next,g.recover);until(s,g.recover);
+    assert.deepEqual(next.expedition!.operation,op);
+    assert.deepEqual(next.bullets,s.bullets);assert.deepEqual(next.hazards,s.hazards);
+    assert.ok(op.changingUntil);
+    until(next,op.changingUntil);assert.equal(next.expedition!.operation!.phase,2);
+    s.killEnemy(e);assert.ok(!op.ranged&&!op.pending&&!op.changingUntil);
+  }
+});
+
+test('all 19 real portals have space for a large principal and a first attack without moving the driver',()=>{
+  const types=new Set<string>();
+  const encounters=campaign.filter(row=>!!row.boss);
+  assert.equal(encounters.length,19);
+  for(const row of encounters){
+    const {sim:s}=practiceCampaign('assault',row.wave);
+    const op=s.expedition!.operation!;
+    step(s);
+    const portal=s.portals[0],kind=row.boss!;
+    assert.equal(portal.kind,kind);types.add(kind);
+    assert.ok(sizes[kind].radius>=1.6);
+    assert.ok(s.walkable(portal.x,portal.z,sizes[kind].radius),'portal '+row.wave);
+    for(let i=0;i<480&&!op.attack&&!op.melee&&!op.ranged&&!op.production?.cycle;i++)step(s);
+    assert.ok(op.attack||op.melee||op.ranged||op.production?.cycle,'unreachable driver on '+row.wave);
+    const e=s.enemies[0];
+    assert.ok(s.walkable(e.x,e.z,sizes[kind].radius),'armour at lock '+row.wave);
+    transfer(s);
+  }
+  assert.equal(types.size,7);
+  assert.ok(sizes.citadel.radius>4&&sizes.citadel.radius>sizes.factory.radius);
+});
+
+test('scaled armour blocks approaching tracks and rounds outside the old silhouette',()=>{
+  for(const wave of [3,5,6,9,10,15,67]){
+    const {s,p,e,op}=setup(wave);
+    const radius=sizes[s.wavePlan.bosses[0] as keyof typeof sizes].radius;
+    e.angle=e.bodyAngle=0;e.z=0;
+    const left={x:-radius-1,z:e.z},right={x:-radius+.03,z:e.z};
+    assert.ok(enemyHitTime(left,right,e,op)!<1,'missing plate on '+wave);
+    assert.equal(enemyHitTime(left,right,e),undefined);
+    Object.assign(p,{x:-radius-.65,z:e.z});
+    s.move(p,.25,0,.64);assert.equal(p.x,-radius-.65);
+    s.move(p,-.25,0,.64);assert.ok(p.x< -radius-.65);
+  }
+});
+
+test('released shots and rocket marks survive destruction, the defeated source cannot fire again',()=>{
+  for(const wave of [6,10]){
+    const {s,e,op}=setup(wave);step(s);
+    const g=op.ranged!;until(s,g.fire);
+    const before=s.bullets.length+s.hazards.length;
+    assert.equal(before,wave===6?1:3);
+    s.killEnemy(e);assert.equal(op.ranged,undefined);
+    assert.equal(s.bullets.length+s.hazards.length,before);
+    s.drainEvents();step(s,32);
+    assert.ok(!s.drainEvents().some(event=>event.type==='shot'||event.type==='launch'));
+    s.finishWave();assert.equal(s.bullets.length+s.hazards.length,0);
+  }
+});
+
+test('the whole fan or rack waits for capacity before announcing, then keeps its slots',()=>{
+  const {s,e,op,p}=setup(6,true);
+  const {bullets}=s;
+  s.shoot(e,'enemy',10);
+  while(bullets.length<145)bullets.push({...bullets[0],id:1000+bullets.length});
+  const fire=()=>s.shoot(p,'roma',10);
+  advancePrincipal(s,e,op,1/60);
+  assert.equal(op.ranged,undefined);assert.equal(e.attack,0);
+  bullets.pop();advancePrincipal(s,e,op,1/60);
+  const g=op.ranged as unknown as Fan;
+  assert.equal(g.kind,'squall');assert.equal(fire(),0);
+  op.tick=g.fire;advancePrincipal(s,e,op,1/60);assert.equal(bullets.length,145);
+  op.tick++;assert.equal(fire(),0);
+  bullets.pop();assert.ok(fire());
+
+  const r=setup(10,true);
+  const add=()=>r.s.addHazard({...r.e,id:999},r.p,1,10,1);
+  for(let i=0;i<28;i++)add();
+  advancePrincipal(r.s,r.e,r.op,1/60);
+  assert.equal(r.op.ranged,undefined);assert.equal(r.e.attack,0);
+  r.s.hazards.pop();advancePrincipal(r.s,r.e,r.op,1/60);
+  const rack=r.op.ranged as unknown as Salvo;
+  assert.equal(rack.rows,3);assert.equal(add(),undefined);
+  r.op.tick=rack.fire;advancePrincipal(r.s,r.e,r.op,1/60);
+  assert.equal(r.s.hazards.filter(h=>h.artillery).length,9);
+  assert.equal(r.s.hazards.length,36);
+});
+
+test('leaving a first district attack preserves its geometry and remaps its target in both packets',()=>{
+  for(const wave of [5,6,10]){
+    const {s,e,op}=setup(wave);
+    step(s);
+    const g=op.melee??op.ranged;
+    assert.ok(g);assert.equal(g.target,-1);
+    const h=new HostSimulation(),players=[{...context.players[0],id:-2}];
+    const saved=structuredClone(g);
+    h.load({...context,host:-1,nonce:'first',checkpoint:null});h.sim=s;h.tick=s.tick;
+    h.syncMembers(players);
+    assert.deepEqual(g,{...saved,target:-2});
+    assert.equal(e.attack,1);
+    assert.ok(validSnapshot(unpack(pack(h.snapshot())),{...context,players}));
+    assert.ok(validCheckpoint(unpack(pack(h.checkpoint())),{...context,players}));
+  }
+});

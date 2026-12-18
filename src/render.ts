@@ -1,3 +1,20 @@
+import { MineView } from './mine-view';
+import { PolarView } from './polar-view';
+import { WorksView } from './works-view';
+import { buildFactory } from './factory-model';
+import { FactoryWarning } from './factory-warning';
+import { principalKind, sizes } from './boss-size';
+import { buildGunner } from './ranged-model';
+import { GATE, rangedKind } from './ranged-shape';
+import { RangedWarning } from './ranged-warning';
+import { artilleryPosition } from './artillery';
+import { buildMachine } from './melee-model';
+import { toolKind } from './melee-shape';
+import { MeleeWarning } from './melee-warning';
+import type { Operation } from './operation';
+import { CoreWarning } from './core-warning';
+import { buildCitadel } from './citadel-model';
+import { LaunchView } from './launch-view';
 import { depot,obstacleModel } from './arena-models';
 import { KITS } from './career';
 import { fury, type Role } from './roles';
@@ -123,7 +140,7 @@ function decal(text: string, w: number, d: number, color = '#728e96') {
   const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false })); mesh.rotation.x = -Math.PI / 2; mesh.position.y = 0.018; return mesh;
 }
-interface TankView { form?:number; animateShade?:ReturnType<typeof shadeModel>;kind:EnemyKind; kit:number; vents?:THREE.Mesh; condition:TankCondition; root: THREE.Group; body: THREE.Group; turret: THREE.Group; gun: THREE.Group; powerGuns: THREE.Group; shield: THREE.Mesh; health: THREE.Mesh; warning: THREE.Mesh; label?: THREE.Sprite; appearance?:string; }
+interface TankView { machine?:ReturnType<typeof buildMachine>; lastEnemy?:Enemy; retired?:number; form?:number; animateShade?:ReturnType<typeof shadeModel>;kind:EnemyKind; kit:number; vents?:THREE.Mesh; condition:TankCondition; root: THREE.Group; body: THREE.Group; turret: THREE.Group; gun: THREE.Group; powerGuns: THREE.Group; shield: THREE.Mesh; health: THREE.Mesh; warning: THREE.Mesh; label?: THREE.Sprite; appearance?:string; }
 interface PickupNotice { sprite: THREE.Sprite; life: number; baseY: number; }
 interface Particle { mesh: THREE.Mesh; vx: number; vy: number; vz: number; life: number; max: number; size: number; mode: 'spark' | 'smoke' | 'fire' | 'ring' | 'debris'; }
 
@@ -166,6 +183,18 @@ export class GameRenderer {
   private warningMat = new THREE.MeshBasicMaterial({ color: 0xff4947, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false });
   private zoneMat = new THREE.MeshBasicMaterial({ color: 0x55efd7, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false });
   private zoneRingMat = new THREE.MeshBasicMaterial({ color: 0x57ffda, side: THREE.DoubleSide, toneMapped:false });
+  private mineView?:MineView;
+  private polarView?:PolarView;
+  private worksView?:WorksView;
+  private factoryWarning?:FactoryWarning;
+  private rangedWarning?:RangedWarning;
+  private tracer=new THREE.MeshBasicMaterial({color:0xff89c6,toneMapped:false});
+  private slug=new THREE.MeshBasicMaterial({color:0xffb331,toneMapped:false});
+  private countdown=new THREE.MeshBasicMaterial({color:0xfff7a1,transparent:true,depthWrite:false,depthTest:false,toneMapped:false});
+  private missileShadow=new THREE.MeshBasicMaterial({color:0x2a1523,transparent:true,opacity:.67,depthWrite:false});
+  private toolWarning?:MeleeWarning;
+  private strikeView?:CoreWarning;
+  private launchView?:LaunchView;
   private hazardViews = new Map<number, THREE.Group>(); private pickupViews = new Map<number, THREE.Group>();
   private flag?: THREE.Mesh; private flagCloth = this.makeFlagMaterial(); private pickupNotices: PickupNotice[] = [];
   private zone?: THREE.Group; private zoneName = ''; private shake = 0;
@@ -356,12 +385,13 @@ export class GameRenderer {
     for (let i = 0; i < 3; i++) { const mesh = new THREE.Mesh(pineGeometry, mat(0x3b6468)); mesh.scale.set(1.4-i*.3,2.2-i*.3,1.4-i*.3); mesh.position.y = 1.5 + i * 0.8; mesh.castShadow = true; g.add(mesh); const snow = new THREE.Mesh(pineGeometry, materials.snow); snow.scale.set(1.23-i*.3,1.8-i*.3,1.23-i*.3); snow.position.y = mesh.position.y + 0.3; g.add(snow); }
     this.coopWorld.add(g);
   }
-  private makeTank(id: number, kind: EnemyKind = 'light', info?:Tank,register=true,kit=0,form=0): TankView {
+  private makeTank(id: number, kind: EnemyKind = 'light', info?:Tank,register=true,kit=0,form=0,op?:Operation): TankView {
     const root=new THREE.Group(),friendly=id<2;
     const paint=info?.skin!==undefined?skinPaint[info.skin]:id===0?materials.blue:id===1?materials.yellow:enemyPaint[kind];
     const shade=(info as Enemy|undefined)?.shade;
     const echo=shade?.type==='echo';
-    const model=buildTankModel(kind,friendly||echo,paint,kit,!register,info?.role);
+    const machine=op&&kind==='citadel'?buildCitadel():op&&kind==='factory'?buildFactory():op&&toolKind(kind)?buildMachine(kind):op&&rangedKind(kind)?buildGunner(kind):undefined;
+    const model=machine??buildTankModel(kind,friendly||echo,paint,kit,!register,info?.role);
     const {body,turret,gun,powerGuns}=model,vents=shade?undefined:model.vents;
     if(friendly)body.name='tank-chassis-'+id;
     if(form&&info?.role&&info.kit?.spec!==undefined)
@@ -369,7 +399,7 @@ export class GameRenderer {
     const animateShade=shade&&shadeModel(shade.type,body,turret,gun);
     root.add(body,turret);
     const shield = new THREE.Mesh(shieldGeometry, shieldMaterial); shield.position.y = 0.7; shield.visible = false; root.add(shield);
-    const health = box(1.3, 0.08, 0.08, materials.red, 0, 2.1, 0); health.visible = false; root.add(health);
+    const health = box(1.3, 0.08, 0.08, materials.red, 0, machine?4.25:2.1, 0); health.visible = false; root.add(health);
     const warning = new THREE.Mesh(ringGeometry, this.ringMat); warning.rotation.x = -Math.PI/2; warning.position.y = 0.1; warning.scale.setScalar(1.5); warning.visible = false; root.add(warning);
     let tag: THREE.Sprite | undefined;
     if (friendly && !info?.displayName) { tag = label(id === 0 ? C.player.name : C.lev.name, id === 0 ? '#b9f5ff' : '#ffdb83', '#173242', id === 0 ? 2.5 : 2.75, 0.58); tag.position.y = 2.25; root.add(tag); }
@@ -383,9 +413,11 @@ export class GameRenderer {
       tag.position.y=2.7;root.add(tag);
     }
     if(id===1)root.scale.setScalar(GUN.levScale);
-    else if(!friendly)root.scale.setScalar(enemyModelScale(kind));
+    else if(!friendly&&op&&principalKind(kind)&&!machine){
+      const {radius,height}=sizes[kind];root.scale.set(radius,height,radius);
+    }else if(!friendly&&!machine)root.scale.setScalar(enemyModelScale(kind));
     if((friendly||echo)&&info?.modules?.length)addModuleParts(info.modules,body,turret,gun,powerGuns);
-    this.scene.add(root); const view = { form,animateShade,kind,kit,vents,condition:new TankCondition(root,body,turret), root, body, turret, gun, powerGuns, shield, health, warning, label: tag,appearance:`${info?.skin}:${info?.displayName}:${info?.role??''}:${info?.modules?.join(',')??''}` }; if(register)this.tanks.set(id, view); return view;
+    this.scene.add(root); const view = { machine,form,animateShade,kind,kit,vents,condition:new TankCondition(root,body,turret), root, body, turret, gun, powerGuns, shield, health, warning, label: tag,appearance:`${info?.skin}:${info?.displayName}:${info?.role??''}:${info?.modules?.join(',')??''}` }; if(register)this.tanks.set(id, view); return view;
   }
   hangar(skin:number,rect?:DOMRect,role?:Role){
     this.previewRect=rect;
@@ -453,6 +485,14 @@ export class GameRenderer {
     for (const v of this.bulletViews.values()) this.scene.remove(v); this.bulletViews.clear();
     for (const v of this.portalViews.values()) { this.disposeGroup(v); v.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); if (o.material instanceof THREE.Material) o.material.dispose(); } }); } this.portalViews.clear();
     for (const p of this.particles) { this.scene.remove(p.mesh); this.particlePool.push(p.mesh); } this.particles = [];
+    if(this.toolWarning)this.toolWarning.root.visible=false;
+    if(this.mineView)this.mineView.root.visible=false;
+    if(this.polarView)this.polarView.root.visible=false;
+    if(this.worksView)this.worksView.root.visible=false;
+    if(this.factoryWarning)this.factoryWarning.root.visible=false;
+    if(this.rangedWarning)this.rangedWarning.root.visible=false;
+    if(this.strikeView)this.strikeView.root.visible=false;
+    if(this.launchView)this.launchView.root.visible=false;
     for (const g of this.hazardViews.values()) this.scene.remove(g); this.hazardViews.clear();
     for (const g of this.pickupViews.values()) this.disposeGroup(g); this.pickupViews.clear();
     if (this.zone) this.disposeGroup(this.zone); this.zone = undefined; this.flag = undefined; for (const n of this.pickupNotices) this.disposeGroup(n.sprite); this.pickupNotices = []; this.zoneName = ''; this.shake = 0; this.delayedBlasts = [];
@@ -514,6 +554,38 @@ export class GameRenderer {
     const night=sim?.expedition?.eclipse;
     if(night&&events.length&&!this.reducedMotion)this.eclipseShots.handle(events,this.clock);
     for (const e of events) {
+      if(e.type==='scenery'&&e.owner==='factory'){
+        if(e.weapon==='beam-down')for(let i=-3;i<=3;i++)
+          this.particle({...e,x:e.x+i*1.11,y:.38},'smoke',1.12,.47);
+        if(e.weapon==='overheat')this.particle({...e,y:2.35},'fire',1.18,.29);
+        if(e.weapon==='dent'||e.weapon==='snap'){
+          this.particle({...e,y:1.98},'fire',e.weapon==='snap'?.82:.36,.18);
+          if(e.weapon==='snap')this.particle({...e,y:1.53},'smoke',.86,.46);
+        }
+        if(e.weapon==='motor'||e.weapon==='return')this.particle({...e,y:.6},'ring',1.36,.36,true);
+        if(e.weapon==='vent-open'){
+          const g=sim?.expedition?.operation?.production?.cycle;
+          if(g?.kind==='steam')for(const i of [-1,0,1]){
+            const puff=this.particle({...e,y:1.2},'smoke',1.3,.42);
+            puff.vx=Math.sin(g.direction+i*.36)*14;puff.vz=Math.cos(g.direction+i*.36)*14;
+          }
+        }
+      }
+      if(e.type==='shield'&&e.weapon==='barrier'){
+        const g=sim?.expedition?.operation?.ranged;
+        if(g?.kind==='barrier'){
+          const x=(e.x-g.origin.x)*Math.cos(g.angle)-(e.z-g.origin.z)*Math.sin(g.angle);
+          const side=x<0?-1:1,local=x-side*(GATE.width/2+(g.split?.94:0));
+          const arc=this.tanks.get(g.source)?.body.getObjectByName('gate-arc-'+side);
+          if(arc)arc.userData={tick:sim!.expedition!.operation!.tick,x:local,edge:Math.sign(local)*GATE.width/2};
+        }
+        this.particle({...e,y:1},'ring',.74,.18,true);
+        this.particle({...e,y:1.15},'spark',.26,.15,true);
+      }
+      if(e.type==='scenery'&&e.weapon==='jam')this.particle({...e,y:1.32},'fire',.44,.15);
+      if(!this.reducedMotion&&(e.type==='scenery'&&e.weapon==='vent'||sim?.expedition?.operation&&e.type==='explode'&&e.weapon==='hail')){
+        for(const side of [-1,1])this.particle({x:e.x+side*.54,z:e.z,y:1.18},'smoke',.48,.62);
+      }
       if(e.type==='shot'&&e.owner==='roma'&&(!sim?.network||e.source===sim.localId))this.aimSector.pulse();
       if(e.type==='shot'&&e.artillery==='shell'){
         this.particle(e,'fire',this.reducedMotion ? .42 : .69,.14);
@@ -560,6 +632,13 @@ export class GameRenderer {
       if(e.type==='shield'&&e.owner==='roma'&&sim?.allies&&!this.reducedMotion)
         this.roleEffects.block(e,sim.allies,this.clock,sim.elapsed);
       if(e.type==='upgrade')this.installFlash.set(e.actorId??0,this.clock+1);
+      if(e.type==='scenery'&&e.owner&&toolKind(e.owner)&&!this.reducedMotion){
+        const smoke=e.weapon==='surge'||e.weapon==='open'||e.weapon==='chain';
+        if(smoke||e.weapon==='metal'||e.weapon==='cut'||e.weapon==='brake'||e.weapon==='reel'){
+          const count=this.mobile?3:7;
+          for(let i=0;i<count;i++)this.particle({...e,y:.5},smoke?'smoke':'spark',smoke?.34:.135,.28);
+        }
+      }
       if(e.type==='knockback'&&!this.reducedMotion){for(let i=0;i<4;i++)this.particle(e,'smoke',.22,.4);}
       if(e.type==='rescue')this.pickupNotice({...e,text:'Снова в бою!',pickupKind:'heal'});
       if(e.type==='achievement'&&e.weapon==='duty'&&e.actorId===sim?.localId)this.pickupNotice({...e,pickupKind:'charge'});
@@ -632,9 +711,53 @@ export class GameRenderer {
     const night=sim.expedition?.eclipse;
     if(night)this.eclipseHazards.update(sim.hazards,this.reducedMotion,dim,sim.arenaBounds);
     this.sniperEffects.update(sim,this.reducedMotion,dim);
+    const op=sim.expedition?.operation;
+    if(op?.mine){
+      if(!this.mineView){this.mineView=new MineView();this.scene.add(this.mineView.root);}
+      this.mineView.update(sim,this.reducedMotion);
+    }else if(this.mineView)this.mineView.root.visible=false;
+    if(op?.polar){
+      if(!this.polarView){this.polarView=new PolarView();this.scene.add(this.polarView.root);}
+      this.polarView.update(sim,this.reducedMotion,this.quality.level===2);
+    }else if(this.polarView)this.polarView.root.visible=false;
+    if(op?.works){
+      if(!this.worksView){this.worksView=new WorksView();this.scene.add(this.worksView.root);}
+      this.worksView.update(sim,this.reducedMotion);
+    }else if(this.worksView)this.worksView.root.visible=false;
+    if(op&&(op.production||sim.wave===29||sim.wave===14)){
+      if(!this.factoryWarning){
+        this.factoryWarning=new FactoryWarning();
+        this.scene.add(this.factoryWarning.root);
+      }
+      this.factoryWarning.update(sim);
+    }else if(this.factoryWarning)this.factoryWarning.root.visible=false;
+    if(op?.ranged){
+      if(!this.rangedWarning){
+        this.rangedWarning=new RangedWarning();
+        this.scene.add(this.rangedWarning.root);
+      }
+      this.rangedWarning.update(sim);
+    }else if(this.rangedWarning)this.rangedWarning.root.visible=false;
+    if(op?.melee){
+      if(!this.toolWarning){
+        this.toolWarning=new MeleeWarning();
+        this.scene.add(this.toolWarning.root);
+      }
+      this.toolWarning.update(op,this.reducedMotion);
+    }else if(this.toolWarning)this.toolWarning.root.visible=false;
+    if(op?.attack){
+      if(!this.strikeView){this.strikeView=new CoreWarning();this.scene.add(this.strikeView.root);}
+      this.strikeView.update(sim);
+    }else if(this.strikeView)this.strikeView.root.visible=false;
+    if(op?.base&&!op.fort){
+      if(!this.launchView){this.launchView=new LaunchView();this.scene.add(this.launchView.root);}
+      this.launchView.update(sim,this.reducedMotion);
+    }else if(this.launchView)this.launchView.root.visible=false;
     const hazardIds = new Set<number>();
     for (const h of sim.hazards) {
       if(isSniperLine(h)||night&&h.kind==='circle')continue;
+      const missile=op&&h.kind==='circle'&&h.artillery?.style==='rocket'?h.artillery:undefined;
+      if(missile&&h.hit)continue;
       hazardIds.add(h.id);
       let g = this.hazardViews.get(h.id);
       if (!g) {
@@ -643,6 +766,12 @@ export class GameRenderer {
           fill.rotation.x = -Math.PI / 2; fill.scale.setScalar(h.radius);
           const edge = new THREE.Mesh(ringGeometry, sim.expedition?this.dangerEdge:this.ringMat);
           edge.rotation.x = -Math.PI / 2; edge.scale.setScalar(h.radius);g.add(edge);
+          if(missile){
+            const ring=new THREE.Mesh(ringGeometry,this.countdown),shadow=new THREE.Mesh(discGeometry,this.missileShadow);
+            ring.rotation.x=shadow.rotation.x=-Math.PI/2;
+            ring.renderOrder=6;shadow.renderOrder=3;
+            g.add(ring,shadow);
+          }
         }
         else {
           const count=h.artillery?flightCount(h):1,part=h.length/count;
@@ -653,6 +782,12 @@ export class GameRenderer {
           }
         }
         g.add(fill); g.position.set(h.x, 0.11, h.z); g.rotation.y = h.angle; this.scene.add(g); this.hazardViews.set(h.id, g);
+      }
+      if(missile){
+        const u=1-h.delay/missile.duration,point=artilleryPosition(missile,h,u);
+        g.children[1].scale.setScalar(h.radius*(.12+.88*u));
+        g.children[2].position.set(point.x-h.x,.018,point.z-h.z);
+        g.children[2].scale.setScalar(.18+u*.23);
       }
       g.renderOrder=night?1:0;
       for(let i=h.kind==='line'?0:g.children.length-1;i<g.children.length;i++){
@@ -743,6 +878,19 @@ export class GameRenderer {
     const tactical=(sim.player.role??(sim.intercept??sim.race??sim.sector)?.roles[sim.player.id])==='artillery'&&sim.phase==='playing'&&sim.player.hp>0;
     this.camera.zoom=(tactical&&!opening ? .9:1)-(this.layout.portrait ? 0.65 : .27)*opening-(this.layout.portrait ? 0.44 : .21)*wide;
     let center=wide?{x:focus.x*(1-wide),z:focus.z*(1-wide)}:focus;
+    if(sim.expedition?.operation&&(this.layout.portrait||this.layout.phoneLandscape)){
+      const boss=sim.enemies.find(e=>principalKind(e.kind));
+      if(boss&&principalKind(boss.kind)&&sizes[boss.kind].radius>2.5){
+        const dx=boss.x-focus.x,dz=boss.z-focus.z;
+        const near=Math.max(0,Math.min(1,(22-Math.hypot(dx,dz))/8));
+        // Keep the controls anchored to the driver while fitting the near side
+        // of a large chassis and its firing lane in portrait.
+        const weight=near*near*(3-2*near);
+        const look=Math.min(.32,3.5/Math.max(1,Math.hypot(dx,dz)))*weight;
+        center={x:focus.x+dx*look,z:focus.z+dz*look};
+        this.camera.zoom*=1-.035*weight*sizes[boss.kind].radius;
+      }
+    }
     if(sim.race&&sim.phase!=='menu'){
       const station=RACE.stops.find(s=>Math.abs(s.x-focus.x)<25);
       if(station){
@@ -787,10 +935,13 @@ export class GameRenderer {
     }else if(this.sectors)this.sectors.root.visible=false;
     const arena=district;
     // Light pools are baked into both ground textures. Rebuild only on the
-    // change of district or power state, including a direct start in darkness.
-    if(arena!==undefined&&(this.north?.id!==arena||this.north.blackout!==blackout)){
+    // change of district, power state or static cover.
+    const launchPad=!!sim.expedition?.operation?.fort;
+    const eastPass=!!sim.expedition?.operation?.mine&&sim.wave===60;
+    const alteredCover=!!sim.expedition?.operation&&(sim.wave===18||sim.wave===35);
+    if(arena!==undefined&&(this.north?.id!==arena||this.north.blackout!==blackout||this.north.launchPad!==launchPad||this.north.eastPass!==eastPass||this.north.alteredCover!==alteredCover)){
       this.north?.dispose();
-      this.north=new NorthWorld(arena,blackout,sim.obstacles);
+      this.north=new NorthWorld(arena,blackout,sim.obstacles,eastPass,launchPad,alteredCover);
       this.scene.add(this.north.root);
     }
     if(this.north){
@@ -846,16 +997,28 @@ export class GameRenderer {
     }
     const friends=sim.allies??[sim.player,sim.lev];
     const present = new Set([...friends.map(t=>t.id), ...sim.enemies.map(e => e.id)]);
-    for (const [id, view] of this.tanks) if (!present.has(id)) { this.disposeGroup(view.root); this.tanks.delete(id); }
+    const operation=sim.expedition?.operation;
+    for (const [id, view] of this.tanks) if (!present.has(id)) {
+      if(view.machine&&operation&&view.lastEnemy&&!this.reducedMotion){
+        view.retired??=this.clock;
+        const age=(this.clock-view.retired)/(view.kind==='citadel'?1.35:.46);
+        if(age<1){
+          view.machine.update(view.lastEnemy,operation,false,age);
+          view.health.visible=false;view.root.position.y=-.55*age*age;
+          continue;
+        }
+      }
+      this.disposeGroup(view.root);this.tanks.delete(id);
+    }
     const updateTank = (t: Tank, kind: EnemyKind = 'light') => {
       const pose=this.motion.sample(t,alpha,!moving);
       const kit=t.id===sim.localId?this.kit:0;
       const cached=this.tanks.get(t.id);
       const form=(t.id<0||(t as Enemy).shade?.type==='echo')&&t.kit?.spec!==undefined?1+t.kit.spec+(sim.wave>60?4:sim.wave>50?2:0):0;
-      if(cached&&(cached.form!==form||cached.kind!==kind||cached.kit!==kit||!!cached.animateShade!==!!(t as Enemy).shade||cached.appearance!==`${t.skin}:${t.displayName}:${t.role??''}:${t.modules?.join(',')??''}`)){
+      if(cached&&(!!cached.machine!==!!(operation&&(toolKind(kind)||rangedKind(kind)||kind==='factory'||kind==='citadel'))||cached.form!==form||cached.kind!==kind||cached.kit!==kit||!!cached.animateShade!==!!(t as Enemy).shade||cached.appearance!==`${t.skin}:${t.displayName}:${t.role??''}:${t.modules?.join(',')??''}`)){
         this.disposeGroup(cached.root);this.tanks.delete(t.id);
       }
-      const v = this.tanks.get(t.id) ?? this.makeTank(t.id,kind,t,true,kit,form); v.root.position.set(pose.x, GUN.rootY, pose.z);
+      const v = this.tanks.get(t.id) ?? this.makeTank(t.id,kind,t,true,kit,form,operation); v.root.position.set(pose.x, GUN.rootY, pose.z);
       if(v.vents){
         const hot=(t as Enemy).enraged;
         v.vents.material=hot?ventHot:ventWarm;
@@ -882,6 +1045,15 @@ export class GameRenderer {
         if(powered&&!t.netInactive)v.shield.visible=false;
       }
       if(v.label&&t.id>1)v.label.visible=!dim||dim.depth<.5;
+      if(v.machine&&operation){
+        const e=t as Enemy;
+        v.lastEnemy=e;v.warning.visible=false;v.turret.visible=false;
+        if(operation.fort||operation.melee||operation.ranged||operation.production?.cycle){
+          v.body.rotation.y=e.bodyAngle;
+          v.root.position.set(e.x,GUN.rootY,e.z);
+        }
+        v.machine.update(e,operation,this.reducedMotion);
+      }
       v.warning.renderOrder=night?6:0;
       if(v.animateShade){
         const e=t as Enemy;
@@ -938,6 +1110,7 @@ export class GameRenderer {
       if(night&&b.owner==='enemy'&&this.eclipseShots.add(b,pose,this.reducedMotion))continue;
       bulletIds.add(b.id);
       const heavy=isHeavyShell(b);
+      const gun=operation&&b.owner==='enemy'?(b.weapon==='squall'?this.tracer:b.weapon==='barrier'?this.slug:undefined):undefined;
       let mesh=this.bulletViews.get(b.id);
       if(!mesh){
         mesh=heavy?new THREE.Mesh(heavyShellGeometry,heavyShellMaterial):new THREE.Mesh(boxGeometry,this.shotMaterial);
@@ -945,7 +1118,11 @@ export class GameRenderer {
         this.bulletViews.set(b.id,mesh);
       }
       const own = b.owner === 'roma' && (!sim.network || b.source === sim.localId);
-      if(heavy){
+      if(gun){
+        if(gun===this.slug)mesh.scale.set(.32,.29,.47);
+        else mesh.scale.set(.115,.13,.96);
+        mesh.material=gun;
+      }else if(heavy){
         mesh.scale.set(HEAVY_SHELL.radius,HEAVY_SHELL.radius,HEAVY_SHELL.length);
         mesh.material=heavyShellMaterial;
       }
@@ -967,7 +1144,7 @@ export class GameRenderer {
       const speed=Math.hypot(b.vx,b.vz)||1;
       const behind=mesh.scale.z/2-(heavy?HEAVY_SHELL.radius:PROJECTILE.radius);
       mesh.position.set(pose.x-b.vx/speed*behind, b.y ?? .75, pose.z-b.vz/speed*behind); mesh.rotation.y = Math.atan2(b.vx, b.vz);
-      if(own||heavy)traces.push({id:b.id,x:pose.x,z:pose.z,y:b.y??.75,vx:b.vx,vz:b.vz,power:b.power,heavy});
+      if(own||heavy||gun)traces.push({id:b.id,tint:gun===this.slug?0xff921e:gun?0xff3883:undefined,x:pose.x,z:pose.z,y:b.y??.75,vx:b.vx,vz:b.vz,power:b.power,heavy});
     }
     if(night)this.eclipseShots.flush();
     for (const [id, mesh] of this.bulletViews) if (!bulletIds.has(id)) { this.scene.remove(mesh); this.bulletViews.delete(id); }
@@ -991,6 +1168,12 @@ export class GameRenderer {
           const column=new THREE.Mesh(new THREE.CylinderGeometry(.76,1,1,12,1,true),
             new THREE.MeshBasicMaterial({color:0xff9349,transparent:true,opacity:.32,depthWrite:false,toneMapped:false}));
           column.name='column';group.add(column);
+          if(operation&&toolKind(p.kind)){
+            const symbol=new THREE.Mesh(p.kind==='saw'?new THREE.RingGeometry(.38,.68,16):
+              new THREE.ConeGeometry(.47,1.32,10),new THREE.MeshBasicMaterial({color:0xffce50,side:THREE.DoubleSide}));
+            symbol.rotation.x=Math.PI/2;symbol.position.y=.78;
+            group.add(symbol);
+          }
         }
         const tag=label(p.shade?SHADES[p.shade].name:boss?meta.name:'!', '#ffda97','#592538',boss||p.shade?2.6:.65,.65);
         if(night)tag.renderOrder=2;
@@ -998,7 +1181,7 @@ export class GameRenderer {
         this.scene.add(group);this.portalViews.set(p.id,group);
       }
       group.position.set(p.x,.07,p.z);
-      group.scale.setScalar((boss?1.38:1)+(this.reducedMotion?0:Math.sin(this.clock*10)*.06));
+      group.scale.setScalar((operation&&principalKind(p.kind)?sizes[p.kind].radius:boss?1.38:1)+(this.reducedMotion?0:Math.sin(this.clock*10)*.06));
       const column=group.getObjectByName('column');
       if(column){column.scale.y=this.reducedMotion?1:1.8-1.6*p.remaining/C.waves.warning;column.position.y=column.scale.y/2;}
     }

@@ -617,3 +617,5 @@ details[name=battle-info] summary::-webkit-details-marker,.yard-rules summary::-
 @media(max-width:440px){
   .match-stats dl:has(>div:nth-child(4)) {grid-template-columns:1fr 1fr;grid-auto-flow:row}
 }
+#battle-stack .boss-bar.citadel i{position:relative}
+#battle-stack .boss-bar.citadel i::after{content:"";position:absolute;inset:0 33.333%;border-inline:2px solid #281622}

@@ -224,7 +224,7 @@ try{
   await page.setViewportSize({width:390,height:645});
   console.log(engine.name(),'combo bloom, reduced motion and confirmed rewards OK');
   await fixture('boss');
-  assert.equal(await page.locator('.boss-bar:visible').count(),4);
+  assert.equal(await page.locator('.boss-bar:visible').count(),1);
   assert.ok(await page.locator('#battle-stack').evaluate(el=>el.offsetHeight<=40));
   await fixture('clutter&desktop=1');
   assert.ok(await page.locator('#crew-strip').isHidden());

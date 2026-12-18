@@ -1,0 +1,23 @@
+import type { Operation } from './operation';
+import { FAN, type Ranged } from './ranged-shape';
+import { CORE, type Strike } from './citadel-shape';
+
+// Reconstruct the reservation from the host clock, including after migration.
+// Release a slot on the tick following its scheduled shot.
+export function shells(a:Ranged|Strike,tick:number){
+  const pending=(fire:number,step:number,n:number)=>Math.min(n,Math.max(0,n-Math.ceil((tick-fire)/step)));
+  if(a.kind==='salvo')return pending(a.fire,CORE.step,4);
+  if(a.kind==='barrier')return pending(a.fire+24,30,2);
+  if(a.kind!=='squall')return 0;
+  const fan=(fire:number)=>pending(fire,FAN.step,FAN.length/FAN.step);
+  return fan(a.fire)+(a.second?fan(a.second):0);
+}
+export function reservedShells(op:Operation|undefined,source:number){
+  const a=op?.ranged??op?.attack;
+  return a&&op&&source!==a.source?shells(a,op.tick):0;
+}
+export function reservedZones(op:Operation|undefined,source:number){
+  if(op?.attack&&op.attack.source!==source&&op.base)return op.base.down&1?1:2;
+  const g=op?.ranged;
+  return op&&g?.kind==='hail'&&g.source!==source&&op.tick<=g.fire?3*g.rows:0;
+}

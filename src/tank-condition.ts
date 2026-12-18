@@ -51,9 +51,11 @@ function mounts(body:THREE.Group,kind:Enemy['kind']){
   return [0,1,2,3].map(side=>{
     const socket=new THREE.Group(),cover=armorPanel(),angle=side*Math.PI/2;
     const drill=side===0&&kind==='drill',factory=side===2&&kind==='factory';
-    const distance=drill?1.14:factory?1.22:.94;
+    const machine=body.name==='operation-'+kind;
+    const distance=machine?(kind==='factory'?(side%2?3.26:2.81):kind==='saw'?1.52:kind==='drill'?2.27:kind==='squall'?.94:kind==='barrier'?1.06:side%2===0?1.58:1.17):drill?1.14:factory?1.22:.94;
+    if(machine)socket.scale.setScalar(kind==='saw'?1.24:kind==='drill'||kind==='factory'?1.46:.94);
     socket.rotation.y=angle;
-    socket.position.set(Math.sin(angle)*distance,drill?1.34:factory?1.54:.94,Math.cos(angle)*distance);
+    socket.position.set(Math.sin(angle)*distance,machine?(kind==='saw'?1.06:kind==='drill'||kind==='factory'?1.51:1.02):drill?1.34:factory?1.54:.94,Math.cos(angle)*distance);
     socket.add(cover);body.add(socket);
     return {socket,cover};
   });

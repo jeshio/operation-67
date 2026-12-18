@@ -40,7 +40,7 @@ export class NorthWorld {
   private leaning=false;
   private snow?:THREE.Points<THREE.BufferGeometry,THREE.PointsMaterial>;
   private obj=new THREE.Object3D();
-  constructor(readonly id:ArenaId,readonly blackout:boolean,obstacles:readonly Obstacle[]){
+  constructor(readonly id:ArenaId,readonly blackout:boolean,obstacles:readonly Obstacle[],readonly eastPass=false,readonly launchPad=false,readonly alteredCover=false){
     this.sun=new THREE.Color(sun[id]);this.background=new THREE.Color(sky[id]);
     let seed=1267+id;
     const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
@@ -251,7 +251,7 @@ export class NorthWorld {
   }
   update(time:number,still:boolean,sim:Simulation){
     const t=(still||this.blackout)?0:time;
-    const night=sim.expedition?.eclipse,l=sim.life,action=!night&&l&&sim.breakTime<=0?incident(l):undefined;
+    const night=sim.expedition?.eclipse,l=sim.life,action=!night&&!sim.expedition?.operation?.polar&&!sim.expedition?.operation?.mine&&!sim.expedition?.operation?.base&&l&&sim.breakTime<=0?incident(l):undefined;
     const active=action&&action.phase>=0?action:undefined;
     const power=active?.kind!=='outage'&&active?.kind!=='radar'&&!this.blackout;
     const state=power?'on'+(l?.damaged.join(',')??''):'off';

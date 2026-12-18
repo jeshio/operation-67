@@ -1,3 +1,6 @@
+import { mechanisms } from './launch-shape';
+import { mission } from './campaign';
+import { operation } from './operation';
 import { type ArenaId } from './arenas';
 import { CoopSimulation } from './coop';
 import { CONFIG, FINALE } from './config';
@@ -46,9 +49,30 @@ const defaultBuild:PracticeBuild={spec:0,mods:{}};
 export function practiceDistrict(role:Role,arena:ArenaId,wave=6,build=defaultBuild){
   const {sim,driver}=practiceCrew(role,arena);
   equip(driver,wave,build);
+  delete sim.expedition!.operation;
   sim.wave=wave-1;
   sim.beginWave(arena);
   sim.drainEvents();
+  return {sim,driver,run:undefined,offset:0};
+}
+
+export function practiceCampaign(role:Role,wave:number,build=defaultBuild,down=0){
+  const {arena}=mission(wave);
+  const {sim,driver}=practiceCrew(role,arena);
+  // Leave empty slots for testing the actual module offers and delivery rights.
+  driver.tank.modules=[];
+  driver.tank.hp=driver.tank.maxHp=tankStats(driver.tank).maxHp;
+  driver.charge=0;
+  equip(driver,wave,build);
+  sim.expedition!.operation=operation(wave);
+  sim.wave=wave-1;
+  sim.beginWave();
+  if(wave===67){
+    const op=sim.expedition!.operation!;
+    op.base!.down=down&7;op.objects=mechanisms(op.base!);
+  }
+  sim.drainEvents();
+  sim.emit('wave',driver.tank,String(wave));
   return {sim,driver,run:undefined,offset:0};
 }
 

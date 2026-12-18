@@ -119,3 +119,12 @@ export function arenaObstacles(id:ArenaId):Obstacle[]{
   return [...cover,...crates.map(([x,z],i)=>({id:id*100+walls.length+i,x,z,w:1.3,d:1.3,kind:'crate' as const,hp:50})),
     ...shutters[id].map(([x,z,w,d],i)=>({x,z,w,d,id:3000+i,kind:'crate' as const,hp:75}))];
 }
+
+// The six long freight containers can be breached during demolition.
+// The steel pier stays solid. The gates still require a falling beam.
+export const worksFreight:Obstacle[]=arenaObstacles(3).filter(o=>o.kind==='cover'&&Math.max(o.w,o.d)>=5)
+  .map(o=>({...o,kind:'crate',hp:180}));
+
+// The long covers are log piles. Keep the raised tree beds solid.
+export const millStacks:Obstacle[]=arenaObstacles(6).filter(o=>o.kind==='cover'&&o.w>o.d)
+  .map(o=>({...o,kind:'crate',hp:125}));

@@ -322,7 +322,7 @@ export class NetworkGame {
     const v=this.view;v.life=state.life;v.expedition=state.expedition;v.peak=state.peak;v.intercept=state.intercept;v.sector=state.sector;v.race=state.race;v.holiday=state.holiday;v.obstacles=state.obstacles;v.phase=state.phase;v.wave=state.wave;v.score=state.score;v.elapsed=state.elapsed;v.breakTime=state.breakTime;v.remainingToSpawn=state.remaining;
     const elapsed=state.phase==='playing'?Math.min(.05,Math.max(0,(this.now()-this.snapshotAt)/1000)):0;
     const previous=this.frames.at(-2)?.state;
-    v.enemies=presentEnemies(state.enemies,previous?.enemies??[],previous?state.elapsed-previous.elapsed:0,elapsed,(x,z,r)=>v.walkable(x,z,r),(a,b,r)=>v.lineOfSight(a,b,r));
+    v.enemies=presentEnemies(state.enemies,previous?.enemies??[],previous?state.elapsed-previous.elapsed:0,elapsed,(x,z,r)=>v.walkable(x,z,r),(a,b,r)=>v.lineOfSight(a,b,r),state.expedition?.operation?.melee?.source??state.expedition?.operation?.ranged?.source??state.expedition?.operation?.production?.cycle?.source);
     const enemyShots=blend(b.state.bullets,a.state.bullets).filter(b=>b.owner==='enemy'&&!isHeavyShell(b));
     v.portals=state.portals;v.hazards=state.hazards;v.pickups=state.pickups;v.lootBatch=state.lootBatch??null;v.capture=state.capture;v.deliveries=state.deliveries??[];v.repairZone=state.repairZone??null;v.emergencyReadyAt=state.emergencyReadyAt??0;
     const tanks=blend(b.state.players.map(p=>p.tank),a.state.players.map(p=>p.tank));
@@ -340,7 +340,7 @@ export class NetworkGame {
       v.allies=v.allies.map(t=>t.id===this.id?v.player:t);for(const k of ['charge','powerTime','dashTime','dashCooldown','rapidTime','streak','moved','fired'] as const)v[k]=own[k];
       v.kills=own.kills;
     }
-    const friendly=state.bullets.filter(b=>b.owner!=='enemy').map(b=>presentFriendlyBullet(b,elapsed,v.enemies,v.obstacles));
+    const friendly=state.bullets.filter(b=>b.owner!=='enemy').map(b=>presentFriendlyBullet(b,elapsed,v.enemies,v.obstacles,v.expedition?.operation,v.wave));
     const heavy=state.bullets.filter(isHeavyShell).map(shell=>presentHeavyShell(shell,elapsed,v.allies!,v.obstacles));
     v.bullets=[...enemyShots,...heavy,...friendly.filter(b=>b.source!==this.id),...this.ownShots.present(friendly.filter(b=>b.source===this.id),v.player,this.now()),...this.prediction.bullets(this.now())];
     for(const e of this.events)if(e.type==='shot'&&e.source===this.id&&e.muzzles){

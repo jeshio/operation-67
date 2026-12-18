@@ -1,3 +1,5 @@
+import { mission } from './campaign';
+import type { Operation } from './operation';
 import type { Eclipse } from './eclipse';
 import type { ArenaId } from './arenas';
 import type { Member } from './coop';
@@ -17,6 +19,7 @@ export interface Fork {
   locked?:0|1;
 }
 export interface Expedition {
+  operation?:Operation;
   arena:ArenaId;
   recent:ArenaId[];
   fork?:Fork;
@@ -52,8 +55,12 @@ export function result(fork:Fork,players:Iterable<Member>){
 export function assess(run:Expedition,wave:number,elapsed:number,players:Member[]){
   if(wave<3||!players.length)return;
   const armor=players.reduce((total,m)=>total+m.tank.hp/m.tank.maxHp,0)/players.length;
-  const quick=elapsed-run.started<(wave%5===0?65:42);
+  const row=wave<=FINALE?mission(wave):undefined;
+  // Count the opening and phase changes as part of each encounter's target.
+  const target=row?.objective==='capture'?26:row?.boss?(row.reward.mini?40:50):wave<=10?42:32;
+  const quick=elapsed-run.started<target;
   if(run.downs||armor<.45)run.pressure=Math.max(-2,run.pressure-1);
+  else if(row?.objective==='sabotage')run.pressure-=run.pressure>0?1:0;
   else if(armor>.73&&quick)run.pressure=Math.min(3,run.pressure+1);
   else run.pressure-=Math.sign(run.pressure);
 }

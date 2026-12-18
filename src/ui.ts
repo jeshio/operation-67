@@ -27,6 +27,16 @@ import { activeHoliday, holidayStrength, HOLIDAY_EFFECTS } from './holiday';
 import { INTERCEPT, INTERCEPT_SIDES, interceptScore, passTarget, YARDS } from './intercept';
 import { clamp, groupThreats, inside, edgePoint, targetingBounds } from './view';
 import type { GameRenderer } from './render';
+import { campaignPlan, mission, nextBoss } from './campaign';
+import { baseGuide, baseHint } from './launch-shape';
+import { coreHint } from './citadel-shape';
+import { mineHint, mineTarget } from './mine-shape';
+import { polarGuide, polarHint } from './polar-shape';
+import { worksHint, worksTarget } from './works-shape';
+import { productionHint } from './factory-shape';
+import { rangedHint } from './ranged-shape';
+import { firstPassEnd, guiding, meleeStage, returnAt } from './melee-shape';
+import { stage as strikeStage } from './operation';
 import { bossCaption, planWave } from './waves';
 import type { Simulation, GameEvent } from './simulation';
 import type { GameStorage } from './storage';
@@ -212,12 +222,12 @@ export class GameUI {
           :role&&sim?(ultimate(sim.player,sim.wave)?.join(' · ')??ROLES[role].power.toUpperCase()+' · '+powerEffect(sim.player,sim.soloCrew)):'ДВОЙНЫЕ ПУШКИ · ЩИТ АКТИВЕН';
       }
       if (e.type === 'wave') {
-        const wave=Number(e.text),arena=sim?.expedition?.arena,plan=planWave(wave,arena);
+        const wave=Number(e.text),arena=sim?.expedition?.arena,plan=sim?.expedition?.operation?campaignPlan(wave):planWave(wave,arena);
         this.el['wave-title'].textContent = 'ВОЛНА '+e.text!.padStart(2,'0');
-        this.el['wave-kicker'].textContent=plan.bosses.length?bossCaption(plan.bosses):plan.captureIndex!==null?'ЗАХВАТ И УДЕРЖАНИЕ':'ДЕРЖИ ОБОРОНУ';
+        this.el['wave-kicker'].textContent=sim?.expedition?.operation&&mission(wave).objective==='sabotage'?'ДИВЕРСИЯ':plan.bosses.length?bossCaption(plan.bosses):plan.captureIndex!==null?'ЗАХВАТ И УДЕРЖАНИЕ':'ДЕРЖИ ОБОРОНУ';
         if(arena!==undefined&&arrivalAt(wave))
           this.el['wave-kicker'].textContent=ARENAS[arena]+' · '+DISTRICTS[arena].effect;
-        else if(sim?.player.tactic&&!sim.pvp&&sim.wave%3===2){
+        else if(sim?.player.tactic&&!sim.pvp&&sim.wave%3===2&&(!sim.expedition?.operation||!plan.bosses.length)){
           const tactic=TACTICS[sim.player.tactic];
           this.el['wave-kicker'].textContent=tactic.name+' · '+tactic.effect;
         }
@@ -281,13 +291,15 @@ export class GameUI {
       }
     }
     const lane=sim.race?.lanes[sim.localId];
-    const marker=railBoss??(lane!==undefined&&sim.race?railPoint(lane,sim.race.carts[lane].x,sim.race.map)
+    const task=sim.expedition?.operation;
+    const guide=task?.base?baseGuide(sim.wave,task,sim.player):task?.mine?mineTarget(sim.wave,task,sim.player):task?.polar?polarGuide(sim.wave,task,sim.player):task?.works&&worksTarget(sim.wave,task,sim.player);
+    const marker=guide?.point??railBoss??(lane!==undefined&&sim.race?railPoint(lane,sim.race.carts[lane].x,sim.race.map)
       :(layout.portrait||layout.phoneLandscape||sim.sector||sim.expedition)&&sim.capture?.status!=='complete'?sim.capture:null);
     const second=sim.sector&&secondSite(sim.sector);
     const relay=sim.sector&&sim.sector.finalAt===null&&sim.elapsed>=sim.sector.relayReady&&!second;
     const flag=this.el['point-marker'].querySelector('b')!;
     this.el['point-marker'].classList.toggle('race-boss-target',!!railBoss);
-    const label=railBoss?'БОСС · '+Math.ceil(Math.hypot(railBoss.x-sim.player.x,railBoss.z-sim.player.z))+' м':second?'А':'⚑';
+    const label=guide?guide.label:railBoss?'БОСС · '+Math.ceil(Math.hypot(railBoss.x-sim.player.x,railBoss.z-sim.player.z))+' м':second?'А':'⚑';
     if(flag.textContent!==label)flag.textContent=label;
     // The sticks leave a corridor between them below the usual safe rectangle.
     const short=sim.sector&&!layout.portrait&&touch;
@@ -494,15 +506,18 @@ export class GameUI {
     this.el['boss-bars'].classList.toggle('compact',compact);
     const arrival=!sim.pvp&&!bosses.length?sim.portals.find(p=>ENEMY_META[p.kind].tier!=='regular'):undefined;
     const boss=!!arrival||bosses.length>0;
-    const warning=arrival?.shade?'ПОГЛОЩЁННЫЕ':arrival?.kind==='drill'?'Уходи от тарана вбок':arrival?.kind==='hail'?'Выходи из красных зон':
-      arrival?.kind==='factory'?'Оставь путь для отхода':'Держи дистанцию';
+    const warning=arrival?.kind==='saw'&&sim.expedition?.operation?
+      ['Уйди с линии распила','Берегись возврата диска','Меняй курс во время удара'][sim.expedition.operation.variant-1]:
+      arrival?.shade?'ПОГЛОЩЁННЫЕ':arrival?.kind==='drill'?'Уходи от тарана вбок':arrival?.kind==='hail'?'Выходи из красных зон':
+      arrival?.kind==='citadel'&&sim.expedition?.operation?.fort?'Освободи центр':arrival?.kind==='factory'?'Оставь путь для отхода':'Держи дистанцию';
     let bossWarning=!!arrival;
     const bossMarkup = arrival?
       `<div class="boss-bar arrival"><div><b>⚠ ${arrival.shade?SHADES[arrival.shade].name:ENEMY_META[arrival.kind].name}</b><span>${warning}</span></div><i><em style="width:${Math.round(100*(1-arrival.remaining/C.waves.warning))}%"></em></i></div>`
       :[...groups.values()].map(({enemy:e,count,hp,maxHp}) => {
       const stop=race?.stops.findIndex(item=>item.bossId===e.id)??-1;
-      const rank=sim.expedition&&!night?evolution(sim.wave,e):1;
-      const pattern=sim.expedition&&e.state==='windup'&&(e.kind==='citadel'||e.attack%2)?patternName(sim.wave,e):undefined;
+      const op=sim.expedition?.operation;
+      const rank=op?.variant??(sim.expedition&&!night?evolution(sim.wave,e):1);
+      const pattern=!op&&sim.expedition&&e.state==='windup'&&(e.kind==='citadel'||e.attack%2)?patternName(sim.wave,e):undefined;
       const multiplier=vulnerability(e);
       let arrivalTime=Infinity;
       if(e.shade?.type==='bell')for(const h of sim.hazards){
@@ -511,14 +526,30 @@ export class GameUI {
       const ring=arrivalTime<Infinity;
       const dodge=arrivalTime<=.32&&!dashBlocked&&sim.dashTime<=0&&sim.powerTime<=0;
       const trial=trialHint(e,sim.elapsed);
-      const warning=!!trial||ring||e.state==='windup';
+      const warning=!!trial||ring||e.state==='windup'||!!(op?.melee||op?.production||op?.attack)&&e.state==='execute';
       bossWarning||=warning;
       const percent=Math.max(0,Math.ceil(hp/maxHp*100));
       const full=eclipseTitle(e);
       const name=compact&&e.shade?.type==='crimson'?'ЦИТАДЕЛЬ':full;
       const plate=e.plate&&e.plate.until>sim.elapsed?e.plate:undefined;
       const flank=plate?['ЛОБ','ЛЕВЫЙ БОРТ','КОРМА','ПРАВЫЙ БОРТ'][plate.side]:'';
-      const status=plate&&!warning?(exposedSide(e,sim.player,sim.elapsed)?'БЕЙ! +35%':flank+' ОТКРЫТ')+' · '+Math.ceil(plate.until-sim.elapsed)+' с':trial?(compact?trial.split(' · ').at(-1):trial):compact?(
+      const action=op&&({aim:'НАВЕДЕНИЕ',locked:'ВБОК!',impact:'УДАР',recover:'ОГОНЬ!',transition:'ПЕРЕСТРОЙКА',idle:''})[strikeStage(op)];
+      const tool=op?.melee,step=op&&tool&&meleeStage(tool,op.tick);
+      const mill=tool?.kind==='saw'&&tool.mill;
+      const millHint=mill&&op&&tool?.kind==='saw'&&(
+        guiding(tool,op.tick)?({cut:'ВЗМАХ',rush:'РЫВОК',intercept:'ПЕРЕХВАТ',circle:'КРУГ',chain:'ЦЕПЬ'}[mill.mode]+' · СМЕНИ КУРС'):
+        mill.mode==='chain'?(tool.repeat&&op.tick>=firstPassEnd(tool)?'ДИСК НАЗАД':'ЦЕПЬ · ВБОК!'):
+        mill.mode==='circle'?'ВЫЙДИ ИЗ КОЛЬЦА':
+        mill.mode==='rush'?(mill.variant===3?'РЫВОК · ВБОК!':'РАСПИЛ · ВБОК!'):
+        mill.mode==='intercept'?'ПЕРЕХВАТ · ПОВЕРНИ!':'');
+      const clock=(Math.ceil(e.stateTime*10)/10).toFixed(1).replace('.',',');
+      const toolHint=tool&&op?step==='recover'?(multiplier>1?
+        (tool.kind==='saw'?'ПРИВОД ×1,5':'КОРМА ×2')+' · '+clock+' с':
+        tool.kind==='drill'&&op.phase===2&&op.variant>=2&&!tool.repeat&&!tool.wall?'РАЗВОРОТ':'ОТКАТ'):
+        millHint|| (step==='push'?'К КОРМЕ':step==='return'?'ЕЩЁ ВЗМАХ':tool.kind==='saw'?(tool.repeat&&op.tick<returnAt(tool)?'ДВА ВЗМАХА':'ЗА ДУГУ'):
+        tool.repeat?'ЕЩЁ ТАРАН':'ВБОК!'):undefined;
+      const phaseLabel=e.kind==='saw'&&op&&op.variant>1&&percent<=20?'АВАРИЯ':'ФАЗА '+op?.phase;
+      const status=op?(phaseLabel+' · '+((op.fort&&coreHint(op))||(op.mine&&mineHint(sim.wave,op,sim.player))||(op.polar&&polarHint(sim.wave,op))||(op.works&&(!tool||op.works.spans.some(t=>t>0))&&worksHint(sim.wave,op))||(op.production&&productionHint(op.production,op.tick))||(op.ranged&&rangedHint(op.ranged,op.tick))||toolHint||action||(plate?flank+' +35%':percent+'%'))):plate&&!warning?(exposedSide(e,sim.player,sim.elapsed)?'БЕЙ! +35%':flank+' ОТКРЫТ')+' · '+Math.ceil(plate.until-sim.elapsed)+' с':trial?(compact?trial.split(' · ').at(-1):trial):compact?(
         ring?(dodge?'РЫВОК!':'ВОЛНА!'):pattern?pattern.toUpperCase()+'!':warning?(e.kind==='drill'?'ВБОК!':'АТАКА!'):
         multiplier>1?'×'+String(multiplier).replace('.',',')+' · '+Math.ceil(e.stateTime)+' с':
         (e.enraged&&e.kind!=='citadel'?'II · ':'')+percent+'%'
@@ -527,13 +558,15 @@ export class GameUI {
         : pattern?pattern.toUpperCase()+'!'
         : e.state==='windup' && e.kind==='drill' ? 'ТАРАН · УЙДИ ВБОК'
         : (e.enraged&&e.kind!=='citadel'?'ФАЗА 2 · ':'')+(e.state==='windup'?'АТАКА!':`${Math.ceil(hp)} / ${Math.ceil(maxHp)}`);
-      return `<div class="boss-bar ${ENEMY_META[e.kind].tier}${e.enraged?' enraged':''}${multiplier>1||plate?' vulnerable':''}${warning?' danger':''}"><div><b>${RACE.stops[stop]?.boss??name}${count>1?' ×'+count:''}${rank>1?' '+['','I','II','III'][rank]:''}</b><span>${status}</span></div><i><em style="width:${compact?percent:Math.max(0, hp / maxHp * 100)}%"></em></i></div>`;
+      return `<div class="boss-bar ${ENEMY_META[e.kind].tier}${op?.fort?' citadel':''}${e.enraged?' enraged':''}${multiplier>1||plate?' vulnerable':''}${warning?' danger':''}"><div><b>${RACE.stops[stop]?.boss??name}${count>1?' ×'+count:''}${rank>1?' '+['','I','II','III'][rank]:''}</b><span>${status}</span></div><i><em style="width:${compact?percent:Math.max(0, hp / maxHp * 100)}%"></em></i></div>`;
     }).join('');
     if (bossMarkup!==this.bossMarkup) { this.el['boss-bars'].innerHTML=bossMarkup;this.bossMarkup=bossMarkup; }
     const nearby=compactCrew?nearbyModule(sim):'';
     const arrivalName=compactCrew&&this.waveTime>0&&sim.wave>1&&arrivalAt(sim.wave)&&sim.expedition
       ?ARENAS[sim.expedition.arena]:'';
-    const tip=nearby||arrivalName||worldHint(sim)||responseHint(sim)||'';
+    const operation=sim.expedition?.operation;
+    const sabotage=operation?.base&&!operation.fort?baseHint(sim.wave,operation,sim.player):'';
+    const tip=sabotage||(!bosses.length&&operation?.mine&&mineHint(sim.wave,operation,sim.player))||(!bosses.length&&operation?.polar&&polarHint(sim.wave,operation))||(!bosses.length&&operation?.works&&worksHint(sim.wave,operation))||nearby||arrivalName||worldHint(sim)||(operation?(bosses.length?'':mission(sim.wave).hint):responseHint(sim))||'';
     const status=compactCrew?phoneStatus(sim,{boss,warning:bossWarning,upgrade:this.upgrades.waiting,lastStand,hint:tip}):null;
     // Wave 2 has a permanent capture objective and wave 3 a mini-boss.
     // Button-local hints fit alongside both, but yield to attack warnings and rescues.
@@ -764,7 +797,7 @@ export class GameUI {
     this.show('break-note',!victoryVote&&(compactCrew?status==='break-note':playing&&sim.breakTime>0));
     if(sim.breakTime>0){
       const breakText=compactCrew?nearby||number(sim.score)+' очков':breakHint(sim);
-      const title=`${sim.wave===FINALE&&!night?'ПОБЕДА':(sim.wave+1)%5===0&&sim.breakTime<=5?'БОСС ЧЕРЕЗ':'ПЕРЕДЫШКА'} · ${Math.ceil(sim.breakTime)} с`;
+      const title=`${sim.wave===FINALE&&!night?'ПОБЕДА':(sim.wave>0&&nextBoss(sim.wave))&&sim.breakTime<=5?'БОСС ЧЕРЕЗ':'ПЕРЕДЫШКА'} · ${Math.ceil(sim.breakTime)} с`;
       const markup=`<strong>${title}</strong><span>${breakText}</span>`;
       if(this.el['break-note'].innerHTML!==markup)this.el['break-note'].innerHTML=markup;
     }

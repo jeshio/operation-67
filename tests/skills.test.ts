@@ -1,3 +1,4 @@
+import { enter, clearFixture } from './helpers/campaign';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HostSimulation } from '../src/net/host';
@@ -128,6 +129,7 @@ test('predicted artillery reports once, carries its origin across migration and 
 });
 test('area fire predicts a bounded impact and credits the driver only after landing',()=>{
   const {s,host,assignment,members:[m]}=crew(['artillery']);
+  enter(s,5);s.spawnTimer=999;
   const e=s.createEnemy('drill',skill.aim);s.enemies.push(e);
   const hp=e.hp;
   s.updateAll(dt,new Map([[m.id,{...skill,skill:false,fire:true}]]));
@@ -190,7 +192,7 @@ test('permanent skills, locked specialty and late forms survive all route choice
   const {s,host,assignment,members:[m]}=crew(['artillery']);
   const k=m.tank.kit!;
   for(let wave=5;wave<=65;wave+=5){
-    s.wave=wave;s.finishWave();
+    enter(s,wave);clearFixture(s);
     const choose=(slot:0|1|2)=>s.updateAll(dt,new Map([[m.id,{...emptyInput(),tactic:{talent:true,wave,slot}}]]));
     if(wave===10){choose(2);assert.equal(m.nextTalent,undefined);}
     if(wave===50||wave===60)assert.equal(k.ranks[0],3);
@@ -204,13 +206,14 @@ test('permanent skills, locked specialty and late forms survive all route choice
   m.charge=67;s.updateAll(dt,new Map([[m.id,{...emptyInput(),power:true}]]));assert.equal(k.next,0);
   s.start();assert.equal(m.tank.kit!.learned.length,0);
 });
-test('boss trials fire once per threshold and skip introductory waves',()=>{
-  const {s}=crew(['engineer']);s.wave=30;
+test('campaign damage schedules only the machine phase, without the old trial on top',()=>{
+  const {s}=crew(['engineer']);enter(s,20);s.spawnTimer=999;
   const e=s.createEnemy('drill',{x:0,z:-9});s.enemies.push(e);
   e.hp=e.maxHp*.6;s.updateAll(dt,new Map());s.updateAll(dt,new Map());
-  assert.equal(e.trial,1);assert.equal(s.hazards.length,1);
-  e.hp=e.maxHp*.2;s.updateAll(dt,new Map());assert.equal(e.trial,2);assert.equal(s.hazards.length,5);
-  s.wave=5;delete e.trial;s.updateAll(dt,new Map());assert.equal(e.trial,undefined);
+  assert.equal(e.trial,undefined);assert.equal(s.hazards.length,0);
+  e.hp=e.maxHp*.2;s.updateAll(dt,new Map());
+  assert.equal(s.expedition!.operation!.pending,2);
+  assert.equal(e.trial,undefined);assert.equal(s.hazards.length,0);
 });
 test('pending artillery impacts migrate in each competitive mode without expedition perks',()=>{
   const {assignment}=crew(['artillery','engineer','scout','guardian']);
@@ -248,7 +251,7 @@ test('frost plus breaker shatters once and gives both players credit',()=>{
   assert.equal(art.tank.kit!.count,1);assert.equal(attacker.tank.kit!.count,1);
 });
 test('a late guardian combines the expanded barrier and knockback, preview remains finite',()=>{
-  const {s,members:[m],host,assignment}=crew(['guardian']);s.wave=61;
+  const {s,members:[m],host,assignment}=crew(['guardian']);enter(s,61);s.obstacles=[];s.spawnTimer=999;Object.assign(m.tank,{x:0,z:0});
   m.tank.kit!.spec=0;m.tank.kit!.mastery[0]=11;
   const e=s.createEnemy('light',{x:3,z:0});s.enemies.push(e);
   s.updateAll(dt,new Map([[m.id,skill]]));
@@ -260,7 +263,7 @@ test('two-card forks lock permanent independent modifiers and start the next wav
   const {s,host,assignment,members:[m,b]}=crew(['scout','artillery']);
   const k=m.tank.kit!;
   for(const wave of [15,30,50]){
-    s.wave=wave;s.finishWave();
+    enter(s,wave);clearFixture(s);
     const choose=(slot:0|1|2)=>({...emptyInput(),tactic:{talent:true as const,wave,slot}});
     assert(!validInput(choose(2)));
     if(wave===50)assert.deepEqual(k.ranks.slice(0,2),[3,3]);
@@ -325,7 +328,7 @@ test('remote barrier protects its actual footprint and scout trap explodes only 
 
 test('a late assault echo survives migration and is cancelled by a map break',()=>{
   const {s,host,assignment,members:[m]}=crew(['assault']);
-  s.wave=51;m.tank.kit!.mods={50:1};
+  enter(s,60);s.spawnTimer=999;Object.assign(m.tank,{x:0,z:0});m.tank.kit!.mods={50:1};
   s.enemies.push(s.createEnemy('drill',skill.aim));
   s.updateAll(dt,new Map([[m.id,skill]]));
   for(let i=0;i<24;i++)s.updateAll(dt,new Map());
@@ -400,7 +403,7 @@ test('repair front-loads armour without increasing the six-second total, includi
 
 test('boss vulnerability comes from the hologram location, survives migration and expires after 3s',()=>{
   const {host,s,members:[scout,ally],assignment}=crew(['scout','assault']);
-  s.wave=31;scout.tank.kit!.mods[30]=0;
+  enter(s,60);s.spawnTimer=999;Object.assign(scout.tank,{x:0,z:0});scout.tank.kit!.mods[30]=0;
   const boss=s.createEnemy('drill',{x:14,z:0});
   s.enemies.push(boss);
   s.updateAll(dt,new Map([[scout.id,{...skill,skillAim:{x:14,z:0}}]]));

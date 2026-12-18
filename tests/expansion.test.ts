@@ -9,12 +9,14 @@ import { GameStorage } from '../src/storage.ts';
 const tick = (s: Simulation, n = 1) => { for (let i = 0; i < n; i++) s.update(1 / 60, emptyInput()); };
 function arena(wave = 1) { const s = new Simulation(); s.start(false); s.wave = wave - 1; s.beginWave(); s.obstacles = []; s.player.x = 0; s.player.z = 0; s.lev.x = 17; s.lev.z = 13; s.remainingToSpawn = 1; s.spawnTimer = 9999; s.drainEvents(); return s; }
 
-test('45 wave schedule: capture rotation, bosses together, independent mini rotation and roster', () => {
+test('45 wave schedule keeps capture sites separate and a single principal per encounter', () => {
   for (let wave = 1; wave <= 45; wave++) {
-    const p = planWave(wave), copies=wave>30?2:1; assert.equal(p.bosses.filter(k => ENEMY_META[k].tier === 'boss').length, +(wave % 5 === 0)*copies); assert.equal(p.bosses.filter(k => ENEMY_META[k].tier === 'mini').length, +(wave % 3 === 0)*copies);
+    const p = planWave(wave);
+    assert.equal(p.bosses.filter(k=>ENEMY_META[k].tier==='boss').length,Number([5,10,15,20,25,30,40].includes(wave)));
+    assert.equal(p.bosses.filter(k=>ENEMY_META[k].tier==='mini').length,Number([3,6,9,18,24,27,35,45].includes(wave)));
     assert.equal(p.captureIndex !== null, [2, 7, 13].includes((wave - 1) % 15 + 1)); assert.ok(p.count <= 24);
   }
-  assert.deepEqual(planWave(15).bosses, ['factory', 'squall']); assert.deepEqual(planWave(30).bosses, ['factory', 'saw']); assert.deepEqual(planWave(45).bosses, ['factory', 'drill', 'barrier', 'saw']);
+  assert.deepEqual(planWave(15).bosses, ['factory']); assert.deepEqual(planWave(30).bosses, ['factory']); assert.deepEqual(planWave(45).bosses, ['squall']);
   assert.equal(planWave(11).roster.length, 6); assert.deepEqual(bossScale(16), {hp:1.35, damage:1.15, interval:0.9299999999999999});
   const s = arena(20), boss = s.createEnemy('drill', {x:0,z:-8}); assert.equal(boss.hp, 2400 * 1.35); assert.equal(s.createEnemy('light', {x:5,z:5}).hp, C.enemy.light.hp * s.scale());
 });
@@ -70,7 +72,7 @@ test('barrier blocks frontal shots, side shots work; medic cannot heal bosses', 
   const boss=s.createEnemy('drill',{x:2,z:2});boss.hp=100;const medic=s.createEnemy('medic',{x:2,z:3});medic.cooldown=0;s.enemies=[boss,medic];s.updateEnemy(medic,1/60);assert.equal(boss.hp,100);
 });
 test('boss phases, summon cap, reserved boss portals and rewards', () => {
-  const s=arena(15);s.spawnTimer=0;s.remainingToSpawn=s.wavePlan.count;tick(s,62);assert.deepEqual(s.portals.map(p=>p.kind),['factory','squall']);
+  const s=arena(15);s.spawnTimer=0;s.remainingToSpawn=s.wavePlan.count;tick(s,62);assert.deepEqual(s.portals.map(p=>p.kind),['factory','light']);
   const f=s.createEnemy('factory',{x:0,z:-5});f.hp=f.maxHp/2;f.cooldown=0;s.enemies=[f];s.portals=[];s.updateEnemy(f,1/60);assert.ok(f.enraged);assert.equal(f.state,'windup');s.updateEnemy(f,1);assert.ok(s.bullets.length>=16);assert.equal(s.portals.length,3);
   while(s.enemies.length+s.portals.length<12)s.enemies.push(s.createEnemy('light',{x:12,z:12}));assert.equal(s.queueEnemy('light'),false);
   s.enemies=[f];s.killEnemy(f);assert.equal(s.score,1500);assert.ok(s.events.some(e=>e.callout==='boss'));const mini=s.createEnemy('saw',{x:0,z:0});s.enemies=[mini];s.killEnemy(mini);assert.equal(s.score,2000);

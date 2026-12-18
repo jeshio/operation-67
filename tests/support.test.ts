@@ -1,3 +1,4 @@
+import { enter, clearFixture } from './helpers/campaign';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -12,14 +13,14 @@ import { PROTOCOL } from '../src/protocol';
 const team=(n=2)=>{const s=new CoopSimulation();for(let i=1;i<=n;i++)s.addMember(-i,`Игрок ${i}`,i%6);s.start(false);s.obstacles=[];s.spawnTimer=99999;s.remainingToSpawn=1;for(const m of s.members.values())m.shield=0;return s;};
 const step=(s:CoopSimulation,seconds:number)=>{for(let i=0;i<Math.round(seconds*60);i++)s.updateAll(1/60,new Map());};
 const advance=(s:Simulation,time:number)=>{s.elapsed=time;s.advanceSupport(1/60);};
-test('all 45 waves choose breaks from completed composition; respawn occurs once at every break, preserving modules',()=>{
- for(let w=1;w<=45;w++){const s=team(),a=s.members.get(-1)!,b=s.members.get(-2)!;s.wave=w;a.tank.modules=['armor','repair'];a.tank.maxHp=130;s.damageTank(a.tank,500);assert.equal(a.tank.hp,0);b.tank.adrenaline=true;
-  s.finishWave();assert.equal(s.breakTime,w%5===0?(w%3===1?20:15):w%3===1?5:w%3===0?10:6);assert.equal(s.breakTime,breakDuration(w));assert.equal(a.tank.hp,50);assert.deepEqual(a.tank.modules,['armor','repair']);assert.equal(a.tank.lastDamageAt,s.elapsed);assert(!b.tank.adrenaline);
-  a.tank.hp=62;s.finishWave();assert.equal(a.tank.hp,62);s.beginWave();assert.equal(a.tank.hp,w===15||w===40?77:62);
+test('all 67 waves choose breaks from completed composition; respawn occurs once at every break, preserving modules',()=>{
+ for(let w=1;w<=67;w++){const s=team(),a=s.members.get(-1)!,b=s.members.get(-2)!;enter(s,w);a.shield=0;a.tank.modules=['armor','repair'];a.tank.maxHp=130;s.damageTank(a.tank,500);assert.equal(a.tank.hp,0);b.tank.adrenaline=true;
+  clearFixture(s);assert.equal(s.breakTime,w===67?20:w%5===0?(w%3===1?20:15):w%3===1?5:[3,6,9,18,24,27].includes(w)?10:6);assert.equal(s.breakTime,breakDuration(w));assert.equal(a.tank.hp,50);assert.deepEqual(a.tank.modules,['armor','repair']);assert.equal(a.tank.lastDamageAt,s.elapsed);assert(!b.tank.adrenaline);
+  a.tank.hp=62;s.finishWave();assert.equal(a.tank.hp,62);s.beginWave();assert.equal(a.tank.hp,[15,40].includes(w)?77:62);
  }
 });
 test('boss warning is in final five seconds; break allows controls and no portals or hostile bullets',()=>{
- const s=team();s.wave=9;s.finishWave();s.drainEvents();step(s,4.5);assert(!s.drainEvents().some(e=>e.text?.includes('босс')));step(s,.6);assert.equal(s.drainEvents().filter(e=>e.text?.includes('босс')).length,1);
+ const s=team();enter(s,9);s.finishWave();s.drainEvents();step(s,4.5);assert(!s.drainEvents().some(e=>e.text?.includes('ГРАД')));step(s,.6);assert.equal(s.drainEvents().filter(e=>e.text?.includes('ГРАД')).length,1);
  const m=s.members.get(-1)!,x=m.tank.x;s.updateAll(1/60,new Map([[m.id,{...emptyInput(),x:1,fire:true}]]));assert(m.tank.x>x);assert(s.bullets.length>0);assert.equal(s.enemies.length+s.portals.length,0);
 });
 test('unsafe respawn defers until clear ground, never grants twice at next wave',()=>{
@@ -31,7 +32,7 @@ test('boss modules are immediate, aircraft starts at +5 and crate at +8 for 1–
  for(let n=1;n<=4;n++){const s=team(n),last=s.members.get(-n)!;last.tank.hp=0;last.connected=false;s.elapsed=20;s.dropBossLoot({x:10,z:8},'drill');assert.equal(s.pickups.length,n);assert(s.pickups.every(p=>p.kind==='module'));
   const d=s.deliveries[0];assert.equal(d.count,n+1);assert.equal(d.startAt,25);assert.equal(d.x,0);assert.equal(deliveryStage(d,24.99),'waiting');assert.equal(deliveryStage(d,25),'approach');assert.equal(deliveryStage(d,26),'parachute');
   advance(s,27.99);assert(s.pickups.every(p=>p.kind==='module'));advance(s,28);assert.equal(s.pickups.filter(p=>p.kind==='heal').length,n+1);assert(s.pickups.filter(p=>p.kind==='heal').every(p=>p.flight&&p.life===30));assert.equal(s.drainEvents().filter(e=>e.type==='supplyLand').length,1);s.advanceSupport(0);assert.equal(s.drainEvents().filter(e=>e.type==='supplyLand').length,0);
-  const mini=s.createEnemy('saw',{x:-10,z:-8});s.enemies=[mini];s.killEnemy(mini);assert.equal(s.pickups.filter(p=>p.reward==='mini').length,n);
+  enter(s,3);const mini=s.createEnemy('saw',{x:-10,z:-8});s.enemies=[mini];s.killEnemy(mini);assert.equal(s.pickups.filter(p=>p.reward==='mini').length,n);
   s.dropBossLoot({x:10,z:8},'hail');assert.equal(s.pickups.filter(p=>p.reward==='mini').length,n);assert.equal(s.deliveries.length,1);
  }
  const solo=new Simulation();solo.start(false);solo.dropBossLoot({x:0,z:0},'drill');assert.equal(solo.pickups.length,1);assert.equal(solo.deliveries[0].count,2);

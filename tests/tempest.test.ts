@@ -1,3 +1,4 @@
+import { enter } from './helpers/campaign';
 import {strict as assert} from 'node:assert';
 import test from 'node:test';
 import * as THREE from 'three';
@@ -13,7 +14,7 @@ function setup(count=1){
   const host=new HostSimulation();
   const context:HostAssignment={matchId:'tempest',round:1,hostEpoch:1,host:-1,nonce:'t',checkpoint:null,battleMode:'coop',
     players:Array.from({length:count},(_,i)=>({id:-1-i,name:'Гром',skin:i,role:'artillery',present:true,connected:true,foreground:true}))};
-  host.load(context);
+  host.load(context);enter(host.sim,5);
   const s=host.sim,team=[...s.members.values()],m=team[0],t=m.tank,k=t.kit!;
   s.obstacles=[];s.spawnTimer=999;s.remainingToSpawn=1;
   for(const [i,q] of team.entries())Object.assign(q.tank,{x:0,z:i*2});

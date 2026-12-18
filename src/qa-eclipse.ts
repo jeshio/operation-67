@@ -3,7 +3,11 @@ import './hangar.css';
 import './battle-ui.css';
 import './phone-hud.css';
 import './qa-eclipse.css';
-import { ARENAS, isArena } from './arenas';
+import { ChoiceDialog } from './choice-dialog';
+import type { Input } from './simulation';
+import { talentWindow } from './tactics';
+import { campaign, mission } from './campaign';
+import { ARENAS } from './arenas';
 import { GameAudio } from './audio';
 import { clockText, seconds } from './eclipse';
 import { EclipseUI } from './eclipse-ui';
@@ -12,7 +16,7 @@ import { CONFIG } from './config';
 import { tankStats } from './modules';
 import { NET } from './net/config';
 import { GameProfile } from './profile';
-import { practiceBattle, practiceDistrict, practiceLoadout, practiceStarts } from './qa-eclipse-scenario';
+import { practiceCampaign, practiceBattle, practiceDistrict, practiceLoadout, practiceStarts } from './qa-eclipse-scenario';
 import { BattleRecords } from './records';
 import { GameRenderer } from './render';
 import { bindRoles, paintRole, rolePicker } from './role-picker';
@@ -23,7 +27,7 @@ import { GameStorage } from './storage';
 import { GameUI } from './ui';
 import { guardGameGestures, measureViewport } from './viewport';
 
-type Start=keyof typeof practiceStarts|'day';
+type Start=keyof typeof practiceStarts|'day'|'campaign';
 type Battle=ReturnType<typeof practiceBattle|typeof practiceDistrict>;
 const app=document.querySelector<HTMLElement>('#app')!;
 const renderer=new GameRenderer(document.querySelector('#arena')!);
@@ -37,16 +41,19 @@ dialog.id='practice';
 dialog.setAttribute('aria-labelledby','practice-title');
 dialog.innerHTML=`
   <small>ОПЕРАЦИЯ 67　 /　 ТРЕНИРОВКА</small>
-  <h1 id="practice-title">Затмение</h1>
+  <h1 id="practice-title">Отряд и Затмение</h1>
   <p id="practice-info">Один игрок · Полная броня и заряд · 11 модулей</p>
   <button id="practice-resume" hidden>Продолжить</button>
   ${rolePicker('lobby-role')}
   <details id="practice-build"><summary>Специализация и навыки</summary><div></div></details>
-  <div class="practice-field"><label for="practice-field">Карта</label>
-    <select id="practice-field">${ARENAS.map((name,i)=>'<option value="'+i+'">'+name+'</option>').join('')}</select>
-    <select id="practice-wave" aria-label="Волна">${[6,15,20,21,30,31,45,50,51,60,61,67].map(n=>'<option value="'+n+'">Волна '+n+'</option>').join('')}</select>
-    <button data-start="day">Старт</button>
+  <div class="practice-field">
+    <select id="practice-wave" aria-label="Волна">${campaign.map(({wave,arena})=>'<option value="'+wave+'"'+(wave===6?' selected':'')+'>Волна '+wave+' · '+ARENAS[arena]+'</option>').join('')}</select>
+    <button data-start="day">Свободный бой</button>
   </div>
+  <label id="practice-disabled" hidden>Вне строя
+    <select aria-label="Системы вне строя">${Array.from({length:8},(_,mask)=>'<option value="'+mask+'">'+(['Радар','Генератор','Цех'].filter((_,i)=>mask&(1<<i)).join(' + ')||'Все работают')+'</option>').join('')}</select>
+  </label>
+  <button data-start="campaign">Отряд · по номеру волны<small>Без модулей · все 67 волн</small></button>
   <button data-start="intro">Затмение со вступлением</button>
   <div class="practice-jumps">
     <button data-start="fight">Сразу в бой<small>00:00</small></button>
@@ -56,6 +63,12 @@ dialog.innerHTML=`
   </div>
   <footer><span>Рекорды и опыт не сохраняются</span><button id="practice-sound"></button></footer>`;
 document.body.append(dialog);
+const pickerWave=dialog.querySelector<HTMLSelectElement>('#practice-wave')!;
+const disabledSystems=dialog.querySelector<HTMLElement>('#practice-disabled')!;
+const preset=new URLSearchParams(location.search).get('wave');
+if(preset&&campaign.some(row=>String(row.wave)===preset))pickerWave.value=preset;
+const showDefense=()=>{disabledSystems.hidden=pickerWave.value!=='67';};
+pickerWave.onchange=showDefense;showDefense();
 document.body.classList.add('network-mode','practice-home');
 const resume=document.querySelector<HTMLButtonElement>('#practice-resume')!;
 const sound=document.querySelector<HTMLButtonElement>('#practice-sound')!;
@@ -92,6 +105,7 @@ function showMenu(){
   const {sim,run,offset}=battle;
   const done=sim.phase==='over';
   if(!done)sim.pause();
+  choices.hide();pending=undefined;
   controls.clear();audio.pause();
   document.body.dataset.controls='inactive';
   eclipse.update(undefined,-1,false);
@@ -110,12 +124,11 @@ function play(){
 resume.onclick=()=>{battle?.sim.resume();play();};
 dialog.oncancel=e=>{e.preventDefault();if(!resume.hidden)resume.click();};
 function start(mode:Start){
-  const arena=Number(dialog.querySelector<HTMLSelectElement>('#practice-field')!.value);
-  const id=isArena(arena)?arena:0;
+  const {wave,arena}=mission(Number(pickerWave.value));
   const selection=(w:number):Side=>dialog.querySelector<HTMLSelectElement>('#practice-'+w)?.value==='1'?1:0;
   const build={spec:selection(10),mods:{15:selection(15),30:selection(30),50:selection(50)}};
-  const wave=Number(dialog.querySelector<HTMLSelectElement>('#practice-wave')!.value);
-  battle=mode==='day'?practiceDistrict(role,id,wave,build):practiceBattle(role,mode,id,build);
+  battle=mode==='campaign'?practiceCampaign(role,wave,build,Number(disabledSystems.querySelector('select')!.value))
+    :mode==='day'?practiceDistrict(role,arena,wave,build):practiceBattle(role,mode,arena,build);
   renderer.reset();ui.reset();audio.reset();
   play();
 }
@@ -138,6 +151,14 @@ const resize=()=>{
   renderer.resize();
 };
 const controls=new Controls(renderer.renderer.domElement,renderer,active,showMenu,resize,()=>audio.pressAction());
+let pending:Input['tactic'];
+const choices=new ChoiceDialog({chooseTactic(slot){
+  if(!battle)return;
+  const {sim,driver}=battle,wave=sim.wave;
+  if(sim.expedition?.fork&&slot!==2)pending={wave,slot,route:true};
+  else if(driver.offer&&talentWindow(wave,sim.breakTime))pending={wave,slot,talent:true};
+  else if(slot!==2)pending={wave,slot};
+}},app,()=>controls.clear());
 guardGameGestures(app,active);
 window.addEventListener('resize',resize);
 window.visualViewport?.addEventListener('resize',resize);
@@ -153,6 +174,7 @@ renderer.renderer.setAnimationLoop(now=>{
   while(accumulator>=dt){
     renderer.captureMotion(sim);
     const input=controls.read(driver.tank);renderer.skillAim=input.aim;
+    if(pending){input.tactic=pending;pending=undefined;}
     sim.updateAll(dt,new Map([[driver.id,input]]));
     accumulator-=dt;
   }
@@ -169,7 +191,9 @@ renderer.renderer.setAnimationLoop(now=>{
     ui.handle(events,sim);
     renderer.render(sim,delta,accumulator/dt,[driver]);
     ui.update(sim,delta,renderer);
-    eclipse.update(sim.state(),driver.id,true);
+    const state=sim.state();
+    choices.update(state,driver,!!sim.expedition?.operation);
+    eclipse.update(state,driver.id,true);
     ui.audioRecovery(audio.needsAction);
     ui.arrange(sim,renderer);
   });

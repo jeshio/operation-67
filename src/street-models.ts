@@ -40,13 +40,13 @@ function buildProp(kind:PropKind){
   }
   return m.geometry();
 }
-export type Barrier='brick'|'wood'|'van'|'freight';
+export type Barrier='brick'|'wood'|'van'|'freight'|'logs';
 export function barrierType(district:number,id:number):Barrier{
   if(id>=3000)return district===6?'wood':district===5||district===8?'freight':'brick';
   if(district===6)return 'wood';
   return (['wood','freight','van','brick'] as const)[id%4];
 }
-export const barrierHeight=(kind:Barrier)=>kind==='freight'?1.47:kind==='wood'?1.33:1.26;
+export const barrierHeight=(kind:Barrier)=>kind==='freight'?1.47:kind==='wood'||kind==='logs'?1.33:1.26;
 function buildBarrier(kind:Barrier){
   // Unit footprint, scaled to the exact collision box. Amber seams mark breakable sections.
   const m=new Miniature();
@@ -59,6 +59,16 @@ function buildBarrier(kind:Barrier){
       m.block(color,0,.32+i*.24,(j-1)*.33,.99,.215,.31,.018);
     }
     m.block(snow,0,1.17,0,.98,.12,.98,.04);
+  }else if(kind==='logs'){
+    for(let row=0;row<3;row++)for(let i=0;i<3;i++){
+      const z=(i-1)*.324,y=.38+row*.34;
+      m.drum((row+i)%2?0x874127:0xad5b2c,0,y,z,.163,.99,'x',9);
+      for(const side of [-1,1]){
+        m.drum(0xffcf82,.498*side,y,z,.134,.014,'x',9);
+        m.drum(0xa95b34,.507*side,y,z,.058,.008,'x',8);
+      }
+    }
+    for(const x of [-.31,.31])m.block(0x313642,x,.73,0,.032,1.1,1);
   }else if(kind==='wood'){
     for(let i=0;i<5;i++)m.block(i%2?0xa46234:0xc6894a,(i-2)*.195,.64,0,.182,1,.98,.02);
     for(const z of [-.32,.32])m.block(0x724329,0,.68,z,1,1.23,.1);
@@ -100,7 +110,7 @@ function geometry(kind:Shape){
   if(kind==='ring')return ring;
   let g=pool.get(kind);
   if(!g){
-    g=kind==='brick'||kind==='wood'||kind==='van'||kind==='freight'?buildBarrier(kind):buildProp(kind);
+    g=kind==='brick'||kind==='wood'||kind==='van'||kind==='freight'||kind==='logs'?buildBarrier(kind):buildProp(kind);
     pool.set(kind,g);
   }
   return g;

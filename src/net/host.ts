@@ -26,6 +26,7 @@ export class HostSimulation {
     this.squad=mode==='coop'||mode==='eclipse';
     const seed=Array.from(assignment.matchId).reduce((hash,c)=>Math.imul(hash,31)+c.charCodeAt(0)|0, assignment.round);
     this.sim=mode==='race'?new RaceSimulation(seed):mode==='sector'?new SectorSimulation(seed):mode==='intercept'?new InterceptSimulation(seed):new CoopSimulation(seed,seed,mode==='eclipse'?ballot(assignment.players,seed):CAMPAIGN[0].arena);
+    this.sim.campaignRound=assignment.round;
     const available=assignment.checkpoint;
     const cp=available?.round===assignment.round?available:null;
     if(cp)this.sim.importCheckpoint(cp.simulation);
@@ -60,6 +61,25 @@ export class HostSimulation {
       if(fresh&&this.sim.expedition?.standalone)equip(m,p);
       m.name=p.name;m.skin=p.skin;m.tank.displayName=p.name;m.tank.skin=p.skin;m.connected=p.connected;m.away=!p.foreground;
       if(!p.connected||!p.foreground)this.drivers.delete(p.id);
+    }
+    const op=this.sim.expedition?.operation;
+    if(op&&present.size){
+      // Keep the shared charge and any locked target coordinates when its owner leaves.
+      const successor=players.find(p=>p.present&&p.connected&&p.foreground)??present.values().next().value!;
+      const owner=(id:number)=>id&&!present.has(id)?successor.id:id;
+      if(op.attack){
+        op.attack.target=owner(op.attack.target);
+        op.attack.hit=op.attack.hit.filter(id=>present.has(id));
+      }
+      if(op.polar)op.polar.ready=owner(op.polar.ready);
+      if(op.mine)op.mine.operators=op.mine.operators.map(owner);
+      if(op.melee){
+        op.melee.target=owner(op.melee.target);
+        if(op.melee.kind==='drill')op.melee.pushed=op.melee.pushed.filter(id=>present.has(id));
+      }
+      const g=op.ranged;
+      if(g)g.target=owner(g.target);
+      if(g?.kind==='hail'&&g.orbital)g.orbital.returned=owner(g.orbital.returned);
     }
   }
   private driver(id:number):Driver {

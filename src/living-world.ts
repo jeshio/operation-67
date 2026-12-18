@@ -1,3 +1,4 @@
+import { worksFreight } from './arenas';
 import { CONFIG, ENEMY_META, type Obstacle } from './config';
 import type { Simulation, Point, GameEvent, Tank } from './simulation';
 import { segmentCircle } from './tank-shape';
@@ -85,7 +86,8 @@ export function damageGate(s:Simulation,o:Obstacle,amount:number,opened=false,we
   }
   if(opened)s.emit('scenery',o,undefined,'gate',{target:o.id});
   else s.emit('crate',o,undefined,undefined,{target:o.id,weapon});
-  if(!s.pvp&&!opened&&o.id<3000)s.dropCrateBonus(o);
+  const freight=s.wave===35&&s.expedition?.operation?.works&&worksFreight.some(box=>box.id===o.id);
+  if(!s.pvp&&!opened&&o.id<3000&&!freight)s.dropCrateBonus(o);
 }
 
 export function breakLightCover(s:Simulation,p:Point,r:number){
@@ -163,7 +165,7 @@ export function animateDistrict(s:Simulation,players:Tank[],dt:number){
   l.age+=dt;
   const plan=streetPlan(l.key);
   panels(s,players,dt);
-  const action=s.expedition?.eclipse?undefined:incident(l);
+  const action=s.expedition?.eclipse||s.expedition?.operation?.polar||s.expedition?.operation?.mine||s.expedition?.operation?.base?undefined:incident(l);
   if(action&&action.phase>=0&&was<15+34*action.n){
     s.emit('scenery',action.sites[0],undefined,'event',{weapon:action.kind});
     if(action.effect==='open'){
@@ -198,7 +200,7 @@ export function worldHint(s:Simulation){
     return h?'Проход откроется через '+Math.max(.1,PANEL_TIME-h.time).toFixed(1).replace('.',',')+' с':'Открыть проезд · 1,6 с в бирюзовом круге';
   }
   if(s.expedition?.eclipse)return '';
-  const a=incident(l);
+  const a=s.expedition?.operation?.polar||s.expedition?.operation?.mine||s.expedition?.operation?.base?undefined:incident(l);
   if(!a)return '';
   const inside=a.sites.some(p=>d2(s.player,p)<ZONE_RADIUS**2);
   if(a.phase>1.8&&!inside)return '';

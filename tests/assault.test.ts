@@ -1,3 +1,4 @@
+import { enter } from './helpers/campaign';
 import {strict as assert} from 'node:assert';
 import test from 'node:test';
 import * as THREE from 'three';
@@ -16,13 +17,16 @@ function setup(roles:Role[]=['assault']){
   const host=new HostSimulation();
   const context:HostAssignment={matchId:'rush',round:1,hostEpoch:1,host:-1,nonce:'r',checkpoint:null,battleMode:'coop',
     players:roles.map((role,i)=>({id:-1-i,name:'Рысь',skin:i,role,present:true,connected:true,foreground:true}))};
-  host.load(context);
+  host.load(context);enter(host.sim,5);
   const s=host.sim,team=[...s.members.values()],m=team[0],t=m.tank,k=t.kit!;
   s.obstacles=[];s.spawnTimer=999;s.remainingToSpawn=1;
   for(const [i,q] of team.entries()){
     Object.assign(q.tank,{x:0,z:i*3,angle:Math.PI*.5,bodyAngle:Math.PI*.5});
     q.shield=0;
   }
+  // Keep the drill in its approach cooldown for the plate measurements.
+  s.expedition!.operation!.next=170;
+  for(const q of team)delete q.tank.tactic;
   const boss=Object.assign(s.createEnemy('drill',aim),{state:'recover' as const,stateTime:15});
   s.enemies=[boss];
   const step=(frames:number,input?:Input)=>{for(let i=0;i<frames;i++)s.updateAll(dt,new Map(input?[[m.id,input]]:[]));};
@@ -293,7 +297,8 @@ test('expired marks give no bonus and frontal barriers stop the shot without con
     target.angle=target.bodyAngle=-Math.PI/2;target.hp=target.maxHp=200;
     if(shield)target.chilled=s.elapsed+1;
     team[1].focusMark={id:target.id,until:s.elapsed+(shield?2:0)};
-    s.enemies=[target,boss];
+    s.enemies=[target];
+    if(shield){s.expedition!.operation!.next=0;step(13);assert.equal(s.expedition!.operation!.ranged?.kind,'barrier');}
     const range=clearRange(s,team[0].tank,Math.PI/2,true);
     assert(shield?range<6:range===24);
     step(1,skill);step(12);

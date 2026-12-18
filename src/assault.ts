@@ -4,7 +4,7 @@ import type { Kit } from './skills';
 import { ENEMY_META,type Obstacle } from './config';
 import { isHidden,echoWaiting } from './eclipse';
 import { damageGate } from './living-world';
-import { coverHitTime,enemyHitTime } from './tank-shape';
+import { panelHit,coverHitTime,enemyHitTime } from './tank-shape';
 import { recordPair,PRECISION } from './pairings';
 import { supporting } from './squad-support';
 
@@ -40,8 +40,14 @@ export function clearRange(s:Simulation,p:Point,angle:number,showShields=false){
     if(at!==undefined)range=Math.min(range,at*ASSAULT.range);
   }
   if(showShields)for(const e of s.enemies){
+    const op=s.expedition?.operation;
+    if(op?.ranged?.kind==='barrier'&&op.ranged.source===e.id){
+      const hit=panelHit(p,end,op.ranged,op.tick);
+      if(hit!==undefined)range=Math.min(range,hit*ASSAULT.range);
+      continue;
+    }
     if(e.hp<=0||isHidden(e)||echoWaiting(e)||!s.blocksHit(e,p))continue;
-    const at=enemyHitTime(p,end,e);
+    const at=enemyHitTime(p,end,e,s.expedition?.operation);
     if(at!==undefined)range=Math.min(range,at*ASSAULT.range);
   }
   return range;
@@ -75,7 +81,7 @@ export function advanceBreaker(s:Simulation,t:Tank,onHit:(e:Enemy,first:boolean)
   }
   for(const e of s.enemies){
     if(e.hp<=0||isHidden(e)||echoWaiting(e)||b.hits.includes(e.id))continue;
-    const u=enemyHitTime(from,to,e);
+    const u=enemyHitTime(from,to,e,s.expedition?.operation);
     if(u!==undefined)contacts.push({u,target:e});
   }
   const stop=(u:number)=>{
@@ -96,7 +102,8 @@ export function advanceBreaker(s:Simulation,t:Tank,onHit:(e:Enemy,first:boolean)
     const scout=s.markingScout(e.id),ice=(e.chilled??0)>s.elapsed;
     const decay=k.spec===1||s.wave>60?1:Math.max(.4,.85**b.hits.length);
     const amount=breakerDamage(b.charge)*b.power*decay*(ice?1.5:1)*(scout?1.25:1);
-    if(!s.hurtEnemy(e,amount,b,'roma',t.id,'breaker',false)){stop(u);return;}
+    const origin=(e.kind==='barrier'||e.kind==='factory')&&s.expedition?.operation?along(b,b.angle,b.distance+(reach-b.distance)*u):b;
+    if(!s.hurtEnemy(e,amount,origin,'roma',t.id,'breaker',false)){stop(u);return;}
     if(ice)delete e.chilled;
     if(scout&&!b.precision){
       b.precision=true;

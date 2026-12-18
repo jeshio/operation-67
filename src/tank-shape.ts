@@ -1,3 +1,10 @@
+import { azimuth, port } from './citadel-shape';
+import { boiler, hot } from './works-shape';
+import { FACTORY, hinge, exposed } from './factory-shape';
+import { principalKind, sizes } from './boss-size';
+import { GATE, gatePanel, localPoint, rangedKind, type Gate } from './ranged-shape';
+import type { Operation } from './operation';
+import { mountedBlade, offset, DISC, ramNose, RAM, toolKind } from './melee-shape';
 import { CONFIG as C, type EnemyKind, type Obstacle } from './config';
 import type { Enemy, Point } from './simulation';
 import { isRaceBossKind, RACE_BOSSES } from './race-boss';
@@ -72,10 +79,61 @@ export function obstacleHitTime(from: Point, to: Point, o: Obstacle, radius: num
 export function coverHitTime(from: Point, to: Point, o: Obstacle, radius:number=PROJECTILE.coverRadius) {
   return obstacleHitTime(from,to,o,radius);
 }
-export function enemyHitTime(from: Point, to: Point, e: Pick<Enemy,'x'|'z'|'bodyAngle'|'angle'|'kind'>): number | undefined {
+export function panelHit(from:Point,to:Point,g:Gate,t:number){
+  let at:number|undefined;
+  for(const side of [-1,1]){
+    const panel=gatePanel(g,side,t);
+    if(!panel.active)continue;
+    const center=localPoint(g.origin,g.angle,panel.x,GATE.z);
+    const hit=obstacleHitTime(from,to,{...center,yaw:g.angle,w:GATE.width,d:GATE.depth,
+      kind:'cover',id:0,hp:Infinity},PROJECTILE.radius+1e-7);
+    if(hit!==undefined&&(at===undefined||hit<at))at=hit;
+  }
+  return at;
+}
+export function enemyHitTime(from: Point, to: Point, e: Pick<Enemy,'x'|'z'|'bodyAngle'|'angle'|'kind'>, op?:Operation): number | undefined {
+  if(op?.fort&&e.kind==='citadel'){
+    let best=segmentCircle(from,to,e,sizes.citadel.radius+PROJECTILE.radius);
+    const angle=op.attack?azimuth(op.attack,op.tick):op.fort.angle;
+    for(let i=0;i<4;i++){
+      const t=segmentCircle(from,to,port(e,angle,i),.53+PROJECTILE.radius);
+      if(t!==undefined&&(best===undefined||t<best))best=t;
+    }
+    return best;
+  }
+  if(op&&e.kind==='factory'){
+    let earliest=obstacleHitTime(from,to,{x:e.x,z:e.z,w:FACTORY.width,d:FACTORY.length,
+      yaw:e.bodyAngle,id:0,kind:'cover',hp:Infinity},PROJECTILE.radius);
+    if(hot(op)){
+      const t=segmentCircle(from,to,boiler,1.12+PROJECTILE.radius);
+      if(t!==undefined&&(earliest===undefined||t<earliest))earliest=t;
+    }
+    const g=op.production?.cycle;
+    if(g?.kind==='batch')for(const l of g.lines)if(exposed(l,op.tick)){
+      const hit=segmentCircle(from,to,hinge(g,l),FACTORY.hingeRadius+PROJECTILE.radius);
+      if(hit!==undefined&&(earliest===undefined||hit<earliest))earliest=hit;
+    }
+    return earliest;
+  }
+  if(op&&rangedKind(e.kind)){
+    const r=sizes[e.kind].radius;
+    const body=obstacleHitTime(from,to,{x:e.x,z:e.z,w:2*r,d:2*r*(e.kind==='hail'?1.28:1.08),
+      yaw:e.bodyAngle,id:0,hp:Infinity,kind:'cover'},PROJECTILE.radius);
+    const g=op.ranged;
+    const plate=g?.kind==='barrier'&&e.kind==='barrier'?panelHit(from,to,g,op.tick):undefined;
+    return plate===undefined?body:body===undefined?plate:Math.min(body,plate);
+  }
+  if(op&&toolKind(e.kind)){
+    const body=segmentCircle(from,to,e,sizes[e.kind].radius+PROJECTILE.radius);
+    const move=op.melee;
+    const disk=mountedBlade(move?.kind==='saw'?move:undefined,op.tick);
+    const tool=e.kind==='drill'?ramNose(e,e.bodyAngle):offset(e,e.bodyAngle+disk.angle,disk.distance);
+    const hit=tool&&segmentCircle(from,to,tool,(e.kind==='drill'?RAM.bit:DISC.radius)+PROJECTILE.radius);
+    return hit===undefined?body:body===undefined?hit:Math.min(hit,body);
+  }
   const hull=raceBossHull(e);
   if(hull)return obstacleHitTime(from,to,hull,PROJECTILE.radius);
-  const scale=enemyModelScale(e.kind), margin=PROJECTILE.radius/scale;
+  const scale=op&&principalKind(e.kind)?sizes[e.kind].radius:enemyModelScale(e.kind), margin=PROJECTILE.radius/scale;
   const local=(p:Point,angle:number):Point=>{const x=p.x-e.x,z=p.z-e.z,c=Math.cos(angle),s=Math.sin(angle);return{x:(x*c-z*s)/scale,z:(x*s+z*c)/scale};};
   const a=local(from,e.bodyAngle),b=local(to,e.bodyAngle),stretch=e.kind==='flanker'?HULL.flankerStretch:1;
   let earliest:number|undefined;

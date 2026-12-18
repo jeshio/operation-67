@@ -1,3 +1,5 @@
+import { cleared } from './mine-shape';
+import { millStacks, worksFreight } from './arenas';
 import { paintSkills } from './skill-view';
 import type { AimArea } from './zone-view';
 import type { GameEvent, Point, Simulation } from './simulation';
@@ -35,12 +37,12 @@ export class StreetView {
     this.key=l.key;
     for(let i=this.hits.length-1;i>=0;i--)if((this.hits[i].t+=dt)>1.65)this.hits.splice(i,1);
     const plan=streetPlan(l.key),t=still?0:l.age;
-    const a=night||s.breakTime>0?undefined:incident(l);
+    const a=night||s.expedition?.operation?.polar||s.expedition?.operation?.mine||s.expedition?.operation?.base||s.breakTime>0?undefined:incident(l);
     const off=(a&&a.phase>=0&&(a.kind==='outage'||a.kind==='radar'))||
       (s.sector&&sectorWeather(s.sector,s.elapsed)==='blackout');
     b.begin();
     paintSkills(b,s,still,aim);
-    this.barriers(s,plan,a?.kind==='crane');
+    if(!s.expedition?.operation?.base)this.barriers(s,plan,a?.kind==='crane');
     if(a)districtEvent(b,a,still,small);
     for(const [i,p] of plan.props.entries()){
       if(!close(p,focus))continue;
@@ -69,7 +71,9 @@ export class StreetView {
       }
     }
     for(const block of plan.blocks){
-      if(!close(block,focus)||!l.damaged.includes(block.id))continue;
+      if(s.expedition?.operation?.works&&s.wave>=35&&!s.obstacles.some(o=>o.id===block.id&&o.kind==='cover'))continue;
+      if(s.expedition?.operation?.base&&block.id>=813&&block.id<=816)continue;
+      if(!close(block,focus)||!l.damaged.includes(block.id)||s.expedition?.operation?.mine&&cleared(s.wave,block.id))continue;
       const {x,z,w,d}=block;
       for(let j=0;j<4;j++){
         const side=j%2?1:-1;
@@ -112,9 +116,12 @@ export class StreetView {
   }
   private barriers(s:Simulation,plan:StreetPlan,crane:boolean){
     const b=this.b,l=s.life!;
-    for(const gate of plan.gates){
+    const extra=s.expedition?.operation&&(s.wave===18?millStacks:s.wave===35?worksFreight:undefined);
+    for(const gate of extra?[...plan.gates,...extra]:plan.gates){
+      if(s.expedition?.operation?.mine&&cleared(s.wave,gate.id))continue;
       const {x,z,w,d,id}=gate;
-      const type=barrierType(plan.district,id),o=s.obstacles.find(v=>v.id===id);
+      const type=extra?.includes(gate)?s.wave===35?'freight':'logs':barrierType(plan.district,id);
+      const o=s.obstacles.find(v=>v.id===id);
       const vertical=d>w,yaw=vertical?Math.PI/2:0;
       if(!o){
         const lift=this.hits.find(h=>h.e.owner==='gate'&&h.e.target===id);
@@ -126,7 +133,7 @@ export class StreetView {
         }else if(!l.opened.includes(id)){
           for(let j=0;j<5;j++){
             const angle=id+j*2.7;
-            b.put('box',type==='brick'?0xb56047:type==='wood'?0xa67546:iron,
+            b.put('box',type==='brick'?0xb56047:type==='wood'||type==='logs'?0xa67546:iron,
               x+Math.sin(angle)*w*.42,.09,z+Math.cos(angle)*d*.42,.43,.14,.24,angle,0,.12);
           }
         }
