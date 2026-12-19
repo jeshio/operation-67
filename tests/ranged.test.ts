@@ -12,7 +12,11 @@ import { validCheckpoint, validSnapshot } from '../src/net/validation';
 import { rotorRay, volley, type Rotary } from '../src/squall-shape';
 import { hitMine } from '../src/mine';
 import { cannon, isStroke, wing, type Stroke } from '../src/vise-shape';
-import { localPoint, RACK, rocket, type Salvo } from '../src/ranged-shape';
+import { ORBIT } from '../src/pole-shape';
+import { packets, transfer as transferCrew } from './campaign-packets';
+import { HURRICANE } from '../src/hurricane-shape';
+import { emptyInput } from '../src/simulation';
+import { localPoint, RACK, rocket, pursuitStep, thunderBonus, thunderHint, type Salvo } from '../src/ranged-shape';
 import { enemyHitTime, panelHit } from '../src/tank-shape';
 import { clipped } from '../src/ranged-warning';
 
@@ -134,7 +138,7 @@ test('pulse pushes only through open ground and stops before a wall',()=>{
   until(q.s,q.op.ranged!.end);assert.equal(q.p.knockback,undefined);assert.equal(q.p.z,4);
 });
 test('one rocket per socket across cover, damage only on its exact landing tick and no ghost blast',()=>{
-  for(const [wave,phase,rows] of [[10,1,1],[10,2,3],[25,2,2]]){
+  for(const [wave,phase,rows] of [[10,1,1],[10,2,3],[50,2,2]]){
     const {s,p,op}=setup(wave,phase===2);
     s.obstacles=[wall(0,-2,8,.5)];
     step(s);const g=op.ranged as Salvo;
@@ -147,11 +151,12 @@ test('one rocket per socket across cover, damage only on its exact landing tick 
       assert.equal(h.delay,r.delay/60);origins.add(JSON.stringify(r.from));
     }
     assert.equal(origins.size,3*rows);
-    until(s,g.fire+RACK.flight-1);
+    const timing=wave===50?ORBIT:RACK;
+    until(s,g.fire+timing.flight-1);
     const next=transfer(s);
     assert.equal(p.hp,100);
     for(let row=0;row<rows;row++){
-      const tick=g.fire+90+39*row;
+      const tick=g.fire+timing.flight+timing.step*row;
       until(s,tick);until(next,tick);
       const impacts=s.drainEvents().filter(ev=>ev.type==='explode'&&ev.artillery==='rocket');
       assert.equal(impacts.length,rows===2?(row?2:4):3);
@@ -162,10 +167,120 @@ test('one rocket per socket across cover, damage only on its exact landing tick 
     until(s,g.recover-1);assert.equal(p.hp,hp);assert.equal(g.recover-g.end,108);
   }
 });
-test('blocked lateral routes reduce the pier barrage to one row',()=>{
-  const {s,op}=setup(25,true);
+test('Thunder leads the driver up to ignition, then keeps the marks fixed through handoff',()=>{
+  const {s,p,op}=setup(10);
+  step(s);
+  const g=op.ranged as Salvo;
+  while(op.tick<g.fire-1){p.x+=.08;step(s);}
+  const next=transfer(s);
+  p.x+=.08;next.targetPlayers()[0].x=p.x;
+  step(s);step(next);
+  assert.ok(g.center.x>p.x+3.5);
+  const locked={...g.center};
+  assert.deepEqual(next.hazards,s.hazards);
+  p.x-=2;until(s,g.end);
+  assert.deepEqual(g.center,locked);
+  assert.equal(thunderBonus(op),1.5);
+  until(s,g.recover);assert.equal(op.firstDone,false);
+  assert.equal(thunderBonus(op),1);
+});
+test('Thunder can turn and fire with a tank at its bumper, and limits the wave in a cul-de-sac',()=>{
+  const {s,e,op}=setup(10,false,4.7);
+  e.angle=e.bodyAngle=Math.PI;step(s,72);
+  assert.ok(op.ranged);assert.equal(op.ranged.kind,'hail');
+  until(s,op.ranged.fire);assert.equal(s.hazards.length,3);
+  const blocked=setup(10,true);
+  blocked.s.obstacles=[wall(0,7,12,.3),wall(0,1,12,.3,202)];
+  step(blocked.s);const g=blocked.op.ranged as Salvo;
+  assert.equal(g.rows,3);until(blocked.s,g.fire);
+  assert.equal(g.rows,1);assert.equal(blocked.s.hazards.length,3);transfer(blocked.s);
+});
+test('Thunder assigns a seeker to each live driver, then one extra only in phase two',()=>{
+  for(const n of [1,2,3,4])for(const second of [false,true]){
+    const {s,op,e}=setup(10,second,16);
+    for(let j=1;j<n;j++){
+      const m=s.addMember(-1-j,'Танк '+j,0);
+      s.assignRole(m,'assault');Object.assign(m.tank,{x:j*2,z:12});
+    }
+    e.attack=1;step(s);
+    const g=op.ranged!,ids=Array.from({length:n},(_,i)=>-1-i);
+    assert.deepEqual(op.thunder!.locks,ids);
+    assert.match(thunderHint(op,-1),second?/2 РАКЕТЫ/:/1 РАКЕТА/);
+    until(s,g.fire+2);
+    const next=transferCrew(s);
+    const launches=second?[...ids,-1]:ids;
+    for(let k=1;k<launches.length;k++){
+      const tick=g.fire+k*pursuitStep(n);
+      until(s,tick);until(next,tick);
+      assert.deepEqual(next.expedition!.operation!.thunder,op.thunder);
+      assert.equal(op.thunder!.guided.at(-1)?.target,launches[k]);
+    }
+    packets(s);
+  }
+});
+test('a departing driver does not pass a second Thunder rocket to the next crew member',()=>{
+  const {s,op,e}=setup(10,true,16);
+  const other=s.addMember(-2,'Лев',0);
+  s.assignRole(other,'assault');Object.assign(other.tank,{x:2,z:12});
+  e.attack=1;step(s);
+  const g=op.ranged!;
+  until(s,g.fire+4);
+  const server=host(s),room={...context,players:packets(s).context.players};
+  room.players[0].present=false;
+  server.syncMembers(room.players);
+  assert.deepEqual(op.thunder!.locks,[null,-2]);
+  assert.equal(op.thunder!.guided.length,0);
+  until(s,g.fire+2*pursuitStep(2)+1);
+  assert.deepEqual(op.thunder!.guided.map(q=>[q.slot,q.target]),[[1,-2]]);
+  assert.ok(validSnapshot(server.snapshot(),room));
+});
+test('a low Thunder rocket can be shot down, or returned for a stun instead of the ordinary reload',()=>{
+  for(const backfire of [false,true]){
+    const {s,op,e,p}=setup(10,false,backfire?12:16);
+    e.attack=1;step(s);
+    const g=op.ranged!,hp=e.hp;
+    if(backfire){
+      // Dodge across the front, then let the seeker complete its own turn.
+      until(s,g.fire+42);
+      for(let j=0;j<49;j++)s.updateAll(1/60,new Map([[-1,{...emptyInput(),x:-1,z:-.6,dash:j===0}]]));
+      const next=transfer(s);
+      while(op.tick<g.end&&op.tick<g.fire+RACK.life){step(s);step(next);}
+      assert.deepEqual(next.expedition!.operation,op);
+      assert.equal(next.enemies[0].hp,e.hp);
+    }else{
+      until(s,g.fire+HURRICANE.low+10);
+      const q=op.thunder!.guided[0];
+      assert.ok(q.armed);
+      s.bullets=[{id:888,owner:'roma',source:-1,x:q.x,z:q.z+1.2,vx:0,vz:-120,damage:10,life:1,power:false}];
+      s.updateBullets(1/60);
+      assert.equal(s.bullets.length,0);
+      step(s);
+    }
+    assert.equal(op.thunder!.guided.length,0);
+    assert.equal(g.end,op.tick);
+    assert.equal(e.hp,hp-(backfire?RACK.returnDamage:0));
+    assert.equal(thunderBonus(op),backfire?2:1.5);
+    assert.equal(g.recover-g.end,backfire?RACK.stun:RACK.cool);
+    assert.equal(p.hp,p.maxHp);
+    transfer(s);until(s,g.recover);assert.ok(op.firstDone);
+  }
+});
+test('Thunder rejects extra launches, forged flight times and duplicate locks',()=>{
+  const {s,e,op}=setup(10,true,16);e.attack=1;
+  step(s);until(s,op.ranged!.fire+15);packets(s);
+  for(const change of [{slot:2},{start:op.tick},{armed:true},{target:-2},{source:555},{angle:9}]){
+    const snap=host(s).snapshot();
+    Object.assign(snap.state.expedition!.operation!.thunder!.guided[0],change);
+    assert.ok(!validSnapshot(snap,context));
+  }
+  const cp=host(s).checkpoint();
+  cp.simulation.core.expedition!.operation!.thunder!.locks=[-1,-1];
+  assert.ok(!validCheckpoint(cp,context));
+});
+test('blocked lateral routes reduce the polar barrage to one row',()=>{
+  const {s,op}=setup(50,true);
   s.obstacles=[wall(-3.8,4,.4,6),wall(3.8,4,.4,6,202)];
-  step(s,38);assert.equal((op.ranged as Salvo).rows,1);
+  step(s);until(s,op.ranged!.fire);assert.equal((op.ranged as Salvo).rows,1);
   assert.equal(s.hazards.length,3);transfer(s);
 });
 test('engineer interception after wave 30 removes only the chosen airborne rocket',()=>{
@@ -175,7 +290,8 @@ test('engineer interception after wave 30 removes only the chosen airborne rocke
   driver.tank.kit!.flight={next:10,kills:0,blocks:0,beams:[]};
   step(s);
   const salvo=s.expedition!.operation!.ranged as Salvo;
-  until(s,salvo.fire+71);const f=driver.tank.kit!.flight!;
+  until(s,salvo.fire+ORBIT.flight-10);const f=driver.tank.kit!.flight!;
+  s.drainEvents(); // Count only the orbital impacts after the drone fires.
   const ids=s.hazards.map(h=>h.id);
   assert.equal(ids.length,3);f.next=0;flyDrones(s,driver);
   assert.equal(f.blocks,1);assert.equal(s.hazards.length,2);
@@ -251,7 +367,15 @@ test('released shots and rocket marks survive destruction, the defeated source c
     assert.equal(s.bullets.length+s.hazards.length,before);
     s.drainEvents();step(s,32);
     assert.ok(!s.drainEvents().some(event=>event.type==='shot'||event.type==='launch'));
-    s.finishWave();assert.equal(s.bullets.length+s.hazards.length,0);
+    s.finishWave();
+    if(wave===10){
+      assert.ok(op.wreck);assert.equal(s.hazards.length,3);
+      assert.equal(s.breakTime,0);
+      until(s,g.fire+RACK.flight+2);
+      assert.equal(s.drainEvents().filter(e=>e.type==='explode'&&e.artillery==='rocket').length,3);
+      until(s,op.wreck!.start+Math.round(RACK.choice*60));s.finishWave();
+    }
+    assert.equal(s.bullets.length+s.hazards.length,0);
   }
 });
 

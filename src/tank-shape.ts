@@ -1,6 +1,8 @@
 import { azimuth, port } from './citadel-shape';
 import { boiler, hot } from './works-shape';
 import { FACTORY, hinge, exposed } from './factory-shape';
+import { POLE } from './pole-shape';
+import { HURRICANE } from './hurricane-shape';
 import { principalKind, sizes, rotarySize, barrierSize } from './boss-size';
 import { isStroke, wing, indexOfArm, type Stroke, type Vise } from './vise-shape';
 import { rangedKind } from './ranged-shape';
@@ -66,6 +68,14 @@ export function obstacleRouteClearance(x: number, z: number, o: Obstacle) {
   const dx=x-o.x,dz=z-o.z,yaw=o.yaw??0;
   const c=yaw?Math.cos(yaw):1,s=yaw?Math.sin(yaw):0;
   return Math.max(0,Math.abs(dx*c-dz*s)-o.w/2,Math.abs(dx*s+dz*c)-o.d/2);
+}
+export function streetHull(e:Pick<Enemy,'x'|'z'|'bodyAngle'>):Obstacle{
+  const w=sizes.hail.radius*2;
+  return {x:e.x,z:e.z,w,d:w*1.28,yaw:e.bodyAngle,id:0,hp:Infinity,kind:'cover'};
+}
+export function hurricaneHull(e:Pick<Enemy,'x'|'z'|'bodyAngle'>,pole=false):Obstacle{
+  const size=pole?POLE:HURRICANE;
+  return {x:e.x,z:e.z,w:size.width,d:size.length,yaw:e.bodyAngle,id:0,hp:Infinity,kind:'cover'};
 }
 /** Only raised, intact jaws block driving. Use the same moving boxes as projectiles. */
 export function viseJaws(op?:Operation){
@@ -149,9 +159,13 @@ export function enemyHitTime(from: Point, to: Point, e: Pick<Enemy,'x'|'z'|'body
     }
     return earliest;
   }
+  if(op&&e.kind==='hail'){
+    const hull=op.hurricane||op.pole?hurricaneHull(e,!!op.pole):streetHull(e);
+    return obstacleHitTime(from,to,hull,PROJECTILE.radius);
+  }
   if(op&&rangedKind(e.kind)){
     const r=(e.kind==='squall'?rotarySize(op.variant):e.kind==='barrier'?barrierSize(op.variant):sizes[e.kind]).radius;
-    const body=obstacleHitTime(from,to,{x:e.x,z:e.z,w:2*r,d:2*r*(e.kind==='hail'?1.28:1.08),
+    const body=obstacleHitTime(from,to,{x:e.x,z:e.z,w:2*r,d:2*r*1.08,
       yaw:e.bodyAngle,id:0,hp:Infinity,kind:'cover'},PROJECTILE.radius);
     const g=op.ranged;
     const plate=g?.kind==='barrier'&&e.kind==='barrier'?panelHit(from,to,g,op.tick,op.vise):undefined;

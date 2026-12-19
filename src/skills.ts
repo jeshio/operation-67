@@ -1,3 +1,5 @@
+import { canIntercept, seekersOf } from './hurricane-shape';
+import { interceptSeeker } from './hurricane';
 import { systemStrike } from './launch';
 import { mineStrike } from './mine';
 import { workStrike } from './works';
@@ -111,6 +113,8 @@ function quickTarget(s:Simulation,t:Tank,from?:Point){
 function strike(s:Simulation,t:Tank,p:Point,r:number,value:number,primary=false){
   const joint=primary&&t.role==='artillery'&&(systemStrike(s,p)||mineStrike(s,p,t.id)||workStrike(s,p)||hitHinge(s,p,0));
   let hits=0,opening=false;
+  const guided=seekersOf(s.expedition?.operation);
+  if(guided)for(let i=guided.length-1;i>=0;i--)if(canIntercept(guided[i],s.expedition!.operation!.tick)&&dist(guided[i],p)<=r)interceptSeeker(s,i,t.id);
   for(const e of enemies(s,p,r)){
     if(joint&&e.kind==='factory')continue;
     const ice=(e.chilled??0)>s.elapsed&&t.role==='assault';

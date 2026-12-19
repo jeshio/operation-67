@@ -7,6 +7,7 @@ import { obstacleClearance } from './tank-shape';
 
 // Opposite corners open on the night street. The mine also needs turning
 // room for the larger hull outside the two powered walls.
+export const harbourPassages=new Set([502,503]);
 export const streetPassages=new Set([104,107]);
 export const blockadePassages=new Set([703,704,705,706,707,708]);
 

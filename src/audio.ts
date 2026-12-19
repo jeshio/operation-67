@@ -1,3 +1,6 @@
+import { RACK } from './ranged-shape';
+import { POLE } from './pole-shape';
+import { seekersOf, HURRICANE } from './hurricane-shape';
 import { ROTOR } from './squall-shape';
 import { CONFIG } from './config';
 import { excavatorWave } from './boss-size';
@@ -26,6 +29,7 @@ export class GameAudio {
   private radioLoading=false;
   private nightTime?:number;
   private victory=false;
+  private nextHunter=0;
   private nextWallHum=0;
   private nextBeat=0;
   private nextImpact=0;
@@ -316,6 +320,77 @@ export class GameAudio {
         continue;
       }
       if(e.type==='scenery'&&(e.owner==='squall'||e.owner==='barrier'||e.owner==='hail')){
+        if(e.owner==='hail'&&(sim.expedition?.operation?.thunder||sim.expedition?.operation?.hurricane||sim.expedition?.operation?.pole)){
+          const gain=.26+.57*volume;
+          switch(e.weapon){
+            case 'entry':
+              this.tone(39,1.39,'sawtooth',.18*gain,86,0,pan);
+              for(let i=0;i<6;i++)this.weaponReport('steel',.48*gain,pan,.47,.16*i);
+              this.weaponReport('plate',gain,pan,.64,1.18);
+              break;
+            case 'flares':
+              for(let i=0;i<4;i++)this.weaponReport('steel',gain*.42,pan,.87+i*.11,.055*i);
+              this.burst(.28*gain,.52,pan);break;
+            case 'flare-burst':
+              this.burst(.46*gain,.72,pan);
+              this.tone(1420,.94,'sine',.065*gain,906,0,pan);break;
+            case 'orbit-fire':
+              this.tone(1340,.79,'triangle',.24*gain,91,0,pan);this.burst(.43*gain,.74,pan);break;
+            case 'orbit-hit':
+              this.weaponReport('rupture',gain,pan,.64);this.tone(97,.91,'sine',.49*gain,27,0,pan);break;
+            case 'orbital':case 'trace':case 'curtain':case 'divide':case 'fall':
+              for(let j=0;j<4;j++)this.tone((e.weapon==='trace'?550:335)+j*76,.17,'triangle',.3*gain,930,j*.21,pan);
+              this.weaponReport('steel',gain*.75,pan,.59);break;
+            case 'radar-ready':case 'redirected':case 'dome':case 'silence':
+              for(let j=0;j<3;j++)this.tone(442+j*216,.31,'sine',.42*gain,623+j*210,.14*j,pan);break;
+            case 'repair':
+              for(let i=0;i<4;i++)this.weaponReport('steel',gain*.41,pan,1.52,.23*i);break;
+            case 'pack':case 'hunt':case 'lastHunt':
+              this.weaponReport('plate',gain,pan,.65);
+              this.tone(85,1.42,'triangle',.23*gain,586,0,pan);
+              for(const [i,delay] of [0,.38,.7,.95,1.14,1.28,1.39].entries()){
+                this.tone(460+i*84,.086,'square',.081*gain,540+i*84,delay,pan);
+              }
+              break;
+            case 'track':case 'cluster':case 'front':case 'cross':case 'panic':
+              this.tone(80,.45,'sawtooth',.13*gain,247,0,pan);
+              this.weaponReport('steel',.87*gain,pan,.69,.12);
+              this.weaponReport('plate',.62*gain,pan,.76,.38);
+              for(let i=0;i<(e.weapon==='panic'?4:2);i++)
+                this.tone(e.weapon==='cross'?680:470,.11,'square',.091*gain,763,i*.14,pan);
+              break;
+            case 'retarget':this.tone(400,.16,'triangle',.25*gain,980,0,pan);break;
+            case 'split':
+              this.weaponReport('plate',.52*gain,pan,1.75);
+              for(let i=0;i<3;i++)this.tone(1500-i*200,.35,'triangle',.09*gain,265,i*.038,pan);
+              break;
+            case 'seek':
+              this.tone(1290,.23,'triangle',.31*gain,855,0,pan);
+              this.weaponReport('rocket',gain,pan,.71);
+              this.burst(.51*gain,.6,pan);break;
+            case 'backfire':
+              this.weaponReport('plate',gain,pan,.46);
+              this.burst(.77*gain,.73,pan);this.tone(336,.76,'sawtooth',.22*gain,38,0,pan);break;
+            case 'intercept':this.weaponReport('steel',gain*.79,pan,1.6);this.burst(.33*gain,.26,pan);break;
+            case 'ignite':this.burst(.49*gain,.88,pan);this.tone(136,.56,'sawtooth',.12*gain,41,0,pan);break;
+            case 'misfire':this.weaponReport('plate',gain*.84,pan,.63);break;
+            case 'defence':this.tone(930,.38,'triangle',.39*gain,176,0,pan);break;
+            case 'rack-off':case 'radar-off':
+              this.weaponReport('plate',gain,pan,.53);
+              this.tone(710,.39,'sawtooth',.12*gain,52,0,pan);break;
+            case 'overheat':
+              this.weaponReport('plate',gain*.76,pan,.62);
+              this.tone(332,.81,'triangle',.26*gain,51,0,pan);
+              this.burst(.46*gain,1.35,pan);break;
+            case 'feed':case 'restart':
+              this.burst(.26*gain,.54,pan);
+              for(let i=0;i<4;i++)this.weaponReport('steel',gain*.59,pan,.77,.13*i);
+              break;
+            case 'incoming':this.tone(1260,.36,'triangle',.22*gain,148,0,pan);break;
+            case 'splash':this.burst(.31*gain,.53,pan);break;
+          }
+          continue;
+        }
         if(e.owner==='barrier'&&e.weapon==='entry'&&sim.expedition?.operation?.vise){
           this.weaponReport('siren',.42+.33*volume,pan*.68);
           continue;
@@ -481,6 +556,24 @@ export class GameAudio {
         }else if(e.weapon==='restart')this.tone(98,.17,'triangle',gain,277,0,pan);
         continue;
       }
+      if((sim.expedition?.operation?.thunder||sim.expedition?.operation?.hurricane||sim.expedition?.operation?.pole)&&e.artillery==='rocket'&&e.type==='explode'){
+        const key='strike/'+e.source+'/'+e.tick;
+        if(salvos.has(key))continue;
+        salvos.add(key);
+        this.weaponReport('heavy',.59*volume,pan,.76);
+        this.tone(108,.37,'sine',.37*volume,31,0,pan);
+        continue;
+      }
+      if((sim.expedition?.operation?.thunder||sim.expedition?.operation?.hurricane||sim.expedition?.operation?.pole)&&e.weapon==='hail'&&e.type==='explode'){
+        this.tone(163,1.17,'sawtooth',volume*.12,23,0,pan);
+        for(let i=0;i<7;i++)this.weaponReport('rocket',.41*volume,pan,.8+i*.06,.51+i*.213);
+        for(const delay of sim.expedition.operation.pole?[.51,1.09,1.67,2.25,POLE.rupture]:sim.expedition.operation.thunder?[.52,1.22,RACK.rupture]:[1.02,1.93,2.48]){
+          this.weaponReport('rupture',volume,pan,delay>2?.74:1.16,delay);
+          this.tone(112,.94,'sine',.66*volume,26,delay,pan);
+          this.burst(.45*volume,.73,pan,delay);
+        }
+        continue;
+      }
       if(sim.expedition?.operation?.vise&&e.weapon==='barrier'&&e.type==='explode'){
         this.tone(460,.78,'sawtooth',.14*volume,34,0,pan);
         for(const delay of [.15,.44])this.weaponReport('plate',volume,pan,.58,delay);
@@ -602,10 +695,12 @@ export class GameAudio {
         else this.weaponReport('cannon',.88*volume,pan,e.owner==='lev'?1.24:e.owner==='enemy'?.9:1);
       } else if(e.type==='launch'){
         const rocket=e.artillery==='rocket';
+        if(rocket&&sim.expedition?.operation?.hurricane&&e.y===HURRICANE.splitHeight)continue;
         const key=`${e.source}/${e.tick}`;
         if(rocket&&salvos.has(key))continue;
         if(rocket)salvos.add(key);
-        if(night&&!rocket)this.weaponReport('eclipse',volume*.93,pan,.83);
+        if(rocket&&(sim.expedition?.operation?.thunder||sim.expedition?.operation?.hurricane||sim.expedition?.operation?.pole))this.weaponReport('rocket',.17+.47*volume,pan,.88+Math.random()*.26);
+        else if(night&&!rocket)this.weaponReport('eclipse',volume*.93,pan,.83);
         else this.weaponReport(rocket?'rocket':'mortar',rocket?.34+.95*volume:.2+.76*volume,pan);
       } else if (e.type === 'explode' || e.type === 'crate') {
         const size = e.blastRadius!==undefined?Math.min(1.7,.9+e.blastRadius*.19):e.tier==='boss'?2.4:e.tier==='mini'?1.5:1;
@@ -765,6 +860,17 @@ export class GameAudio {
     if(sim.expedition?.eclipse&&sim.phase==='playing')this.eclipseAudio(sim);
     if (!this.options.musicMuted) this.music?.update(sim, sim.elapsed < this.duckUntil);
     const op=sim.expedition?.operation;
+    const guided=seekersOf(op);
+    if(active&&guided?.length&&this.ctx.currentTime>=this.nextHunter){
+      for(const q of guided){
+        const x=q.x-sim.player.x,z=q.z-sim.player.z,d=Math.hypot(x,z);
+        const near=1-Math.min(1,d/23),pan=Math.max(-1,Math.min(1,(x*.76-z*.65)/11));
+        const pitch=143+near*273;
+        this.tone(pitch,.17,'triangle',.034+.155*near,pitch*1.14,0,pan);
+        this.burst(.032+.16*near,.15,pan);
+      }
+      this.nextHunter=this.ctx.currentTime+.092;
+    }
     if(active&&op?.mine&&op.mine.lines.some((_,i)=>powered(op,i))){
       if(this.ctx.currentTime>=this.nextWallHum){
         this.tone(72,.16,'triangle',.115,66);

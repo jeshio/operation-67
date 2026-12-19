@@ -73,11 +73,15 @@ export type Field=typeof FIELDS[number];
 
 const iceRadius=FIELDS[4].halfWidth*Math.SQRT2;
 export const polarField=district(iceRadius,iceRadius,'round');
-export const fieldFor=(id:ArenaId,wave?:number)=>id===4&&wave===45?polarField:FIELDS[id];
+export const fieldFor=(id:ArenaId,wave?:number)=>id===4&&(wave===45||wave===50)?polarField:FIELDS[id];
 
+export function withinOutline(field:Field,x:number,z:number,r=0){
+  for(const s of field.sides)if(x*s.nx+z*s.nz<s.offset+r-1e-8)return false;
+  return true;
+}
 export function onLand(id:ArenaId,x:number,z:number,r=0,wave?:number){
   const field=fieldFor(id,wave);
-  for(const s of field.sides)if(x*s.nx+z*s.nz<s.offset+r-1e-8)return false;
+  if(!withinOutline(field,x,z,r))return false;
   for(const b of field.water)if(Math.abs(x-b.x)<b.w/2+r&&Math.abs(z-b.z)<b.d/2+r)return false;
   return true;
 }

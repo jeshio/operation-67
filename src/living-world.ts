@@ -86,8 +86,9 @@ export function damageGate(s:Simulation,o:Obstacle,amount:number,opened=false,we
   }
   if(opened)s.emit('scenery',o,undefined,'gate',{target:o.id});
   else s.emit('crate',o,undefined,undefined,{target:o.id,weapon});
-  const freight=s.wave===35&&s.expedition?.operation?.works&&worksFreight.some(box=>box.id===o.id)
-    ||s.wave===45&&s.expedition?.operation?.polar&&polarFreight.some(box=>box.id===o.id);
+  const freight=s.wave===25&&s.expedition?.operation?.hurricane&&o.id>=500&&o.id<512
+    ||s.wave===35&&s.expedition?.operation?.works&&worksFreight.some(box=>box.id===o.id)
+    ||(s.wave===45||s.wave===50)&&s.expedition?.operation?.polar&&polarFreight.some(box=>box.id===o.id);
   if(!s.pvp&&!opened&&o.id<3000&&!freight)s.dropCrateBonus(o);
 }
 

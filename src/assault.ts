@@ -4,7 +4,9 @@ import type { Kit } from './skills';
 import { ENEMY_META,type Obstacle } from './config';
 import { isHidden,echoWaiting } from './eclipse';
 import { damageGate } from './living-world';
-import { panelHit,coverHitTime,enemyHitTime } from './tank-shape';
+import { interceptSeeker } from './hurricane';
+import { HURRICANE, canIntercept, seekersOf, type Seeker } from './hurricane-shape';
+import { panelHit,coverHitTime,enemyHitTime,segmentCircle } from './tank-shape';
 import { recordPair,PRECISION } from './pairings';
 import { supporting } from './squad-support';
 
@@ -74,7 +76,13 @@ export function advanceBreaker(s:Simulation,t:Tank,onHit:(e:Enemy,first:boolean)
   const reach=Math.min(ASSAULT.range,(s.elapsed-b.at)*ASSAULT.speed);
   if(reach<=b.distance)return;
   const from=along(b,b.angle,b.distance),to=along(b,b.angle,reach);
-  const contacts:{u:number;target:Enemy|Obstacle}[]=[];
+  const contacts:{u:number;target:Enemy|Obstacle|Seeker}[]=[];
+  const guided=seekersOf(s.expedition?.operation);
+  if(guided)for(const q of guided){
+    if(!canIntercept(q,s.expedition!.operation!.tick))continue;
+    const u=segmentCircle(from,to,q,HURRICANE.seekerRadius+.2);
+    if(u!==undefined)contacts.push({u,target:q});
+  }
   for(const o of s.obstacles){
     const u=coverHitTime(from,to,o);
     if(u!==undefined)contacts.push({u,target:o});
@@ -89,6 +97,9 @@ export function advanceBreaker(s:Simulation,t:Tank,onHit:(e:Enemy,first:boolean)
     b.stopped=s.elapsed;
   };
   for(const {u,target:e} of contacts.sort((a,b)=>a.u-b.u)){
+    if(!('kind' in e)){
+      interceptSeeker(s,guided!.indexOf(e),t.id);continue;
+    }
     if(e.kind==='cover'){
       stop(u);
       s.emit('hit',along(b,b.angle,b.distance),undefined,undefined,{weapon:'breaker'});

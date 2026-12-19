@@ -1,9 +1,10 @@
+import { HURRICANE } from './hurricane-shape';
 import type { Hazard, Point, Tank } from './simulation';
 import { ARTILLERY_GUN, GUN, MORTAR_GUN } from './weapons';
 
 export type ArtilleryKind = 'shell' | 'rocket';
 export type ArtilleryOrigin = Point & { y: number };
-export interface ArtilleryFlight { from: ArtilleryOrigin; duration: number; style: ArtilleryKind; intercepted?:number; }
+export interface ArtilleryFlight { from: ArtilleryOrigin; duration: number; style: ArtilleryKind; intercepted?:number; payload?:'cluster'|'bomblet'|'fuel'; }
 export interface ArtilleryStrike {
   style: ArtilleryKind; radius: number; duration: number; damage: number;
   line?: { angle:number; length:number }; blockedByCover?: boolean; linger?: number;
@@ -32,7 +33,9 @@ export function artilleryPosition(flight: ArtilleryFlight, target: Point, fracti
   const distance=Math.hypot(target.x-from.x,target.z-from.z);
   const along=style==='rocket'?t*(.55+.45*t):t;
   const apex=style==='rocket'?Math.min(10,3.8+distance*.18):Math.min(10,4.6+distance*.24);
-  return {x:from.x+(target.x-from.x)*along,z:from.z+(target.z-from.z)*along,y:from.y*(1-t)+4*t*(1-t)*apex};
+  const rise=flight.payload==='cluster'?HURRICANE.splitHeight*t:0;
+  const arc=flight.payload==='bomblet'?1.1:apex;
+  return {x:from.x+(target.x-from.x)*along,z:from.z+(target.z-from.z)*along,y:from.y*(1-t)+4*t*(1-t)*arc+rise};
 }
 
 type Pose=Pick<Tank,'x'|'z'|'angle'>;

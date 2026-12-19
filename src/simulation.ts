@@ -22,7 +22,7 @@ import { systemHit, hitSystem } from './launch';
 import { protection } from './citadel-shape';
 import { clearWalls, hitMine, mineHit, shatter, tunnelEntry } from './mine';
 import { loose } from './mine-shape';
-import { damageFeed, orbitalImpact, stationEntry } from './polar';
+import { damageFeed, stationEntry } from './polar';
 import { beltBoost, boiler, hot, mill } from './works-shape';
 import { hitWork, workHit } from './works';
 import { berths } from './factory-shape';
@@ -36,8 +36,12 @@ import { advanceKnockback, RAM_PUSH, type Knockback } from './knockback';
 import { breakDuration, type Delivery, type RepairZone } from './support';
 import { MODULES, hasModule, tankStats, chooseModules, type ModuleId, type BigBoss } from './modules';
 import { campaignPlan, mission, nextBoss } from './campaign';
-import { cancelAttack, wreckActive } from './operation';
-import { breakerDeath } from './melee-shape';
+import { hitPole, poleImpact } from './pole';
+import { thunderBonus } from './ranged-shape';
+import { hurricaneHull, streetHull } from './tank-shape';
+import { HURRICANE, huntArmor, canIntercept, seekersOf, overheated, stunned } from './hurricane-shape';
+import { acceptBlast, hitBattery, hurricaneImpact, interceptSeeker } from './hurricane';
+import { cancelAttack, wreckActive, wreckTiming } from './operation';
 import { enemyMuzzle, BULLET_LIFETIME, HEAVY_SHELL, isHeavyShell, isSniperLine, muzzles, GUN, SNIPER, type Muzzle } from './weapons';
 import { CONFIG as C, BALANCE as B, ENEMY_META, POINTS, makeObstacles, type EnemyKind, type Obstacle } from './config';
 import { planWave, bossScale, bossCaption, captureDuration, wavePacing, type WavePlan } from './waves';
@@ -51,7 +55,7 @@ interface EnemyDirective { target?: Tank; waypoint: Point; speed: number; attack
 
 export interface Bullet extends Point { id: number; vx: number; vz: number; owner: 'roma' | 'lev' | 'enemy'; damage: number; life: number; power: boolean; weapon?: string; source?: number; y?: number; barrel?: number; hitIds?: number[]; pierce?: boolean; splash?: boolean; splashDamage?: number; assaultOrigin?: Point; predictionId?: string; }
 export interface Portal extends Point { shade?:Shade; id: number; remaining: number; kind: EnemyKind; lane?: number; }
-export interface Hazard extends Point { echo?:'salvo'|'ice'|'storm'|'drain'; ring?:boolean; sniper?:true; id: number; source: number; kind: 'circle' | 'line'; angle: number; radius: number; length: number; delay: number; life: number; damage: number; hit: boolean; blockedByCover: boolean; hitPlayers?: number[]; artillery?: ArtilleryFlight; }
+export interface Hazard extends Point { pole?:import("./pole").Warhead; echo?:'salvo'|'ice'|'storm'|'drain'; ring?:boolean; sniper?:true; id: number; source: number; kind: 'circle' | 'line'; angle: number; radius: number; length: number; delay: number; life: number; damage: number; hit: boolean; blockedByCover: boolean; hitPlayers?: number[]; artillery?: ArtilleryFlight; }
 export interface Pickup extends Point { id: number; kind: 'heal' | 'charge' | 'rapid' | 'module'; life: number; module?: ModuleId; flight?: { from: Point; remaining: number; delay: number }; landedAt?: number; batchId?: number; deliveryId?:number; reward?:'mini'|'boss'|'emergency'; }
 export interface LootBatch { id:number; eligible:number[]; claimed:number[]; }
 export interface Capture extends Point { name: string; progress: number; hold: number; duration: number; status: 'capture' | 'hold' | 'contested' | 'away' | 'complete'; }
@@ -88,6 +92,7 @@ export class Simulation {
   markingScout(_id:number):Tank|undefined{return;}
   protected squadTempo(){return 1;}
   protected squadDamage(_enemy:Enemy,_source:number|undefined,_direct:boolean,_bullet?:Bullet,_origin?:Point){return 1;}
+  rewardCover(_id:number){}
   creditDamage(_source: number | undefined, _damage:number) {}
   targetPlayers(): Tank[] { return [this.player]; }
   damageTank(t: Tank, amount: number, source?: number, weapon?: string, _incoming?:Point) { if(t.id===this.player.id)this.damagePlayer(amount,source,weapon); }
@@ -323,7 +328,8 @@ export class Simulation {
     const deploying=this.expedition?.operation?.fort&&!this.expedition.operation.issued&&!this.enemies.some(e=>e.kind==='citadel');
     const free = (x: number, z: number) => this.walkable(x, z, radius) && (!deploying||Math.hypot(x,z)>sizes.citadel.radius+radius) && (!this.targetPlayers().some(p=>p.id===t.id) || this.enemies.every(e => {
       if(isHidden(e))return true;
-      const hull=raceBossHull(e);
+      const op=this.expedition?.operation;
+      const hull=op?.thunder&&e.kind==='hail'?streetHull(e):(op?.hurricane||op?.pole)&&e.kind==='hail'?hurricaneHull(e,!!op.pole):raceBossHull(e);
       if(hull)return !circleBox(x,z,radius,hull)||obstacleClearance(x,z,hull)>obstacleClearance(t.x,t.z,hull)+1e-8
         || (circleBox(t.x,t.z,radius,hull)&&Math.hypot(e.x-x,e.z-z)>Math.hypot(e.x-t.x,e.z-t.z)+1e-8);
       return Math.hypot(e.x-x,e.z-z)>=radius+radiusOf(e.kind,!!this.expedition?.operation,this.wave) || Math.hypot(e.x-x,e.z-z)>Math.hypot(e.x-t.x,e.z-t.z)+1e-8;
@@ -577,12 +583,12 @@ export class Simulation {
     }
     if (!p) return false;
     this.portals.push({ ...p, id: this.nextId++, remaining: C.waves.warning, kind });
-    if(this.expedition?.operation&&(kind==='saw'||kind==='drill'||kind==='barrier'))
+    if(this.expedition?.operation&&(kind==='saw'||kind==='drill'||kind==='barrier'||kind==='hail'&&(this.wave===10||this.wave===25)))
       this.emit('scenery',p,undefined,kind,{weapon:'entry'});
     if (!forced) { this.remainingToSpawn = Math.max(0, this.remainingToSpawn - 1); this.spawnIndex++; } return true;
   }
   addHazard(e: Enemy, p: Point, radius: number, delay: number, damage: number, kind: Hazard['kind']|'ring' = 'circle', angle = 0, length = 0, blockedByCover = false) {
-    if (this.hazards.length+reservedZones(this.expedition?.operation,e.id)>=B.hazards) return;
+    if (this.hazards.length+reservedZones(this.expedition?.operation,e.id,this.hazards)>=B.hazards) return;
     const wave=kind==='ring'?(e.shade?.type==='bell'?'bell':'mourner'):undefined;
     const sniper=e.kind==='sniper'&&kind==='line'&&blockedByCover;
     this.hazards.push({ x:p.x,z:p.z, id:this.nextId++, source:e.id, kind:kind==='ring'?'circle':kind,
@@ -593,7 +599,7 @@ export class Simulation {
     return this.hazards.at(-1);
   }
   launchArtillery(source:number,from:ArtilleryOrigin,at:Point,strike:ArtilleryStrike) {
-    if(this.hazards.length+reservedZones(this.expedition?.operation,source)>=B.hazards)return;
+    if(this.hazards.length+reservedZones(this.expedition?.operation,source,this.hazards)>=B.hazards)return;
     const {style,radius,duration,damage,line,blockedByCover=false,linger=.3}=strike;
     this.hazards.push({x:at.x,z:at.z,id:this.nextId++,source,kind:line?'line':'circle',angle:line?.angle??0,length:line?.length??0,
       radius,delay:duration,damage,life:linger,hit:false,blockedByCover,artillery:{from:{x:from.x,z:from.z,y:from.y},duration,style}});
@@ -767,9 +773,14 @@ export class Simulation {
       h.life -= dt;
       if(h.ring)h.radius+=SOUND_WAVE.speed*dt;
       const impact=!h.hit;
+      const op=this.expedition?.operation;
+      const storm=op?.hurricane&&h.artillery?.style==='rocket';
+      if(storm&&impact&&!hurricaneImpact(this,op!,h)){
+        h.hit=true;h.life=0;continue;
+      }
       if(impact){
+        if(h.pole&&op?.pole)poleImpact(this,op,h);
         if(h.artillery){
-          if(this.expedition?.operation?.polar)orbitalImpact(this,h);
           const impacts=artilleryImpacts(h);
           const center={x:(impacts[0].x+impacts.at(-1)!.x)/2,z:(impacts[0].z+impacts.at(-1)!.z)/2};
           this.emit('explode',center,undefined,'hazard',{tier:'regular',weapon:h.kind,source:h.source,artillery:h.artillery.style,blastRadius:h.radius,impacts});
@@ -780,7 +791,7 @@ export class Simulation {
         }else this.emit('explode',h,undefined,'hazard',{tier:'regular',weapon:h.kind});
         h.hit=true;
       }
-      if(h.artillery&&!impact)continue;
+      if(h.pole||h.artillery&&!impact)continue;
       for(const p of this.targetPlayers()) {
         const dx=p.x-h.x,dz=p.z-h.z,along=dx*Math.sin(h.angle)+dz*Math.cos(h.angle),side=Math.abs(dx*Math.cos(h.angle)-dz*Math.sin(h.angle));
         const margin=h.artillery?0:C.player.radius;
@@ -789,7 +800,9 @@ export class Simulation {
           const count=flightCount(h),index=Math.min(count-1,Math.floor(along/h.length*count));
           if(h.artillery.intercepted&(1<<index))continue;
         }
-        if(p.hp>0 && inside && h.damage>0 && !h.hitPlayers?.includes(p.id) && (!h.blockedByCover||this.lineOfSight(h,p))) { this.damageTank(p,h.damage,h.source,h.echo??h.kind,h.kind==='line'&&!h.artillery?{x:-Math.sin(h.angle),z:-Math.cos(h.angle)}:undefined);(h.hitPlayers??=[]).push(p.id); }
+        if(p.hp>0 && inside && h.damage>0 && !h.hitPlayers?.includes(p.id) && (!h.blockedByCover||this.lineOfSight(h,p))) {
+          if((storm||op?.thunder&&h.artillery?.style==='rocket')&&!acceptBlast(op!,p.id))continue;
+          this.damageTank(p,h.damage,h.source,h.echo??h.kind,h.kind==='line'&&!h.artillery?{x:-Math.sin(h.angle),z:-Math.cos(h.angle)}:undefined);(h.hitPlayers??=[]).push(p.id); }
       }
     }
     this.hazards = this.hazards.filter(h => h.delay > 0 || h.life > 0);
@@ -812,7 +825,8 @@ export class Simulation {
       cancelAttack(op);
       const {reward,boss}=mission(this.wave);
       if(!op.issued&&boss===e.kind){
-        if(this.wave===60&&e.kind==='drill'){
+        if(this.wave===60&&e.kind==='drill'||(op.thunder||op.hurricane||op.pole)&&e.kind==='hail'){
+          if(op.hurricane){op.hurricane.burns=[];op.hurricane.guided=[];op.hurricane.stunUntil=0;delete op.hurricane.motion;}
           op.wreck={id:e.id,x:e.x,z:e.z,angle:e.bodyAngle,start:op.tick};
         }else if(tier==='boss')this.announce('boss');
         if(reward.source==='boss'&&reward.family)this.dropBossLoot(e,reward.family);
@@ -852,7 +866,8 @@ export class Simulation {
     const spots=modules.map((_,i)=>{const p=this.landingSpot(from,4,start+i*Math.PI*2/Math.max(1,modules.length),occupied);occupied.push(p);return p;});
     // Reserve the same loot for the same crew on the lethal tick, even
     // when the rig is still visible and the host is about to change.
-    const wait=wreckActive(this.expedition?.operation)?breakerDeath.clear:0;
+    const op=this.expedition?.operation;
+    const wait=op&&wreckActive(op)?wreckTiming(op).clear:0;
     modules.forEach((module,i)=>this.launchPickup(from,'module',{module,batchId:id,spot:spots[i],delay:wait+i*.04,life:1e9}));
     this.scheduleDelivery('boss',2*n+1-modules.length,5+wait,id);
   }
@@ -1148,6 +1163,13 @@ export class Simulation {
       return false;
     }
     if(op&&e.kind==='factory'&&hot(op)&&(b||weapon==='breaker'||weapon==='arc')&&distance(from,boiler)<=1.2+PROJECTILE.radius)amount*=2;
+    if(op?.thunder&&e.kind==='hail')amount*=thunderBonus(op);
+    if(op?.pole&&e.kind==='hail')amount*=hitPole(this,op,e,b??from,amount,!!b||weapon==='breaker'||weapon==='arc');
+    if(op?.hurricane&&e.kind==='hail'){
+      if(overheated(op)||stunned(op))amount*=2;
+      else if(b||weapon==='breaker'||weapon==='arc')amount*=hitBattery(this,op,e,b??from,amount);
+      else amount*=huntArmor(op);
+    }
     if(op?.fort&&e.kind==='citadel')amount*=protection(op,e,from);
     const previous=!op&&e.kind==='citadel'&&!e.shade?evolution(this.wave,e):0;
     // Only shots into the exposed rear reach the engine.
@@ -1216,6 +1238,13 @@ export class Simulation {
         const work=op&&b.owner!=='enemy'&&(op.base?systemHit(op,from,end,radius):op.mine?mineHit(this.wave,op,from,end,radius):op.works&&workHit(this.wave,op,from,end,radius));
         const machine=work&&(!found||work.time<time)?work:undefined;
         if(machine){time=machine.time;found=true;}
+        let seeker=-1;
+        const guided=seekersOf(op);
+        if(op&&guided&&b.owner!=='enemy')for(const [i,q] of guided.entries()){
+          if(!canIntercept(q,op.tick))continue;
+          const t=segmentCircle(from,end,q,radius+HURRICANE.seekerRadius);
+          if(t!==undefined&&(!found||t<time)){time=t;found=true;seeker=i;}
+        }
         if(b.owner==='enemy'&&this.blockProjectile(b,end,found?time:Infinity)){
           clipScenery(this,from,b);
           b.life=0;
@@ -1226,7 +1255,9 @@ export class Simulation {
         clipScenery(this,from,b);
         if(!found)break;
         hit=true;
-        if(machine){
+        if(seeker>=0){
+          interceptSeeker(this,seeker,b.source,from);
+        }else if(machine){
           if(op?.base)hitSystem(this,machine.index);
           else if(op?.mine)hitMine(this,machine.index,b.source??this.player.id);
           else hitWork(this,machine);

@@ -5,7 +5,10 @@ import { echoArmor, echoHit, rescueEcho } from './echoes';
 import { mission, reduction, waveBudget } from './campaign';
 import { advanceLaunch, prepareLaunch, secureLaunch } from './launch';
 import { advanceMine, clearWalls, prepareMine } from './mine';
-import { streetPassages, restorePassages } from './passages';
+import { POLE } from './pole-shape';
+import { advanceThunder } from './ranged';
+import { advanceHurricane } from './hurricane';
+import { harbourPassages, streetPassages, restorePassages } from './passages';
 import { prepareStation, updateStation } from './polar';
 import { advanceWorks, prepareWorks } from './works';
 import { settleBatch } from './factory';
@@ -14,14 +17,14 @@ import { rotarySpec } from './squall-shape';
 import { viseSpec } from './vise-shape';
 import { excavatorWave, radiusOf } from './boss-size';
 import { rangedKind } from './ranged-shape';
-import { advancePrincipal, cancelAttack, operation, sabotageComplete, ticks } from './operation';
+import { advancePrincipal, cancelAttack, operation, sabotageComplete, ticks, wreckTiming } from './operation';
 import { trial } from './encounters';
 import { abilities,kit,barrier,roll,grow } from './skills';
 import { animateDistrict, react, type WorldLife } from './living-world';
 import { expireSupport, markedUntil, protector, resetSupport, supporting, SUPPORT, type SquadSupport } from './squad-support';
 import { FIRST_DARK, nextBlackout, seconds, echoWaiting, isHidden, advanceEclipse, eclipse, infect, shadeDeath, stage, updateShade } from './eclipse';
 import { assess, expedition, result, voting, type Expedition } from './expedition';
-import { breakerDeath, boreSpec, sawSpec } from './melee-shape';
+import { boreSpec, sawSpec } from './melee-shape';
 import { arenaObstacles, arrivalAt, FIELDS, millStacks, type ArenaId } from './arenas';
 import { composition,chargePercent } from './cohesion';
 import { advancePairs,partner,shieldFire } from './pairings';
@@ -241,6 +244,14 @@ export class CoopSimulation extends Simulation {
     super.beginWave();
     if(run?.operation&&this.wave===9)this.obstacles=this.obstacles.filter(o=>!streetPassages.has(o.id));
     if(run?.operation&&this.wave===10)restorePassages(this,1,streetPassages);
+    if(run?.operation?.hurricane){
+      this.obstacles=this.obstacles.filter(o=>!harbourPassages.has(o.id));
+      for(const o of this.obstacles)if(o.id>=500&&o.id<512){o.kind='crate';o.hp=210;}
+    }
+    if(run?.operation&&this.wave===26){
+      restorePassages(this,5,harbourPassages);
+      for(const o of this.obstacles)if(o.id>=500&&o.id<512){o.kind='cover';o.hp=Infinity;}
+    }
     if(run?.operation&&(this.wave===27||this.wave===28)){
       // Open a lane through the central freight. Only surviving stacks
       // become permanent again when the fight ends.
@@ -269,11 +280,11 @@ export class CoopSimulation extends Simulation {
     const op=this.expedition?.operation;
     if(this.breakTime>0||this.expedition?.eclipse||op?.settled)return;
     if(op){
-      if(op.wreck&&op.tick-op.wreck.start<ticks(breakerDeath.choice)){
+      if(op.wreck&&op.tick-op.wreck.start<ticks(wreckTiming(op).choice)){
         // Once the last escort is gone, old shots must not turn the
         // victory scene into a loss. An already falling load still lands.
         if(!this.remainingToSpawn&&!this.enemies.length&&!this.portals.length){
-          this.hazards=[];
+          this.hazards=op.thunder||op.hurricane||op.pole?this.hazards.filter(h=>h.artillery?.style==='rocket'):[];
           this.bullets=this.bullets.filter(b=>b.owner!=='enemy');
         }
         return;
@@ -362,7 +373,7 @@ export class CoopSimulation extends Simulation {
     const saw=op&&kind==='saw'?sawSpec(op.variant):undefined;
     if(this.wave<5)return saw?saw.health[n]:1+.65*(n-1);
     const solo=this.wave>30&&this.wave!==FINALE?.6:.78;
-    const base=op?.vise&&kind==='barrier'?viseSpec(op.variant).health[n]:op&&kind==='squall'?rotarySpec(op.variant).health[n]:
+    const base=op?.pole&&kind==='hail'?POLE.health[n]:op?.vise&&kind==='barrier'?viseSpec(op.variant).health[n]:op&&kind==='squall'?rotarySpec(op.variant).health[n]:
       op&&kind==='drill'&&excavatorWave(this.wave)?boreSpec(op.variant).health[n]:saw?saw.health[n]:n===1?solo:1+.65*(n-1);
     return base*(1+this.expedition.pressure*(n===4?.07:.035));
   }
@@ -552,6 +563,10 @@ export class CoopSimulation extends Simulation {
       if(!this.pvp&&m.rescuedWave!==this.wave)m.rescueProgress=0;
       if(t.kit){t.kit.hundredths=0;if(t.role==='assault')delete t.kit.field;clearAssault(t.kit);}
       resetSupport(m);t.adrenaline=false;t.controlEpoch=(t.controlEpoch??0)+1;this.deaths.add(t.id);m.deadWave=this.wave;m.powerTime=m.charge=m.rapidTime=m.dashTime=m.powerKills=0;this.emit('explode',t,undefined,'roma',{actorId:t.id,target:t.id,tier:'mini'});}
+  }
+  override rewardCover(id:number){
+    const m=this.members.get(id);
+    if(m&&m.present&&m.tank.hp>0)this.inPlayer(m,()=>this.addCharge(7,true));
   }
   override creditHit(b:Bullet,damage:number){
     const m=this.members.get(b.source??0);
@@ -746,11 +761,13 @@ export class CoopSimulation extends Simulation {
     const visible=night?this.targetPlayers().filter(t=>!this.concealed(t)):undefined;
     const op=this.expedition?.operation;
     if(op)op.tick++;
-    if(op?.wreck&&op.tick-op.wreck.start===ticks(breakerDeath.clear)){
+    if(op?.wreck&&op.tick-op.wreck.start===ticks(wreckTiming(op).clear)){
       this.announce('boss');
       const delivery=this.deliveries.find(d=>d.source==='boss');
       if(delivery)this.emit('supply',delivery,'Ремонт с воздуха через 5 с');
     }
+    if(op?.thunder)advanceThunder(this,op);
+    if(op?.hurricane)advanceHurricane(this,op);
     if(op?.works)advanceWorks(this,op);
     if(op?.polar)updateStation(this,op);
     if(op?.mine)advanceMine(this,op);
@@ -793,8 +810,8 @@ export class CoopSimulation extends Simulation {
     if(night)return;
     const row=op&&mission(this.wave);
     const escort=op&&row&&this.spawnIndex>=this.wavePlan.bosses.length;
-    // Hold the next escort portal during a saw fight so there is room to dodge.
-    const congested=row?.boss==='saw'&&!op?.issued&&this.enemies.length+this.portals.length>this.peak;
+    // Hold the next escort portal during a saw or battery fight so there is room to dodge.
+    const congested=(row?.boss==='saw'||!!op?.thunder||!!op?.hurricane||!!op?.pole)&&!op?.issued&&this.enemies.length+this.portals.length>this.peak;
     const holding=escort&&(congested||op.tick<op.escortsAt||row.boss&&!op.firstDone||op.changingUntil!==undefined);
     this.spawnTimer-=dt;
     const held=op?.production?reserved(op.production):0;

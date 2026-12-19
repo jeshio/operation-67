@@ -7,7 +7,8 @@ import { validCheckpoint, validSnapshot } from '../src/net/validation';
 import { packets, transfer } from './campaign-packets';
 import { lightOn, lightCooldown, ringLights, stationPanels, POLAR, snow, switches, receiver, junction, polarHint } from '../src/polar-shape';
 import { radiatorOpen, type Rotary } from '../src/squall-shape';
-import { RACK, rocket, type Salvo } from '../src/ranged-shape';
+import { ORBIT } from '../src/pole-shape';
+import { rocket, type Salvo } from '../src/ranged-shape';
 import { PolarView } from '../src/polar-view';
 import { prepareStation } from '../src/polar';
 import { polarFreight, outerShelters, FIELDS, polarField } from '../src/arenas';
@@ -31,7 +32,7 @@ function scene(wave:number,second=false,extra=false){
   d.shield=90;Object.assign(d.tank,switches[0]);
   if(extra){
     const m=s.addMember(-2,'Два',1);s.assignRole(m,'guardian');m.shield=90;
-    Object.assign(m.tank,switches[1]);
+    Object.assign(m.tank,wave===50?stationPanels(50)[1]:switches[1]);
   }
   if(wave===45||wave===50){
     const e=s.createEnemy(s.wavePlan.bosses[0],wave===45?{x:-5.9,z:12.15}:{x:0,z:-5.35});
@@ -149,7 +150,7 @@ test('a strafing polar battery crushes the central shelter on contact',()=>{
   assert.ok(s.walkable(s.enemies[0].x,s.enemies[0].z,3.24));
 });
 
-test('the expanded ice is exclusive to wave 45 and all seven lamp circles are reachable',()=>{
+test('the expanded ice on wave 45 retracts on wave 46 and all seven lamp circles are reachable',()=>{
   assert.ok(Math.abs(polarField.ratio/FIELDS[4].ratio-2)<1e-8);
   assert.equal(ringLights.length,7);
   for(const [i,p] of ringLights.entries()){
@@ -268,9 +269,9 @@ test('a missed training return remains harmless and a successful one lands on th
 test('two drivers on two panels generate one charge and one return, including host switches at lock and impact',()=>{
   for(const second of [false,true]){
     let s=scene(50,second,true);
-    step(s,95);assert.deepEqual(state(s).hold,[95,95]);
+    step(s,95);assert.deepEqual(state(s).hold,[95,95,0]);
     s=transfer(s);step(s);assert.equal(state(s).ready,-1);
-    const lock=volley(s).fire-RACK.lift;
+    const lock=volley(s).fire-ORBIT.lift;
     until(s,lock-1);s=transfer(s);step(s);
     const g=volley(s),before=s.enemies[0].hp,max=s.enemies[0].maxHp;
     assert.deepEqual(g.center,g.origin);assert.equal(g.orbital!.returned,-1);
@@ -282,7 +283,7 @@ test('two drivers on two panels generate one charge and one return, including ho
       assert.equal(h.x,r.point.x);assert.equal(h.z,r.point.z);
       assert.deepEqual(h.artillery!.from,r.from);
     }
-    until(s,g.fire+RACK.flight-1);assert.equal(s.enemies[0].hp,before);
+    until(s,g.fire+ORBIT.flight-1);assert.equal(s.enemies[0].hp,before);
     const next=transfer(s);
     for(const q of [s,next]){
       step(q);assert.ok(Math.abs(before-q.enemies[0].hp-max*.08)<.00001);
@@ -298,8 +299,8 @@ test('two drivers on two panels generate one charge and one return, including ho
 test('the lock tick counts, a later activation stays banked through a conventional volley',()=>{
   for(const late of [false,true]){
     const s=scene(50);Object.assign(driver(s),junction);aim(s);
-    const g=volley(s),lock=g.fire-RACK.lift;
-    until(s,lock-POLAR.hold+Number(late));Object.assign(driver(s),switches[1]);
+    const g=volley(s),lock=g.fire-ORBIT.lift;
+    until(s,lock-POLAR.hold+Number(late));Object.assign(driver(s),stationPanels(50)[0]);
     until(s,lock+1);
     assert.equal(!!g.orbital!.returned,!late);assert.equal(!!state(s).ready,late);
     if(!late)continue;
@@ -312,7 +313,7 @@ test('the lock tick counts, a later activation stays banked through a convention
     until(s,regular.recover);
     aim(s);
     const third=volley(s);assert.ok(third.orbital);
-    until(s,third.fire-RACK.lift);assert.equal(third.orbital.returned,-1);
+    until(s,third.fire-ORBIT.lift);assert.equal(third.orbital.returned,-1);
   }
 });
 test('interception cancels only the missing impact and cannot cause early or duplicate damage',()=>{
@@ -320,7 +321,7 @@ test('interception cancels only the missing impact and cannot cause early or dup
     const s=scene(50,true);step(s);
     const g=volley(s),hp=s.enemies[0].hp;
     until(s,g.fire);
-    s.hazards=s.hazards.filter(h=>!all&&h.delay>RACK.flight/60+.01);
+    s.hazards=s.hazards.filter(h=>!all&&h.delay>ORBIT.flight/60+.01);
     assert.equal(s.hazards.length,all?0:2);
     until(s,g.end-1);assert.equal(s.enemies[0].hp,hp);
     const q=transfer(s);step(q);
@@ -330,7 +331,7 @@ test('interception cancels only the missing impact and cannot cause early or dup
 test('a direct return can kill the launcher, never reissues the loot or erases flying rockets',()=>{
   const s=scene(50,true);step(s);
   const g=volley(s);until(s,g.fire);s.enemies[0].hp=1;
-  until(s,g.fire+RACK.flight);
+  until(s,g.fire+ORBIT.flight);
   assert.equal(s.kills,1);assert.equal(s.enemies.length,0);assert.ok(op(s).issued);
   assert.equal(s.deliveries.filter(p=>p.source==='boss').length,1);
   assert.equal(s.hazards.filter(h=>h.delay>0).length,2);
@@ -340,7 +341,7 @@ test('a direct return can kill the launcher, never reissues the loot or erases f
 });
 test('without a radar activation the rocket follows the driver until lock, then stays put',()=>{
   const s=scene(50);Object.assign(driver(s),junction);aim(s);
-  const g=volley(s);driver(s).x=1;until(s,g.fire-RACK.lift);
+  const g=volley(s);driver(s).x=1;until(s,g.fire-ORBIT.lift);
   const center={x:1,z:junction.z};assert.deepEqual(g.center,center);
   driver(s).x=-4;until(s,g.fire);
   assert.deepEqual(g.center,center);assert.equal(g.orbital!.returned,0);
@@ -361,7 +362,7 @@ test('host packets reject extra lights, fabricated repairs and a remembered targ
 });
 
 test('station packets reject forged timing, bogus target positions and cross-wave controls',()=>{
-  const s=scene(50);step(s,150);
+  const s=scene(50);aim(s);until(s,volley(s).fire-ORBIT.lift+1);
   for(const edit of [
     (v:any)=>v.polar.hold.push(96),(v:any)=>v.polar.ready=-99,(v:any)=>v.polar.used=3,
     (v:any)=>v.polar.stoppedUntil=180,(v:any)=>v.polar.until=[0,120],
@@ -384,14 +385,14 @@ test('an absent driver cannot charge, while a completed return survives a depart
     const {context}=packets(s);
     h.syncMembers(context.players.filter(p=>p.id===-2));
     if(t===96)assert.equal(state(s).ready,-2);
-    const q=transfer(s),g=volley(q);until(q,g.fire);
+    const q=transfer(s),g=volley(q);while(op(q).tick<g.fire)step(q);
     assert.equal(g.orbital!.returned,-2);assert.deepEqual(g.center,g.origin);
     until(q,g.end);assert.equal(state(q).paid,1);transfer(q);
   }
 });
 test('a second return in the same phase still redirects but cannot reapply the armour hit',()=>{
   const s=scene(50,true);aim(s);
-  const g=volley(s);until(s,g.fire+RACK.flight);
+  const g=volley(s);until(s,g.fire+ORBIT.flight);
   const {cp,snap,context}=packets(s);
   for(const op of [cp.simulation.core.expedition!.operation!,snap.state.expedition!.operation!]){
     (op.ranged as Salvo).orbital!.armed=true;
@@ -400,7 +401,7 @@ test('a second return in the same phase still redirects but cannot reapply the a
   const hp=s.enemies[0].hp;
   Object.assign(driver(s),junction);until(s,g.recover);
   aim(s);const regular=volley(s);assert.equal(regular.orbital,undefined);
-  Object.assign(driver(s),switches[1]);until(s,regular.recover);
+  Object.assign(driver(s),stationPanels(50)[0]);until(s,regular.recover);
   aim(s);const next=volley(s);until(s,next.fire);
   assert.equal(next.orbital!.returned,-1);assert.equal(next.orbital!.armed,false);
   const q=transfer(s);until(q,next.end);

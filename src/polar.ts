@@ -1,9 +1,12 @@
+import { damageGate } from './living-world';
+import { obstacleClearance } from './tank-shape';
+import { updatePole } from './pole';
 import { outerShelters, polarFreight } from './arenas';
 import type { CoopSimulation } from './coop';
 import type { Operation } from './operation';
 import { dish, junction, lightCooldown, lightOn, lightStage, panelsAvailable, POLAR, receiver, snow, stationPanels } from './polar-shape';
-import { FAN, RACK, rocket, type Salvo } from './ranged-shape';
-import type { Enemy, Hazard, Point, Simulation } from './simulation';
+import { FAN } from './ranged-shape';
+import type { Enemy, Point, Simulation } from './simulation';
 
 const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z);
 const point=(p:Point)=>({x:p.x,z:p.z});
@@ -30,6 +33,12 @@ function leaveOuterIce(s:Simulation){
   }
 }
 export function prepareStation(s:Simulation){
+  if(s.wave===50){
+    for(const o of s.obstacles)if(o.kind==='cover'){
+      o.kind='crate';o.hp=235;
+    }
+    s.obstacles.push(...outerShelters.map(o=>({...o,hp:310})));
+  }
   if(s.wave===45)s.obstacles.push(...outerShelters.map(o=>({...o})));
   if(s.wave===46)leaveOuterIce(s);
   // Re-arm only surviving stacks: never rebuild cover under a tank.
@@ -44,6 +53,15 @@ export function prepareStation(s:Simulation){
 }
 // Return only a clear approach. The usual portal search remains the fallback.
 export function stationEntry(s:Simulation,r:number,players:Point[],occupied:Point[]){
+  if(s.wave===50&&r>=5){
+    const site=[{x:0,z:-17},{x:19,z:-3},{x:-19,z:3},{x:0,z:18}]
+      .find(q=>players.every(p=>distance(q,p)>11)&&occupied.every(p=>distance(q,p)>9));
+    if(site){
+      for(const o of s.obstacles)if(obstacleClearance(site.x,site.z,o)<8.7)damageGate(s,o,o.hp,false,'hail');
+      signal(s,site,'entry');
+      return site;
+    }
+  }
   const i=s.spawnIndex;
   if(i>=2||s.wave!==41&&s.wave!==49)return;
   const side=i?1:-1;
@@ -52,6 +70,7 @@ export function stationEntry(s:Simulation,r:number,players:Point[],occupied:Poin
   return choices.find(q=>players.every(p=>distance(p,q)>6)&&occupied.every(p=>distance(p,q)>2.8)&&s.walkable(q.x,q.z,r));
 }
 export function updateStation(s:CoopSimulation,op:Operation){
+  if(op.pole)return updatePole(s,op);
   const w=op.polar!,t=op.tick,wave=s.wave;
   const lights=lightStage(wave),duration=lights?POLAR.lightHold:POLAR.hold;
   const players=s.targetPlayers();
@@ -119,42 +138,6 @@ export function updateStation(s:CoopSimulation,op:Operation){
       w.ready=0;signal(s,dish,w.training.returned?'redirected':'training-launch');
     }
     if(t===POLAR.practiceLock+POLAR.practiceFlight&&w.training)signal(s,w.training.center,'training-hit');
-  }
-}
-export function orbital(op:Operation){
-  const w=op.polar!;
-  if(w.stage!==op.phase){w.series=0;w.stage=op.phase;}
-  return ++w.series%2===1;
-}
-export function aimOrbital(s:Simulation,op:Operation,g:Salvo){
-  const data=g.orbital!,w=op.polar!,lock=g.fire-RACK.lift;
-  if(op.tick>lock)return;
-  const p=s.targetPlayers().find(p=>p.id===g.target);
-  if(p)g.center=point(p);
-  if(op.tick!==lock||!w.ready)return;
-  const bit=1<<(op.phase-1);
-  data.returned=w.ready;data.armed=!(w.used&bit);
-  w.used|=bit;w.ready=0;
-  g.center=point(g.origin);
-  signal(s,g.center,'redirected');
-}
-// Called only on an actual first impact, after interception. No weapon, role,
-// vulnerability or per-rocket multipliers are applied to the environmental hit.
-export function orbitalImpact(s:Simulation,h:Hazard){
-  const op=s.expedition?.operation,g=op?.ranged;
-  if(!op?.polar||g?.kind!=='hail'||!g.orbital?.armed||g.source!==h.source||h.artillery?.style!=='rocket')return;
-  const e=s.enemies.find(q=>q.id===g.source);
-  if(!e)return;
-  for(let i=0;i<3*g.rows;i++){
-    const {point,delay}=rocket(g,i);
-    if(g.fire+delay!==op.tick||distance(h,point)>.001)continue;
-    g.orbital.armed=false;
-    op.polar.paid|=1<<(op.phase-1);
-    const damage=Math.min(e.hp,e.maxHp*.08),source=g.orbital.returned;
-    e.hp-=damage;s.creditDamage(source,damage);
-    s.emit('hit',e,undefined,'roma',{source,target:e.id,damage,weapon:'orbital'});
-    if(e.hp<=0)s.killEnemy(e,'roma',source);
-    return;
   }
 }
 export function damageFeed(s:Simulation,op:Operation,e:Enemy,hit:Point,damage:number){

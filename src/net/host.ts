@@ -83,6 +83,30 @@ export class HostSimulation {
       }
       const g=op.ranged;
       if(g)g.target=owner(g.target);
+      if(op.pole){
+        const p=op.pole,o=p.order;
+        p.hits=p.hits.filter(q=>present.has(q.id));
+        p.guided=p.guided.filter(q=>present.has(q.target));
+        p.motion=p.motion.filter(q=>present.has(q.id));
+        if(p.flare)p.flare.targets=p.flare.targets.map(id=>id!==null&&present.has(id)?id:null);
+        if(o){
+          o.crew=o.crew.map(id=>id!==null&&present.has(id)?id:null);
+          o.tracks=o.tracks.filter(r=>present.has(r.id));
+        }
+      }
+      if(op.thunder){
+        const h=op.thunder;
+        h.hits=h.hits.filter(q=>present.has(q.id));
+        h.guided=h.guided.filter(q=>present.has(q.target));
+        if(h.locks)h.locks=h.locks.map(id=>id!==null&&present.has(id)?id:null);
+      }
+      if(op.hurricane){
+        op.hurricane.hits=op.hurricane.hits.filter(hit=>present.has(hit.id));
+        if(g?.kind==='hail'&&g.battery?.locks){
+          g.battery.locks=g.battery.locks.map(id=>id!==null&&present.has(id)?id:null);
+          op.hurricane.guided=op.hurricane.guided.filter(q=>present.has(q.target));
+        }
+      }
       if(g?.kind==='hail'&&g.orbital)g.orbital.returned=owner(g.orbital.returned);
     }
   }

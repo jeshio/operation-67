@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import { CONFIG } from './config';
 import { gunOffline, markedGap, rotarySpec, rotorRay, spinTravel, type Rotary } from './squall-shape';
+import { barrage, HURRICANE as H, hunt, ignition, incomingMissiles, lowFlight, canIntercept, passage, targetAt, bank, relative, payload, type Fuel } from './hurricane-shape';
 import { GroundMarks } from './melee-warning';
 import { clamp01, offset } from './melee-shape';
-import { localPoint } from './ranged-shape';
+import { POLE, ORBIT, combined, consoles, impactCenter, poleSalvo, wallGap, wallBurns, dist, warheads } from './pole-shape';
+import type { Operation } from './operation';
+import { localPoint, RACK, pursuitStep, pursuitCount } from './ranged-shape';
 import { coverHitTime, PROJECTILE } from './tank-shape';
 import type { Point, Simulation } from './simulation';
 import { SURGE, surge, cannon, chaseCannon, gunWindow, indexOfArm, inPullField, isStroke, pullStage, VISE, viseSpec, dischargeSectors, wing, type Stroke } from './vise-shape';
@@ -34,10 +37,34 @@ function fieldSector(){
 }
 export class RangedWarning extends GroundMarks {
   private field=fieldSector();
+  private flames=new THREE.InstancedMesh(new THREE.ConeGeometry(1,1,5),
+    new THREE.MeshBasicMaterial({toneMapped:false}),H.fireLimit*36);
+  private flamePose=new THREE.Object3D();
+  private flameTint=new THREE.Color();
+  private burn(f:Fuel,t:number,reduced:boolean){
+    const n=Math.ceil(f.half*4),fade=Math.min(1,(f.until-t)/22);
+    for(let i=0;i<n;i++){
+      const phase=(reduced?0:t*.24)+i*2.38;
+      const p=relative(f,f.angle,.33*Math.cos(phase),f.half*((2*i+1)/n-1));
+      const height=(1.08+.45*Math.sin(phase))*fade;
+      const pose=this.flamePose;
+      for(const core of [false,true]){
+        const y=height*(core?.65:1),r=(core?.33:.4)*fade;
+        pose.position.set(p.x,.15+y/2,p.z);
+        pose.rotation.set(.16*Math.cos(phase),phase,core?.21:-.23);
+        pose.scale.set(r,y,r);pose.updateMatrix();
+        this.flames.setMatrixAt(this.flames.count,pose.matrix);
+        this.flames.setColorAt(this.flames.count++,this.flameTint.setHex(core?0xffe34c:i%2?0xff520b:0xff8b12));
+      }
+    }
+  }
   private driver=new THREE.Mesh(new THREE.RingGeometry(1.04,1.16,32),
     new THREE.MeshBasicMaterial({color:teal,depthTest:false,depthWrite:false,transparent:true,toneMapped:false}));
   constructor(){
     super();
+    this.flames.frustumCulled=false;this.flames.count=0;
+    this.flames.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.root.add(this.flames);
     this.driver.rotation.x=-Math.PI/2;this.driver.renderOrder=8;this.root.add(this.driver,this.field);
   }
   private pull(s:Simulation,g:Stroke,t:number,reduced:boolean){
@@ -226,15 +253,212 @@ export class RangedWarning extends GroundMarks {
       if(arrow)this.arrow(q,b+g.side*Math.PI/2,ivory);
     }
   }
+  private locked(driver:Point,u:number){
+    const r=1.85+1.8*u*u;
+    for(const x of [-1,1])for(const z of [-1,1]){
+      const corner=relative(driver,.7,x*r,z*r);
+      for(const [dx,dz] of [[.69,0],[0,.69]]){
+        const tip=relative(driver,.7,x*(r-dx),z*(r-dz));
+        this.line(corner,tip,.27,0xff192e);
+        this.line(tip,relative(driver,.7,x*(r-dx*1.36),z*(r-dz*1.36)),.18,ivory);
+      }
+    }
+  }
+  private thunder(s:Simulation,op:Operation,reduced:boolean){
+    const h=op.thunder!,g=op.ranged,t=op.tick;
+    if(!g||g.kind!=='hail'||t>=g.end)return;
+    if(h.locks){
+      const n=h.locks.length;
+      for(const driver of s.allies??s.targetPlayers()){
+        if(driver.hp<=0)continue;
+        const slot=h.locks.indexOf(driver.id);
+        if(slot<0)continue;
+        const last=slot===0&&pursuitCount(op.phase,n)>n?n:slot;
+        if(t>=g.fire+last*pursuitStep(n)&&!h.guided.some(q=>q.target===driver.id))continue;
+        this.locked(driver,reduced?0:clamp01((g.fire-t)/RACK.lock));
+      }
+      for(const q of h.guided){
+        if(!lowFlight(q,t))continue;
+        const tip=clipped(s,q,q.angle,2.14,.22);
+        this.line(q,tip,.13,ivory);
+        this.arrow(tip,q.angle,red);
+      }
+      return;
+    }
+    const at=(x:number,z:number)=>localPoint(g.center,g.angle,x,z);
+    if(t<g.fire){
+      const width=RACK.spacing+(reduced?0:(g.fire-t)/RACK.lift);
+      for(const side of [-1,1]){
+        const x=side*width;
+        this.line(at(x,-.73),at(x,.73),.19,0xffaf17);
+        this.line(at(x-.55,0),at(x+.55,0),.14,ivory);
+        if(g.rows===3)for(const z of [-2.55,2.55])this.arrow(at(x,z),g.angle,0xffaf17);
+      }
+    }else if(g.rows===3&&t>=g.fire+RACK.flight){
+      const z=t<g.end-RACK.step?-RACK.spacing:0;
+      for(const x of [-RACK.spacing,0,RACK.spacing])this.arrow(at(x,z),g.angle+Math.PI,teal);
+    }
+  }
+  private pole(s:Simulation,op:Operation){
+    const b=op.pole!,g=poleSalvo(op),o=b.order,t=op.tick;
+    for(const q of b.guided){
+      const tint=q.mode==='lead'?0x1473ff:q.mode==='flank'?0xffc520:red;
+      this.arrow(offset(q,q.angle,1.5),q.angle,tint);
+      if(!canIntercept(q,t))continue;
+      for(let j=0;j<q.armor;j++){
+        const x=(j-(q.armor-1)/2)*.35;
+        this.line(relative(q,q.angle,x,.58),relative(q,q.angle,x,1),.18,ivory);
+      }
+    }
+    if(!o||!g||t>=g.end)return;
+    const circle=(q:Point,r:number,color:number,n=16,dots=false)=>{
+      for(let j=0;j<n;j+=dots?2:1)
+        this.line(offset(q,j*Math.PI*2/n,r),offset(q,(j+1)*Math.PI*2/n,r),.125,color);
+    };
+    const age=t-g.fire;
+    if(g.orbital&&!o.muted&&age>=-ORBIT.lift&&age<ORBIT.flight){
+      const merged=combined(g),center=impactCenter(g);
+      const r=merged?warheads.merged.radius:warheads.orbit.radius;
+      for(const q of !merged&&g.orbital.second?[center,g.orbital.second]:[center]){
+        const color=g.orbital.returned?teal:red;
+        circle(q,r,color,32);
+        circle(q,r+2.6,0xff8230,32,true);
+        const inward=1.7*(ORBIT.flight-age)/(ORBIT.lift+ORBIT.flight);
+        for(let j=0;j<4;j++){
+          const a=j*Math.PI/2;
+          this.line(offset(q,a,r+inward-.57),offset(q,a,r+inward+.44),.26,color);
+        }
+      }
+    }
+    if(o.action==='trace'){
+      if(o.station>=0&&t<g.start+144&&b.hp[1])circle(consoles[o.station],2.4,red,14,true);
+      if(b.hp[0])o.tracks.forEach((track,i)=>{
+        const color=s.localId===track.id?0xff8220:0xee456c;
+        const pts=track.points;
+        pts.forEach((q,j)=>{
+          if(age>=(j*o.tracks.length+i)*9+60)return;
+          if(j>0&&dist(q,pts[j-1])<10)this.line(q,pts[j-1],.145,color);
+          circle(q,.51,age>=0?red:color,6);
+        });
+        const last=pts.at(-1),target=(s.allies??s.targetPlayers()).find(p=>p.id===track.id);
+        if(last&&target&&age<0&&dist(last,target)<6)this.line(last,target,.12,color);
+      });
+    }
+    if(o.action==='curtain'&&b.hp[1]&&age<POLE.curtainFlight){
+      const a=Math.atan2(o.vx,o.vz);
+      if(o.bank){
+        const to=relative(g.center,a,o.gap,0);
+        this.line(o.last,to,.39,0x124558);this.line(o.last,to,.21,teal);
+        this.arrow(to,Math.atan2(to.x-o.last.x,to.z-o.last.z),teal);
+        for(const k of [-1,1])this.line(relative(to,a,k*1.34,-1),relative(to,a,k*1.34,1),.22,teal);
+      }
+      if(age<0&&o.bank)for(let i=-3;i<=3;i++){
+        if(i*3.25!==o.gap)circle(relative(g.center,a,i*3.25,0),warheads.barrage.radius,age<-POLE.curtainLock?0xffa829:red,12,true);
+      }
+      if(age<POLE.secondShot){
+        for(let i=-2;i<=2;i++)circle(relative(o.last,a,i*3.25,-2.4),warheads.barrage.radius,0xffa829,12,true);
+        if(o.follow)for(let i=-1;i<=1;i++)circle(relative(o.follow,a,i*3.25,0),warheads.barrage.radius,pink,16,true);
+      }
+    }
+    if(b.wall){
+      const w=b.wall,f=t-w.start,gap=wallGap(f);
+      const pos=(x:number,z=0)=>relative(w,w.angle,x,z);
+      for(let i=-19;i<19;i++){
+        const burn=wallBurns(w,pos(i+.5),Math.max(w.start,t));
+        if(burn){this.line(pos(i),pos(i+1),2.35);this.line(pos(i),pos(i+1),.22,f<0?0xffa72d:red);}
+      }
+      for(const k of [-1,1])this.line(pos(gap+k*2.6,-1.6),pos(gap+k*2.6,1.6),.29,teal);
+      if(f>=0&&f<180){
+        const next=wallGap(f+60),a=w.angle+Math.sign(next-gap)*Math.PI/2;
+        this.arrow(pos((gap+next)/2,1.58),a,ivory);
+        this.arrow(pos((gap+next)/2,-1.58),a,ivory);
+      }
+    }
+  }
   update(s:Simulation,reduced=false){
     const op=s.expedition!.operation!,g=op.ranged,t=op.tick;
     this.marks.count=this.wash.count=0;
+    this.flames.count=0;
     const shot=op.vise?.chase;
-    this.root.visible=!!g||!!shot&&t<shot.fire;
+    this.root.visible=!!op.hurricane||!!op.pole?.guided.length||!!g||!!shot&&t<shot.fire;
     this.field.visible=false;
     this.driver.visible=!!g&&isStroke(g)&&s.player.hp>0&&Math.hypot(g.origin.x-s.player.x,g.origin.z-s.player.z)<7;
     this.driver.material.color.setHex(teal);
     if(this.driver.visible)this.driver.position.set(s.player.x,.76,s.player.z);
+    if(op.thunder){this.thunder(s,op,reduced);this.flush();return;}
+    if(op.pole){this.pole(s,op);this.flush();return;}
+    if(op.hurricane){
+      const h=op.hurricane,b=barrage(op),drivers=(s.allies??s.targetPlayers()).filter(p=>p.hp>0);
+      const fuel=(p:Point,angle:number,half:number,lit:boolean)=>{
+        const edge=(side:number,k:number)=>relative(p,angle,side*H.fireRadius,k*half);
+        const color=lit?0xff5b0d:0xffd748;
+        for(const side of [-1,1]){
+          this.line(edge(side,-1),edge(side,1),.11,color);
+          this.line(edge(-1,side),edge(1,side),.11,color);
+        }
+        if(lit)this.line(edge(0,-1),edge(0,1),2*H.fireRadius);
+        for(let i=-.8;i<=.81;i+=.4)this.line(edge(-.5,i-.08),edge(.5,i+.08),lit?.14:.08,color);
+      };
+      for(const fire of h.burns){
+        fuel(fire,fire.angle,fire.half,true);
+        this.burn(fire,t,reduced);
+      }
+      if(this.flames.count){
+        this.flames.instanceMatrix.needsUpdate=true;
+        this.flames.instanceColor!.needsUpdate=true;
+      }
+      for(const z of s.hazards){
+        if(z.delay<=0)continue;
+        if(z.artillery?.payload==='fuel')fuel(z,z.angle,z.length/2,false);
+        if(z.artillery?.payload==='cluster')for(let i=0;i<6;i++){
+          const a=z.angle+i*Math.PI/3;
+          this.arrow(offset(z,a,H.clusterRadius-.14),a,0xffce42);
+        }
+      }
+      if(b&&hunt(b.battery)&&t<b.end&&h.parts[1].hp){
+        for(const driver of drivers){
+          if(!incomingMissiles(op,b,driver.id))continue;
+          this.locked(driver,reduced?0:Math.max(0,(b.fire-t)/H.lock));
+        }
+      }
+      for(const q of h.guided){
+        if(!lowFlight(q,t))continue;
+        const target=drivers.find(p=>p.id===q.target);
+        const color=h.parts[1].hp&&!op.issued&&target&&Math.hypot(q.x-target.x,q.z-target.z)>H.coast?pink:ivory;
+        const tip=clipped(s,q,q.angle,3.25,.22);
+        this.line(q,tip,.11,color);
+        this.arrow(tip,q.angle,color);
+        for(const side of [-1,1])this.line(relative(q,q.angle,side*.68,-.45),relative(q,q.angle,side*.68,.45),.17,color);
+      }
+      if(b&&t<b.end){
+        const plan=b.battery;
+        if(plan.pattern==='front'||plan.pattern==='cross'){
+          for(let i=0;i<plan.count;i++){
+            const remaining=b.fire+ignition(plan,i)-t;
+            if(!h.parts[1+bank(plan,i)].hp||remaining<=0||remaining>42||payload(plan,i))continue;
+            const p=targetAt(b,i,h);
+            const a=b.angle+(plan.pattern==='cross'?-bank(plan,i)*Math.PI/2:0);
+            this.arrow(p,a,0xffad21);
+          }
+          if(plan.pattern==='cross'){
+            const side=plan.sweep;
+            if(side){
+              const a=b.angle+side*Math.PI/2;
+              for(const i of [6,8,9]){
+                const gap=passage(b,i);
+                this.line(offset(gap,a,-.61),gap,.25,0x14424b);
+                this.arrow(gap,a,teal);
+              }
+            }else for(const k of [-1,1])
+              this.arrow(offset(b.center,b.angle+k*Math.PI/2,1.58),b.angle-k*Math.PI/2,teal);
+          }
+        }else if(plan.pattern==='track'&&t<b.fire+ignition(plan,6)&&h.motion){
+          const target=targetAt(b,t<b.fire?0:6,h);
+          for(let i=0;i<4;i++)this.line(offset(target,i*Math.PI/2,.51),offset(target,i*Math.PI/2,1.12),.14,0xffb21f);
+        }
+      }
+      this.flush();return;
+    }
     if(!g){
       if(shot&&t<shot.fire){
         const e=s.enemies.find(e=>e.id===shot.source);
@@ -287,12 +511,6 @@ export class RangedWarning extends GroundMarks {
           this.line(a,at(gap+side*.34,g.range-.93),.18,ivory);
           this.line(b,at(gap+side*.34,g.range+.93),.18,ivory);
         }
-      }
-    }else if(g.kind==='hail'&&t<g.fire){
-      for(const side of [-1,1]){
-        const p=at(side*1.6,-1);
-        this.line(offset(p,g.angle,-.62),offset(p,g.angle,.62),.16,0xffaf17);
-        this.line(offset(p,g.angle+Math.PI/2,-.46),offset(p,g.angle+Math.PI/2,.46),.12,ivory);
       }
     }
     this.flush();

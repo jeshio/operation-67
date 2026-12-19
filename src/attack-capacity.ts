@@ -1,3 +1,5 @@
+import type { Hazard } from './simulation';
+import { ignition, payload, closeDefence, HURRICANE as H, type Battery } from './hurricane-shape';
 import { volley } from './squall-shape';
 import { gunWindow, indexOfArm, type Vise } from './vise-shape';
 import type { Operation } from './operation';
@@ -26,8 +28,25 @@ export function reservedShells(op:Operation|undefined,source:number){
   const a=op?.ranged??op?.attack;
   return a&&op&&source!==a.source?shells(a,op.tick,op.vise):0;
 }
-export function reservedZones(op:Operation|undefined,source:number){
+export function pendingZones(b:Battery,first=0,windup=true){
+  let count=b.count-first+(windup&&closeDefence(b)?6:0);
+  for(let i=first;i<b.count;i++)if(payload(b,i)==='cluster')count+=H.petals-1;
+  return count;
+}
+export function reservedZones(op:Operation|undefined,source:number,hazards:Hazard[]=[]){
   if(op?.attack&&op.attack.source!==source&&op.base)return op.base.down&1?1:2;
   const g=op?.ranged;
-  return op&&g?.kind==='hail'&&g.source!==source&&op.tick<=g.fire?3*g.rows:0;
+  if(op?.pole?.order&&g?.kind==='hail'&&g.source!==source&&op.tick<g.end){
+    const a=op.pole.order.action;
+    return a==='orbit'?op.tick<=g.fire?3*g.rows:0:a==='trace'?9:a==='curtain'?14:a==='divide'?11:2;
+  }
+  if(op?.thunder?.locks)return 0;
+  const split=op?.hurricane?hazards.filter(q=>q.artillery?.payload==='cluster').length*(H.petals-1):0;
+  if(op&&g?.kind==='hail'&&g.battery&&g.source!==source){
+    const b=g.battery;
+    let i=0;
+    while(i<b.count&&g.fire+ignition(b,i)<op.tick)i++;
+    return split+pendingZones(b,i,op.tick<=g.fire);
+  }
+  return op&&g?.kind==='hail'&&g.source!==source&&op.tick<=g.fire?3*g.rows:split;
 }

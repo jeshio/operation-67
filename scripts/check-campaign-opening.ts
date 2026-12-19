@@ -9,6 +9,7 @@ import { boiler, canSwitch, feed, generator, hot, panel, spans, trialCart } from
 import { lightCooldown, panelsAvailable, stationPanels, snow } from '../src/polar-shape';
 import { markedGap } from '../src/squall-shape';
 import { localPoint } from '../src/ranged-shape';
+import { canIntercept } from '../src/hurricane-shape';
 import { isStroke, local, surge, wing, viseSpec } from '../src/vise-shape';
 import { autopilot } from '../src/autopilot';
 import { boreSpec, FAULT, blade, firstPassEnd, offset, returnAt, sawBase, swingAt, tunnel, wingStart } from '../src/melee-shape';
@@ -246,6 +247,22 @@ while(s.phase==='playing'&&s.wave<=end){
             }
           }
           const salvo=op.ranged;
+          // The street battery teaches direct interception. Track a low rocket
+          // with the regular gun, prioritising the one chasing this driver.
+          if(op.thunder&&p.role!=='artillery'){
+            const targets=op.thunder.guided.filter(q=>canIntercept(q,op.tick)&&s.lineOfSight(p,q));
+            const threat=targets.find(q=>q.target===p.id)??targets[0];
+            if(threat){cmd.aim={x:threat.x,z:threat.z};cmd.fire=true;}
+          }
+          // Take the exposed rack shot during the harbour reload. Keep
+          // targeting the centre while firing at the overheated hull.
+          if(salvo?.kind==='hail'&&salvo.battery&&op.tick>=salvo.end&&salvo.battery.pattern!=='panic'&&
+            cmd.fire&&cmd.aim.x===salvo.origin.x&&cmd.aim.z===salvo.origin.z){
+            const {origin,angle}=salvo;
+            const side=(p.x-origin.x)*Math.cos(angle)-(p.z-origin.z)*Math.sin(angle)<0?-1:1;
+            const rack=localPoint(origin,angle,side*2.1,3.9);
+            if(s.lineOfSight(p,rack))cmd.aim=rack;
+          }
           let pressDash=false;
           if(isStroke(salvo)&&salvo.press.action==='repel'&&op.tick>=salvo.end&&s.lineOfSight(p,salvo.origin)){
             // Use the opening to stay on the engine instead of retreating
@@ -488,9 +505,19 @@ while(s.phase==='playing'&&s.wave<=end){
           });
         }
         if(use&&m===members[0]&&panelsAvailable(wave,op)){
-          const nearest=[...switches].sort((a,b)=>dist(a)-dist(b))[0];
+          const nearest=wave===50?switches[0]:[...switches].sort((a,b)=>dist(a)-dist(b))[0];
           if(wave===45&&!lightCooldown(op)&&(!lights.has(wave)||dist(nearest)<9)
-            ||wave===48&&!w.ready||wave===50&&!w.ready&&!w.used)drive(nearest);
+            ||wave===48&&!w.ready||wave===50&&!w.ready&&!w.used){
+            drive(nearest);
+            if(wave===50){
+              // Wait for the orbital signal before shooting through its antenna.
+              i.fire=i.power=i.skill=false;
+              if(dist(nearest)<1.25)i.x=i.z=0;
+            }
+          }
+          if(wave===50&&w.ready&&!w.used&&op.pole?.order?.action==='orbit'&&s.enemies.length===1){
+            i.fire=i.power=i.skill=false;
+          }
         }
       }
       if(op.works&&(!polar&&!mine||districts)&&!s.breakTime){

@@ -72,6 +72,7 @@ export class StreetView {
     }
     for(const block of plan.blocks){
       if(s.expedition?.operation&&s.wave===20&&block.id===605)continue;
+      if(s.expedition?.operation?.hurricane)continue;
       if((s.expedition?.operation?.works&&s.wave>=35||s.expedition?.operation?.polar&&s.wave>=45)&&!s.obstacles.some(o=>o.id===block.id&&o.kind==='cover'))continue;
       if(s.expedition?.operation?.base&&block.id>=813&&block.id<=816)continue;
       if(!close(block,focus)||!l.damaged.includes(block.id)||s.expedition?.operation?.mine&&cleared(s.wave,block.id))continue;
@@ -117,11 +118,12 @@ export class StreetView {
   }
   private barriers(s:Simulation,plan:StreetPlan,crane:boolean,still:boolean){
     const b=this.b,l=s.life!;
-    const extra=s.expedition?.operation&&(s.wave===18||s.wave===20?millStacks:s.wave===35?worksFreight:s.wave===45?polarFreight:undefined);
+    const polar=s.wave===45||s.wave===50;
+    const extra=s.expedition?.operation&&(s.wave===18||s.wave===20?millStacks:s.wave===35?worksFreight:polar?polarFreight:undefined);
     for(const gate of extra?[...plan.gates,...extra]:plan.gates){
       if(s.expedition?.operation?.mine&&cleared(s.wave,gate.id))continue;
       const {x,z,w,d,id}=gate;
-      const type=extra?.includes(gate)?s.wave===35||s.wave===45?'freight':'logs':barrierType(plan.district,id);
+      const type=extra?.includes(gate)?s.wave===35||polar?'freight':'logs':barrierType(plan.district,id);
       const o=s.obstacles.find(v=>v.id===id);
       const vertical=d>w,yaw=vertical?Math.PI/2:0;
       if(!o){
@@ -134,7 +136,7 @@ export class StreetView {
         }else if(!l.opened.includes(id)){
           // Throw fragments from across the full footprint of a collapsing
           // station shelter. The same pieces settle into the rubble below.
-          const breach=s.wave===45&&extra?.includes(gate)?this.hits.find(h=>h.e.type==='crate'&&h.e.target===id):undefined;
+          const breach=polar&&extra?.includes(gate)?this.hits.find(h=>h.e.type==='crate'&&h.e.target===id):undefined;
           for(let j=0;j<5;j++){
             const angle=id+j*2.7;
             if(breach){
@@ -152,9 +154,9 @@ export class StreetView {
         }
         continue;
       }
-      const fraction=o.hp/gate.hp;
+      const fraction=o.hp/(s.wave===50&&extra?.includes(gate)?(o.id>=420?310:235):gate.hp);
       const h=fraction>.67?1:fraction>.34 ? .84 : .67;
-      const cracked=s.wave===45&&extra?.includes(gate)&&fraction<=.67;
+      const cracked=polar&&extra?.includes(gate)&&fraction<=.67;
       const critical=cracked&&fraction<=.34;
       const stripe=critical?(still||Math.floor(l.age*4)%2?0xff2e17:0x9e1e16):0xffb120;
       b.put(type,fraction<.67?0xc6b7b4:white,x,0,z,Math.max(w,d),h,Math.min(w,d),yaw);

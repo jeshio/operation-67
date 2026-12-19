@@ -26,7 +26,10 @@ export const excavatorSize={radius:3.05,height:2.7,clearance:3.16};
 export const breakerSize={radius:3.55,height:3.24,clearance:3.67};
 export const excavatorWave=(wave?:number)=>wave===5||wave===20||wave===60;
 export const drillSize=(wave?:number)=>wave===60?breakerSize:wave===20?excavatorSize:sizes.drill;
-export const principalSize=(kind:Principal,wave?:number)=>kind==='drill'?drillSize(wave):
+export const poleSize={radius:5,height:4.2,clearance:8.65};
+export const hurricaneSize={radius:3.5,height:2.8,clearance:5.1};
+export const principalSize=(kind:Principal,wave?:number)=>kind==='hail'&&wave===50?poleSize:kind==='hail'&&wave===25?hurricaneSize:
+  kind==='drill'?drillSize(wave):
   kind==='barrier'&&(wave===9||wave===27||wave===55)?barrierSize(wave===55?3:wave===27?2:1):
   kind==='squall'?rotarySize(wave===45?3:wave===24?2:1):sizes[kind];
 export const radiusOf=(kind:EnemyKind,campaign:boolean,wave?:number)=>campaign&&principalKind(kind)?

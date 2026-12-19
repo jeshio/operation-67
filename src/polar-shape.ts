@@ -1,7 +1,8 @@
+import { consoles, ORBIT } from './pole-shape';
 import { lightCount, lightRadius } from './arenas';
 import type { Operation } from './operation';
 import type { Point } from './simulation';
-import { FAN, RACK, type Fan } from './ranged-shape';
+import { FAN, type Fan } from './ranged-shape';
 
 export const POLAR={
   radius:1.55,lightHold:36,light:360,brake:90,recharge:360,
@@ -14,7 +15,7 @@ export const ringLights=Array.from({length:lightCount},(_,i)=>{
   const a=2*Math.PI*i/lightCount;
   return {x:lightRadius*Math.sin(a),z:lightRadius*Math.cos(a)};
 });
-export const stationPanels=(wave:number)=>wave===45?ringLights:switches;
+export const stationPanels=(wave:number)=>wave===50?consoles:wave===45?ringLights:switches;
 export const junction={x:0,z:5.25},dish={x:0,z:1.75},receiver={x:0,z:9.35};
 export interface Feed {hp:number;repairAt:number}
 export interface Polar {
@@ -65,17 +66,17 @@ export function practiceFan():Fan{
     origin:dish,angle:0,range:6,gap:0,shift:0,second:0};
 }
 export function polarGuide(wave:number,op:Operation,p:Point){
-  if(!panelsAvailable(wave,op)||op.polar!.ready||lightCooldown(op))return;
-  const point=stationPanels(wave).filter((_,i)=>!lightOn(op,i)).sort((a,b)=>
+  if(op.pole&&op.pole.energy>op.tick||!panelsAvailable(wave,op)||!op.pole&&op.polar!.ready||lightCooldown(op))return;
+  const point=stationPanels(wave).filter((_,i)=>!lightOn(op,i)&&(!op.pole||op.pole.disabled[i]<=op.tick&&(i!==0||!op.polar!.ready&&op.phase!==3))).sort((a,b)=>
     Math.hypot(a.x-p.x,a.z-p.z)-Math.hypot(b.x-p.x,b.z-p.z))[0];
-  if(point)return {point,label:lightStage(wave)?'☀':'◎'};
+  if(point)return {point,label:op.pole?['◎','≋','⬡'][consoles.indexOf(point)]:lightStage(wave)?'☀':'◎'};
 }
 export function polarHint(wave:number,op:Operation){
   const station=op.polar!,g=op.ranged,t=op.tick;
   if(op.settled||op.issued)return '';
   if(g?.kind==='hail'&&g.orbital&&t<g.end){
     if(g.orbital.returned)return 'ЦЕЛЬ ПОДМЕНЕНА · ОТОЙДИ';
-    if(t>=g.fire-RACK.lift)return 'УЙДИ ОТ МЕТКИ';
+    if(t>=g.fire-ORBIT.lift)return 'УЙДИ ОТ МЕТКИ';
     if(station.ready)return 'ПОДМЕНА ГОТОВА';
   }
   const clock=(ticks:number)=>(Math.ceil(ticks/6)/10).toFixed(1).replace('.',',')+' С';

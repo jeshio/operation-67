@@ -25,7 +25,7 @@ const slots:Slot[]=[
   point(2,'sightline','Смени сторону после метки'),
   clear(2,'mortar-arc','Выйди из круга обстрела'),
   fight('barrier',1,2,'corner','Уйди вбок или сбей красный привод'),
-  fight('hail',1,2,'salvo','Езжай за первым разрывом'),
+  fight('hail',1,2,'salvo','Сбей ракету, бей при перезарядке'),
 
   clear(2,'medic','Сорви ремонт'),
   clear(2,'service-gate','Проверь короткий путь'),
@@ -43,7 +43,7 @@ const slots:Slot[]=[
   point(2,'quay','Прикрой оба прохода'),
   clear(3,'containers','Укройся за контейнером'),
   fight('squall',2,2,'crossfire','Уходи поперёк очереди, бей при перегреве'),
-  fight('hail',2,2,'broadside','Уйди в боковой проезд'),
+  fight('hail',2,2,'broadside','Меняй курс, бей по радару и кассетам'),
   clear(2,'resupply','Подбери ремонт'),
   fight('barrier',2,2,'shutters','Обойди щит или разбей приводы по краям'),
   point(3,'harbor-medic','Прерви ремонт у причала'),
@@ -70,7 +70,7 @@ const slots:Slot[]=[
   point(2,'antenna','Удержи радар'),
   clear(2,'decoy-demo','Проверь подмену цели'),
   clear(3,'radar-approach','Прикрой подъезд к пульту'),
-  fight('hail',3,2,'orbital','Перенаведи залп на Град'),
+  fight('hail',3,2,'orbital','Удержи пульт подмены, бей по кассетам'),
 
   clear(3,'weak-wall','Отличи рыхлую породу'),
   point(2,'tunnels','Прикрой развилку'),

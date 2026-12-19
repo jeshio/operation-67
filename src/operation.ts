@@ -1,3 +1,7 @@
+import { POLE, pole, type Pole } from './pole-shape';
+import { poleTurn } from './pole';
+import { HURRICANE, hurricane, type Hurricane } from './hurricane-shape';
+import { hurricaneTurn } from './hurricane';
 import { rotarySpec, runaway } from './squall-shape';
 import { advanceSquall, huntSquall } from './squall';
 import { advanceVise, huntVise, repairVise, turnScreen } from './vise';
@@ -8,7 +12,7 @@ import { works, type Works } from './works-shape';
 import { advanceFactory, startFactory } from './factory';
 import type { Production } from './factory-shape';
 import { advanceRanged, approachRanged } from './ranged';
-import type { Ranged } from './ranged-shape';
+import { RACK, type Thunder, type Ranged } from './ranged-shape';
 import { startBorer, advanceBorer } from './borer';
 import { advanceMill, huntMill } from './sawmill';
 import { breakerDeath, RAM, sawSpec, type Melee } from './melee-shape';
@@ -22,6 +26,9 @@ import { BASE, type Base, type Mechanism } from './launch-shape';
 
 export type Phase=1|2|3;
 export interface Operation {
+  thunder?:Thunder;
+  pole?:Pole;
+  hurricane?:Hurricane;
   vise?:Vise;
   wreck?:{id:number;start:number;x:number;z:number;angle:number};
   variant:number; tick:number; phase:Phase; pending?:Phase; changingUntil?:number;
@@ -29,10 +36,14 @@ export interface Operation {
   base?:Base; fort?:Fortress; objects:Mechanism[]; issued:boolean; settled:boolean;
 }
 export const ticks=(seconds:number)=>Math.round(seconds*NET.tickRate);
-export const wreckActive=(op?:Operation)=>!!op?.wreck&&op.tick-op.wreck.start<ticks(breakerDeath.clear);
+export const wreckTiming=(op:Operation)=>op.pole?POLE:op.hurricane?HURRICANE:op.thunder?RACK:breakerDeath;
+export const wreckActive=(op?:Operation)=>!!op?.wreck&&op.tick-op.wreck.start<ticks(wreckTiming(op).clear);
 export function operation(wave:number,previous?:Works):Operation{
   const row=mission(wave);
   return {...(row.arena===7?{mine:mine()}:{}),...(row.arena===4?{polar:polar(wave)}:{}),...(row.arena===3?{works:works(wave,previous)}:{}),variant:row.variant,tick:0,phase:1,next:0,escortsAt:ticks(row.escort.opening),
+    ...(wave===50?{pole:pole()}:{}),
+    ...(wave===25?{hurricane:hurricane()}:{}),
+    ...(wave===10?{thunder:{guided:[],hits:[],vx:0,vz:0}}:{}),
     ...(row.boss==='barrier'?{vise:vise(row.variant)}:{}),
     ...(wave===67?{fort:fortress()}:{}),
     ...(row.boss==='factory'?{production:{built:[],stopped:0,returned:0,closed:0,batches:0}}:{}),
@@ -48,6 +59,8 @@ export function stage(op:Operation){
   return op.tick<a.lock?'aim':op.tick<a.fire?'locked':op.tick<a.end?'impact':'recover';
 }
 export function cancelAttack(op:Operation){
+  if(op.thunder){op.thunder.guided=[];delete op.thunder.locks;}
+  if(op.pole){delete op.pole.order;delete op.pole.flare;delete op.pole.wall;op.pole.guided=[];op.pole.repairAt=0;op.pole.fixing=-1;}
   if(op.production)delete op.production.cycle;
   if(op.vise)delete op.vise.chase;
   delete op.ranged;delete op.melee;delete op.attack;delete op.pending;delete op.changingUntil;
@@ -62,10 +75,10 @@ export function transitionTicks(kind:Enemy['kind']){
 export function advancePrincipal(s:Simulation,e:Enemy,op:Operation,dt:number){
   if(op.vise)repairVise(s,e,op);
   const mill=e.kind==='saw'?sawSpec(op.variant):undefined;
-  const threshold=op.vise?viseSpec(op.variant).phase:e.kind==='drill'&&op.variant===1?RAM.phase:
+  const threshold=op.thunder?.6:op.hurricane?.55:op.vise?viseSpec(op.variant).phase:e.kind==='drill'&&op.variant===1?RAM.phase:
     e.kind==='squall'?rotarySpec(op.variant).phase:mill?.phase;
-  const now=op.tick,desired=threshold&&e.hp<=threshold*e.maxHp?2:phaseFor(e);
-  if(op.fort)delete e.knockback;
+  const now=op.tick,desired=op.pole?(e.hp<=e.maxHp*.3?3:e.hp<=e.maxHp*.65?2:1):threshold&&e.hp<=threshold*e.maxHp?2:phaseFor(e);
+  if(op.fort||op.pole)delete e.knockback;
   if(e.kind==='saw'&&op.works&&op.works.jamUntil>now){
     e.state='recover';e.stateTime=(op.works.jamUntil-now)/60;return;
   }
@@ -74,6 +87,16 @@ export function advancePrincipal(s:Simulation,e:Enemy,op:Operation,dt:number){
   // Interrupt normal aim or fire at critical health. Let a radiator window
   // that has already opened run its full course.
   const burst=op.ranged;
+  if(op.hurricane&&e.hp<=e.maxHp*.2&&!(burst?.kind==='hail'&&burst.battery&&['panic','hunt','lastHunt'].includes(burst.battery.pattern))){
+    // A large hit can skip the whole second phase during a normal reload.
+    if(op.phase===1){
+      if(!op.changingUntil)s.emit('phase',e,undefined,'enemy',{tier:'boss',weapon:e.kind});
+      op.phase=2;e.enraged=true;op.hurricane.sequence=0;op.escortsAt=now+ticks(1.5);
+      delete op.pending;delete op.changingUntil;
+    }
+    // Discard only the unsent orders. Rockets in flight keep their original landing marks.
+    delete op.ranged;delete op.hurricane.motion;op.next=now;e.state='move';e.stateTime=0;
+  }
   if(burst?.kind==='squall'&&burst.source===e.id&&burst.mode!=='spin'&&now<burst.end&&runaway(e.hp,e.maxHp)){
     delete op.ranged;
     e.state='move';e.stateTime=0;
@@ -85,9 +108,20 @@ export function advancePrincipal(s:Simulation,e:Enemy,op:Operation,dt:number){
     advanceFactory(s,e,op,op.production);
     if(op.production.cycle||!op.pending)return;
   }
+  if(op.pole&&desired===3&&op.phase<3&&op.ranged?.kind==='hail'){
+    // Power down the moving weapons as the plates blow. Already launched
+    // shells still land, and an accepted redirect must finish paying out.
+    const g=op.ranged;
+    if(!g.orbital||g.fire>now&&!g.orbital.returned||now>=g.end){
+      for(const q of op.pole.guided)s.emit('scenery',q,undefined,'hail',{weapon:'intercept'});
+      cancelAttack(op);op.pending=3;
+    }
+  }
   if(op.ranged){
     if(op.ranged.source!==e.id)return;
-    if(isStroke(op.ranged))advanceVise(s,e,op,op.ranged,dt);
+    if(op.pole)poleTurn(s,e,op);
+    else if(op.hurricane)hurricaneTurn(s,e,op);
+    else if(isStroke(op.ranged))advanceVise(s,e,op,op.ranged,dt);
     else if('mode' in op.ranged)advanceSquall(s,e,op,op.ranged,dt);
     else advanceRanged(s,e,op,op.ranged);
     if(op.ranged||!op.pending)return;
@@ -116,12 +150,15 @@ export function advancePrincipal(s:Simulation,e:Enemy,op:Operation,dt:number){
       if(e.kind==='barrier'&&op.variant===1)turnScreen(s,e);
       return;
     }
+    if(op.hurricane)op.hurricane.sequence=0;
     op.phase=op.pending;delete op.pending;delete op.changingUntil;
     e.enraged=true;op.next=now;
   }
   if(e.kind==='factory')return startFactory(s,e,op,dt);
   if(e.kind==='squall')return huntSquall(s,e,op,dt);
   if(e.kind==='barrier'&&op.vise)return huntVise(s,e,op,dt);
+  if(e.kind==='hail'&&op.pole)return poleTurn(s,e,op);
+  if(e.kind==='hail'&&op.hurricane)return hurricaneTurn(s,e,op);
   if(e.kind==='hail')return approachRanged(s,e,op,dt);
   if(mill)return huntMill(s,e,op,dt);
   if(e.excavator)return startBorer(s,e,op,dt);
