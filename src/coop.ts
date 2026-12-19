@@ -435,10 +435,15 @@ export class CoopSimulation extends Simulation {
     for(const m of this.members.values())if(markedUntil(m,id)>this.elapsed)return m.tank;
   }
   protected override squadTempo(){
-    const m=this.members.get(this.player.id);
     const k=this.player.kit;
     const rage=this.player.role==='assault'&&(k?.spec===0||this.wave>60)?1+Math.min(.4,this.streak*.04+(this.player.hp<this.player.maxHp*.4 ? .2:0)):1;
-    return rage*(partner(this,this.player,7)?1.2:1)*(this.expedition&&m&&(protector(this.members.values(),m)?.powerTime??0)>0?1+SUPPORT.haste:1);
+    return rage*(partner(this,this.player,7)?1.2:1);
+  }
+  protected override squadReloadRate(){
+    if(!this.expedition||this.player.cooldown<=0)return 1;
+    const m=this.members.get(this.player.id);
+    const guard=m&&protector(this.members.values(),m);
+    return (guard?.powerTime??0)>0?1-SUPPORT.domeSlowPercent/100:1;
   }
   protected override squadDamage(e:Enemy,source:number|undefined,direct:boolean,bullet?:Bullet,origin?:Point){
     const armor=e.shade?.type==='echo'?echoArmor(this,e):1;

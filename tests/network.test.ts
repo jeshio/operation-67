@@ -188,6 +188,8 @@ test('both clients see the guest hit, overheat and share the rally expiry',async
     tap(false);
     assert.equal(m.tank.x,0);assert.equal(m.tank.kit!.next,next);
     assert(mate.dashCooldown<2.5);
+    // Both taps take 1.54 s, plus input and snapshot latency.
+    assert(Math.abs(m.powerTime-(5-1.54))<.2);
     for(const g of f.clients){
       const t=g.view.allies!.find(t=>t.id===guest.id)!;
       const ally=g.view.allies!.find(t=>t.id===mate.id)!;
@@ -197,7 +199,7 @@ test('both clients see the guest hit, overheat and share the rally expiry',async
       assert.equal(t.kit.overheatUntil,t.kit.slug.at+2);assert(!ally.kit?.overheatUntil);
       assert((g.view.enemies[0]?.plate?.until??0)>g.view.elapsed);
       assert(t.kit.sprintUntil&&t.kit.sprintUntil===ally.kit?.rallyUntil);
-      assert(t.netPower!>4);
+      assert(Math.abs(t.netPower!-m.powerTime)<.2);
     }
   }finally{f.cleanup();}
 });

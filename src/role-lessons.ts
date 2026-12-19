@@ -6,6 +6,7 @@ import { ROLES,powerDuration,type Role } from './roles';
 import { cooldowns,jobs } from './skills';
 import { icon } from './ui-icons';
 import { WALL } from './wall';
+import { SUPPORT } from './squad-support';
 
 type Summary={
   passive:string;skill:string;power:string;
@@ -22,7 +23,7 @@ const lessons:Record<Role,Summary>={
   guardian:{
     passive:'Держись рядом с союзниками. Они получают меньше урона, а поглощённый урон заряжает твоё ядро.',
     skill:`Направь башню на врага. Стена на ${WALL.duration} с прикроет тебя и союзников спереди и сверху.`,
-    power:'Купол отражает снаряды. Первая волна бьёт сразу. Чем больше урона поглотишь, тем сильнее вторая. Стрелять нельзя.',
+    power:`Союзники в куполе не получают урона, но стреляют на ${SUPPORT.domeSlowPercent}% реже. Ты не стреляешь. Первая волна бьёт сразу, вторая усиливается от поглощённого урона.`,
     powerAgain:['Раньше','Выпусти вторую волну и выйди из крепости досрочно.'],
   },
   engineer:{

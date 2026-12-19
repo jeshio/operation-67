@@ -166,7 +166,7 @@ test('Fury counts first direct hits of powered shots only and caps at three full
   }
   assert.equal(t.kit!.heat!.hits,24);
   assert.deepEqual(s.drainEvents().filter(e=>e.weapon==='heat').map(e=>e.amount),[1,2,3]);
-  step(1,power);assert(m.powerTime>6);
+  step(1,power);near(m.powerTime,5-dt);
   assert(t.kit!.heat!.spent&&t.kit!.sprintUntil);assert.equal(stages(t),0);
   s.creditHit(b,1);step(6,power);
   assert.equal(s.drainEvents().filter(e=>e.weapon==='overdrive').length,1);
@@ -274,7 +274,7 @@ test('front and rear follow the hull and the incoming projectile, not the turret
 test('Fury replaces the normal directional factors and sends the struck panel to the crew',()=>{
   for(const [x,z,side,damage] of [[1,0,'front',8],[0,-1,'left',14],[0,1,'right',14],[-1,0,'rear',26]] as const){
     const {s,m,t,step,host,boss,context}=setup();
-    m.charge=67;step(1,power);assert(m.powerTime>6);
+    m.charge=67;step(1,power);near(m.powerTime,5);
     t.angle=-Math.PI/2;t.bodyAngle=Math.PI/2;
     s.bullets=[{id:800,x:x*2,z:z*2,vx:-x*20,vz:-z*20,life:1,damage:20,power:false,source:boss.id,owner:'enemy'}];
     s.updateBullets(.1);near(t.hp,100-damage);
@@ -284,6 +284,16 @@ test('Fury replaces the normal directional factors and sends the struck panel to
     assert(validSnapshot(snap,context));
     Object.assign(hit,{armorSide:'turret'});assert(!validSnapshot(snap,context));
   }
+});
+
+test('Demolition adds one second to Fury and does not extend the automatic boost',()=>{
+  const {s,t,m,step}=setup();
+  t.talents=['demolition'];m.charge=67;step(1,power);
+  near(m.powerTime,6);
+  t.kit!.heat={hits:4};
+  step(359);near(m.powerTime,dt);
+  step(2);near(m.powerTime,0);
+  assert(Math.abs(t.kit!.sprintUntil!-s.elapsed-1)<=dt+1e-6);
 });
 
 test('Fury leaves area damage intact, ends before residual boost and can be lethal from behind',()=>{

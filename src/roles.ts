@@ -67,7 +67,10 @@ export function powerEffect(t:Loadout,solo=false){
 }
 export const fury=(t:Loadout)=>!t.role||t.role==='assault';
 export const powerBonus=(t:Loadout)=>hasTalent(t,'ghost')?2:hasTalent(t,'demolition')||hasTalent(t,'anchor')?1:0;
-export const powerDuration=(t:Loadout)=>(t.role==='guardian'?10:CONFIG.power.duration)+powerBonus(t);
+export function powerDuration(t:Loadout){
+  const base=t.role==='guardian'?6:t.role==='assault'?5:CONFIG.power.duration;
+  return base+powerBonus(t);
+}
 export const isTalent=(id:unknown):id is Talent=>typeof id==='string'&&Object.hasOwn(TALENTS,id);
 export function talentOffer(role:Role,active:Talent|undefined,random:()=>number):Offer {
   const keys=(Object.keys(TALENTS) as Talent[]).filter(key=>key!==active);

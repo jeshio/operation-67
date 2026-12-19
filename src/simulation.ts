@@ -91,6 +91,7 @@ export class Simulation {
   deliveries:Delivery[]=[]; repairZone:RepairZone|null=null; emergencyReadyAt=0; private bossWarned=false;
   markingScout(_id:number):Tank|undefined{return;}
   protected squadTempo(){return 1;}
+  protected squadReloadRate(){return 1;}
   protected squadDamage(_enemy:Enemy,_source:number|undefined,_direct:boolean,_bullet?:Bullet,_origin?:Point){return 1;}
   rewardCover(_id:number){}
   creditDamage(_source: number | undefined, _damage:number) {}
@@ -1058,7 +1059,8 @@ export class Simulation {
     const fortress=this.fortressActive;
     const driveFactor=fortress?1-FORTRESS_SLOW_PERCENT/100:this.player.role==='scout'&&this.powerTime>0?1.45:
       sprinting(this.player,this.elapsed)?ASSAULT.boost:1;
-    const heatFactor=overheatLeft(this.player,this.elapsed)>0?ASSAULT.hotSpeed:1;
+    const overheated=overheatLeft(this.player,this.elapsed)>0;
+    const heatFactor=overheated?ASSAULT.hotSpeed:1;
     const drivingSpeed=stats.speed*terrain*beltBoost(this.wave,this.expedition?.operation,this.player,input.z)*frost*(1+speedBonus*holidayLevel)*driveFactor*heatFactor;
     const op=this.expedition?.operation;
     if(op?.vise&&!pushed&&this.dashTime<=0)applyVisePull(this,op,dt);
@@ -1068,7 +1070,9 @@ export class Simulation {
     }
     else if (!pushed && norm) this.move(this.player, input.x / Math.max(1, norm) * drivingSpeed * dt, input.z / Math.max(1, norm) * drivingSpeed * dt, C.player.radius);
     this.moved += distance(start, this.player); this.player.angle = Math.atan2(input.aim.x - this.player.x, input.aim.z - this.player.z);
-    this.player.cooldown -= dt*(overheatLeft(this.player,this.elapsed)>0?ASSAULT.hotRate:1); this.player.recoil = Math.max(0, this.player.recoil - dt * 7);
+    // Crossing a dome changes the remaining reload for both guns and artillery.
+    this.player.cooldown -= dt*(overheated?ASSAULT.hotRate:1)*this.squadReloadRate();
+    this.player.recoil = Math.max(0, this.player.recoil - dt * 7);
     const wing=!predict&&this.player.role==='scout'&&this.powerTime>0?this.scoutWing(dt,input.aim):undefined;
     const artillery=(this.player.role??pvpMatch?.roles[this.player.id])==='artillery';
     if(!predict&&artillery&&!this.breakTime)groundFire(this,this.player);

@@ -8,6 +8,7 @@ import { cohesionText,composition } from './cohesion';
 import { rescueProgress } from './workshop';
 import { droneCount } from './drones';
 import { duties } from './contribution';
+import { SUPPORT } from './squad-support';
 import { fortressBlast, fortressRadius, fortressReach, powerEffect, talentEffect, ROLES, TALENTS } from './roles';
 import { RESCUE, TACTICS, lastTacticWave } from './tactics';
 import type { BattleState, Member } from './coop';
@@ -70,7 +71,7 @@ export class SquadActions {
         skills.push(['Заряд за роль',duties[role][1]+' · раз в секунду']);
         skills.push(['67 · '+ROLES[role].power,powerEffect(me.tank,s.peak===1)+
           (role==='guardian'?'. Вторая волна сработает сама. Нажми «67» ещё раз, чтобы раскрыться раньше с текущим зарядом.'+
-            (s.peak>1?' Союзники под куполом защищены и стреляют на 15% быстрее. Пока твоя «Крепость» активна, чужой купол тебя не защищает.':''):'')]);
+            (s.peak>1?` Союзники под куполом не получают урона, но стреляют на ${SUPPORT.domeSlowPercent}% реже. Пока твоя «Крепость» активна, чужой купол тебя не защищает.`:''):'')]);
         if(s.peak>1){
           skills.push(['Слаженность',cohesionText(composition(s.players))]);
           skills.push([ROLES[role].name,ROLES[role].passive],

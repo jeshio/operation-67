@@ -5,6 +5,7 @@ import { GameProfile } from '../src/profile';
 import { JoinFlow } from '../src/join-flow';
 import { BattleCoordinator } from '../server/coordinator';
 import { HostSimulation } from '../src/net/host';
+import { ClientPrediction } from '../src/net/prediction';
 import { validCheckpoint,validSnapshot } from '../src/net/validation';
 import { tankStats } from '../src/modules';
 import { powerEffect, TALENTS, type Role } from '../src/roles';
@@ -134,18 +135,18 @@ test('last two picks rotate, permanent talents and choices persist across migrat
 test('upgraded abilities show the same radius and repair amount that the host applies',()=>{
   const {s,members:[a,b,c,d]}=crew();
   b.tank.talents=['canopy','anchor'];c.tank.talents=['reboot','patch'];
-  assert.match(powerEffect(b.tank),/9 м на 11 с/);assert.match(powerEffect(c.tank),/45 брони/);
+  assert.match(powerEffect(b.tank),/9 м на 7 с/);assert.match(powerEffect(c.tank),/45 брони/);
   d.tank.x=8;a.tank.hp=10;b.charge=c.charge=67;
   const power={...emptyInput(),power:true};
   s.updateAll(dt,new Map([[b.id,power],[c.id,power]]));
-  assert.equal(b.powerTime,11);assert.equal(a.tank.hp,55+2*dt);
+  assert.equal(b.powerTime,7);assert.equal(a.tank.hp,55+2*dt);
   s.damageTank(d.tank,10);assert.equal(d.tank.hp,80);
   assert.equal(d.reserve?.hp,20);
   d.tank.x=11.1;s.damageTank(d.tank,30);assert.equal(d.tank.hp,70);
   assert.equal(d.reserve,undefined);
 });
 
-test('two guardians grant one reduction, one capped charge and one Fortress attack bonus',()=>{
+test('overlapping Fortresses protect an ally but slow reloading by 20% only once',()=>{
   const {s,members:[a,b,c]}=crew(['assault','guardian','guardian']);
   s.damageTank(a.tank,20);s.damageTank(a.tank,20);
   assert.equal(a.tank.hp,66);assert.equal(b.charge,1);assert.equal(c.charge,0);
@@ -154,12 +155,51 @@ test('two guardians grant one reduction, one capped charge and one Fortress atta
   s.damageTank(a.tank,10);assert.equal(a.tank.hp,49);
   const input={...emptyInput(),fire:true};
   s.updateAll(dt,new Map([[a.id,input]]));
-  assert.equal(a.tank.cooldown,tankStats(a.tank).cooldown/1.15);
-  a.tank.x=11.1;a.tank.cooldown=0;
-  s.updateAll(dt,new Map([[a.id,input]]));
-  assert.equal(a.tank.cooldown,tankStats(a.tank).cooldown);
+  const base=tankStats(a.tank).cooldown;
+  assert.equal(a.tank.cooldown,base);
+  s.updateAll(dt,new Map());
+  assert.equal(a.tank.cooldown,base-dt*.8);
+  a.tank.x=11.1;
+  s.updateAll(dt,new Map());
+  assert.equal(a.tank.cooldown,base-dt*.8-dt);
   a.tank.x=0;c.connected=false;b.away=true;
   s.damageTank(a.tank,10);assert.equal(a.tank.hp,39);
+});
+
+test('dome penalty applies mid-reload to guns and artillery, including at the edge, and ends with the dome',()=>{
+  for(const role of ['assault','artillery','engineer','scout','guardian'] as const){
+    const {s,members:[gunner,guard]}=crew([role,'guardian']);
+    const t=gunner.tank;
+    s.updateAll(dt,new Map([[gunner.id,{...emptyInput(),fire:true,aim:{x:8,z:0}}]]));
+    assert.equal(gunner.fired,1);
+    const step=(rate:number)=>{
+      const before=t.cooldown;
+      assert(before>dt);
+      s.updateAll(dt,new Map());
+      assert(Math.abs(t.cooldown-(before-dt*rate))<1e-9,role);
+    };
+    step(1); // Passive protection.
+    guard.powerTime=2;
+    t.x=guard.tank.x+7;step(.8);
+    t.x+=.01;step(1);
+    guard.tank.talents=['canopy'];step(.8);
+    guard.powerTime=0;step(1);
+  }
+});
+
+test('the host and the predicting client apply the same dome penalty during Fury',()=>{
+  const {s,members:[gunner,guard]}=crew(['assault','guardian']);
+  guard.powerTime=3;gunner.powerTime=2;
+  const client=new ClientPrediction();
+  client.reconcile(s.state(),gunner.id,0,0);
+  const input={...emptyInput(),fire:true,aim:{x:8,z:0}};
+  for(let seq=1;seq<=13;seq++){
+    client.step({matchId:'roles',round:1,hostEpoch:1,playerId:gunner.id,controlEpoch:0,seq,input},seq*dt*1000);
+    s.updateAll(dt,new Map([[gunner.id,input]]));
+    assert.equal(client.member!.tank.cooldown,gunner.tank.cooldown);
+    // Fury reloads in .15 s. Under the dome it takes .1875 s, or 12 ticks.
+    assert.equal(gunner.fired,seq<13?1:2);
+  }
 });
 test('two to four overlapping Fortresses protect allies while each active owner takes damage and charges its own core',()=>{
   for(const count of [2,3,4]){

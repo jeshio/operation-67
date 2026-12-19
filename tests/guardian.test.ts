@@ -119,8 +119,29 @@ test('a second power press spends the current core once and restores fire after 
   assert(!s.drainEvents().some(e=>e.weapon==='fortress'));
 });
 
+test('Fortress releases its second wave 0.7 seconds before the six or seven second timer expires',()=>{
+  for(const duration of [6,7]){
+    const {s,m}=setup(),dt=1/NET.tickRate;
+    if(duration===7)m.tank.talents=['anchor'];
+    m.charge=67;
+    s.updateAll(dt,new Map([[m.id,{...emptyInput(),power:true}]]));
+    assert.equal(m.powerTime,duration);
+    const waves=()=>s.drainEvents().filter(e=>e.weapon==='fortress').map(e=>e.powered);
+    assert.deepEqual(waves(),[false]);
+    const trigger=Math.round((duration-.7)*NET.tickRate);
+    for(let tick=1;tick<trigger;tick++)s.updateAll(dt,new Map());
+    assert.deepEqual(waves(),[]);
+    // The countdown can cross the boundary one tick later due to rounding.
+    s.updateAll(dt,new Map());s.updateAll(dt,new Map());
+    assert.deepEqual(waves(),[true]);
+    assert(m.powerTime>0&&m.powerTime<=fortressBlast.lead);
+    for(let tick=trigger+2;tick<=duration*NET.tickRate+1;tick++)s.updateAll(dt,new Map());
+    assert.equal(m.powerTime,0);assert.deepEqual(waves(),[]);
+  }
+});
+
 test('early release predicts the timer but only the host discharges, even on the automatic boundary',()=>{
-  for(const left of [8,fortressBlast.lead+1/120]){
+  for(const left of [5,fortressBlast.lead+1/120]){
     const {s,m,k}=setup(),dt=1/NET.tickRate;
     m.powerTime=left;
     absorb(m,150);
@@ -277,7 +298,7 @@ test('Fortress draws nearby regular enemies without retargeting a committed burs
   Object.assign(a.tank,{x:4,z:5});
   const foe=s.createEnemy('shooter',{x:4,z:7});
   m.charge=67;s.inPlayer(m,()=>s.activatePower());
-  assert.equal(m.powerTime,10);assert.equal(m.charge,0);
+  assert.equal(m.powerTime,6);assert.equal(m.charge,0);
   foe.cooldown=0;s.updateEnemy(foe,1/60);assert.equal(foe.targetId,m.id);
   foe.targetId=a.id;foe.burst=1;foe.cooldown=0;
   s.updateEnemy(foe,1/60);assert.equal(foe.targetId,a.id);
