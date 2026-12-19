@@ -33,7 +33,7 @@ export class ChallengeLobby {
     if(!me)return;
     if(key!==this.key){
       this.key=key;this.tab=0;this.saved=false;
-      const role=me.role??'assault';
+      const role=me.role&&me.role!=='recruit'?me.role:'assault';
       this.plan=structuredClone(me.plan??{...this.storage.favorites[role]??standard(role),arena:null,ready:false});
       this.render(room);
       if(!me.plan)this.game.selectPlan(this.plan);
@@ -54,7 +54,7 @@ export class ChallengeLobby {
       const name=document.createElement('b'),vote=document.createElement('small');
       name.textContent=(!p.connected?'○ ':p.plan?.ready?'✓ ':'… ')+p.name;
       vote.textContent=p.plan&&p.plan.arena!==null?ARENAS[p.plan.arena]:'Без голоса';
-      row.append(name,ROLES[p.role??'assault'].name,vote);
+      row.append(name,ROLES[p.role&&p.role!=='recruit'?p.role:'assault'].name,vote);
       row.classList.toggle('ready',!!p.plan?.ready&&p.connected);
       list.append(row);
     }

@@ -290,22 +290,42 @@ function scene(canvas:HTMLCanvasElement,role:Role,lesson:Lesson){
   function artillery(t:number){
     tank(56,150,color,.88,-.29);
     const points=[[219,101],[323,81],[285,157]];
+    if(ultimate&&t>=.5){
+      const u=(t-.5)*2,x=264,y=120,n=Math.min(3,Math.floor(u*4.6)+1);
+      foe(x,y,1.12);
+      for(let i=0;i<n;i++){
+        const a=u*4.6-i;
+        fire(90,139,x,y,a,hot,27);
+        if(a>.64)rect(x-25+i*18,y+31,14,6,hot,2);
+      }
+      for(let i=0;i<7;i++){
+        const a=i*tau/7+u*4;
+        circle(x+Math.cos(a)*27,34+Math.sin(a)*9,19,'#465e76');
+      }
+      glow(x,44,18+12*n,ice);
+      if(u>.71){
+        for(const dx of [-20,0,20])bolt(x+dx,37,x,y,u+dx);
+        blast(x,y,(u-.71)/.29,hot,93);
+      }
+      return;
+    }
     for(const [x,y] of points)foe(x,y,.67);
     if(ultimate){
+      t*=2;
       const n=Math.min(3,Math.floor(t*5)+1);
       for(let i=0;i<n;i++){
         const [x,y]=points[i];
         line(x-14,y,x-14,y-26,hot,4);glow(x-14,y-26,15,ice);
         if(i===n-1)bolt(x-25,0,x-14,y-26,t);
         if(t>.63){
-          const [a,b]=points[(i+1)%3];bolt(x-14,y-26,a-14,b-26,t);
+          if(i){const [a,b]=points[i-1];bolt(x-14,y-26,a-14,b-26,t);}
           blast(x,y,(t-.64)*3,ice);
         }
       }
     }else if(passive){
-      const u=t*2%1,f=clamp(u*1.6),x=mix(91,270,f),y=mix(139,114,f)-Math.sin(Math.PI*f)*88;
+      const u=t*2%1,f=clamp(u*1.6),x=mix(91,219,f),y=mix(139,101,f)-Math.sin(Math.PI*f)*88;
       glow(x,y,17,hot);circle(x,y,5,'#ffe7b1');
-      blast(270,114,(u-.62)/.38,hot,90);
+      blast(219,101,(u-.62)/.38,hot,90);
     }else{
       const x=217+98*ease((t-.4)/.27);
       if(t*7%1<.65)bolt(x,40,x,107,t);

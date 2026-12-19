@@ -1,19 +1,19 @@
 import { readPlan } from '../src/challenge';
 import { RACE, RACE_TEAMS, raceCategory } from '../src/race';
 import { isYard, yardSetup, type YardSetup } from '../src/intercept';
-import { isRole, type Role } from '../src/roles';
+import { available, isPilot, isRole, rewardRole, validUnlocks, type Pilot, type Role } from '../src/roles';
 import { isBattleMode, minPlayers, type BattleMode } from '../src/battle-mode';
 import { randomBytes } from 'node:crypto';
 import { NET } from '../src/net/config';
 import { validCheckpoint } from '../src/net/host';
-import { matches, type BattleCheckpoint, type Commit, type HealthReport, type HostAssignment, type Participant, type PresenceEvent, type RoomInfo } from '../src/protocol';
+import { matches, type Envelope, type BattleCheckpoint, type Commit, type HealthReport, type HostAssignment, type Participant, type PresenceEvent, type RoomInfo } from '../src/protocol';
 export interface CoordinatorHooks {
   send(id:number,type:string,payload:unknown):void;
   broadcast(type:string,payload:unknown):void;
   changed(info:RoomInfo):void;
   closed():void;
 }
-interface Seat extends Participant {identity:string; disconnectedAt:number|null; health:HealthReport; healthAt?:number; failedAt:number;}
+interface Seat extends Participant {unlockedRoles:Role[]; campaignRole:Pilot; identity:string; disconnectedAt:number|null; health:HealthReport; healthAt?:number; failedAt:number;}
 export class BattleCoordinator {
   readonly seats=new Map<number,Seat>();readonly checkpoints:BattleCheckpoint[]=[];
   readonly info:RoomInfo; private nextId=-1;private presence=0;
@@ -31,14 +31,17 @@ export class BattleCoordinator {
   }
   private publish(){this.info.reason=this.lastReason;this.info.revision++;this.info.players=[...this.seats.values()].filter(p=>p.present).map(({id,name,skin,role,plan,connected,foreground,present,sessionId,yardVote})=>({id,name,skin,role,plan,connected,foreground,present,sessionId,yardVote:yardVote??-1}));this.hooks.changed(structuredClone(this.info));}
   private announce(p:Seat,kind:PresenceEvent['kind']){this.hooks.broadcast('presence',{id:++this.presence,playerId:p.id,name:p.name,kind});}
-  join(identity:string,name:string,skin:number,foreground=true,sessionId?:string,role:Role='assault'):number {
+  join(identity:string,name:string,skin:number,foreground=true,sessionId?:string,role:Pilot='recruit',unlockedRoles:Role[]=[]):number {
     let p=[...this.seats.values()].find(p=>p.identity===identity);
     if(!p?.present&&this.presentCount>=NET.players)throw Error('FULL');
     if(!p&&this.seats.size>=NET.maxIdentities)throw Error('FULL');
     const used=new Set([...this.seats.values()].filter(s=>s.present&&s!==p).map(s=>s.name));let display=name;
     for(let n=2;used.has(display);n++)display=`${name.slice(0,12)} ·${n}`;
     const returning=!!p?.present;
-    if(!p){p={id:this.nextId--,identity,name:display,skin,role,connected:true,foreground,present:true,disconnectedAt:null,health:{foreground,stepP95:null,serverRtt:null,links:[]},failedAt:-Infinity};this.seats.set(p.id,p);}
+    if(!validUnlocks(unlockedRoles))throw Error('INVALID');
+    const campaignRole=available(role,unlockedRoles)?role:'recruit';
+    role=this.info.battleMode==='coop'?campaignRole:isRole(role)?role:'assault';
+    if(!p){p={id:this.nextId--,identity,name:display,skin,role,campaignRole,unlockedRoles:[...unlockedRoles],connected:true,foreground,present:true,disconnectedAt:null,health:{foreground,stepP95:null,serverRtt:null,links:[]},failedAt:-Infinity};this.seats.set(p.id,p);}
     Object.assign(p,{name:display,skin,connected:true,foreground,present:true,disconnectedAt:null,sessionId});p.health.foreground=foreground;
     if(!this.seats.get(this.info.owner)?.connected)this.info.owner=p.id;
     if(!returning&&this.info.battleMode==='eclipse'&&this.countdownAt!==null&&this.countdownAt-this.now()>3000){
@@ -103,9 +106,14 @@ export class BattleCoordinator {
     const player=this.seats.get(id);
     if(!player?.connected||!player.present||this.nextRound!==null||this.info.stage!=='running')return;
     const mode=this.info.nextMode??this.info.battleMode;
-    if(!mode||mode==='eclipse'||(this.info.round!==0&&this.roundCore()?.phase!=='over'))return;
-    const choice=request as (Pick<RoomInfo,'matchId'|'round'|'hostEpoch'> & {role?:unknown})|null;
-    if(!choice||!matches(choice,this.context)||!isRole(choice.role)||choice.role===player.role)return;
+    const phase=this.roundCore()?.phase??'menu';
+    if(!mode||mode==='eclipse'||phase!==(this.info.round===0?'menu':'over'))return;
+    const choice=request as (Envelope & {role?:unknown;wave?:unknown})|null;
+    if(!choice||choice.wave!==undefined||!matches(choice,this.context)||!isPilot(choice.role)||choice.role===player.role)return;
+    if(mode==='coop'){
+      if(!available(choice.role,player.unlockedRoles))return;
+      player.campaignRole=choice.role;
+    }else if(!isRole(choice.role))return;
     player.role=choice.role;
     this.publish();
   }
@@ -151,7 +159,11 @@ export class BattleCoordinator {
         const same=mode===this.info.battleMode;
         const ballot=same?this.info:{...this.info,players:this.info.players.map(p=>({...p,yardVote:-1}))};
         this.currentYard=mode==='intercept'||mode==='sector'||mode==='race'?yardSetup(ballot,same?this.currentYard?.map:undefined):undefined;
-        for(const p of this.seats.values())delete p.yardVote;
+        for(const p of this.seats.values()){
+          delete p.yardVote;
+          if(mode==='coop')p.role=p.campaignRole;
+          else if(!isRole(p.role))p.role='assault';
+        }
         this.victors=undefined;
         for(const p of this.seats.values())if(p.plan)p.plan.ready=false;
         this.info.round=this.nextRound;this.info.battleMode=mode;
@@ -232,6 +244,16 @@ export class BattleCoordinator {
         const winners=cp.simulation.coop.members.filter(p=>p.present&&race.lanes[p.id]===race.winner).map(p=>p.id);
         const splits=race.carts[race.winner].splits.map(seconds=>Math.round(seconds*1000));
         commit.race={category:raceCategory(race),winners,time:{ms:Math.round(c.elapsed*1000),splits}};
+      }
+      if(this.info.battleMode==='coop'&&c.expedition?.operation?.settled&&c.breakTime>0){
+        const role=rewardRole(c.wave);
+        commit.clearedBy=[];
+        for(const m of cp.simulation.coop.members){
+          const seat=this.seats.get(m.id);
+          if(!m.present||!seat?.present||!cp.simulation.coop.roster.includes(m.id))continue;
+          if(role&&!seat.unlockedRoles.includes(role))seat.unlockedRoles.push(role);
+          commit.clearedBy.push(m.id);
+        }
       }
       const night=c.expedition?.eclipse;
       if(this.info.battleMode==='coop'&&c.expedition?.won){

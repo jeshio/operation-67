@@ -1,11 +1,14 @@
 import type { Point,Simulation,Tank } from './simulation';
 import type { Zone } from './skills';
 import { echoWaiting,isHidden } from './eclipse';
+import { PRECISION } from './artillery';
 
 export const TEMPEST={arm:.35,travel:.48,minShift:1.5,spacing:3,capacity:3,radius:3,width:1.25,ready:.2} as const;
 export type Drift=Point&{to:Point;at:number;arrived?:true};
-export type Rod=Point&{at:number};
+export type Rod=Point&{at:number;charge?:2|3};
 export type Circuit={rods:Rod[];fired?:true};
+export const rodCount=(rods:Rod[])=>rods.reduce((n,r)=>n+(r.charge??1),0);
+export const focusDamage=(charge:2|3)=>charge===3?200:100;
 const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z);
 
 export function canShift(t:Tank,now:number){
@@ -33,15 +36,21 @@ export function drift(f:Zone,now:number){
 export function plant(s:Simulation,t:Tank,p:Point){
   if(!s.expedition||!s.powerTime||!t.kit||t.role!=='artillery')return;
   const c:Circuit=t.kit.circuit??={rods:[]};
-  if(c.fired||c.rods.length>=TEMPEST.capacity||c.rods.some(q=>dist(q,p)<TEMPEST.spacing))return;
-  c.rods.push({x:p.x,z:p.z,at:s.elapsed});
-  s.emit('scenery',p,undefined,'event',{weapon:'rod',actorId:t.id,amount:c.rods.length});
+  const used=rodCount(c.rods);
+  if(c.fired||used>=TEMPEST.capacity)return;
+  const nearby=c.rods.find(q=>dist(q,p)<=PRECISION.radius);
+  if(nearby)nearby.charge=nearby.charge?3:2;
+  else{
+    if(c.rods.some(q=>dist(q,p)<TEMPEST.spacing))return;
+    c.rods.push({x:p.x,z:p.z,at:s.elapsed});
+  }
+  s.emit('scenery',nearby??p,undefined,'event',{weapon:'rod',actorId:t.id,amount:used+1});
 }
 
 export const currentDamage=(count:number)=>count?15+count*15:0;
 export function readyRods(t:Tank,now:number){
   const c=t.kit?.circuit;
-  return c&&!c.fired&&c.rods.length&&now-c.rods[0].at>=TEMPEST.ready?c.rods.length:0;
+  return c&&!c.fired&&c.rods.length&&now-c.rods[0].at>=TEMPEST.ready?rodCount(c.rods):0;
 }
 
 // One hit for the whole path, including where two segments meet.
@@ -60,11 +69,15 @@ export function discharge(s:Simulation,t:Tank,multiplier:number){
   const c=t.kit?.circuit;
   if(!s.expedition||!c||c.fired||!c.rods.length)return;
   c.fired=true;
-  const damage=currentDamage(c.rods.length)*multiplier;
+  const damage=currentDamage(rodCount(c.rods))*multiplier;
+  const focus=c.rods.find(r=>r.charge);
+  const peak=focus?.charge?focusDamage(focus.charge):damage;
   const impacts=c.rods.map(({x,z})=>({x,z}));
   for(const e of s.enemies.slice()){
-    if(e.hp>0&&!isHidden(e)&&!echoWaiting(e)&&energized(e,impacts))
-      s.hurtEnemy(e,damage,impacts[0],'roma',t.id,'arc',false);
+    if(e.hp<=0||isHidden(e)||echoWaiting(e)||!energized(e,impacts))continue;
+    const center=focus&&dist(e,focus)<=PRECISION.radius;
+    s.hurtEnemy(e,center?peak:damage,center?focus:impacts[0],'roma',t.id,'arc',false);
   }
-  s.emit('scenery',impacts[0],undefined,'event',{weapon:'discharge',actorId:t.id,impacts,amount:damage,blastRadius:TEMPEST.radius});
+  s.emit('scenery',focus??impacts[0],undefined,'event',{weapon:'discharge',actorId:t.id,impacts,
+    amount:peak,blastRadius:TEMPEST.radius,...(focus?{powered:true}:{})});
 }

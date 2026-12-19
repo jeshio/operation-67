@@ -39,7 +39,7 @@ import { validMillPath } from '../sawmill';
 import { ticks, transitionTicks } from '../operation';
 import { fieldFor,lightCount } from '../arenas';
 import { ELITES } from '../expedition';
-import { fortressBlast,isRole,isTalent,TALENTS } from '../roles';
+import { fortressBlast,isRole,isTalent,TALENTS,pilotOf } from '../roles';
 import { talentWave, RESCUE, TACTICS } from '../tactics';
 import { CARGO, INTERCEPT, isYard, YARDS, yardObstacles, yardGate, type Yard } from '../intercept';
 import { SECTOR, SECTORS, secondSite, sectorPoint, stationCover, type SectorState } from '../sector';
@@ -235,7 +235,8 @@ function trip(p:unknown,t:Data,max:number):p is Data{
 function tank(v:unknown):boolean {
  return point(v)&&nums(v,'id angle bodyAngle hp maxHp cooldown recoil')&&integer(v.id)
   &&optional(v.cast,z=>zone(z)&&time(z.damage)&&z.damage<=10000
-    &&(z.echo===true?z.from===undefined:z.echo===undefined&&artilleryOrigin(z.from)))
+    &&(z.echo===true?z.from===undefined&&z.duration===undefined:z.echo===undefined&&artilleryOrigin(z.from)
+      &&optional(z.duration,d=>finite(d)&&(d===.75||d>=.18&&d<=.46))))
   &&optional(v.trialUntil,time)&&optional(v.chilled,time)&&optional(v.trial,x=>x===1||x===2)
   &&optional(v.kit,k=>isRole(v.role)&&obj(k)&&nums(k,'next pulse power last combo count saved repaired assists bonus')
     &&optional(k.hundredths,n=>integer(n)&&n>=0&&n<100)
@@ -257,7 +258,8 @@ function tank(v:unknown):boolean {
     &&optional(k.recentPair,b=>obj(b)&&integer(b.index)&&!!PAIRS[b.index]&&time(b.at))
     &&optional(k.storm,c=>v.role==='artillery'&&obj(c)&&typeof c.wide==='boolean'&&time(c.defense))
     &&optional(k.circuit,c=>v.role==='artillery'&&playerId(v.id)&&obj(c)&&optional(c.fired,x=>x===true)
-      &&list(c.rods,r=>point(r)&&time(r.at),TEMPEST.capacity)&&c.rods.length>0
+      &&list(c.rods,r=>point(r)&&time(r.at)&&optional(r.charge,n=>n===2||n===3),TEMPEST.capacity)&&c.rods.length>0
+      &&c.rods.reduce((sum:number,r:Data)=>sum+(r.charge??1),0)<=TEMPEST.capacity
       &&c.rods.every((r:Data,i:number)=>c.rods.slice(0,i).every((q:Data)=>r.at>q.at&&Math.hypot(r.x-q.x,r.z-q.z)>=TEMPEST.spacing)))
     &&optional(k.wing,w=>v.role==='scout'&&playerId(v.id)&&obj(w)&&time(w.start)&&finite(w.heading)&&Math.abs(w.heading)<=Math.PI
       &&list(w.units,g=>point(g)&&nums(g,'angle bodyAngle')&&Math.abs(g.angle)<=Math.PI&&Math.abs(g.bodyAngle)<=Math.PI
@@ -293,8 +295,9 @@ function tank(v:unknown):boolean {
     &&optional(k.link,l=>obj(l)&&k.combo>=2&&playerId(l.caster)&&time(l.at)&&l.at>=k.last&&l.at-k.last<=COMBO_WINDOW
       &&integer(l.charge)&&l.charge>=0&&l.charge<=comboCharge(k.combo))
     &&list(k.learned,id=>isTalent(id)&&(!TALENTS[id].role||TALENTS[id].role===v.role),6)&&new Set(k.learned).size===k.learned.length)
+  &&optional(v.recruit,r=>r===true&&v.role===undefined&&v.kit===undefined&&playerId(v.id))
   &&optional(v.role,isRole)&&optional(v.extraDash,b=>v.role==='scout'&&typeof b==='boolean')
-  &&optional(v.talents,ids=>list(ids,id=>isTalent(id)&&(!TALENTS[id].role||TALENTS[id].role===v.role),2)&&new Set(ids).size===ids.length)
+  &&optional(v.talents,ids=>list(ids,id=>isTalent(id)&&(!TALENTS[id].role||TALENTS[id].role===v.role),v.recruit?3:2)&&new Set(ids).size===ids.length)
   &&optional(v.tactic,k=>typeof k==='string'&&Object.hasOwn(TACTICS,k))
   &&optional(v.controlEpoch,n=>integer(n)&&n>=0)&&optional(v.modules,m=>list(m,k=>typeof k==='string'&&Object.hasOwn(MODULES,k),12))
   &&optional(v.knockback,k=>point(k)&&nums(k,'remaining source'))&&optional(v.ramHits,ids);
@@ -1122,6 +1125,7 @@ function world(v:unknown,players:unknown,context:BattleContext):boolean {
  if(new Set((players as Data[]).map(p=>p.id)).size!==(players as Data[]).length)return false;
  for(const m of players as Data[]){
    const t=m.tank;
+   if(t.recruit&&(m.charge!==0||m.powerTime!==0||m.offer||context.battleMode&&context.battleMode!=='coop'))return false;
    if(t.chilled!==undefined&&(!v.expedition?.eclipse||t.chilled>v.elapsed+1.31))return false;
    if(t.cast&&(t.role??(v.intercept??v.sector??v.race)?.roles?.[m.id])!=='artillery')return false;
    const airlift=t.kit?.airlift;
@@ -1151,7 +1155,7 @@ function world(v:unknown,players:unknown,context:BattleContext):boolean {
    if(m.offer&&(!talentWave(v.wave)||v.breakTime<=0||m.offer.includes(t.talents?.at(-1))))return false;
    if((context.battleMode==='coop'||context.battleMode==='eclipse')&&v.phase==='playing'&&m.present){
      const seat=context.players?.find(player=>player.id===m.id);
-     if(seat?.role&&seat.role!==t.role)return false;
+     if(seat?.role&&seat.role!==pilotOf(t))return false;
    }
  }
  const lane=(slot:unknown)=>integer(slot)&&Number(slot)>=0&&Number(slot)<RACE.lanes.length;

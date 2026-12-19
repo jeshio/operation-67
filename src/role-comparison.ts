@@ -2,10 +2,11 @@ import { PAIRS } from './pairings';
 import { buildPairGuide } from './pair-guide';
 import { roleAbilities, roleAttributes } from './role-stats';
 import { icon } from './ui-icons';
-import { ROLES, type Role } from './roles';
+import { available, pilots, requirement, PILOTS, type Pilot,type Role } from './roles';
 import './role-comparison.css';
 
-const styles:Record<Role,string>={
+const styles:Record<Pilot,string>={
+  recruit:'Обычная пушка и рывок',
   guardian:'Прикрой отряд стеной',
   engineer:'Управляй роем дронов',
   scout:'Отвлекай и отмечай цели',
@@ -14,8 +15,9 @@ const styles:Record<Role,string>={
 };
 const hull='<g fill="currentColor"><rect x="-12" y="-9" width="24" height="18" rx="4"/><path d="M-13-12H13M-13 12H13M2 0H19" stroke="currentColor" stroke-width="4"/><circle r="6" fill="#173851"/></g>';
 const pulse='<circle class="pulse" r="22" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-width="2"/>';
-function demo(role:Role){
+function demo(role:Pilot){
   const effect={
+    recruit:'',
     guardian:'<path d="M24-26h5v52h-5z" fill="currentColor" fill-opacity=".5" stroke="currentColor" stroke-width="2"/><path class="incoming" d="M30 0h14" stroke="#ffb384" stroke-width="4"/>',
     engineer:pulse+'<path class="rise" d="M26-4h7v-7h6v7h7v6h-7v7h-6V2h-7z" fill="currentColor"/>',
     scout:'<g class="copy" transform="translate(38 0)" opacity=".55">'+hull+'</g>',
@@ -30,7 +32,7 @@ function gauge({name,value,max,unit}:ReturnType<typeof roleAttributes>[number]){
     <meter min="0" max="${max}" value="${value}" aria-label="${name}" aria-valuetext="${label}"></meter></span>`;
 }
 
-export function compareRoles(current:Role|undefined,choose:(role:Role)=>void){
+export function compareRoles(current:Pilot,unlocked:Role[],choose:(role:Pilot)=>void){
   if(document.querySelector('.role-guide'))return;
   const dialog=document.createElement('dialog');
   dialog.className='role-guide';dialog.setAttribute('aria-label','Роли и комбинации');
@@ -42,11 +44,10 @@ export function compareRoles(current:Role|undefined,choose:(role:Role)=>void){
     <button class="guide-close" aria-label="Закрыть">${icon('close')}</button>
     </header>
     <div id="roles-panel" role="tabpanel" aria-labelledby="roles-tab">
-    ${current?'':'<h2>Как хочешь играть?</h2>'}
-    ${current?`<div class="selected-abilities" style="--pilot-color:${ROLES[current].color}"><strong>${ROLES[current].name}</strong>${roleAbilities(current)}</div>`:''}
-    ${(Object.keys(styles) as Role[]).map(role=>{
-      const r=ROLES[role],tag=styles[role];
-      return `<button class="role-card" style="--tone:${r.color}" data-choice="${role}" aria-pressed="${current===role}">
+    ${current!=='recruit'?`<div class="selected-abilities" style="--pilot-color:${PILOTS[current].color}"><strong>${PILOTS[current].name}</strong>${roleAbilities(current)}</div>`:''}
+    ${pilots.map(role=>{
+      const r=PILOTS[role],tag=role!=='recruit'&&!available(role,unlocked)?requirement(role):styles[role];
+      return `<button class="role-card" ${available(role,unlocked)?'':'disabled'} style="--tone:${r.color}" data-choice="${role}" aria-pressed="${current===role}">
         ${demo(role)}<span class="role-caption"><strong>${r.name}${current===role?icon('check'):''}</strong>${tag}</span>
         <span class="role-gauges">${roleAttributes(role).map(gauge).join('')}</span></button>`;
     }).join('')}
@@ -56,7 +57,7 @@ export function compareRoles(current:Role|undefined,choose:(role:Role)=>void){
   const roles=dialog.querySelector<HTMLElement>('#roles-panel')!;
   const pairs=dialog.querySelector<HTMLElement>('#pairs-panel')!;
   function switchTab(index:number){
-    if(index===1&&!pairs.hasChildNodes())buildPairGuide(pairs,current);
+    if(index===1&&!pairs.hasChildNodes())buildPairGuide(pairs,current==='recruit'?undefined:current);
     roles.hidden=index===1;pairs.hidden=index===0;
     tabs.forEach((tab,i)=>{
       tab.setAttribute('aria-selected',String(i===index));
@@ -76,7 +77,7 @@ export function compareRoles(current:Role|undefined,choose:(role:Role)=>void){
   dialog.querySelector('.guide-close')!.addEventListener('click',()=>dialog.close());
   dialog.onclose=()=>dialog.remove();
   for(const b of dialog.querySelectorAll<HTMLButtonElement>('[data-choice]')){
-    b.onclick=()=>{dialog.close();choose(b.dataset.choice as Role);};
+    b.onclick=()=>{dialog.close();choose(b.dataset.choice as Pilot);};
   }
   document.body.append(dialog);dialog.showModal();
 }

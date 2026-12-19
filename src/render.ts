@@ -261,7 +261,7 @@ export class GameRenderer {
     this.sunlight = light; light.shadow.mapSize.set(this.mobile ? 1024 : 2048, this.mobile ? 1024 : 2048); light.shadow.camera.left = -30; light.shadow.camera.right = 30; light.shadow.camera.top = 25; light.shadow.camera.bottom = -25; light.shadow.normalBias = 0.035; light.shadow.bias = -0.0002; this.scene.add(light);
     this.scene.fog = new THREE.FogExp2(0x5a7e91, 0.004);
     this.scene.add(this.coopWorld,this.yardWorld,this.sectorWorld,light.target);
-    this.scene.add(this.marks.mesh);
+    this.scene.add(this.marks.mesh,this.marks.craters);
     this.buildWorld();
     this.buildYard();
     this.buildStation();
@@ -563,6 +563,25 @@ export class GameRenderer {
       this.particle({ x: at.x + (Math.random() - 0.5) * scale, y:at.y, z: at.z + (Math.random() - 0.5) * scale },
         'smoke',scale*(quick ? 0.24 : 0.4),quick ? 0.32+Math.random()*0.16 : 1+Math.random());
   }
+  private artilleryImpact(p:Point,scale:number,thunder=false){
+    this.marks.impact(p,scale);
+    this.blast(p,scale*.86,!thunder||this.reducedMotion);
+    if(this.reducedMotion)return;
+    const count=this.mobile?6:12;
+    for(let i=0;i<count;i++){
+      const a=i*Math.PI*2/count+Math.random()*.23,dx=Math.sin(a),dz=Math.cos(a);
+      const dirt=this.particle({x:p.x+dx*.44,z:p.z+dz*.44,y:.18},'debris',.12+.12*Math.random(),.95);
+      dirt.mesh.material=materials.wood;
+      dirt.vx=dx*scale*1.35;dirt.vz=dz*scale*1.35;dirt.vy=3+Math.random()*3;
+      if(i%2)continue;
+      const dust=this.particle({x:p.x+dx*.6,z:p.z+dz*.6,y:.19},'smoke',.57,.86);
+      dust.vx=dx*scale;dust.vz=dz*scale;dust.vy=.39;
+    }
+    for(let i=0;i<3;i++){
+      const ash=this.particle(p,'smoke',.32,1.65+i*.6);
+      ash.vx=.21-i*.23;ash.vy=.67+i*.13;
+    }
+  }
   private heavyMuzzle(tip:NonNullable<GameEvent['muzzles']>[number]) {
     this.particle(tip,'fire',.66,.15);
     const speed=Math.hypot(tip.vx,tip.vz)||1, x=tip.vx/speed,z=tip.vz/speed;
@@ -776,7 +795,14 @@ export class GameRenderer {
         this.roleEffects.tempest.lightning.hit(e,this.clock);
         continue;
       }
-      if(e.type==='scenery'&&e.weapon==='discharge')this.roleEffects.tempest.flash(e,this.clock);
+      if(e.type==='scenery'&&e.weapon==='discharge'&&e.actorId!==undefined){
+        this.roleEffects.tempest.flash(e,this.clock);
+        if(e.powered)this.artilleryImpact(e,e.amount===200?3.35:2.65,true);
+      }
+      if(e.type==='explode'&&e.weapon==='arc'&&e.powered){
+        this.artilleryImpact(e,2.32);
+        continue;
+      }
       if(e.weapon==='reflect'&&e.type==='shield'||(e.weapon==='core'||e.weapon==='repulse')&&e.type==='scenery')this.roleEffects.energy.event(e,this.clock);
       if(e.type==='achievement'&&e.weapon==='chain'&&e.actorId===sim?.localId)this.pickupNotice({...e,pickupKind:'rapid'});
       if(e.type==='dash'&&e.actorId!==undefined&&sim?.expedition&&!this.reducedMotion)this.roleEffects.dash(e.actorId,this.clock);
@@ -1429,8 +1455,10 @@ export class GameRenderer {
       const v=updateTank(mode?.roles[t.id]==='artillery'?{...t,role:'artillery'}:t);
       return {...t,bodyAngle:v.body.rotation.y,angle:v.turret.rotation.y};
     });
+    // The breaker already has a firing line. Only touch targeting needs its ground preview.
+    const showArea=!!preview||(this.aiming&&sim.player.role!=='assault');
     const guide=sim.phase==='playing'&&!sim.breakTime&&!sim.opening&&sim.player.hp>0
-      ?{id:sim.localId,aim:preview||this.aiming?area:undefined}:undefined;
+      ?{id:sim.localId,aim:showArea?area:undefined}:undefined;
     this.roleEffects.update(displayed,this.clock,this.reducedMotion,sim.soloCrew&&friends.length===1,t=>this.motion.point(t),sim.wave,sim.elapsed,guide,members);
     const bossIds=new Set<number>();
     for(const enemy of sim.enemies){

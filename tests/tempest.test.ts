@@ -9,6 +9,7 @@ import {emptyInput} from '../src/simulation';
 import {abilities,groundFire} from '../src/skills';
 import {TEMPEST,canShift,energized,readyRods} from '../src/tempest';
 import {TempestView} from '../src/tempest-view';
+import {playerFlightTime} from '../src/artillery';
 
 function setup(count=1){
   const host=new HostSimulation();
@@ -73,7 +74,68 @@ test('Storm tap preserves the second action with no target and can pick a new pa
   s.elapsed=28;abilities(s,m,skill);s.elapsed=31.6;assert(!canShift(t,s.elapsed));
 });
 
-test('successful primary hits place at most three distinct rods, never a miss, repeated hit or echo',()=>{
+test('shell flight depends on clamped range in campaign only',()=>{
+  for(const [range,seconds] of [[0,.18],[3,.18],[7,.26],[12,.36],[17,.46],[25,.46]]){
+    const {s,m,t}=setup();
+    s.updateAll(1/60,new Map([[m.id,{...emptyInput(),fire:true,aim:{x:range,z:0}}]]));
+    assert.equal(t.cast?.x,Math.min(range,17));
+    assert(Math.abs(t.cast!.until-s.elapsed-seconds)<1e-8);
+    assert.equal(playerFlightTime(true,range),.75);
+  }
+});
+
+test('the nearest hull alone takes a critical hit and echoes cannot break more cover',()=>{
+  const {s,m,t}=setup();
+  const [outer,center,edge]=s.enemies=[.85,.1,2].map(x=>s.createEnemy('drill',{x,z:0}));
+  const hp=center.hp;
+  const crate={kind:'crate' as const,id:3010,x:0,z:1.8,w:1,d:2,hp:250};
+  const cover={...crate,id:3011,x:0,z:0,kind:'cover' as const};
+  const far={...crate,id:3012,z:1.91};
+  s.obstacles=[crate,cover,far];
+  const impact=(echo=false)=>{
+    t.cast={x:0,z:0,r:2.6,damage:40,until:s.elapsed,...(echo?{echo:true as const}:{from:{x:0,z:3,y:1}})};
+    s.inPlayer(m,()=>groundFire(s,t));
+  };
+  impact();
+  assert.deepEqual([hp-outer.hp,hp-center.hp,hp-edge.hp],[40,60,40]);
+  assert.equal(crate.hp,0);assert.deepEqual(s.obstacles,[cover,far]);
+  assert.equal(s.drainEvents().filter(e=>e.weapon==='arc'&&e.powered).length,1);
+  far.z=0;
+  impact(true);
+  assert.equal(hp-center.hp,100);assert.equal(far.hp,250);
+  assert(!s.drainEvents().some(e=>e.powered));
+});
+
+test('two or three hits in one spot focus the discharge exactly once, even after migration',()=>{
+  for(const charge of [2,3]){
+    const {s,m,t,k,host,context}=setup();
+    m.powerTime=4;k.power=9;
+    const enemy=s.createEnemy('drill',{x:0,z:0});
+    s.enemies=[enemy];
+    for(let i=0;i<charge;i++){
+      s.elapsed+=.5;
+      t.cast={x:i?.9:0,z:0,r:2.6,until:s.elapsed,damage:1,from:{x:0,z:4,y:1}};
+      s.inPlayer(m,()=>groundFire(s,t));
+    }
+    assert.equal(readyRods(t,s.elapsed),charge);
+    assert.deepEqual(k.circuit?.rods,[{x:0,z:0,at:.5,charge}]);
+    assert(validSnapshot(host.snapshot(),context));
+    const cp=host.checkpoint();assert(validCheckpoint(cp,context));
+    const next=new HostSimulation();next.load({...context,hostEpoch:2,checkpoint:cp});
+    const world=next.sim,own=world.members.get(m.id)!;
+    const outer=world.createEnemy('bastion',{x:1,z:0}),outerHp=outer.hp;
+    world.enemies.push(outer);
+    abilities(world,own,power);abilities(world,own,power);
+    assert.equal(enemy.hp-world.enemies[0].hp,charge===3?200:100);
+    assert.equal(outerHp-outer.hp,charge===3?60:45);
+    assert.equal(world.drainEvents().filter(e=>e.weapon==='discharge'&&e.powered).length,1);
+    const bad=cp.simulation.coop.members[0].tank.kit!.circuit!;
+    bad.rods[0].charge=4 as 3;assert(!validCheckpoint(cp,context));
+    bad.rods[0].charge=3;bad.rods.push({x:5,z:0,at:.8});assert(!validCheckpoint(cp,context));
+  }
+});
+
+test('successful primary hits place at most three distinct rods, excluding misses, the spacing gap and echoes',()=>{
   const {s,m,t,k}=setup();
   const hit=(x:number,echo=false)=>{
     s.elapsed+=.5;
@@ -150,6 +212,27 @@ test('four independent storms and simultaneous three-rod flashes fit the scene, 
       assert(item.instanceMatrix.array.every(Number.isFinite));
     }
     assert.deepEqual(scene.children,objects);
+    view.reset();assert(scene.children.every(c=>!c.visible));
+  }
+});
+
+test('four charged vortex strikes fit alongside four active storms, with reduced motion too',()=>{
+  const {team,s}=setup(4),scene=new THREE.Scene(),view=new TempestView(scene);
+  const crew=team.map(m=>m.tank);
+  for(const m of team){
+    abilities(s,m,skill);
+    m.tank.netPower=4;
+    m.tank.kit!.circuit={rods:[{x:2,z:m.tank.z,at:1,charge:3}]};
+  }
+  for(const still of [false,true]){
+    for(const m of team)view.flash({type:'scenery',actorId:m.id,x:2,z:m.tank.z,
+      impacts:[{x:2,z:m.tank.z}],amount:200,powered:true},4);
+    view.update(crew,4.1,still,t=>t,3.3,-1);
+    assert.equal((scene.getObjectByName('tempest-cloud') as THREE.InstancedMesh).count,8);
+    for(const batch of scene.children)if(batch instanceof THREE.InstancedMesh){
+      assert(batch.count<=batch.instanceMatrix.count);
+      assert(batch.instanceMatrix.array.every(Number.isFinite));
+    }
     view.reset();assert(scene.children.every(c=>!c.visible));
   }
 });

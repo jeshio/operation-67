@@ -24,12 +24,12 @@ export class SquadActions {
   private district:MenuSection;
   private markers=new Map<number,HTMLElement>();
 
-  constructor(private game:NetworkGame,private root:HTMLElement,clearInput?:()=>void){
+  constructor(private game:NetworkGame,private root:HTMLElement,clearInput?:()=>void,celebrate?:()=>void){
     this.note=root.querySelector<HTMLElement>('#net-tactic')!;
     this.skills=new MenuSection(this.note,'Навыки');
     this.boosts=new MenuSection(this.note,'Усиления');
     this.district=new MenuSection(this.note,'Карта');
-    this.choice=new ChoiceDialog(game,root,clearInput);
+    this.choice=new ChoiceDialog(game,root,clearInput,celebrate);
   }
 
   destroy(){this.choice.destroy();}
@@ -62,7 +62,7 @@ export class SquadActions {
         }else skills.push(['Управление','Правая кнопка мыши или E']);
         if(role==='artillery')skills.push(['Сдвиг','Повторное нажатие переносит грозу к прицелу один раз. Сила и время действия сохраняются.'],
           ['Цепная реакция','2 цели — ускорение, 3 — радиус +30%, 4 — молния, 5 — повтор. Ближний импульс раз в 12 с.'],
-          ['Громоотводы','Во время «67» попадания основной атакой ставят до трёх громоотводов на расстоянии от 3 м друг от друга. Ещё раз нажми «67» для разряда или дождись конца. Базовый урон 30 / 45 / 60. Финальная молния ударит в любом случае.']);
+          ['Громоотводы','Во время «67» ставь точки с шагом от 3 м или бей в одну точку с точностью до 0,9 м. Урон по цепи 30 / 45 / 60. Два заряда в точке дают 100 урона в центре, три — 200. Нажми «67» для разряда или дождись конца. Финальная молния ударит в любом случае.']);
         if(role==='scout')skills.push(['Уклонение','Двойной урон следующего выстрела и возврат рывка раз в 3 с. «Призрак» даёт три копии по 20% урона. Две ищут отмеченных врагов, третья бьёт по прицелу.'+(s.peak===1&&!endless?' В одиночку +15% по отмеченным целям.':'')]);
         if(role==='guardian')skills.push(['Ядро · '+Math.floor(me.tank.kit?.core?.energy??0)+'/150','50 — двойной выстрел, 100 — рывок отталкивает врагов, 150 — ударная волна. «Крепость» отвлекает врагов и отражает снаряды. Поглощённый урон заряжает ядро. Первая волна бьёт на '+fortressRadius(me.tank)+' м и наносит '+fortressBlast.opening.center+' урона в центре и '+fortressBlast.opening.edge+' на краю. Вторая бьёт на '+fortressReach(me.tank)+' м. Чем больше заряд, тем сильнее удар — от '+fortressBlast.empty.center+' до '+fortressBlast.full.center+' в центре и от '+fortressBlast.empty.edge+' до '+fortressBlast.full.edge+' на краю. Обе ломают ящики и ворота.']);
         if(role==='engineer')skills.push(['Вылет','Сверни станцию повторным нажатием. Остаток ремонта получит танк с наименьшей долей брони в 12 м от станции.'],

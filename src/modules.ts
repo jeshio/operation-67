@@ -34,7 +34,7 @@ export function tankStats(t: Equipped,expedition=false) {
 export function chooseModules(boss: BigBoss, players: Equipped[], random:()=>number): ModuleId[] {
   const pool=(Object.keys(MODULES) as ModuleId[]).filter(id=>MODULES[id].boss===boss);
   let best:ModuleId[][]=[[]];
-  const match=(ids:ModuleId[],at=0,used=0):boolean => at===ids.length || players.some((p,i)=>!(used&(1<<i))&&!hasModule(p,ids[at])&&match(ids,at+1,used|(1<<i)));
+  const match=(ids:ModuleId[],at=0,used=0):boolean => at===ids.length || players.some((p,i)=>!(used&(1<<i))&&!(p.recruit&&ids[at]==='capacitor')&&!hasModule(p,ids[at])&&match(ids,at+1,used|(1<<i)));
   for(let mask=1;mask<1<<pool.length;mask++){
     const ids=pool.filter((_,i)=>mask&(1<<i));if(ids.length>players.length||ids.length<best[0].length||!match(ids))continue;
     if(ids.length>best[0].length)best=[];best.push(ids);

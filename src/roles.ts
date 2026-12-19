@@ -1,7 +1,8 @@
-import { CONFIG } from './config';
+import { mission, type Principal } from './campaign';
+import { CONFIG, ENEMY_META } from './config';
 
 export const ROLES = {
-  artillery:{name:'Артиллерист',hp:85,speed:90,passive:'Удар по области · удерживай прицел',power:'Небесный гром',effect:'Молнии и разряд между точками попаданий',color:'#ff827b'},
+  artillery:{name:'Артиллерист',hp:85,speed:90,passive:'Удар по области · в центре +50%',power:'Гнев небес',effect:'Цепь молний или мощный разряд в одну точку',color:'#ff827b'},
   assault: { name:'Штурмовик', hp:100, speed:100, passive:'До +30% вблизи. Крепкий лоб, уязвимая корма', power:'Ярость', effect:'Двойной огонь, усиленная броня и форсаж', color:'#ffae68' },
   guardian: { name:'Защитник', hp:160, speed:85, passive:'Союзники рядом получают на 15% меньше урона', power:'Крепость', color:'#78cdff' },
   engineer: { name:'Инженер', hp:90, speed:100, passive:'Дрон атакует и чинит · спасение за 1,6 с', power:'Реанимация', color:'#74e6bd' },
@@ -9,6 +10,40 @@ export const ROLES = {
 } as const;
 export type Role=keyof typeof ROLES;
 export const isRole=(value:unknown):value is Role=>typeof value==='string'&&Object.hasOwn(ROLES,value);
+// A recruit has a hull and a regular gun, but no specialist kit.
+export const PILOTS={
+  recruit:{name:'Рядовой',hp:100,speed:100,passive:'Обычная пушка и рывок',power:'Без 67',color:'#c1d7bc'},
+  ...ROLES,
+} as const;
+export type Pilot=keyof typeof PILOTS;
+export const isPilot=(value:unknown):value is Pilot=>value==='recruit'||isRole(value);
+export const promotions={
+  assault:{wave:5,boss:'drill'},
+  engineer:{wave:15,boss:'factory'},
+  scout:{wave:35,boss:'saw'},
+  artillery:{wave:50,boss:'hail'},
+  guardian:{wave:55,boss:'barrier'},
+} as const satisfies Record<Role,{wave:number;boss:Principal}>;
+export const specialists=Object.keys(promotions) as Role[];
+export const pilots:Pilot[]=['recruit',...specialists];
+export const rewardRole=(wave:number)=>specialists.find(role=>
+  promotions[role].wave===wave&&mission(wave).boss===promotions[role].boss);
+export const rolesThrough=(wave:number)=>specialists.filter(role=>promotions[role].wave<=wave);
+export const available=(role:Pilot,unlocked:readonly Role[])=>role==='recruit'||unlocked.includes(role);
+export const validUnlocks=(value:unknown):value is Role[]=>Array.isArray(value)&&value.length<=specialists.length
+  &&value.every(isRole)&&new Set(value).size===value.length;
+export interface CampaignProgress {clearedWave:number;unlockedRoles:Role[]}
+export function bossName(role:Role){
+  const name=ENEMY_META[promotions[role].boss].name;
+  return name[0]+name.slice(1).toLowerCase();
+}
+export function requirement(role:Role){
+  const {boss,wave}=promotions[role];
+  const target=boss==='drill'?'Бура':boss==='saw'?'Пилу':bossName(role);
+  return 'Победи '+target+' на '+wave+'-й волне';
+}
+export const defeatedBoss=(role:Role)=>bossName(role)+(promotions[role].boss==='saw'?' повержена':' повержен');
+export const pilotOf=(t:Loadout)=>t.recruit?'recruit':t.role;
 export const TALENTS = {
   eye:{name:'Око бури',effect:'Радиус удара +25%',role:'artillery'},
   rain:{name:'Ливень',effect:'Повторный импульс после удара',role:'artillery'},
@@ -31,7 +66,8 @@ export const TALENTS = {
 } as const;
 export type Talent=keyof typeof TALENTS;
 export type Offer=[Talent,Talent,Talent];
-export interface Loadout {role?:Role; talents?:Talent[]; kit?:import('./skills').Kit}
+export interface Loadout {recruit?:true; role?:Role; talents?:Talent[]; kit?:import('./skills').Kit}
+export const training=['drive','haste','reach'] as const;
 export const hasTalent=(t:Loadout,id:Talent)=>!!t.talents?.includes(id)||!!t.kit?.learned.includes(id);
 export const shieldRadius=(t:Loadout)=>hasTalent(t,'canopy')?7:5;
 export const FORTRESS_SLOW_PERCENT=40;
@@ -65,7 +101,7 @@ export function powerEffect(t:Loadout,solo=false){
   if(t.role==='engineer')return '+'+burstArmor(t)+' брони и спасение. Ещё раз — вылет за напарником';
   return ROLES[t.role??'assault'].effect;
 }
-export const fury=(t:Loadout)=>!t.role||t.role==='assault';
+export const fury=(t:Loadout)=>!t.recruit&&(!t.role||t.role==='assault');
 export const powerBonus=(t:Loadout)=>hasTalent(t,'ghost')?2:hasTalent(t,'demolition')||hasTalent(t,'anchor')?1:0;
 export function powerDuration(t:Loadout){
   const base=t.role==='guardian'?6:t.role==='assault'?5:CONFIG.power.duration;

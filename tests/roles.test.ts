@@ -8,7 +8,7 @@ import { HostSimulation } from '../src/net/host';
 import { ClientPrediction } from '../src/net/prediction';
 import { validCheckpoint,validSnapshot } from '../src/net/validation';
 import { tankStats } from '../src/modules';
-import { powerEffect, TALENTS, type Role } from '../src/roles';
+import { rolesThrough, powerEffect, TALENTS, type Role } from '../src/roles';
 import { validInput, type HostAssignment } from '../src/protocol';
 import { emptyInput } from '../src/simulation';
 import { RESCUE } from '../src/tactics';
@@ -29,7 +29,7 @@ function crew(picks=roles){
 test('roles persist independently of paint, ignore corrupt saves, and pass through the name gate',()=>{
   let raw=JSON.stringify({role:'toString',skin:2});
   const storage={getItem:()=>raw,setItem:(_:string,v:string)=>{raw=v;}};
-  const p=new GameProfile(storage);assert.equal(p.role,'assault');p.selectRole('engineer');
+  const p=new GameProfile(storage);assert.equal(p.role,'recruit');p.useCampaign({clearedWave:30,unlockedRoles:rolesThrough(30)});p.selectRole('engineer');
   const q=new GameProfile(storage);assert.equal(q.role,'engineer');assert.equal(q.skin,2);
   let picked:Role|undefined;
   const flow=new JoinFlow(q,r=>picked=r.role,()=>{});
@@ -39,7 +39,7 @@ test('lobby accepts duplicate roles for own seat only and locks them on start an
   let now=0;
   let assignment!:HostAssignment;
   const c=new BattleCoordinator('match','1234',false,{send:(_,type,data)=>{if(type==='prepare')assignment=data as HostAssignment;},broadcast(){},changed(){},closed(){}},()=>now);
-  const a=c.join('a','А',1,true,'aa','scout'),b=c.join('b','Б',0);
+  const a=c.join('a','А',1,true,'aa','scout',rolesThrough(40)),b=c.join('b','Б',0,true,'bb','assault',rolesThrough(55));
   c.tick();c.ready(c.info.host,assignment.nonce);c.renew(c.info.host,{...c.context,nonce:1});
   const role=(id:number)=>c.info.players.find(p=>p.id===id)!.role;
   c.selectRole(b,{...c.context,role:'engineer',hostEpoch:0});
@@ -302,7 +302,7 @@ test('editing name or paint leaves the first role choice open, explicit assault 
   const p=new GameProfile(storage);
   p.select(2);p.rename('Игрок');
   assert.equal(new GameProfile(storage).roleChosen,false);
-  p.selectRole('assault');
+  p.useCampaign({clearedWave:5,unlockedRoles:['assault']});p.selectRole('assault');
   assert.equal(new GameProfile(storage).roleChosen,true);
   assert.equal(new GameProfile(storage).role,'assault');
 });

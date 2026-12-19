@@ -115,7 +115,13 @@ test('predicted artillery reports once, carries its origin across migration and 
   other.load({...assignment,hostEpoch:2,host:-2,checkpoint:cp});
   const t=other.sim.members.get(m.id)!.tank;
   assert.deepEqual(t.cast?.from,client.member!.tank.cast?.from);
-  assert.equal(t.cast!.until-s.elapsed,.46);
+  const flight=.12+.02*Math.hypot(11,4);
+  assert.equal(t.cast!.until-s.elapsed,flight);
+  assert.equal(t.cast!.duration,flight);
+  assert.equal(client.member!.tank.cast?.duration,flight);
+  cp.simulation.coop.members[0].tank.cast!.duration=-1;
+  assert(!validCheckpoint(cp,assignment));
+  cp.simulation.coop.members[0].tank.cast!.duration=flight;
   cp.simulation.coop.members[0].tank.cast!.from!.y=NaN;
   assert(!validCheckpoint(cp,assignment));
   for(let i=0;i<29;i++)other.sim.updateAll(dt,new Map());

@@ -1,6 +1,6 @@
 import { unpackSeat } from './challenge';
 import { voting } from './expedition';
-import { type Role } from './roles';
+import type { Pilot, Role } from './roles';
 import { offerAfter,talentWindow } from './tactics';
 import type { BattleMode } from './battle-mode';
 import { Client, type Room as ClientRoom } from '@colyseus/sdk';
@@ -40,6 +40,7 @@ export class NetworkGame {
   readonly frameMetrics=new FrameMetrics();
   readonly view=new Simulation();room?:RoomInfo;id=0;state?:BattleState;status='Подключение…';error='';connected=false;
   rejoinMatchId?:string;
+  unlockedRole?:Role;
   presence:PresenceEvent[]=[];events:GameEvent[]=[];watched?:number;
   onRound=()=>{};onLeave=(_reason?:string)=>{};onConnectionLoss=()=>{};onRestore=()=>{};onControlReset=()=>{};
   onJoined=()=>{};
@@ -160,6 +161,7 @@ export class NetworkGame {
     // Colyseus has already authenticated this connection; bind its stable player id now.
     if(!this.id&&this.channel){const own=info.players.find(p=>p.sessionId===this.channel!.sessionId);if(own){this.id=own.id;this.view.localId=own.id;}}
     const changed=!this.room||!matches(info,this.room);const oldHost=this.room?.host;
+    if(this.room?.round!==info.round)this.unlockedRole=undefined;
     this.room=info;
     if(changed){this.bootstrap=true;this.lastTick=-1;this.leaseUntil=0;this.authorityUntil=0;this.resetPrediction();this.sequence=0;this.ack=-1;this.lastCommit=-1;this.commitReceivedAt=0;this.ackAt=this.now();this.pendingAt=0;this.transition({at:this.now(),reason:`host:${info.host}:${info.hostEpoch}`});}
     if(info.host!==this.id&&oldHost===this.id)this.host?.postMessage({type:'stop',checkpoint:false});
@@ -293,7 +295,7 @@ export class NetworkGame {
   start(){this.send('start');}
   chooseYard(choice:import('./intercept').YardChoice){if(this.room)this.send('yard-choice',{...this.envelope,...choice});}
   selectPlan(plan:import('./challenge').ChallengePlan){if(this.room)this.send('eclipse-plan',{...this.envelope,plan});}
-  selectRole(role:Role){if(this.room)this.send('squad-role',{...this.envelope,role});}
+  selectRole(role:Pilot){if(this.room)this.send('squad-role',{...this.envelope,role});}
   selectMode(battleMode:BattleMode){if(this.room)this.send('battle-mode',{...this.envelope,battleMode});}
   nextWatch(){const alive=this.state?.players.filter(p=>p.tank.hp>0)??[];this.watched=alive[(alive.findIndex(p=>p.id===this.watched)+1)%Math.max(1,alive.length)]?.id;}
   private resetPrediction(){this.choice=undefined;this.commandTimes.clear();this.prediction.reset();this.predicted=undefined;this.previousPosition=undefined;this.offset={x:0,z:0};this.frames=[];this.outgoing=[];this.ownShots.reset();this.events=[];}

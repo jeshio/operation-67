@@ -90,7 +90,7 @@ const sound=document.querySelector<HTMLButtonElement>('#practice-sound')!;
 const picker=document.querySelector<HTMLElement>('#lobby-role')!;
 const buildOptions=document.querySelector<HTMLElement>('#practice-build div')!;
 function choose(value:Role){
-  role=value;paintRole(picker,value);
+  role=value;paintRole(picker,value,'eclipse');
   buildOptions.replaceChildren();
   for(const w of [10,...milestones] as const){
     const row=document.createElement('label');
@@ -106,7 +106,7 @@ function choose(value:Role){
     stats.maxHp+' брони · '+Math.round(100*stats.speed/CONFIG.player.speed)+'% скорости · '+({artillery:'Удар по области',guardian:'Усиленная броня',engineer:'Ремонтный дрон',scout:'Двойной рывок',assault:ROLES.assault.passive})[role];
   picker.querySelector('.role-power span')!.textContent=powerEffect(loadout,true);
 }
-choose(role);bindRoles(picker,choose);
+choose(role);bindRoles(picker,id=>{if(id!=='recruit')choose(id);});
 function toggleSound(){
   storage.muted=storage.narratorMuted=storage.musicMuted=!storage.muted;
   audio.setOptions(storage);ui.sound();

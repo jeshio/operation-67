@@ -21,7 +21,8 @@ import { endWall, reflect } from './guardian';
 import { aimsAtGround,milestone,type Build } from './evolutions';
 import type { CoopSimulation, Member } from './coop';
 import type { Point,Tank,Simulation,Input } from './simulation';
-import type { ArtilleryOrigin } from './artillery';
+import { PRECISION, type ArtilleryOrigin } from './artillery';
+import { damageGate } from './living-world';
 import { hasTalent,type Talent,type Role,type Loadout } from './roles';
 import { CONFIG as C,ENEMY_META } from './config';
 import { isHidden,echoWaiting } from './eclipse';
@@ -38,7 +39,7 @@ export const jobs={
 } as const;
 export const rarity=['Обычный','Редкий','Эпический','Легендарный'];
 export type Zone=Point&{until:number;r:number;wall?:Wall;swap?:Swap;parts?:number;drift?:Drift;targeting?:'auto'|'fixed'};
-export type GroundCast=Zone&{damage:number}&({from:ArtilleryOrigin;echo?:never}|{echo:true;from?:never});
+export type GroundCast=Zone&{damage:number}&({from:ArtilleryOrigin;duration?:number;echo?:never}|{echo:true;from?:never});
 export type Kit={
  slug?:Slug;overheatUntil?:number;cooledAt?:number;heat?:Heat;sprintUntil?:number;rallyUntil?:number;
  circuit?:Circuit;
@@ -117,7 +118,8 @@ function quickTarget(s:Simulation,t:Tank,from?:Point){
   }
   return best??from??{x:t.x+Math.sin(t.angle)*6,z:t.z+Math.cos(t.angle)*6};
 }
-function strike(s:Simulation,t:Tank,p:Point,r:number,value:number,primary=false){
+function strike(s:Simulation,t:Tank,p:Point,r:number,value:number,shell?:'primary'|'echo'){
+  const primary=!!shell;
   const op=s.expedition?.operation;
   const rig=t.role==='artillery'&&op?.production&&s.enemies.find(e=>e.kind==='factory');
   const rigHit=primary&&rig&&op?.arsenal&&strikeArsenal(s,op!,rig,p,0,t.id,value);
@@ -127,10 +129,25 @@ function strike(s:Simulation,t:Tank,p:Point,r:number,value:number,primary=false)
   if(guided)for(let i=guided.length-1;i>=0;i--)if(canIntercept(guided[i],s.expedition!.operation!.tick)&&dist(guided[i],p)<=r)interceptSeeker(s,i,t.id);
   const targets=enemies(s,p,r);
   if(rig&&rig.hp>0&&!joint&&!targets.includes(rig)&&obstacleClearance(p.x,p.z,op?.foundry?chassis(rig):op?.boiler?shopHull(rig):dockHull(rig))<=r)targets.push(rig);
+  let critical:typeof targets[number]|undefined,shattered=false;
+  if(shell==='primary'&&t.role==='artillery'&&s.expedition&&!s.pvp){
+    // Only one target gets the bonus, even if several hulls overlap.
+    for(const e of targets){
+      if(e.excavator?.buried||joint&&e.kind==='factory'||dist(p,e)>PRECISION.radius)continue;
+      if(!critical||dist(p,e)<dist(p,critical))critical=e;
+    }
+    for(const o of s.obstacles)if(o.kind==='crate'&&o.hp>0&&obstacleClearance(p.x,p.z,o)<=PRECISION.radius){
+      damageGate(s,o,o.hp,false,'arc');
+      shattered=true;
+    }
+  }
+  let directHit=false;
   for(const e of targets){
     if(joint&&e.kind==='factory')continue;
     const ice=(e.chilled??0)>s.elapsed&&t.role==='assault';
-    if(s.hurtEnemy(e,value*(ice?1.5:1),p,'roma',t.id,'arc',false)){
+    const damage=value*(ice?1.5:1)*(e===critical?PRECISION.multiplier:1);
+    if(s.hurtEnemy(e,damage,p,'roma',t.id,'arc',false)){
+      if(e===critical)directHit=true;
       if(ice)delete e.chilled;
       if(e.state==='recover'&&ENEMY_META[e.kind].tier!=='regular')opening=true;
       hits++;
@@ -146,14 +163,15 @@ function strike(s:Simulation,t:Tank,p:Point,r:number,value:number,primary=false)
     const charge=s.soloCrew&&!s.expedition?.eclipse?(opening?6:3):Math.min(3,hits);
     s.addCharge(charge+(hasTalent(t,'spark')?1:0));
   }
-  s.emit('explode',p,undefined,'splash',{source:t.id,weapon:t.role==='artillery'&&!primary?'storm':'arc',blastRadius:r});
+  s.emit('explode',p,undefined,'splash',{source:t.id,weapon:t.role==='artillery'&&!primary?'storm':'arc',blastRadius:r,
+    ...(directHit||shattered?{powered:true}:{}),...(directHit?{amount:PRECISION.multiplier}:{})});
   return hits;
 }
 export function groundFire(s:Simulation,t:Tank){
   const a=t.cast;
   if(!a||s.elapsed<a.until)return;
   delete t.cast;
-  const hits=strike(s,t,a,a.r,a.damage,true);
+  const hits=strike(s,t,a,a.r,a.damage,a.echo?'echo':'primary');
   if(!a.echo&&hits&&t.role==='artillery'){
     s.creditArea(t,hits);
     plant(s,t,a);

@@ -8,7 +8,7 @@ import { CHOICE_SECONDS, talentWindow } from './tactics';
 import { voting } from './expedition';
 import './style.css';import './hangar.css';import './battle-ui.css';
 import './phone-hud.css';
-import { isRole, fortressDischarge, fortressRadius, powerDuration } from './roles';
+import { isRole, rewardRole, fortressDischarge, fortressRadius, powerDuration } from './roles';
 import { advanceFortressFronts } from './living-world';
 import { repel } from './guardian';
 import { GuideView } from './guide-view';
@@ -103,12 +103,15 @@ if(mode==='drone'){
 if(mode==='tactic'){s.wave=Number(params.get('wave')??1);s.breakTime=CHOICE_SECONDS.tactic;game.chooseTactic=slot=>{if(slot!==2)s.members.get(-1)!.nextTactic=slot;};}
 if(mode==='talent'||mode==='roles'||mode==='choices'){
   const roles=['guardian','engineer','scout','assault'] as const;
-  for(const [i,m] of [...s.members.values()].entries())s.assignRole(m,roles[i]);
   const sample=Number(params.get('wave'));
-  s.wave=mode==='talent'&&[5,15,20,30,50,60].includes(sample)?sample:mode==='talent'?5:10;
+  const recruit=mode==='talent'&&sample===5&&params.has('recruit');
+  const lead=params.has('reward')&&rewardRole(sample)==='guardian'?'assault':roles[0];
+  for(const [i,m] of [...s.members.values()].entries())s.assignRole(m,recruit?'recruit':i?roles[i]:lead);
+  s.wave=mode==='talent'&&[5,15,20,27,30,35,40,50,55,60].includes(sample)?sample:mode==='talent'?5:10;
   if(s.wave>10)for(const m of s.members.values())m.tank.kit!.spec=0;s.breakTime=0;
   if(mode==='talent'||mode==='choices'){
     s.finishWave();
+    if(params.has('reward'))game.unlockedRole=rewardRole(s.wave);
     game.chooseTactic=slot=>{
       const me=s.members.get(-1)!;
       if(talentWindow(s.wave,s.breakTime))me.nextTalent=slot;
@@ -296,7 +299,8 @@ if(mode==='evolution'){
     s.player=own.tank;s.powerTime=own.powerTime;s.charge=own.charge;
     s.dashCooldown=own.dashCooldown;s.dashTime=own.dashTime;
   }else if(role==='artillery'){
-    const move=params.has('shift'),release=params.has('discharge');
+    const focus=params.has('focus')||params.has('strike');
+    const move=params.has('shift'),release=params.has('discharge')||params.has('strike');
     s.wave=12;s.capture=null;
     own.name=own.tank.displayName='Гром';
     Object.assign(own.tank,{x:1,z:8,cooldown:0});
@@ -306,10 +310,11 @@ if(mode==='evolution'){
     s.enemies=points.map((p,i)=>Object.assign(s.createEnemy(i===1?'drill':'shooter',
       {x:p.x-1.45,z:p.z-1.65}),{state:'recover' as const,stateTime:6}));
     for(const x of [-9,7])s.enemies.push(s.createEnemy('shooter',{x,z:-4}));
+    if(focus)s.enemies=[Object.assign(s.createEnemy('drill',points[1]),{hp:2000,maxHp:2000,state:'recover' as const,stateTime:12})];
     for(let i=0;i<226;i++){
       if(i===215)s.drainEvents();
-      const aim=points[Math.min(2,Math.floor(i/85))];
-      s.updateAll(1/60,new Map([[own.id,{x:0,z:0,aim,skill:i===102||move&&i===211,
+      const aim=focus?points[1]:points[Math.min(2,Math.floor(i/85))];
+      s.updateAll(1/60,new Map([[own.id,{x:0,z:0,aim,skill:!focus&&i===102||move&&i===211,
         skillAim:i===102?points[0]:points[2],power:i===0||release&&i===222,fire:i%85===0}]]));
     }
     s.player=own.tank;s.powerTime=own.powerTime;s.charge=own.charge;
@@ -521,6 +526,7 @@ if(marksman){
 const nav=document.createElement('details');nav.style.cssText='position:fixed;z-index:60;bottom:0;left:0;background:#123849;color:white;font:10px Arial';nav.innerHTML='<summary>QA</summary>'+['choices','talent','sniper','watcher','break','tactic','victory','final','drone','night','shades','echoes','lost','rescue','opening','boss','upgrade','capture','gallery','detail'].map(c=>`<a style="color:white;padding:5px" href="?case=${c}">${c}</a>`).join('')+Object.keys(MODULES).map(id=>`<a style="color:white;padding:5px" href="?case=detail&module=${id}">${id}</a>`).join('')+'<button id="qa-menu">Меню отряда</button><pre id="layout-report"></pre>';app.append(nav);document.getElementById('qa-menu')!.onclick=()=>online.toggle();
 window.addEventListener('resize',()=>r.resize());let last=performance.now(),previewAge=0;
 const rotation=mode==='evolution'&&params.has('turn')?{frames:0,lag:0,error:0}:undefined;
+const guidance=mode==='skill'?r.scene.getObjectByName('skill-guidance'):undefined;
 function sampleTurn(){
   const chassis=r.scene.getObjectByName('tank-chassis-'+s.localId)!;
   const parts=r.scene.getObjectByName(s.player.role==='assault'?'assault-vanes':'scout-projectors') as InstancedMesh;
@@ -554,7 +560,7 @@ function frame(now:number){const dt=Math.max(0,Math.min(.05,(now-last)/1000));la
  }
  const input=livePhone?controls.read(s.player):undefined;
  if(input){
-   r.aimAllowed=true;r.skillAim=input.aim;
+   r.aimAllowed=true;r.skillAim=input.aim;r.aiming=controls.aiming||!!input.firePressed;
    if(mode==='combo'){
      if(input.skill)abilities(s,s.members.get(s.localId)!,input);
      if(!params.has('freeze'))s.elapsed+=dt;
@@ -585,6 +591,6 @@ function frame(now:number){const dt=Math.max(0,Math.min(.05,(now-last)/1000));la
  guide?.update(s,dt,r,!ui.noticeBusy&&!online.controlsBlocked);ui.arrange(s,r);
  const kit=s.player.kit;
  document.getElementById('layout-report')!.textContent=JSON.stringify({input,rotation,free:r.layout.free,player:r.screen(s.player),stats:r.stats(),preview:r.skillPreview,cursor:r.skillPreview&&r.screen(r.skillPreview),
-   field:kit?.field,circuit:kit?.circuit,delivery:kit?.delivery,airlift:kit?.airlift,reserve:s.members.get(s.localId)?.reserve,
+   guidance:guidance?.visible,field:kit?.field,circuit:kit?.circuit,delivery:kit?.delivery,airlift:kit?.airlift,reserve:s.members.get(s.localId)?.reserve,
    slug:kit?.slug,plate:s.enemies.find(e=>e.plate)?.plate,overheat:kit?.overheatUntil,cooled:kit?.cooledAt,heat:kit?.heat,sprint:kit?.sprintUntil,rally:s.members.get(-2)?.tank.kit?.rallyUntil,dash:s.dashCooldown});requestAnimationFrame(frame);}
 requestAnimationFrame(frame);

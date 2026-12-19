@@ -293,7 +293,7 @@ export class Simulation {
   }
   scale() { return Math.min(2, 1 + Math.max(0, this.wave - 3) * 0.05); }
   addCharge(amount: number) {
-    if (this.powerTime > 0) return;
+    if (this.player.recruit || this.powerTime > 0) return;
     const old = this.charge;
     this.charge = Math.min(C.power.max, this.charge + amount);
     if (old < C.power.max && this.charge === C.power.max) {
@@ -302,7 +302,7 @@ export class Simulation {
     }
   }
   activatePower(_predict=false) {
-    if (this.phase !== 'playing' || this.player.hp <= 0 || (this.pvp && !this.race) || this.charge < C.power.max || this.powerTime > 0) return false;
+    if (this.player.recruit || this.phase !== 'playing' || this.player.hp <= 0 || (this.pvp && !this.race) || this.charge < C.power.max || this.powerTime > 0) return false;
     this.charge = 0; this.powerTime = powerDuration(this.player); this.powerKills = 0; this.player.cooldown = 0; this.emit('power', this.player, C.lines.power, undefined, { callout: 'power' }); return true;
   }
   activateDash(input: Input) {
@@ -986,6 +986,7 @@ export class Simulation {
   stopSupport(){this.deliveries=[];this.repairZone=null;for(const t of this.lootParticipants())t.adrenaline=false;}
   moduleBlock(p:Pickup,t:Tank):string {
     if(!p.module)return '';
+    if(t.recruit&&p.module==='capacitor')return 'Для танка с 67';
     if(hasModule(t,p.module))return 'Уже установлен';
     if(this.lootBatch?.claimed.includes(t.id))return 'Модуль с этого босса получен';
     if(!this.lootBatch?.eligible.includes(t.id)||p.batchId!==this.lootBatch.id)return 'Со следующего босса';
@@ -994,7 +995,7 @@ export class Simulation {
   refreshLootRights() {
     const batch=this.lootBatch;if(!batch)return;
     const eligible=this.lootParticipants().filter(t=>batch.eligible.includes(t.id)&&!batch.claimed.includes(t.id));
-    for(const p of this.pickups)if(p.kind==='module'&&p.module&&!eligible.some(t=>!hasModule(t,p.module!))){p.kind='heal';delete p.module;p.life=30;}
+    for(const p of this.pickups)if(p.kind==='module'&&p.module&&!eligible.some(t=>!hasModule(t,p.module!)&&!(t.recruit&&p.module==='capacitor'))){p.kind='heal';delete p.module;p.life=30;}
   }
   advanceLoot(dt:number) {
     this.refreshLootRights();
@@ -1141,7 +1142,9 @@ export class Simulation {
         const from=playerMuzzle(this.player);
         this.player.recoil=1;
         this.emit('shot',from,undefined,'roma',{source:this.player.id,y:from.y,artillery:'shell',weapon:'arc',shotId:input.shotId});
-        this.player.cast={from,...limitTarget(this.player,input.aim),until:this.elapsed+playerFlightTime(this.pvp),
+        const target=limitTarget(this.player,input.aim);
+        const duration=playerFlightTime(this.pvp,distance(this.player,target));
+        this.player.cast={from,...target,duration,until:this.elapsed+duration,
           r:primaryRadius(this.player),damage:this.pvp?38:shellDamage(stats.damage,this.soloCrew&&!this.expedition?.eclipse)};
         if(this.player.kit?.storm)this.player.kit.storm.wide=false;
         this.player.cooldown=shellCooldown(stats.cooldown,this.rapidTime>0);
@@ -1172,6 +1175,7 @@ export class Simulation {
           if(p.module==='repair')this.player.lastDamageAt=this.elapsed;
           p.life=0;this.emit('upgrade',this.player,`Установлено: ${MODULES[p.module].name}`,'roma',{target:this.player.id,module:p.module,pickupKind:'module'});continue;
         }
+        if(p.kind==='charge'&&this.player.recruit)continue;
         if(p.kind==='heal'&&this.player.hp>=this.player.maxHp)continue;
         let amount = 0, text = '';
         if (p.kind === 'heal') { amount = Math.max(0, Math.min(20, this.player.maxHp - this.player.hp)); this.player.hp += amount; text = amount ? `+${Math.round(amount)} К БРОНЕ` : 'БРОНЯ ПОЛНА'; }

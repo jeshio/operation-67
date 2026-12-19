@@ -18,7 +18,7 @@ test('first ten waves have progressive totals, caps and pacing for every team si
   for(let n=1;n<=4;n++)for(let w=1;w<=67;w++){
     const s=new CoopSimulation();for(let id=1;id<=n;id++)s.addMember(-id,`Игрок ${id}`,id-1);s.start(false);s.wave=w-1;s.beginWave();s.obstacles=[];
     const cap=w<6?24:[18,24,28,32][n-1];
-    assert.equal(s.remainingToSpawn,w===67?1:w===66?4+2*n:Math.min(cap,Math.ceil((counts[w-1]??24)*(1+.5*(n-1))))-reduction(w));
+    assert.equal(s.remainingToSpawn,w===67?1:w===66?4+2*n:w===40?[53,61,69,77][n-1]:Math.min(cap,Math.ceil((counts[w-1]??24)*(1+.5*(n-1))))-reduction(w));
     assert.equal(s.pacing().maxActive,Math.min(12,(caps[w-1]??12)+(n>=3?1:0)));
     for(let i=0;i<40;i++)s.queueEnemy();
     assert(s.enemies.length+s.portals.length<=s.pacing().maxActive);

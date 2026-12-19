@@ -77,7 +77,12 @@ try{
           assert(await label.isVisible());
         }
       }
-      if(role.startsWith('artillery')){
+      if(role==='artillery-focus'||role==='artillery-strike'){
+        const {circuit}=await page.evaluate(()=>JSON.parse(document.querySelector('#layout-report').textContent));
+        assert.equal(circuit?.rods.length,1);
+        assert.equal(circuit.rods[0].charge,3);
+        assert.equal(!!circuit.fired,role==='artillery-strike');
+      }else if(role.startsWith('artillery')){
         const sample=await page.evaluate(()=>JSON.parse(document.querySelector('#layout-report').textContent));
         assert.equal(sample.circuit?.rods.length,3,JSON.stringify(sample.circuit));
         assert.equal(!!sample.circuit.fired,role==='artillery-discharge');

@@ -1,0 +1,87 @@
+.role-triumph{
+  --size:min(95vw,94dvh,660px,calc(100vw - var(--screen-left) - var(--screen-right)));
+  position:fixed;inset:0;z-index:90;overflow:hidden;pointer-events:none;
+  display:grid;place-items:center;isolation:isolate;
+  padding:var(--screen-top) var(--screen-right) var(--screen-bottom) var(--screen-left);
+  color:var(--paint);text-align:center;text-transform:none;
+  background:radial-gradient(ellipse closest-side,#071a37f5 22%,#061931ca 76%,#02102480 150%);
+}
+#tactic-offer .role-triumph{pointer-events:auto;cursor:pointer;background-color:#021428db;touch-action:manipulation}
+#tactic-offer:has(>.role-triumph){overflow:hidden}
+:is(body,#tactic-offer):has(>.role-triumph) .role-unlock{opacity:0}
+.victory-rays,.victory-sparks{position:absolute;pointer-events:none}
+.victory-rays{
+  width:calc(var(--size)*1.95);aspect-ratio:1;top:41%;left:50%;translate:-50% -50%;
+  background:radial-gradient(circle,#ffefac 3%,#ffbb3780 14%,transparent 35%),
+    repeating-conic-gradient(from 3deg,#ffda6c59 0deg, #ffdb7224 7deg,transparent 7.3deg 15deg);
+  mask-image:radial-gradient(closest-side,black 15%,transparent 99%);
+}
+.victory-award{
+  position:relative;width:var(--size);display:grid;justify-items:center;
+  filter:drop-shadow(0 6px 7px #02142788);
+}
+.victory-award b{
+  font:1000 calc(var(--size)*.056)/1.2 'Arial Black',Arial,sans-serif;
+  letter-spacing:.02em;text-transform:uppercase;color:#ffdc76;
+  text-shadow:0 .07em #8b4514,0 .12em .24em #07182c;
+}
+.victory-crest{display:block;width:100%;overflow:visible}
+.victory-award strong{
+  font:1000 calc(var(--size)*.112)/1.14 'Arial Black',Arial,sans-serif;
+  letter-spacing:-.04em;text-transform:uppercase;transform:skewX(-6deg);
+  color:#fff7d6;-webkit-text-stroke:.075em #0a1d32;paint-order:stroke fill;
+  text-shadow:0 .065em var(--paint),0 .11em #071a33,0 .15em .23em #031325;
+}
+.victory-award span{
+  margin-top:clamp(12px,2.4vmin,22px);padding:7px 18px;
+  font:700 clamp(15px,2.45vmin,21px)/1.17 Balsamiq,Arial,sans-serif;
+  text-wrap:balance;color:#fff;letter-spacing:normal;
+  background:linear-gradient(90deg,transparent,#031a30ed 12% 88%,transparent);
+  text-shadow:0 1px 4px #021123;
+}
+.victory-sparks{top:42%;left:50%;font-size:var(--size)}
+.victory-sparks i{
+  position:absolute;width:.011em;height:.025em;border-radius:1px;background:#ffc23f;
+  transform:translate(var(--x),var(--y)) rotate(var(--turn));
+}
+.victory-sparks i:nth-child(3n){background:var(--paint)}
+.victory-sparks i:nth-child(even){
+  width:.044em;height:.044em;background:#fff5a0;
+  clip-path:polygon(50% 0,60% 38%,100% 50%,60% 62%,50% 100%,40% 62%,0 50%,40% 38%);
+}
+@media(prefers-reduced-motion:no-preference){
+  .role-triumph{animation:triumph-lifetime 3s both}
+  .victory-rays{animation:triumph-sun 3s ease-out both}
+  .victory-award b{animation:triumph-rise .28s both}
+  .victory-crest{animation:triumph-stamp .46s cubic-bezier(.2,.76,.28,1.3) both}
+  .victory-wings,.victory-stars,.victory-tank,.victory-ribbon,.victory-glint{transform-origin:center;transform-box:fill-box}
+  .victory-wings{animation:triumph-spread .48s .13s cubic-bezier(.22,.92,.26,1.25) both}
+  .victory-stars{animation:triumph-rise .4s .28s both}
+  .victory-glint{animation:triumph-shine .54s .92s both}
+  .victory-glint+.victory-glint{animation-delay:1.47s}
+  .victory-tank{animation:triumph-stamp .32s .21s both}
+  .victory-ribbon{animation:triumph-spread .3s .4s both}
+  .victory-award strong{animation:triumph-name .39s .44s both}
+  .victory-award span{animation:triumph-rise .32s .68s both}
+  .victory-sparks i{animation:triumph-spray 2.38s calc(.27s + var(--lag)) both}
+}
+@keyframes triumph-lifetime{0%,100%{opacity:0}8%,87%{opacity:1}}
+@keyframes triumph-sun{from{transform:scale(.25) rotate(-24deg);opacity:0}35%{opacity:1}to{transform:scale(1.12) rotate(8deg)}}
+@keyframes triumph-stamp{from{opacity:0;transform:scale(1.65)}65%{opacity:1;transform:scale(.93)}}
+@keyframes triumph-shine{
+  0%,100%{opacity:0;transform:scale(.2) rotate(-35deg)}
+  45%{opacity:1;transform:scale(1.3) rotate(30deg)}
+}
+@keyframes triumph-spread{from{opacity:0;transform:scaleX(.28)}}
+@keyframes triumph-rise{from{opacity:0;transform:translateY(15px)}}
+@keyframes triumph-name{
+  from{opacity:0;transform:skewX(-6deg) translateY(20px) scale(.72)}
+  68%{transform:skewX(-6deg) scale(1.05)}
+}
+@keyframes triumph-spray{
+  0%{transform:scale(.1);opacity:0;animation-timing-function:cubic-bezier(.12,.7,.28,1)}
+  10%{opacity:1;animation-timing-function:ease-out}
+  43%{transform:translate(var(--x),var(--y)) rotate(var(--turn));animation-timing-function:ease-in}
+  76%{opacity:1}
+  100%{transform:translate(calc(var(--x)*1.3),calc(var(--y) + .43em)) rotate(calc(var(--turn)*2));opacity:0}
+}

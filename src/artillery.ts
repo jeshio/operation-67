@@ -49,4 +49,5 @@ export const mortarMuzzle=(enemy:Pose)=>elevatedTip(enemy,MORTAR_GUN,0);
 export const playerMuzzle=(t:Pose)=>elevatedTip(t,ARTILLERY_GUN,ARTILLERY_GUN.recoil);
 export const shellDamage=(base:number,solo:boolean)=>base*(solo?3.15:2.7);
 export const shellCooldown=(base:number,rapid:boolean)=>Math.max(.78,base*4/(rapid?1.5:1));
-export const playerFlightTime=(pvp:boolean)=>pvp ? .75 : .46;
+export const PRECISION={radius:.9,multiplier:1.5} as const;
+export const playerFlightTime=(pvp:boolean,distance=17)=>pvp ? .75 : .12+.02*Math.min(17,Math.max(3,distance));

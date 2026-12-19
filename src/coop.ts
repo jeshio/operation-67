@@ -38,7 +38,7 @@ import { absorb,interceptFlight,interceptGuard,repel } from './guardian';
 import { flyDrones } from './drones';
 import { areaCredit,bossCredit,contribution,reward,supportCredit } from './contribution';
 import { tankStats } from './modules';
-import { fortressDischarge, talentOffer, hasTalent, burstArmor, repairRadius, type Role, type Offer } from './roles';
+import { fortressDischarge, talentOffer, hasTalent, burstArmor, repairRadius, pilotOf, training, type Pilot, type Offer } from './roles';
 import { CHOICE_SECONDS, tacticSeconds, talentWave, talentWindow, EVADE, RESCUE, offerAfter, validChoice, lastTacticWave } from './tactics';
 import type { SectorState } from './sector';
 import type { RaceState } from './race';
@@ -116,15 +116,21 @@ export class CoopSimulation extends Simulation {
     if(!this.pvp&&this.wave>=2)m.tank.tactic=offerAfter(lastTacticWave(this.wave)-3)?.[0];
     this.members.set(id,m);this.spawn(m,100);m.tank.controlEpoch=0;this.raiseDifficulty(id);return m;
   }
-  assignRole(m:Member,role:Role){
-    if(m.tank.role===role||this.pvp)return;
-    const t=m.tank;
-    resetSupport(m);t.role=role;t.kit=kit();
+  assignRole(m:Member,role:Pilot){
+    const t=m.tank,current=pilotOf(t);
+    // A late arrival still needs an initial tank. Existing tanks stay fixed for the run.
+    if(this.pvp||current===role||current&&this.phase!=='menu')return;
+    resetSupport(m);
+    delete t.role;delete t.kit;delete t.recruit;
+    if(role==='recruit')t.recruit=true;
+    else{
+      t.role=role;t.kit=kit();
+      if(this.wave>10||this.wave===10&&!this.breakTime)t.kit.spec=0;
+    }
     t.maxHp=tankStats(t).maxHp;
     if(t.hp>0)t.hp=t.maxHp;
     if(m.pendingSpawnHP)m.pendingSpawnHP=t.maxHp;
-    if(this.wave>10||this.wave===10&&!this.breakTime)t.kit.spec=0;
-    if(this.breakTime>0&&talentWave(this.wave)){
+    if(role!=='recruit'&&this.breakTime>0&&talentWave(this.wave)){
       m.offer=talentOffer(role,undefined,()=>this.random());
       roll(m,this.wave,this.expedition?.arena??0,()=>this.random());
     }
@@ -230,6 +236,10 @@ export class CoopSimulation extends Simulation {
       }
     }
     if(!this.pvp&&talentWave(this.wave))for(const m of this.members.values()){
+      if(m.tank.recruit){
+        if(m.present)m.tank.talents=training.slice(0,this.wave/5);
+        continue;
+      }
       // Keep the two most recent picks for offer rotation. Learned skills stay in the kit.
       const kept=m.present&&m.offer?m.tank.talents?.slice(-1)??[]:[];
       if(m.present&&m.offer){
@@ -241,7 +251,7 @@ export class CoopSimulation extends Simulation {
     }
     const offer=offerAfter(this.wave);
     if(!this.pvp&&offer)for(const m of this.members.values()){
-      if(m.present)m.tank.tactic=offer[m.nextTactic??0];
+      if(m.present)m.tank.tactic=(m.tank.recruit?offerAfter(this.wave,true)!:offer)[m.nextTactic??0];
       else delete m.tank.tactic;
       delete m.nextTactic;
     }

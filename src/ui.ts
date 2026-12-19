@@ -157,7 +157,7 @@ import { responseHint,trialHint } from './encounters';
 import { ultimate } from './evolutions';
 import { WALL } from './wall';
 import { deliveryPreview,canRedeploy,rescueTarget } from './workshop';
-import { canShift,currentDamage,readyRods,TEMPEST } from './tempest';
+import { canShift,currentDamage,focusDamage,readyRods,TEMPEST } from './tempest';
 import { ASSAULT,dashWait,overheatLeft,chargeLevel,exposedSide,rallying,sprinting,stages } from './assault';
 import { landing,swapWindow,SWAP } from './scout';
 import { jobs,branch,skillDescription,strength } from './skills';
@@ -250,7 +250,7 @@ export class GameUI {
     this.el['settings-name'].oninput=()=>{this.el['settings-name-error'].textContent='';this.el['settings-name'].removeAttribute('aria-invalid');};
     this.el['settings-guide'].onclick=()=>{actions.repeat();this.el['settings-note'].textContent='Подсказки появятся в следующем бою';};
     this.el['compare-roles'].onclick=()=>this.chooseRole();
-    bindHangar(this.el.menu,role=>{profile.selectRole(role);this.paintProfile();});
+    bindHangar(this.el.menu,()=>profile.campaign,role=>{profile.selectRole(role);this.paintProfile();});
     this.el['skin-picker'].querySelectorAll<HTMLElement>('[data-skin]').forEach(b=>b.onclick=()=>{profile.select(Number(b.dataset.skin));this.paintProfile();});this.paintProfile();
     this.el['modal'].addEventListener('keydown', e => {
       if (e.key !== 'Tab') return;
@@ -265,13 +265,13 @@ export class GameUI {
     if(!open&&this.settingsOpen)this.stopPreview?.();
     this.text('sound-result','');
     if(open)this.settingsFocus=document.activeElement as HTMLElement;this.el.settings.hidden=!open;for(const child of this.root.children)if(child instanceof HTMLElement&&child.id!=='settings'&&child.id!=='audio-retry')child.inert=open;document.body.classList.toggle('settings-open',open);if(open){this.sound();this.refreshRecords();(this.el['settings-name'] as HTMLInputElement).value=this.profile.nameConfirmed?this.profile.name:'';this.el['settings-name-error'].textContent='';this.el['settings-name'].removeAttribute('aria-invalid');this.el['settings-note'].textContent='';this.el['settings-close'].focus();}else{this.settingsFocus?.focus({preventScroll:true});this.settingsFocus=undefined;}}
-  chooseRole(next?:()=>void){
-    compareRoles(this.profile.roleChosen?this.profile.role:undefined,role=>{
-      this.profile.selectRole(role);this.paintProfile();next?.();
+  chooseRole(){
+    compareRoles(this.profile.role,this.profile.campaign.unlockedRoles,role=>{
+      this.profile.selectRole(role);this.paintProfile();
     });
   }
   paintProfile(){
-    paintHangar(this.el.menu,this.profile.roleChosen?this.profile.role:undefined,this.profile.skin);
+    paintHangar(this.el.menu,this.profile.role,this.profile.skin,this.profile.campaign);
     this.text('career-level',String(this.profile.career.level));
     this.text('profile-name',this.profile.nameConfirmed?this.profile.name:'');
   }
@@ -790,6 +790,9 @@ export class GameUI {
       this.el['point-arrow'].style.transform = `rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
     }
     const ability=sim.player.role,loadout=sim.player.kit;
+    this.show('power-panel',!sim.player.recruit);
+    this.show('touch-power',!sim.player.recruit);
+    this.el.hint.querySelector<HTMLElement>('.power-hint')!.hidden=!!sim.player.recruit;
     const hasSkill=!!ability&&!!loadout&&playing&&alive&&!sim.opening;
     this.show('touch-skill',hasSkill);
     const link=loadout?.link;
@@ -900,6 +903,7 @@ export class GameUI {
       sim.soloCrew?'БРОНЯ':rescueTarget(sim.player,sim.allies??[],sim.rescueSites)?'СПАСТИ':'':'';
     const thunder=ability==='artillery'&&power&&!sim.breakTime&&!!loadout;
     const rods=thunder?readyRods(sim.player,sim.elapsed):0;
+    const focus=rods?loadout?.circuit?.rods.find(r=>r.charge)?.charge:undefined;
     const fury=ability==='assault'&&power&&!sim.breakTime&&!!loadout;
     const heat=fury?stages(sim.player):0;
     const repeat=heat?'ФОРСАЖ':rods?'РАЗРЯД':lift;
@@ -911,7 +915,7 @@ export class GameUI {
     const special=ultimate(sim.player,sim.wave);
     const powerName=special?(sim.wave>60?'Слияние':special[0]):role?.power;
     this.el['touch-power'].setAttribute('aria-label',heat?'Форсаж на '+heat+' с. Ускорить восстановление рывка отряду. Автоматически через '+sim.powerTime.toFixed(1)+' с':
-      rods?'Разрядить громоотводы сейчас. Установлено '+rods+' из 3. Автоматически через '+sim.powerTime.toFixed(1)+' с':
+      rods?'Разрядить сейчас. Зарядов '+rods+' из 3. '+(focus?focusDamage(focus)+' урона в центре. ':'')+'Автоматически через '+sim.powerTime.toFixed(1)+' с':
       lift?(sim.soloCrew?'Обменять двух дронов на 20 брони на 8 секунд':'Отправить двух дронов за подбитым напарником'):release?'Раскрыться раньше. Волна автоматически через '+autoIn+' с. '+waveHint:passing?'Пас напарнику':compactCrew&&powerName?'67 · '+powerName:'SIX SEVEN');
     this.text('touch-power-name',passing?'':powerName?.toUpperCase()??'УСИЛЕНИЕ');
     let passHint='ГОТОВ';
@@ -939,7 +943,8 @@ export class GameUI {
     else if (fury) powerHint=loadout.heat?.spent?'Форсаж использован · двойной огонь':
       heat?'Форсаж '+heat+' с · авто в конце «Ярости»':'Попадания для форсажа · '+(loadout.heat?.hits??0)+' / '+ASSAULT.thresholds[0];
     else if (thunder) powerHint=loadout.circuit?.fired?'Финальная молния ударит сама':
-      rods?'Громоотводы '+rods+'/3 · '+Math.round(currentDamage(rods)*strength(loadout))+' урона · авто в конце':'Попадай в разные точки для разряда';
+      focus?'В точке ×'+focus+' · '+focusDamage(focus)+' урона в центре · авто в конце':
+      rods?'Заряды '+rods+'/3 · '+Math.round(currentDamage(rods)*strength(loadout))+' урона · авто в конце':'Бей в одну точку или соедини три';
     else if (lift) powerHint=sim.soloCrew?'Два дрона → 20 брони на 8 с':'Два дрона спасут напарника за 0,9 с';
     else if (power&&loadout?.airlift)powerHint=loadout.airlift.landed?'Дроны выполнили задачу':'Дроны в пути';
     else if (power) powerHint=special?special[0]:role?powerEffect(sim.player,sim.soloCrew):'Двойные пушки. Полная защита.';

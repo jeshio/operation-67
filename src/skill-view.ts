@@ -83,7 +83,7 @@ export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:AimAr
     if(!echo&&s.expedition?.eclipse?.marked?.id===t.id)circle(t,1.52,0xff2063,.23);
     const a=t.cast;
     if(a){
-      const left=Math.max(0,a.until-s.elapsed)/(a.echo ? .2 : playerFlightTime(s.pvp));
+      const left=Math.max(0,a.until-s.elapsed)/(a.echo ? .2 : a.duration??playerFlightTime(s.pvp));
       if(!echo&&t.id<0&&t.role==='artillery'&&t.kit&&!s.pvp){
         // Four paired dashes close in on the landing point. Hostile warnings stay red.
         for(let j=0;j<4;j++){

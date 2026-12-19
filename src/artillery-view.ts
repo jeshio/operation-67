@@ -132,7 +132,7 @@ export class ArtilleryView {
       if(!a||a.echo||t.hp<=0||a.until<=world.elapsed)continue;
       active++;
       present.add(t.id);
-      const flight:ArtilleryFlight={from:a.from,duration:playerFlightTime(world.pvp),style:'shell'};
+      const flight:ArtilleryFlight={from:a.from,duration:a.duration??playerFlightTime(world.pvp),style:'shell'};
       const progress=THREE.MathUtils.clamp(1-this.remaining(t.id,a.until-world.elapsed,dt)/flight.duration,0,.997);
       const tip=artilleryPosition(flight,a,progress),ahead=artilleryPosition(flight,a,progress+.002);
       this.along.set(ahead.x-tip.x,ahead.y-tip.y,ahead.z-tip.z).normalize();

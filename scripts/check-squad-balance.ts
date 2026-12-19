@@ -92,7 +92,7 @@ for(const seed of seeds)for(const roles of squads){
   }
   let peakEnemies=0,peakBullets=0,peakHazards=0;
   let swaps=0,deliveries=0,reserve=0,rescues=0;
-  let shifts=0,rods=0,discharges=0,manual=0,full=0;
+  let shifts=0,rods=0,discharges=0,manual=0,full=0,triple=0,critical=0,shattered=0;
   let breakerShots=0,boosts=0,early=0,maxBoost=0;
   let downs=0,peak=0,wait=0,stuck=0;
   const inputs=new Map<number,Input>();
@@ -194,8 +194,12 @@ for(const seed of seeds)for(const roles of squads){
       if(e.type==='scenery'&&e.weapon==='breaker')breakerShots++;
       if(e.weapon==='overdrive'){boosts++;if(e.powered)early++;if(e.amount===3)maxBoost++;}
       if(e.weapon==='rod')rods++;
-      if(e.weapon==='discharge'){
+      if(e.weapon==='arc'&&e.type==='explode'&&e.amount===1.5)critical++;
+      if(e.weapon==='arc'&&e.type==='crate')shattered++;
+      // The Barrier also emits a discharge sound, without a player circuit.
+      if(e.weapon==='discharge'&&e.actorId!==undefined&&sim.members.has(e.actorId)){
         discharges++;
+        if(e.powered&&e.amount===200)triple++;
         if(sim.members.get(e.actorId!)!.powerTime>0)manual++;
         if(e.impacts?.length===3)full++;
       }
@@ -206,6 +210,6 @@ for(const seed of seeds)for(const roles of squads){
   }
   if(args.includes('--require-win')&&!sim.expedition?.won)process.exitCode=1;
   console.log(JSON.stringify({seed,roles,late,night,team,middle,evade,touch,peakEnemies,peakBullets,peakHazards,at:sim.wave,won:!!sim.expedition?.won,downs,swaps,deliveries,reserve,rescues,
-    shifts,rods,discharges,manual,full,breakerShots,boosts,early,maxBoost,
+    shifts,rods,discharges,manual,full,triple,critical,shattered,breakerShots,boosts,early,maxBoost,
     result:sim.phase==='playing'?(night?'survived':'timeout'):sim.phase,seconds:Math.round(sim.elapsed),wait:Math.round(wait/60)}));
 }

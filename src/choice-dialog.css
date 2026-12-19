@@ -219,3 +219,23 @@
 }
 #decision-reopen[title]{white-space:normal;line-height:1.2;padding:8px 12px;max-width:100%}
 .touch-mode #decision-reopen[title]{font-size:14px}
+
+.role-unlock{
+  padding:8px 12px;border-radius:10px;background:#142d3df5;
+  color:#effaff;border:1px solid var(--new-role);text-align:center;pointer-events:none;
+  font:700 14px/1.25 Balsamiq,Arial,sans-serif;
+}
+.role-unlock strong{color:var(--new-role)}
+#context-slot .role-unlock strong{display:block}
+#tactic-offer .role-unlock{margin-bottom:var(--gap)}
+@media(max-height:440px) and (orientation:landscape),(max-height:625px) and (orientation:portrait){
+  #tactic-offer:has(.role-unlock:not([hidden])){--gap:8px;--pad:10px}
+  #tactic-offer .role-unlock{padding-block:5px}
+  #tactic-offer .role-unlock:not([hidden]) + .decision-list .decision-symbol{width:36px;margin-top:6px}
+}
+@media(max-height:625px) and (orientation:portrait){
+  .touch-mode #tactic-offer .role-unlock:not([hidden]) + .decision-list .decision{grid-template-columns:1fr}
+  .touch-mode #tactic-offer .role-unlock:not([hidden]) + .decision-list .decision-symbol{display:none}
+  .touch-mode .role-unlock:not([hidden]) + .decision-list .decision-text{padding:8px 10px 6px;gap:4px}
+  .touch-mode .role-unlock:not([hidden]) + .decision-list .decision-bottom{margin-inline:10px;min-height:34px}
+}

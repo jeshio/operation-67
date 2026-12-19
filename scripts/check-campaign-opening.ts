@@ -18,15 +18,17 @@ import { FACTORY, exposed, hinge } from '../src/factory-shape';
 import { mission } from '../src/campaign';
 import { inLane, pulseLeft, partition, anchors, drops, relays, unlocked, pinnedLoad, MINE } from '../src/mine-shape';
 import { CoopSimulation } from '../src/coop';
-import type { Role } from '../src/roles';
+import type { Role, Pilot } from '../src/roles';
 import { emptyInput, type Input, type Point } from '../src/simulation';
 import { offerAfter, talentWave } from '../src/tactics';
 
 const teams:Role[][]=[['assault'],['engineer','guardian'],['scout','artillery','assault'],
   ['assault','engineer','guardian','scout']];
 const roster=process.argv.find(a=>a.startsWith('--roles='))?.slice(8).split(',') as Role[]|undefined;
-const team=roster??teams[Number(process.argv[2]??1)-1];
-assert.ok(team.length>0&&team.length<=4&&team.every(r=>teams.flat().includes(r)));
+const recruits=process.argv.includes('--recruits');
+const lineup=roster??teams[Number(process.argv[2]??1)-1];
+assert.ok(lineup.length>0&&lineup.length<=4&&lineup.every(r=>teams.flat().includes(r)));
+const team:Pilot[]=recruits?lineup.map(()=>'recruit'):lineup;
 let s=new CoopSimulation(6702,6702,0);
 let members=team.map((r,i)=>{
   const m=s.addMember(-1-i,r,i);s.assignRole(m,r);return m;
@@ -42,7 +44,7 @@ const lure=mine&&process.argv.includes('--lure');
 const cut=new Set<number>(),spent=new Set<number>(),blocked=new Set<number>();
 let falls=0,fractures=0,spent60=0,spentAt=0;
 const polar=process.argv.includes('--polar');
-const end=launch?67:mine?60:polar?50:process.argv.includes('--works')?40:30;
+const end=recruits?5:launch?67:mine?60:polar?50:process.argv.includes('--works')?40:30;
 const lights=new Set<number>();
 let redirected=false,training=false,stormTicks=0,orbitalHits=0,delayed=false;
 const district=new Map<number,unknown>();
@@ -124,8 +126,8 @@ while(s.phase==='playing'&&s.wave<=end){
     if(op.attack&&op.tick>=op.attack.fire||op.melee&&op.tick>=op.melee.fire||op.ranged&&op.tick>=op.ranged.fire||
        c?.kind==='batch'&&c.lines.some(l=>op.tick>=l.start+(l.frames??FACTORY.build)||l.result==='stopped'))shown=true;
   }else if(duration>=0){
-    assert.equal(!!members[0].offer,talentWave(wave));
-    if(talentWave(wave))talents.push(wave);
+    assert.equal(!!members[0].offer,!recruits&&talentWave(wave));
+    if(members[0].offer)talents.push(wave);
     if(offerAfter(wave))tactics.push(wave);
     if(op.works)district.set(wave,{time:Math.round(duration/60),spans:op.works.spans,switched:op.works.switched,caught:op.works.caught});
     if(row.boss){
@@ -587,6 +589,13 @@ while(s.phase==='playing'&&s.wave<=end){
 }
 console.log(JSON.stringify({team,wave,transfers,down:s.expedition?.operation?.base?.down,mine:{cut:[...cut],spent:[...spent],blocked:[...blocked],falls,fractures,spent60,spentAt},station:{lights:[...lights],redirected,training,delayed,stormTicks,orbitalHits},controls:[...controls],jam,heat,disabled,caught,phase:s.phase,elapsed:Math.round(s.elapsed),district:[...district],encounters,production,talents,tactics,
   lessons:Object.fromEntries(lessons),seen:[...seen],crew:members.map(m=>[m.tank.role,m.tank.kit?.spec,m.tank.kit?.mods,m.tank.modules?.length])}));
+if(recruits){
+  assert.equal(s.wave,6);
+  assert.deepEqual(encounters.map(row=>row[1]),['saw','drill']);
+  assert(members.every(m=>m.tank.recruit&&!m.powerTime&&!m.charge&&!m.tank.kit));
+  handover();
+  process.exit(0);
+}
 assert.equal(s.wave,launch?67:end+1);
 if(launch){
   assert.ok(s.expedition!.won);

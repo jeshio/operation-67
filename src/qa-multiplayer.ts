@@ -1,13 +1,13 @@
-import type { Role } from './roles';
+import { specialists, type Pilot } from './roles';
 import type { NetworkGame } from './network';
 import { autopilot } from './autopilot';
 import { emptyInput, type Input } from './simulation';
 import type { JoinRequest } from './protocol';
-export function mountMultiplayerQA(enter:()=>Role|void,getGame:()=>NetworkGame|undefined,stats:()=>unknown){
+export function mountMultiplayerQA(enter:()=>Pilot|void,getGame:()=>NetworkGame|undefined,stats:()=>unknown){
  let command:Input|undefined,bot=false;
  const game=()=>{const g=getGame();if(!g)throw Error('Сначала войди в комнату');return g;};
  const api={
-  async join(mode:JoinRequest['mode']='quick',code?:string){const role=enter();await game().enter({type:'join',mode,code,...(role&&{role}),name:`QA ${new URLSearchParams(location.search).get('guest')??'1'}`,skin:Number(new URLSearchParams(location.search).get('guest')??1)%6});},
+  async join(mode:JoinRequest['mode']='quick',code?:string){const role=enter();await game().enter({type:'join',mode,code,...(role&&{role}),unlockedRoles:specialists,name:`QA ${new URLSearchParams(location.search).get('guest')??'1'}`,skin:Number(new URLSearchParams(location.search).get('guest')??1)%6});},
   state:()=>{const g=getGame();return{...g?.diagnostics(),error:g?.error,status:g?.status,state:g?.state,view:g?{player:g.view.player,bullets:g.view.bullets}:null,metrics:stats(),peers:g?[...((g as any).mesh?.links??[])].map(([id,l]:any)=>({id,pc:l.pc.connectionState,ice:l.pc.iceConnectionState,signaling:l.pc.signalingState,fast:l.fast?.readyState,reliable:l.reliable?.readyState})):[]};},
   input:(input:Partial<Input>|null)=>{command=input?{...emptyInput(),...input}:undefined;bot=false;},
   bot:(enabled=true)=>{bot=enabled;command=undefined;},start:()=>game().start(),sleep:()=>game().sleep(),wake:()=>game().wake(),resume:()=>game().continue(),leave:()=>game().leave(),crash:()=>game().stop(),

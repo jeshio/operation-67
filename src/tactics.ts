@@ -19,7 +19,8 @@ export const CHOICE_SECONDS={talent:15,victory:20,tactic:5,allVoted:3} as const;
 export const tacticSeconds=(wave:number)=>offerAfter(wave)?CHOICE_SECONDS.tactic:0;
 export const talentWindow=(wave:number,seconds:number)=>talentWave(wave)&&seconds>tacticSeconds(wave);
 const offers = [['tempo','mobility'],['guard','energy'],['salvage','sprint']] as const;
-export function offerAfter(wave:number) {
+export function offerAfter(wave:number,recruit=false) {
+  if(recruit&&wave>0&&wave!==FINALE&&wave%9===4)return ['guard','sprint'] as const;
   return wave>0 && wave!==FINALE && wave%3===1 ? offers[((wave-1)/3)%offers.length] : undefined;
 }
 export function lastTacticWave(wave:number) {

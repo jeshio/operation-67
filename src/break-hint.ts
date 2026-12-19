@@ -13,7 +13,7 @@ export function breakHint(sim:Simulation) {
   const available=sim.pickups.filter(p=>p.kind==='module' && p.module && !sim.moduleBlock(p,sim.player));
   if(available.length) return available.length>1?'Выбери один модуль':'Подбери модуль';
   if(sim.player.hp<sim.player.maxHp && sim.pickups.some(p=>p.kind==='heal'))return 'Подбери ремонт';
-  if(sim.pickups.some(p=>p.kind==='rapid'||p.kind==='charge'))return 'Подбери усиление';
+  if(sim.pickups.some(p=>p.kind==='rapid'||p.kind==='charge'&&!sim.player.recruit))return 'Подбери усиление';
   if(sim.expedition?.operation)return mission(sim.wave+1).hint;
   const next=planWave(sim.wave+1);
   if(next.captureIndex!==null)return 'Дальше — захват точки';

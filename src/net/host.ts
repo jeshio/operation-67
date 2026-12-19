@@ -1,3 +1,4 @@
+import { isRole, pilotOf } from '../roles';
 import { dockTank } from '../factory-shape';
 import { ballot, equip } from '../challenge';
 import { CAMPAIGN } from '../arenas';
@@ -57,8 +58,8 @@ export class HostSimulation {
       const fresh=!m;
       if(!m?.present)m=this.sim.addMember(p.id,p.name,p.skin);
       const yard=this.sim.intercept??this.sim.sector??this.sim.race;
-      if(yard&&(!yard.roles[p.id]||this.sim.phase==='menu'))yard.roles[p.id]=p.role??'assault';
-      if(this.squad&&p.role&&(!m.tank.role||this.sim.phase==='menu'))this.sim.assignRole(m,p.role);
+      if(yard&&(!yard.roles[p.id]||this.sim.phase==='menu'))yard.roles[p.id]=isRole(p.role)?p.role:'assault';
+      if(this.squad&&p.role&&(!pilotOf(m.tank)||this.sim.phase==='menu'))this.sim.assignRole(m,p.role);
       if(fresh&&this.sim.expedition?.standalone)equip(m,p);
       m.name=p.name;m.skin=p.skin;m.tank.displayName=p.name;m.tank.skin=p.skin;m.connected=p.connected;m.away=!p.foreground;
       if(!p.connected||!p.foreground)this.drivers.delete(p.id);

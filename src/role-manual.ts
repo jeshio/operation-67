@@ -1,4 +1,4 @@
-import { playerFlightTime, shellCooldown, shellDamage } from './artillery';
+import { PRECISION, playerFlightTime, shellCooldown, shellDamage } from './artillery';
 import { assaultShotFactor, ASSAULT } from './assault';
 import { BALANCE } from './config';
 import { tankStats } from './modules';
@@ -8,7 +8,7 @@ import { burstArmor, fortressBlast, fortressRadius, fortressReach, FORTRESS_SLOW
 import { SWAP } from './scout';
 import { AIM_RANGE, primaryRadius } from './skills';
 import { SUPPORT } from './squad-support';
-import { currentDamage, TEMPEST } from './tempest';
+import { currentDamage, focusDamage, TEMPEST } from './tempest';
 import { icon } from './ui-icons';
 import { WALL } from './wall';
 import { BULLET_LIFETIME } from './weapons';
@@ -24,9 +24,9 @@ export const guide:Record<Role,{strength:string;weakness:string;passive:string;s
   artillery:{
     strength:'Бьёт по группе врагов через укрытия. Радиус взрыва — '+fmt(primaryRadius({role:'artillery'}))+' м.',
     weakness:'Снаряд летит с задержкой. По движущейся цели стреляй с упреждением.',
-    passive:'За две цели одним ударом оставшаяся перезарядка сокращается на 30%. За три цели следующий взрыв шире на 30%, за четыре бьёт молния, за пять удар повторяется. Если двое обычных врагов подойдут на 3,8 м, танк оттолкнёт их. Этот приём доступен раз в 12 с.',
+    passive:`Ближайшая к центру цель в радиусе ${fmt(PRECISION.radius)} м получает +50% урона. В этой зоне ломаются лёгкие укрытия. За две цели одним ударом оставшаяся перезарядка сокращается на 30%. За три цели следующий взрыв шире на 30%, за четыре бьёт молния, за пять удар повторяется. Если двое обычных врагов подойдут на 3,8 м, танк оттолкнёт их. Этот приём доступен раз в 12 с.`,
     skill:'В течение 4 с урон в грозовой туче растёт. Нажми ещё раз, чтобы один раз переместить её вслед за врагами.',
-    power:`Молнии бьют по врагам. Попадания основной атакой ставят до ${TEMPEST.capacity} громоотводов на расстоянии от ${TEMPEST.spacing} м друг от друга. Нажми «67» ещё раз для разряда между ними или дождись конца. Разряд наносит ${[1,2,3].map(currentDamage).join(' / ')} урона за один, два или три громоотвода.`,
+    power:`Основная атака даёт до ${TEMPEST.capacity} зарядов за ульту. Ставь громоотводы в ${TEMPEST.spacing} м друг от друга или попадай в пределах ${fmt(PRECISION.radius)} м от уже установленного. Разряд по цепи наносит ${[1,2,3].map(currentDamage).join(' / ')} урона. В центре усиленной точки два заряда дают ${focusDamage(2)} урона, три — ${focusDamage(3)}. Нажми «67» ещё раз для разряда или дождись конца.`,
   },
   assault:{
     strength:'До +30% урона вблизи. Пробитая броня босса открывает цель всему отряду.',
@@ -63,7 +63,7 @@ const roster=Object.keys(ROLES) as Role[];
 function figures(role:Role){
   const stats=tankStats({role},true),shell=role==='artillery';
   const damage=shell?shellDamage(stats.damage,false):stats.damage;
-  const peak=role==='assault'?damage*assaultShotFactor(0):damage;
+  const peak=role==='assault'?damage*assaultShotFactor(0):shell?damage*PRECISION.multiplier:damage;
   const cooldown=shell?shellCooldown(stats.cooldown,false):stats.cooldown;
   const {dash}=BALANCE;
   const ratings=roleAttributes(role);
@@ -72,7 +72,7 @@ function figures(role:Role){
     ['Темп огня',fmt(60/cooldown)+' выстр./мин'],
     ['Перезарядка',fmt(cooldown)+' с'],
     shell?['Дальность прицела',AIM_RANGE+' м']:['Предел полёта',fmt(stats.bulletSpeed*BULLET_LIFETIME)+' м · '+BULLET_LIFETIME+' с'],
-    shell?['Время до удара',fmt(playerFlightTime(false))+' с']:['Скорость снаряда',fmt(stats.bulletSpeed)+' м/с'],
+    shell?['Время до удара',fmt(playerFlightTime(false,0))+'–'+fmt(playerFlightTime(false,AIM_RANGE))+' с']:['Скорость снаряда',fmt(stats.bulletSpeed)+' м/с'],
     ['Броня',fmt(stats.maxHp)],
     ['Скорость',fmt(stats.speed)+' м/с · '+ROLES[role].speed+'%'],
     ['Запас рывков',role==='scout'?'2':'1'],

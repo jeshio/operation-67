@@ -2,9 +2,9 @@ import { SKINS } from './coop';
 import { tankDrawing } from './pair-guide';
 import { PAIRS, pairIndex } from './pairings';
 import { showRoleDetails, type RoleTab } from './role-details';
-import { isRole, ROLES, type Role } from './roles';
+import { isPilot, isRole, available, bossName, pilots, specialists, PILOTS, promotions, requirement, type Role, type Pilot,type CampaignProgress } from './roles';
 import { jobs } from './skills';
-import { icon, roleIcon } from './ui-icons';
+import { bossPortrait, icon, roleIcon } from './ui-icons';
 
 const notes:Record<Role,[specialty:string,approach:string,partner:Role,example:string]>={
   artillery:['Урон по площади','Накрывай группы врагов огнём из-за укрытия.','engineer','Дроны Инженера бьют молниями по врагам.'],
@@ -34,8 +34,8 @@ export function hangarMenu(emblem:string){
       <section id="hangar-role" aria-label="Роль в отряде">
         <h2>Роль в отряде</h2>
         <div class="pilot-list" role="group" aria-label="Выбери роль в отряде">
-          ${(Object.keys(ROLES) as Role[]).map(r=>`<button data-role="${r}" style="--role:${ROLES[r].color}" aria-label="${ROLES[r].name}" title="${ROLES[r].name} · ${ROLES[r].passive}">
-            <span class="pilot-mark">${roleIcon(r)}</span><span class="pilot-label">${ROLES[r].name}<small>${notes[r][0]}</small></span><i>${arrow}</i>
+          ${pilots.map(r=>`<button data-role="${r}" style="--role:${PILOTS[r].color}" aria-label="${PILOTS[r].name}" title="${PILOTS[r].name} · ${PILOTS[r].passive}">
+            <span class="pilot-mark">${roleIcon(r)}</span><span class="pilot-label">${PILOTS[r].name}<small>${r==='recruit'?'Базовый танк':notes[r][0]}</small></span><i>${arrow}</i>
           </button>`).join('')}
         </div>
       </section>
@@ -47,6 +47,7 @@ export function hangarMenu(emblem:string){
         </div>
       </div>
       <section class="hangar-topics" aria-label="О танке">
+        <button type="button" class="next-role" hidden aria-haspopup="dialog"></button>
         <h2>О танке</h2>
         <div class="tank-chapters">
           ${chapters.map(([symbol,title,short],i)=>`<button ${i===0?'id="role-details"':''} data-topic="${i}" aria-label="${title}" aria-haspopup="dialog">
@@ -75,43 +76,71 @@ export function hangarMenu(emblem:string){
   </section>`;
 }
 
-export function bindHangar(menu:HTMLElement,select:(role:Role)=>void){
+export function bindHangar(menu:HTMLElement,progress:()=>CampaignProgress,select:(role:Pilot)=>void){
   const rail=menu.querySelector<HTMLElement>('#hangar-role')!;
+  const details=(trigger:HTMLButtonElement,topic:RoleTab,preview?:Role)=>{
+    const current=isRole(rail.dataset.job)?rail.dataset.job:undefined;
+    showRoleDetails(current,select,{topic,trigger,preview,progress:progress(),partner:current&&notes[current][2]});
+  };
   for(const b of rail.querySelectorAll<HTMLButtonElement>('[data-role]')){
-    b.onclick=()=>{if(isRole(b.dataset.role))select(b.dataset.role)};
-  }
-  for(const b of menu.querySelectorAll<HTMLButtonElement>('[data-topic]')){
     b.onclick=()=>{
-      const current=isRole(rail.dataset.job)?rail.dataset.job:undefined;
-      const topic=Number(b.dataset.topic) as RoleTab;
-      showRoleDetails(current,select,{topic,trigger:b,partner:notes[current??'guardian'][2]});
+      const role=b.dataset.role;
+      if(!isPilot(role))return;
+      if(role!=='recruit'&&!available(role,progress().unlockedRoles))details(b,1,role);
+      else select(role);
     };
+  }
+  const next=menu.querySelector<HTMLButtonElement>('.next-role')!;
+  next.onclick=()=>details(next,1,specialists.find(r=>!available(r,progress().unlockedRoles))??'assault');
+  for(const b of menu.querySelectorAll<HTMLButtonElement>('[data-topic]')){
+    b.onclick=()=>details(b,Number(b.dataset.topic) as RoleTab);
   }
 }
 
-export function paintHangar(menu:HTMLElement,role:Role|undefined,skin:number){
+export function paintHangar(menu:HTMLElement,role:Pilot,skin:number,progress:CampaignProgress){
+  const {clearedWave:cleared,unlockedRoles}=progress;
+  const key=cleared+'/'+unlockedRoles.join(',');
   const rail=menu.querySelector<HTMLElement>('#hangar-role')!;
   for(const b of menu.querySelectorAll<HTMLElement>('[data-skin]'))
     b.setAttribute('aria-pressed',String(Number(b.dataset.skin)===skin));
-  if(rail.dataset.job===role&&rail.querySelector('[aria-pressed]'))return;
-  if(role)rail.dataset.job=role;
-  else delete rail.dataset.job;
-  for(const b of rail.querySelectorAll<HTMLElement>('[data-role]'))b.setAttribute('aria-pressed',String(role===b.dataset.role));
-  const shown=role??'guardian';
-  const [,statement,mate,example]=notes[shown];
-  const pairs=PAIRS.filter(([a,b])=>a===shown||b===shown);
-  const pair=PAIRS[pairIndex(shown,mate)];
-  menu.style.setProperty('--tone',ROLES[shown].color);
-  menu.style.setProperty('--mate',ROLES[mate].color);
-  menu.querySelector('.role-heading strong')!.textContent=role?ROLES[role].name:'Выбери роль';
-  menu.querySelector('.role-heading p')!.textContent=role?statement:'Сравни танки и выбери свой стиль игры.';
-  const details=role?['Сильные стороны и уязвимости',jobs[role][0]+' · '+ROLES[role].power,jobs[role][2]+' или '+jobs[role][4]]:
-    ['Сравни танки по шести показателям','Навыки и управление','Улучшения после волн'];
+  if(rail.dataset.job===role&&rail.dataset.cleared===key)return;
+  rail.dataset.job=role;rail.dataset.cleared=key;
+  for(const b of rail.querySelectorAll<HTMLElement>('[data-role]')){
+    const id=b.dataset.role as Pilot;
+    b.setAttribute('aria-pressed',String(role===id));
+    const locked=id!=='recruit'&&!available(id,unlockedRoles);
+    if(locked!==b.hasAttribute('data-lock'))
+      b.querySelector('.pilot-mark')!.innerHTML=locked?bossPortrait(id):roleIcon(id);
+    if(locked)b.dataset.lock=String(promotions[id].wave);
+    else delete b.dataset.lock;
+    b.querySelector('small')!.textContent=locked?bossName(id)+' · '+promotions[id].wave+'-я волна':id==='recruit'?'Базовый танк':notes[id][0];
+    b.title=PILOTS[id].name+' · '+(locked?requirement(id):PILOTS[id].passive);
+    b.setAttribute('aria-label',locked?b.title+' · Просмотр':PILOTS[id].name);
+  }
+  menu.style.setProperty('--tone',PILOTS[role].color);
+  menu.querySelector('.role-heading strong')!.textContent=PILOTS[role].name;
+  const heading=menu.querySelector('.role-heading p')!;
+  const next=menu.querySelector<HTMLButtonElement>('.next-role')!;
+  next.hidden=role!=='recruit';
+  if(role==='recruit'){
+    heading.textContent='100 брони · Обычная пушка и рывок. Без навыка и 67.';
+    const target=specialists.find(r=>!available(r,unlockedRoles));
+    next.innerHTML=target?`<span>Следующая роль · ${cleared<promotions[target].wave?cleared+'/'+promotions[target].wave:'Рекорд '+cleared}</span>
+      <b>${PILOTS[target].name}</b><small>${requirement(target)}</small>
+      ${cleared<promotions[target].wave?`<progress value="${cleared}" max="${promotions[target].wave}"></progress>`:''}
+      <span>Посмотреть способности ${arrow}</span>`:
+      '<b>Все роли открыты</b><small>Испытай себя на Рядовом или выбери другой танк.</small>';
+    return;
+  }
+  const [,statement,mate,example]=notes[role];
+  const pairs=PAIRS.filter(([a,b])=>a===role||b===role);
+  const pair=PAIRS[pairIndex(role,mate)];
+  menu.style.setProperty('--mate',PILOTS[mate].color);
+  heading.textContent=statement;
+  const details=['Сильные стороны и уязвимости',jobs[role][0]+' · '+PILOTS[role].power,jobs[role][2]+' или '+jobs[role][4]];
   menu.querySelectorAll('.tank-chapters small').forEach((s,i)=>s.textContent=details[i]);
-  const count=menu.querySelector<HTMLElement>('.combo-heading small')!;
-  count.textContent=String(pairs.length);
-  count.hidden=!role;
+  menu.querySelector('.combo-heading small')!.textContent=String(pairs.length);
   menu.querySelector('.combo-example b')!.textContent=pair[2];
-  menu.querySelector('.combo-example small')!.textContent=role?example:'Защитник и Инженер вместе чинят танки за стеной.';
-  menu.querySelector('.combo-art')!.innerHTML=`<svg viewBox="0 0 156 104">${tankDrawing(shown)}</svg><i>+</i><svg viewBox="0 0 156 104">${tankDrawing(mate)}</svg>`;
+  menu.querySelector('.combo-example small')!.textContent=example;
+  menu.querySelector('.combo-art')!.innerHTML=`<svg viewBox="0 0 156 104">${tankDrawing(role)}</svg><i>+</i><svg viewBox="0 0 156 104">${tankDrawing(mate)}</svg>`;
 }

@@ -30,6 +30,8 @@ export class GameAudio {
   private sources = new Set<AudioScheduledSourceNode>(); private voice?: AudioBufferSourceNode;
   private clips = new Map<Callout, AudioBuffer>(); private gate = new AnnouncerGate();
   private santaLaugh?:AudioBuffer;
+  private roleFanfare?:AudioBuffer;
+  private paused=false;
   private radio:AudioBuffer[]=[];
   private radioLoading=false;
   private nightTime?:number;
@@ -71,6 +73,7 @@ export class GameAudio {
   unlock(replace=false){
     clearTimeout(this.previewTimer);
     if(!this.enabled)return Promise.resolve(false);
+    this.paused=false;
     this.playbackMode(true);
     return this.recovery.run(replace);
   }
@@ -101,6 +104,11 @@ export class GameAudio {
       this.noise=ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate);
       const data=this.noise.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
       this.reports=buildWeaponReports(ctx);
+      // Preload once. A late download must never start a fanfare after its reveal.
+      if(!this.roleFanfare)void fetch('./audio/role-unlock.mp3')
+        .then(r=>{if(!r.ok)throw Error('audio');return r.arrayBuffer();})
+        .then(b=>ctx.decodeAudioData(b))
+        .then(buffer=>{if(generation===this.generation)this.roleFanfare=buffer;}).catch(()=>{});
       for(const key of Object.keys(CALLOUTS) as Callout[])if(!this.clips.has(key))void fetch(`./audio/${key}.wav`).then(r=>{if(!r.ok)throw Error('audio');return r.arrayBuffer();}).then(b=>ctx.decodeAudioData(b)).then(b=>{if(generation===this.generation)this.clips.set(key,b);}).catch(()=>{});
       // Edited from canucklovingbrit's CC0 recording: https://freesound.org/people/canucklovingbrit/sounds/110642/
       if(!this.santaLaugh)void fetch('./audio/santa-laugh.wav').then(r=>{if(!r.ok)throw Error('audio');return r.arrayBuffer();})
@@ -129,6 +137,8 @@ export class GameAudio {
     this.music?.reset(); this.gate.reset(); this.duckUntil = this.lastMoved = 0;
   }
   pause() {
+    // WebKit can still report "running" until suspend() resolves.
+    this.paused=true;
     clearTimeout(this.previewTimer);
     this.recovery.stop();this.music?.pause();this.stopSources();
     if(this.ctx&&this.ctx.state!=='closed')void this.ctx.suspend().catch(() => {});
@@ -151,6 +161,15 @@ export class GameAudio {
   private tone(f: number, duration: number, type: OscillatorType = 'sine', volume = 0.3, end = f, delay = 0, pan = 0) {
     if (!this.ctx || this.options.muted) return;
     const o = this.ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, this.ctx.currentTime + delay); o.frequency.exponentialRampToValueAtTime(Math.max(20, end), this.ctx.currentTime + delay + duration); this.play(o, duration, 'sfx', volume, delay, pan);
+  }
+  roleUnlocked(elapsed:number){
+    const buffer=this.roleFanfare;
+    if(this.paused||this.options.muted||this.ctx?.state!=='running'||!buffer)return;
+    const source=this.ctx.createBufferSource();
+    source.buffer=buffer;
+    // Let the intermission theme return under the hall decay.
+    this.duckUntil=Math.max(this.duckUntil,elapsed+buffer.duration*.8);
+    this.play(source,buffer.duration,'sfx',.86,0,0,.04);
   }
   pressAction() {
     if (this.ctx?.state === 'running') this.tone(620, .045, 'triangle', .16, 125);
@@ -233,8 +252,13 @@ export class GameAudio {
       if(e.type==='scenery'&&e.weapon==='shift'&&e.actorId===sim.localId){
         this.tone(155,.41,'triangle',.08,510);continue;
       }
-      if(e.type==='scenery'&&e.weapon==='discharge'){
+      if(e.type==='scenery'&&e.weapon==='discharge'&&e.actorId!==undefined){
         const gain=e.actorId===sim.localId?.19:.08;
+        if(e.powered){
+          this.burst(gain*1.4,.45);
+          this.tone(102,.86,'sine',gain*1.9,26,.04);
+          this.weaponReport('heavy',gain*1.6,0,.63,.11);
+        }
         this.burst(.13,gain);this.tone(740,.18,'triangle',gain,82);
         this.tone(115,.64,'sine',gain,32,.075);continue;
       }
@@ -838,6 +862,10 @@ export class GameAudio {
         if(rocket&&(sim.expedition?.operation?.thunder||sim.expedition?.operation?.hurricane||sim.expedition?.operation?.pole))this.weaponReport('rocket',.17+.47*volume,pan,.88+Math.random()*.26);
         else if(night&&!rocket)this.weaponReport('eclipse',volume*.93,pan,.83);
         else this.weaponReport(rocket?'rocket':'mortar',rocket?.34+.95*volume:.2+.76*volume,pan);
+      } else if(e.type==='explode'&&e.weapon==='arc'&&e.powered){
+        this.weaponReport('heavy',.82*volume,pan,.74);
+        this.tone(104,.55,'sine',volume*.76,27,.025,pan);
+        this.burst(volume*.36,.38,pan,.08);
       } else if (e.type === 'explode' || e.type === 'crate') {
         const size = e.blastRadius!==undefined?Math.min(1.7,.9+e.blastRadius*.19):e.tier==='boss'?2.4:e.tier==='mini'?1.5:1;
         this.tone(60 + Math.random() * 30, 0.4 * size, 'sine', volume * 0.7, 22, 0, pan); this.burst(volume * 0.3 * size, 0.3 * size, pan);
