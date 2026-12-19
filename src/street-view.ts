@@ -172,7 +172,7 @@ export class StreetView {
           const edge=side*length*.24;
           for(let j=-1;j<=1;j++){
             const a=edge+j*.11,bend=j*.47;
-            b.put('box',coal,x+(vertical?bend:a),top*h+.166,z+(vertical?a:bend),.092,.04,.62,yaw+(j?.48:-.54));
+            b.put('box',coal,x+(vertical?bend:a),top*h+.166,z+(vertical?a:bend),.092,.04,.62,yaw+(j ? .48 : -.54));
           }
         }
         if(!still)for(let j=0;j<(critical?5:2);j++){

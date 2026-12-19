@@ -627,7 +627,7 @@ export class GameRenderer {
         if(e.type==='scenery'&&e.owner==='hail'){
           if(e.weapon==='seek'||e.weapon==='backfire'){
             const impact=e.weapon==='backfire';
-            if(!this.reducedMotion)this.shake=Math.max(this.shake,impact?.33:.135);
+            if(!this.reducedMotion)this.shake=Math.max(this.shake,impact ? .33 : .135);
             if(impact)this.blast({...e,y:1.32},2.05,true);
             this.particle({...e,y:2.32},'fire',1.04,.21);
             for(let i=0;i<(this.reducedMotion?2:10);i++){
@@ -693,7 +693,7 @@ export class GameRenderer {
       }
       if(e.type==='scenery'&&e.owner==='factory'){
         if(e.weapon==='derail'||e.weapon==='meltdown'||e.weapon==='recycle'){
-          if(!this.reducedMotion)this.shake=Math.max(this.shake,e.weapon==='derail'?.49:.19);
+          if(!this.reducedMotion)this.shake=Math.max(this.shake,e.weapon==='derail' ? .49 : .19);
           for(let j=0;j<13;j++)this.particle({...e,x:e.x+Math.sin(j)*5,y:2.4,z:e.z+Math.cos(j)*3},j%2?'spark':'fire',.94,.58);
         }
         if(e.weapon==='detonation'){
@@ -706,14 +706,14 @@ export class GameRenderer {
         }
         if(e.weapon==='slam'||e.weapon==='cookoff'||e.weapon==='shear'||e.weapon==='cable'){
           const impact=e.weapon==='slam';
-          this.blast({...e,y:impact?.22:2.04},impact?2.52:1.13,true);
-          if(!this.reducedMotion)this.shake=Math.max(this.shake,impact?.32:.125);
+          this.blast({...e,y:impact ? .22 : 2.04},impact?2.52:1.13,true);
+          if(!this.reducedMotion)this.shake=Math.max(this.shake,impact ? .32 : .125);
         }
         if(e.weapon==='beam-down')for(let i=-3;i<=3;i++)
           this.particle({...e,x:e.x+i*1.11,y:.38},'smoke',1.12,.47);
         if(e.weapon==='overheat')this.particle({...e,y:2.35},'fire',1.18,.29);
         if(e.weapon==='dent'||e.weapon==='snap'){
-          this.particle({...e,y:1.98},'fire',e.weapon==='snap'?.82:.36,.18);
+          this.particle({...e,y:1.98},'fire',e.weapon==='snap' ? .82 : .36,.18);
           if(e.weapon==='snap')this.particle({...e,y:1.53},'smoke',.86,.46);
         }
         if(e.weapon==='motor'||e.weapon==='return')this.particle({...e,y:.6},'ring',1.36,.36,true);
@@ -721,7 +721,7 @@ export class GameRenderer {
           const g=sim?.expedition?.operation?.production?.cycle;
           if(g?.kind==='steam'&&!this.reducedMotion)for(const i of [-1,0,1]){
             const puff=this.particle({...e,y:1.2},'smoke',1.3,.42);
-            const dir=g.direction+i*(g.lance?.12:.36);
+            const dir=g.direction+i*(g.lance ? .12 : .36);
             puff.vx=Math.sin(dir)*6;puff.vz=Math.cos(dir)*6;
           }
         }
@@ -746,9 +746,9 @@ export class GameRenderer {
         const broken=e.weapon==='drive-off'||e.weapon==='gun-off'||e.weapon==='seize'||e.weapon==='relay-cut';
         const impact=e.weapon==='wave'||e.weapon==='slam'||e.weapon==='crush'||e.weapon==='pulse'||e.weapon==='grid-pulse';
         if(broken||impact){
-          this.particle({...e,y:broken?1.85:.4},broken?'fire':'ring',broken?.95:3.8,.32,true);
+          this.particle({...e,y:broken?1.85:.4},broken?'fire':'ring',broken ? .95 : 3.8,.32,true);
           if(!this.reducedMotion){
-            this.shake=Math.max(this.shake,e.weapon==='crush'?.29:impact?.19:.11);
+            this.shake=Math.max(this.shake,e.weapon==='crush' ? .29 : impact ? .19 : .11);
             for(let i=0;i<9;i++)this.particle({...e,y:1.3},'spark',.19,.48,true);
           }
         }
@@ -811,12 +811,12 @@ export class GameRenderer {
       if(e.type==='upgrade')this.installFlash.set(e.actorId??0,this.clock+1);
       if(e.type==='scenery'&&e.owner&&toolKind(e.owner)&&!this.reducedMotion){
         if(e.weapon==='heave'){
-          for(let i=0;i<(this.mobile?4:9);i++)this.particle({...e,y:.6},i%3?'debris':'smoke',i%3?.16:.38,.36);
+          for(let i=0;i<(this.mobile?4:9);i++)this.particle({...e,y:.6},i%3?'debris':'smoke',i%3 ? .16 : .38,.36);
         }
         const smoke=e.weapon==='surge'||e.weapon==='open'||e.weapon==='chain';
         if(smoke||e.weapon==='metal'||e.weapon==='cut'||e.weapon==='brake'||e.weapon==='reel'){
           const count=this.mobile?3:7;
-          for(let i=0;i<count;i++)this.particle({...e,y:.5},smoke?'smoke':'spark',smoke?.34:.135,.28);
+          for(let i=0;i<count;i++)this.particle({...e,y:.5},smoke?'smoke':'spark',smoke ? .34 : .135,.28);
         }
       }
       if(e.type==='knockback'&&!this.reducedMotion){for(let i=0;i<4;i++)this.particle(e,'smoke',.22,.4);}
@@ -856,7 +856,7 @@ export class GameRenderer {
         for(const impact of e.impacts??[e])this.blast(impact,scale,quick);
         if(!this.reducedMotion&&sim?.expedition?.operation?.vise&&e.weapon==='barrier'&&e.type==='explode'){
           const a=this.tanks.get(e.target!)?.body.rotation.y??0;
-          for(const side of [-1,1])this.delayedBlasts.push({at:{x:e.x+side*2.1*Math.cos(a),z:e.z-side*2.1*Math.sin(a)},delay:side<0?.15:.44});
+          for(const side of [-1,1])this.delayedBlasts.push({at:{x:e.x+side*2.1*Math.cos(a),z:e.z-side*2.1*Math.sin(a)},delay:side<0 ? .15 : .44});
           this.delayedBlasts.push({at:e,delay:.82});this.shake=.23;
         }
         if(!this.reducedMotion&&sim?.expedition?.operation&&e.weapon==='squall'&&e.type==='explode'){
@@ -864,7 +864,7 @@ export class GameRenderer {
           const a=this.tanks.get(e.target!)?.body.rotation.y??0;
           for(const side of [-1,1]){
             const at={x:e.x+side*spec.pivot*Math.cos(a),z:e.z-side*spec.pivot*Math.sin(a),y:spec.height};
-            this.delayedBlasts.push({at,delay:side<0?.18:.46});
+            this.delayedBlasts.push({at,delay:side<0 ? .18 : .46});
           }
         }
         if (e.tier === 'boss') { this.shake = .28; for (let i = 1; i <= 4; i++) this.delayedBlasts.push({ at: { x: e.x + (Math.random() - 0.5) * 3, z: e.z + (Math.random() - 0.5) * 3 }, delay: i * 0.16 }); }
@@ -1098,7 +1098,7 @@ export class GameRenderer {
       const u=this.reducedMotion?1:clamp01((sim.elapsed-sim.expedition!.started)/2.25);
       const pan=u*u*(3-2*u);
       const d=Math.max(1,Math.hypot(focus.x,focus.z));
-      const look=Math.min(this.layout.portrait?.71:.57,(this.layout.portrait?12:10)/d);
+      const look=Math.min(this.layout.portrait ? .71 : .57,(this.layout.portrait?12:10)/d);
       // Frame the crown along the camera's depth axis independently of the
       // lateral follow. Limit the lead so the driver stays above the controls.
       const depth=focus.x*.65+focus.z*.76;
@@ -1106,7 +1106,7 @@ export class GameRenderer {
       const lead=Math.max(-12,Math.min(this.layout.phoneLandscape?19.1:17.8,.7*depth+lift));
       const shift=(lead-depth*look)*pan;
       center={x:focus.x*(1-look*pan)-shift*.65,z:focus.z*(1-look*pan)-shift*.76+3*(1-pan)};
-      const zoom=this.layout.portrait?.68:this.layout.phoneLandscape?.51:.96;
+      const zoom=this.layout.portrait ? .68 : this.layout.phoneLandscape ? .51 : .96;
       this.camera.zoom*=zoom*(.68+.32*pan);
     }else if(operation?.base&&!operation.fort&&(overview||(enteringPort||sim.breakTime>0)&&!this.reducedMotion)){
       // Only widen on a clear field. Ease back to the driver before the
@@ -1117,7 +1117,7 @@ export class GameRenderer {
       // On desktop put the tower just to the right of the award banners.
       const pan=u*u*(3-2*u),{portrait,phoneLandscape}=this.layout;
       const x=portrait?2:phoneLandscape?-8:-15,z=portrait||phoneLandscape?-9:1;
-      const zoom=portrait?.35:phoneLandscape?.29:.50;
+      const zoom=portrait ? .35 : phoneLandscape ? .29 : .50;
       const distance=Math.hypot(focus.x-x,focus.z-z);
       const pull=pan*Math.min(1,(portrait?21:phoneLandscape?24:33)/Math.max(1,distance));
       center={x:focus.x*(1-pull)+x*pull,z:focus.z*(1-pull)+z*pull};
@@ -1135,10 +1135,10 @@ export class GameRenderer {
           finale?clamp01((clear-age)/1.16):
           wreck?.retired!==undefined?Math.max(0,1-(this.clock-wreck.retired)/cue.clear):1;
         const weight=near*near*(3-2*near)*stage*stage*(3-2*stage);
-        const look=Math.min(operation.foundry?.45:operation.pole?.52:operation.arsenal?.47:operation.thunder?.49:battery?.45:.32,(operation.foundry?17:operation.pole?12:operation.arsenal?10:operation.thunder?9:battery?7.4:3.5)/Math.max(1,Math.hypot(dx,dz)))*weight;
+        const look=Math.min(operation.foundry ? .45 : operation.pole ? .52 : operation.arsenal ? .47 : operation.thunder ? .49 : battery ? .45 : .32,(operation.foundry?17:operation.pole?12:operation.arsenal?10:operation.thunder?9:battery?7.4:3.5)/Math.max(1,Math.hypot(dx,dz)))*weight;
         center={x:focus.x+dx*look,z:focus.z+dz*look};
         const desktopBattery=(operation.boiler||operation.arsenal||operation.pole||operation.thunder)&&!this.layout.portrait&&!this.layout.phoneLandscape;
-        this.camera.zoom*=1-weight*(operation.foundry?Math.min(.44,.18+Math.hypot(dx,dz)*.008):desktopBattery?.085:battery?Math.min(.35,Math.hypot(dx,dz)*.014):.035*radius);
+        this.camera.zoom*=1-weight*(operation.foundry?Math.min(.44,.18+Math.hypot(dx,dz)*.008):desktopBattery ? .085 : battery?Math.min(.35,Math.hypot(dx,dz)*.014):.035*radius);
       }
     }
     if(finale&&!operation?.production&&!operation?.thunder&&!operation?.pole&&!operation?.hurricane&&!this.reducedMotion&&!sim.remainingToSpawn&&!sim.enemies.length&&!sim.portals.length&&
@@ -1278,7 +1278,7 @@ export class GameRenderer {
       if(finale&&!this.reducedMotion&&Math.floor(this.clock*20)!==Math.floor((this.clock-delta)*20)){
         const side=age<1.8?-1:1;
         const source=relative(finale,finale.angle,side*1.53,-.68);
-        const puff=this.particle({...source,y:age<2.4?2.85:1.33},'smoke',age<2.4?.63:1.35,1);
+        const puff=this.particle({...source,y:age<2.4?2.85:1.33},'smoke',age<2.4 ? .63 : 1.35,1);
         puff.vy=2.3+Math.random()*1.6;
         if(age<3.16){
           this.particle({...source,y:2.45},'fire',.5+Math.random()*.67,.27);
@@ -1301,7 +1301,7 @@ export class GameRenderer {
             }
             const broken=!!operation.hurricane&&!operation.hurricane.parts[1+side].hp;
             const at=relative(boss,boss.bodyAngle,side*1.92,broken?-.59:operation.thunder?-3.27:-4.06);
-            const plume=this.particle({...at,y:2.64},'smoke',broken?.54:.26,.75);
+            const plume=this.particle({...at,y:2.64},'smoke',broken ? .54 : .26,.75);
             plume.vy=2.23;
             if(broken||rate===18)this.particle({...at,y:2.55},'spark',.135,.4);
           }
@@ -1401,10 +1401,10 @@ export class GameRenderer {
         const armed=vehicle.state==='windup'||vehicle.state==='execute';
         v.warning.visible=armed&&kind==='dockBomb';
         if(kind==='dockBomb'&&v.label)v.label.visible=armed;
-        if(kind==='dockRam')v.gun.position.z=vehicle.state==='execute'?.31:armed?-.16:0;
+        if(kind==='dockRam')v.gun.position.z=vehicle.state==='execute' ? .31 : armed?-.16:0;
         else if(!this.reducedMotion){
           v.turret.scale.setScalar(armed?1.08+.095*Math.sin(this.clock*23):1);
-          v.turret.rotation.x=vehicle.state==='execute'?.14:0;
+          v.turret.rotation.x=vehicle.state==='execute' ? .14 : 0;
         }
       }
       if(kind==='dockWelder'&&(t as Enemy).dockPart!==undefined)v.warning.visible=false;

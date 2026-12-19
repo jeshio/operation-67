@@ -647,7 +647,7 @@ export class Simulation {
       if(e.pathTimer<=0){
         // The drill's usual 2.50 m margin lies exactly on a closed grid edge
         // at the north pillar. Retain 4 cm clearance over the full hull.
-        const padding=this.expedition?.operation?.mine&&e.kind==='drill'?.04:.05;
+        const padding=this.expedition?.operation?.mine&&e.kind==='drill' ? .04 : .05;
         e.path=this.findPath(e,goal,r+padding);
         e.pathTimer=.7+(e.id%3)*.08;
       }

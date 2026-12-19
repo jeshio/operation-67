@@ -92,7 +92,7 @@ function approachBlockade(s:Simulation,e:Enemy,p:Tank,walls:Obstacle[],fast:bool
     e.path=s.findPath(e,goal,r+.03,Infinity,avoid,arrive,1);
     const end=e.path.at(-1);
     if(!end||!arrive(end))e.path=close?[]:s.findPath(e,p,r+.03,Infinity,walls,sight,1);
-    e.pathTimer=close?.48:.9;
+    e.pathTimer=close ? .48 : .9;
   }
   if(close&&e.path.length>5)e.path=[];
   while(e.path.length&&distance(e,e.path[0])<1e-6)e.path.shift();

@@ -36,14 +36,14 @@ export class FactoryWarning extends GroundMarks {
         const begin=offset(e,e.angle,1.13),span=distance(begin,at);
         this.pose.position.set((begin.x+at.x)/2,(1.05+end)/2,(begin.z+at.z)/2);
         this.pose.rotation.set(-Math.atan2(end-1.05,span),e.angle,0,'YXZ');
-        const width=repair?.09+.045*Math.sin(e.stateTime*37):.27;
+        const width=repair ? .09+.045*Math.sin(e.stateTime*37):.27;
         this.pose.scale.set(width,width,Math.hypot(span,end-1.05));this.pose.updateMatrix();
         this.welds.setMatrixAt(this.welds.count,this.pose.matrix);
         this.welds.setColorAt(this.welds.count++,this.ringColor.setHex(repair?mint:0xff7041));
         continue;
       }
       if(k==='dockRiveter'||k==='dockWelder'){
-        if(!active)this.line(e,e.target,k==='dockWelder'?.23:.12,k==='dockWelder'?red:0xc28bff);
+        if(!active)this.line(e,e.target,k==='dockWelder' ? .23 : .12,k==='dockWelder'?red:0xc28bff);
         continue;
       }
       const bomb=k==='dockBomb',r=CONFIG.enemy[k].radius;
@@ -210,7 +210,7 @@ export class FactoryWarning extends GroundMarks {
           // Travel along the same cover-clipped rays as the damaging jet.
           for(let j=0;j<5;j++){
             const f=((t-g.start-FACTORY.warning)/16+j/5+i*.073)%1;
-            const w=(g.lance?.27:.34)+f*.74;
+            const w=(g.lance ? .27 : .34)+f*.74;
             this.pose.position.set(v.x+(edge.x-v.x)*f,.72+f*.65+.28*Math.sin(i+j*3+t*.31),v.z+(edge.z-v.z)*f);
             this.pose.rotation.set(0,g.direction,0);
             this.pose.scale.set(w,w*1.14,w*1.39);this.pose.updateMatrix();

@@ -101,7 +101,7 @@ export function millImpact(s:Simulation,op:Operation,e:Enemy,p:Point,amount:numb
   }
   // The deck grille remains exposed from above even with frontal plating.
   if(overhead&&distance(p,e)<2.65)return 1.3;
-  return fitted(a,'plate',t)?.52:1;
+  return fitted(a,'plate',t) ? .52 : 1;
 }
 function drive(s:Simulation,e:Enemy,op:Operation,p:Tank){
   const a=op.foundry!,t=op.tick,rail=!a.free;

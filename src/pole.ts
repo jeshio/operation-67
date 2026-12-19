@@ -265,9 +265,9 @@ function launchHunter(s:Simulation,e:Enemy,op:Operation,driver:Tank,slot:number,
   if(!p.hp[bank])return;
   const side=bank===2?-1:1;
   const from=relative(e,e.bodyAngle,side*3.43,-2.55);
-  const startAim=ahead(s,op,driver,mode==='lead'?.96:.42);
+  const startAim=ahead(s,op,driver,mode==='lead' ? .96 : .42);
   const course=bearing(from,startAim);
-  const spread=side*(mode==='flank'?.76:mode==='lead'?.12:.29);
+  const spread=side*(mode==='flank' ? .76 : mode==='lead' ? .12 : .29);
   const outside=relative(from,course+spread,0,6);
   const angle=wrap(course+(onLand(4,outside.x,outside.z,.4,50)?spread:0));
   p.guided.push({...from,mode,slot,target:driver.id,source:e.id,armed:false,start:op.tick,angle,
@@ -401,7 +401,7 @@ export function poleImpact(s:Simulation,op:Operation,h:Hazard){
     if(heavy){
       const both=h.pole==='merged';
       if(both){p.openUntil=op.tick+POLE.opening;breakPart(s,op,e,p.order!.bank);}
-      fixedHit(s,e,g.target,e.maxHp*(both?.14:.045),'orbital');
+      fixedHit(s,e,g.target,e.maxHp*(both ? .14 : .045),'orbital');
     }
   }
 }

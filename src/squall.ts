@@ -119,7 +119,7 @@ export function advanceSquall(s:Simulation,e:Enemy,op:Operation,g:Rotary,dt:numb
     const d=dist(e,p),a=angle(e,p),charging=t<g.fire;
     const retreat=g.mode==='escape',orbit=g.mode==='orbit',tracking=g.mode==='rain'||orbit;
     const lock=g.variant===1?21:10;
-    const rate=charging&&t<g.fire-lock?4.5:lit?0:retreat?1.16:orbit?(g.variant===3?.76:.83):tracking?.48:0;
+    const rate=charging&&t<g.fire-lock?4.5:lit?0:retreat?1.16:orbit?(g.variant===3 ? .76 : .83):tracking ? .48 : 0;
     face(e,a,rate);
     if(!pushed&&retreat&&d<10)drive(s,e,a+Math.PI,g.variant===1?5.8:7.4,dt,radius);
     else if(!pushed&&!lit){

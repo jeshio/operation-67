@@ -214,7 +214,7 @@ export function settleBatch(s:Simulation,op:Operation){
     }
     const e=s.createEnemy(l.product,bay(g,l));
     e.angle=e.bodyAngle=g.angle;
-    if(g.mobile)e.cooldown=l.product==='dockBomb'?.7:.85;
+    if(g.mobile)e.cooldown=l.product==='dockBomb' ? .7 : .85;
     s.enemies.push(e);f.built.push(e.id);consume(s);l.result='built';
     cue(s,g.source,'motor',e);
   }

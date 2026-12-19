@@ -44,7 +44,7 @@ function straight(s:Simulation,e:Enemy,boss:Enemy|undefined,dt:number){
     s.damageTank(hit,CONFIG.enemy.dockRam.damage,e.id,e.kind);
     s.pushTank(e,hit,{x:Math.sin(e.angle),z:Math.cos(e.angle)},e.kind,{speed:13,duration:.21});
   }
-  cue(s,e,'bumper');rest(e,blocked?.95:.65);
+  cue(s,e,'bumper');rest(e,blocked ? .95 : .65);
 }
 function rivet(s:Simulation,e:Enemy){
   const side=e.burst%2?1:-1;

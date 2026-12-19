@@ -61,7 +61,7 @@ function trace(walls:Obstacle[],m:Sweep,back=false){
     const u=i/DISC.sweep;
     if(mode==='chain')path.push(Math.min(seat,range)+(range-Math.min(seat,range))*u);
     else{
-      const length=m.length-DISC.radius+(back?.34*(1-u):0);
+      const length=m.length-DISC.radius+(back ? .34*(1-u):0);
       path.push(lane(variant,walls,sawBase(m,u,back),sawAngle(m,u),length,DISC.radius));
     }
   }

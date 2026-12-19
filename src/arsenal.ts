@@ -124,12 +124,12 @@ function drive(s:Simulation,e:Enemy,op:Operation,p:Tank){
   const tracks=Number(!!a.parts[2].hp)+Number(!!a.parts[3].hp);
   const charging=m?.mode==='ram'&&t>=m.fire;
   const angle=m?.mode==='ram'?m.angle:bearing(e,p);
-  e.angle=e.bodyAngle=wrap(e.bodyAngle+limit(wrap(angle-e.bodyAngle),tracks===2?.023:tracks?.012:.004));
+  e.angle=e.bodyAngle=wrap(e.bodyAngle+limit(wrap(angle-e.bodyAngle),tracks===2 ? .023 : tracks ? .012 : .004));
   const anchored=a.hot>t||m&&(m.mode==='swing'||m.mode==='weld'||m.mode==='press'||m.mode==='magnet'||m.cut);
   const gap=distance(e,p);
   const stopped=charging&&m.victims.length>0;
-  const pace=anchored||stopped?0:charging?13:gap<7?-1.35:gap<10?.52:2.45+op.phase*.3;
-  a.speed+=limit(pace*tracks/2-a.speed,charging?.61:.16);
+  const pace=anchored||stopped?0:charging?13:gap<7?-1.35:gap<10 ? .52 : 2.45+op.phase*.3;
+  a.speed+=limit(pace*tracks/2-a.speed,charging ? .61 : .16);
   if(anchored||stopped)a.speed=0;
   const before=copy(e);
   for(const turn of charging?[0]:[0,.72,-.72,1.39,-1.39]){
@@ -258,7 +258,7 @@ export function runArsenal(s:Simulation,e:Enemy,op:Operation){
     if(t<=m.fire&&!m.cut){
       m.origin=copy(e);
       if(t<m.fire-29){
-        m.target=aim(m.mode==='throw'?.92:.42);
+        m.target=aim(m.mode==='throw' ? .92 : .42);
         m.angle=bearing(e,m.target);
       }
     }

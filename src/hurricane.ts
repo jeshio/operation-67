@@ -115,7 +115,7 @@ function drive(s:Simulation,e:Enemy,op:Operation,p:Tank,g?:Barrage){
   const err=wrap(bearing(e,p)-e.bodyAngle);
   if(h.parts[1].hp){
     const locking=g&&hunt(g.battery)&&t<g.end;
-    const spin=locking?.06+.002*(t-g.start):op.phase===1?.05:.095;
+    const spin=locking ? .06+.002*(t-g.start):op.phase===1 ? .05 : .095;
     h.radar=wrap(h.radar+(locking&&t>=g.fire-26?limit(wrap(err-h.radar),.15):spin));
   }
   const wanted=limit(err*.084,H.turn*free);

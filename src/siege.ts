@@ -53,7 +53,7 @@ function start(s:Simulation,op:Operation,v:Siege,crew:Tank[]){
 function aim(v:Siege,a:SiegeOrder,p:Tank,radar:boolean,index:number){
   const origin=mount(a.gun),burst=a.kind==='burst',axis=a.gun*SIEGE.side;
   const eta=Math.max(0,dist(origin,p)-(burst?3.94:SIEGE.barrel))/(burst?33:SIEGE.shellSpeed);
-  const lead=burst?.6:((index?21:actions.salvo.warning)/60+eta);
+  const lead=burst ? .6 : ((index?21:actions.salvo.warning)/60+eta);
   const at=predict(v,p,radar?lead:0);
   const dx=at.x-origin.x,dz=at.z-origin.z;
   // Offset the aim so each of the two bores crosses the intended point.
@@ -89,7 +89,7 @@ function rockets(s:Simulation,e:Enemy,op:Operation,v:Siege,crew:Tank[],target:Ta
   const shots=radar?Math.min(5,crew.length+2):crew.length;
   for(let i=0;i<shots;i++){
     const p=i<crew.length?crew[i]:target;
-    const lead=!radar?0:i<crew.length?SIEGE.guideUntil:i===crew.length?.12:1.31;
+    const lead=!radar?0:i<crew.length?SIEGE.guideUntil:i===crew.length ? .12 : 1.31;
     const spot=predict(v,p,lead);
     let flank=0;
     if(i>=crew.length&&dist(p,spot)<2.5){
