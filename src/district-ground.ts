@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import {DISTRICTS,FIELDS,PAD_RADIUS,lightCount,lightRadius,polarField,type ArenaId} from './arenas';
+import {DISTRICTS,FIELDS,PAD_RADIUS,lightCount,lightRadius,polarField,launchField,type ArenaId} from './arenas';
+import { paintTable, serviceTrack } from './launch-yard';
+import { TABLE } from './launch-table';
 import type { Obstacle } from './config';
 
 type Ctx=CanvasRenderingContext2D;
@@ -46,8 +48,8 @@ function scatter(c:Ctx,rand:Random,w:number,h:number,n:number){
     stripe(c,x,z,.025+rand()*.16,.04+rand()*.045,i%3?'#ffffff52':'#17263c42');
   }
 }
-function outside(c:Ctx,id:ArenaId,rand:Random){
-  const {halfWidth:w,halfDepth:h}=FIELDS[id];
+function outside(c:Ctx,id:ArenaId,rand:Random,field=FIELDS[id]){
+  const {halfWidth:w,halfDepth:h}=field;
   c.fillStyle=palette[id][0];c.fillRect(-75,-75,150,150);
   for(let i=0;i<230;i++)wash(c,rand()*108-54,rand()*108-54,3+rand()*9,i%2?'#ffffff29':'#081f435b');
   if(id===0||id===5){
@@ -59,6 +61,23 @@ function outside(c:Ctx,id:ArenaId,rand:Random){
       stripe(c,d*32-6,0,54,104,'#ccedf5dd');
       stripe(c,d*6-6,0,1.3,104,'#8bd4e4cc');
     }
+  }else if(id===8){
+    for(const d of [-1,1]){
+      c.save();c.translate(d*(w+5),0);c.scale(1,1.65);
+      road(c,0,0,0,5,palette[id][2]);c.restore();
+      c.save();c.translate(0,d*(h+6));c.scale(1.65,1);
+      road(c,0,0,Math.PI/2,5,palette[id][2]);c.restore();
+    }
+    if(field!==launchField){
+      // The launch apron continues past the far edge of the approach.
+      c.save();c.translate(0,TABLE.approach);
+      circle(c,0,0,10,19,'#536885');
+      circle(c,0,0,19.4,.28,'#b4ccde');
+      circle(c,0,0,15.9,.2,'#acc6dc');
+      c.setLineDash([.68,.74]);circle(c,0,0,12.6,.72,'#e9a748');c.setLineDash([]);
+      c.restore();
+    }
+    serviceTrack(c,0,144);
   }else if(id===7){
     for(let r=40;r>=21;r-=2.2)circle(c,0,0,r,1.65,r%4<2?'#534466':'#655874');
   }else if(id!==6&&id!==4){
@@ -105,6 +124,8 @@ function yard(c:Ctx,id:ArenaId,rand:Random,dark:boolean,walls:readonly Obstacle[
       for(let k=0;k<4;k++)circle(c,15*d,9*d,3+k*.64,.22,'#86644364');
       stripe(c,12*d,0,.2,36,'#d78945');
     }
+  }else if(field===launchField){
+    paintTable(c,w,h);
   }else if(id===3||id===5||id===8){
     for(let x=-w;x<=w;x+=4)stripe(c,x,0,.058,52,'#17243c66');
     for(let z=-h;z<=h;z+=4)stripe(c,0,z,68,.058,'#17243c66');
@@ -122,6 +143,7 @@ function yard(c:Ctx,id:ArenaId,rand:Random,dark:boolean,walls:readonly Obstacle[
       }
     }else{
       road(c,0,0,0,7,asphalt);
+      serviceTrack(c,-h+3,6);
       for(const d of [-1,1]){
         const x=d*15;
         circle(c,x,0,7,1.5,'#527296a6');circle(c,x,0,6.6,.15,'#fff3ca');
@@ -185,12 +207,19 @@ const plane=new THREE.PlaneGeometry(1,1);
 export function ground(id:ArenaId,outer:boolean,dark:boolean,rand:Random,walls:readonly Obstacle[],field=FIELDS[id]){
   const w=outer?144:field.halfWidth*2,h=outer?144:field.halfDepth*2;
   const canvas=document.createElement('canvas');
-  canvas.width=outer?768:1024;canvas.height=Math.round(canvas.width*h/w);
+  canvas.width=outer?768:field===launchField?2048:1024;canvas.height=Math.round(canvas.width*h/w);
   const c=canvas.getContext('2d')!;
   c.translate(canvas.width/2,canvas.height/2);c.scale(canvas.width/w,canvas.height/h);
-  if(outer)outside(c,id,rand);else yard(c,id,rand,dark,walls,field);
+  if(outer)outside(c,id,rand,field);else yard(c,id,rand,dark,walls,field);
   const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;
   const mesh=new THREE.Mesh(plane,new THREE.MeshStandardMaterial({map,roughness:.92,alphaTest:outer?0:.5}));
-  mesh.scale.set(w,h,1);mesh.rotation.x=-Math.PI/2;mesh.position.y=outer?-.89:-.015;mesh.receiveShadow=true;
+  // The wide reveal of the launch tower can see past the scenery texture.
+  // Extend only its perimeter texels, keeping the rails at world scale.
+  const extent=outer&&id===8?2:1;
+  if(extent>1){
+    map.repeat.set(extent,extent);
+    map.offset.setScalar((1-extent)/2);
+  }
+  mesh.scale.set(w*extent,h*extent,1);mesh.rotation.x=-Math.PI/2;mesh.position.y=outer?-.89:-.015;mesh.receiveShadow=true;
   return mesh;
 }

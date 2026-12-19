@@ -7,7 +7,7 @@ import { ChoiceDialog } from './choice-dialog';
 import type { Input } from './simulation';
 import { talentWindow } from './tactics';
 import { campaign, mission } from './campaign';
-import { ARENAS } from './arenas';
+import { ARENAS, launchField } from './arenas';
 import { GameAudio } from './audio';
 import { clockText, seconds } from './eclipse';
 import { EclipseUI } from './eclipse-ui';
@@ -27,7 +27,8 @@ import { GameStorage } from './storage';
 import { GameUI } from './ui';
 import { guardGameGestures, measureViewport } from './viewport';
 
-type Start=keyof typeof practiceStarts|'day'|'campaign';
+type Start=keyof typeof practiceStarts|'day'|'campaign'|'table'|'quiet';
+let overview=false;
 type Battle=ReturnType<typeof practiceBattle|typeof practiceDistrict>;
 const app=document.querySelector<HTMLElement>('#app')!;
 const renderer=new GameRenderer(document.querySelector('#arena')!);
@@ -53,6 +54,8 @@ dialog.innerHTML=`
   <label id="practice-disabled" hidden>Вне строя
     <select aria-label="Системы вне строя">${Array.from({length:8},(_,mask)=>'<option value="'+mask+'">'+(['Радар','Генератор','Цех'].filter((_,i)=>mask&(1<<i)).join(' + ')||'Все работают')+'</option>').join('')}</select>
   </label>
+  <button data-start="table" hidden><span>Осмотр Цитадели</span><small>Новая площадка · без обстрела</small></button>
+  <button data-start="quiet" hidden>Пробуждение без охраны<small>Общий план · пульты и диверсия работают</small></button>
   <button data-start="campaign">Отряд · по номеру волны<small>Без модулей · все 67 волн</small></button>
   <button data-start="intro">Затмение со вступлением</button>
   <div class="practice-jumps">
@@ -67,7 +70,16 @@ const pickerWave=dialog.querySelector<HTMLSelectElement>('#practice-wave')!;
 const disabledSystems=dialog.querySelector<HTMLElement>('#practice-disabled')!;
 const preset=new URLSearchParams(location.search).get('wave');
 if(preset&&campaign.some(row=>String(row.wave)===preset))pickerWave.value=preset;
-const showDefense=()=>{disabledSystems.hidden=pickerWave.value!=='67';};
+const table=dialog.querySelector<HTMLButtonElement>('[data-start=table]')!;
+const quiet=dialog.querySelector<HTMLButtonElement>('[data-start=quiet]')!;
+const showDefense=()=>{
+  const wave=Number(pickerWave.value);
+  disabledSystems.hidden=wave<66;
+  quiet.hidden=wave<61||wave>66;
+  table.hidden=wave<61;
+  table.querySelector('span')!.textContent=wave===67?'Осмотр Цитадели':'Подступы к Цитадели';
+  table.querySelector('small')!.textContent=wave===67?'Новая площадка · без обстрела':'Бой до 66-й волны · затем осмотр площадки';
+};
 pickerWave.onchange=showDefense;showDefense();
 document.body.classList.add('network-mode','practice-home');
 const resume=document.querySelector<HTMLButtonElement>('#practice-resume')!;
@@ -105,6 +117,11 @@ function showMenu(){
   const {sim,run,offset}=battle;
   const done=sim.phase==='over';
   if(!done)sim.pause();
+  if(sim.districtField===launchField){
+    pickerWave.value=String(sim.wave);
+    disabledSystems.querySelector('select')!.value=String(sim.expedition!.operation!.base!.down);
+    showDefense();
+  }
   choices.hide();pending=undefined;
   controls.clear();audio.pause();
   document.body.dataset.controls='inactive';
@@ -127,7 +144,8 @@ function start(mode:Start){
   const {wave,arena}=mission(Number(pickerWave.value));
   const selection=(w:number):Side=>dialog.querySelector<HTMLSelectElement>('#practice-'+w)?.value==='1'?1:0;
   const build={spec:selection(10),mods:{15:selection(15),30:selection(30),50:selection(50)}};
-  battle=mode==='campaign'?practiceCampaign(role,wave,build,Number(disabledSystems.querySelector('select')!.value))
+  overview=mode==='quiet';
+  battle=mode==='campaign'||mode==='table'||mode==='quiet'?practiceCampaign(role,wave,build,Number(disabledSystems.querySelector('select')!.value),overview?'quiet':mode==='table')
     :mode==='day'?practiceDistrict(role,arena,wave,build):practiceBattle(role,mode,arena,build);
   renderer.reset();ui.reset();audio.reset();
   play();
@@ -179,6 +197,8 @@ renderer.renderer.setAnimationLoop(now=>{
     accumulator-=dt;
   }
   const enabled=active();
+  document.body.classList.toggle('table-tour',sim.districtField===launchField);
+  document.body.classList.toggle('launch-overview',overview);
   document.body.dataset.controls=enabled?'active':'inactive';
   renderer.aimAllowed=enabled;renderer.aiming=enabled&&controls.aiming;
   driver.tank.netRepairing=(driver.repairingUntil??0)>sim.elapsed;
@@ -189,7 +209,7 @@ renderer.renderer.setAnimationLoop(now=>{
     renderer.handle(events,sim);
     audio.handle(events,sim);audio.update(sim);
     ui.handle(events,sim);
-    renderer.render(sim,delta,accumulator/dt,[driver]);
+    renderer.render(sim,delta,accumulator/dt,[driver],overview);
     ui.update(sim,delta,renderer);
     const state=sim.state();
     choices.update(state,driver,!!sim.expedition?.operation);

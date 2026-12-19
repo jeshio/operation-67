@@ -1,4 +1,7 @@
 import { FIREBOX } from './factory-shape';
+import { launchField } from './arenas';
+import { TABLE } from './launch-table';
+import { approachPose } from './launch-sequence';
 import { DOCK } from './arsenal-shape';
 import { RACK } from './ranged-shape';
 import { POLE } from './pole-shape';
@@ -33,6 +36,8 @@ export class GameAudio {
   private victory=false;
   private nextHunter=0;
   private nextWallHum=0;
+  private ventStroke=-1;
+  private launchCue='';
   private nextBeat=0;
   private nextImpact=0;
   private nextBrass=0;
@@ -114,11 +119,12 @@ export class GameAudio {
   }
   private stopVoice() { if (this.voice) { try { this.voice.stop(); } catch {} this.voice.disconnect();this.voice = undefined; } }
   private stopSources() {
-    this.nextBrass=this.nextRicochet=0;
+    this.nextBrass=this.nextRicochet=0;this.ventStroke=-1;
     for (const [s,dispose] of this.cleanup) { try { s.stop(); } catch {} dispose(); } this.sources.clear(); this.stopVoice();
     if (this.engine) { try { this.engine.stop(); } catch {} this.engine.disconnect(); } this.engine = undefined; this.engineGain?.disconnect(); this.engineGain = undefined;
   }
   reset(){this.stopSources();
+    this.launchCue='';
     this.nightTime=undefined;this.nextBeat=0;this.nextImpact=0;this.victory=false;
     this.music?.reset(); this.gate.reset(); this.duckUntil = this.lastMoved = 0;
   }
@@ -288,7 +294,25 @@ export class GameAudio {
         if(w==='system-hit'||w==='lock-base')this.tone(266,.12,'square',.11*volume,98,0,pan);
         else if(w==='unlock'||w==='core-open'||w==='secured'){
           for(let i=0;i<3;i++)this.tone(310*1.5**i,.23,'triangle',.29*volume,420*1.5**i,i*.085,pan);
-        }else if(w==='core-fire'||w==='offline'||w==='hangar'){
+          if(w==='unlock'&&sim.wave===63){
+            this.burst(.21,.93,pan,.08);
+            this.weaponReport('plate',.52,pan,.65,.59);
+          }
+        }else if(w==='offline'){
+          // Make the confirmation audible across the entire sabotage route.
+          const side=Math.max(-.7,Math.min(.7,pan));
+          this.burst(.32,.38,side);
+          if(e.x<0){
+            this.tone(1250,.56,'triangle',.38,72,0,side);
+            this.weaponReport('plate',.64,side,.73,.61);
+          }else if(e.x===0){
+            for(let i=0;i<5;i++)this.tone(1860-i*220,.21,'sine',.26,830-i*155,i*.064,side);
+            this.tone(167,.79,'sawtooth',.12,31,.09,side);
+          }else{
+            for(let i=0;i<3;i++)this.weaponReport('armor',.74,side,.88-i*.18,i*.16);
+            this.tone(107,.48,'square',.095,37,0,side);
+          }
+        }else if(w==='core-fire'||w==='hangar'){
           this.burst(.48*volume,.35,pan);
           this.tone(191,.46,'sawtooth',.22*volume,42,0,pan);
         }else if(w==='radar'||w==='release'||w==='target-lock'){
@@ -928,6 +952,31 @@ export class GameAudio {
       voice.onended=()=>{voice.disconnect();behind?.disconnect();if(this.voice===voice)this.voice=undefined;};
     }
   }
+  private launchSounds(sim:Simulation){
+    const p=approachPose(sim);
+    const cue=p.wave===62&&p.online?'link':p.wave===64?'test'+p.test:
+      p.wave===66?'alarm':sim.districtField===launchField?'bridges':'';
+    if(cue===this.launchCue)return;
+    this.launchCue=cue;
+    if(cue==='link'||cue==='test0'){
+      if(cue==='link'&&p.signalAge>.5||cue==='test0'&&p.phase>.5)return;
+      for(let i=0;i<3;i++)this.tone(650+i*168,.32,'sine',.25,626+i*168,i*.34,(i-1)*.58);
+      this.tone(45,1.82,'triangle',.2,149,.14);
+    }else if(cue==='test1'){
+      this.tone(98,.87,'sawtooth',.085,304);
+      this.tone(376,1.28,'sine',.16,530,.2);
+    }else if(cue==='test2'||cue==='bridges'){
+      this.burst(.12,1.24,0,.54);
+      this.tone(74,1.2,'triangle',.27,139,.53);
+      for(const side of [-1,1])this.weaponReport('plate',.65,side*.57,.68,1.84+side*.09);
+    }else if(cue==='alarm'&&p.t<.6){
+      for(let i=0;i<2;i++){
+        this.tone(251,.72,'sawtooth',.096,497,1.13*i);
+        this.tone(497,.41,'sawtooth',.081,251,1.13*i+.71);
+        this.weaponReport('armor',.83,i-.5,.6,1.13*i+1.2);
+      }
+    }
+  }
   update(sim: Simulation) {
     if (!this.ctx || this.ctx.state!=='running' || !this.buses || sim.phase === 'paused') return;
     const active = sim.phase==='playing'&&!sim.opening||sim.phase==='intro';
@@ -939,6 +988,19 @@ export class GameAudio {
     if (!this.options.musicMuted) this.music?.update(sim, sim.elapsed < this.duckUntil);
     const op=sim.expedition?.operation;
     const guided=seekersOf(op);
+    if(active&&op?.base&&(!op.fort||sim.districtField===launchField))this.launchSounds(sim);
+    else this.launchCue='';
+    if(active&&sim.districtField===launchField&&sim.expedition){
+      const stroke=Math.floor(2*(sim.elapsed-sim.expedition.started)/TABLE.ventPeriod);
+      if(stroke!==this.ventStroke){
+        this.ventStroke=stroke;
+        const {x,z}=sim.player,pan=Math.max(-1,Math.min(1,(z*.65-x*.76)/19));
+        const level=Math.min(1,12/Math.max(1,Math.hypot(x,z)));
+        this.tone(stroke%2?94:62,1.68,'triangle',.13*level,stroke%2?48:89,0,pan);
+        this.burst(.054*level,.65,pan,.19);
+        this.tone(154,.23,'sine',.09*level,53,.84,pan);
+      }
+    }
     if(active&&guided?.length&&this.ctx.currentTime>=this.nextHunter){
       for(const q of guided){
         const x=q.x-sim.player.x,z=q.z-sim.player.z,d=Math.hypot(x,z);

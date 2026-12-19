@@ -26,6 +26,7 @@ import { wreckActive, wreckTiming, type Operation } from './operation';
 import { CoreWarning } from './core-warning';
 import { buildCitadel } from './citadel-model';
 import { LaunchView } from './launch-view';
+import { launchField } from './arenas';
 import { POLE } from './pole-shape';
 import { HURRICANE, overheated, relative } from './hurricane-shape';
 import { portContainer } from './hurricane-model';
@@ -1011,7 +1012,7 @@ export class GameRenderer {
       const direction=tag.position.clone().sub(start);line.position.copy(start);line.scale.set(1,direction.length(),1);line.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction.normalize());
     }
   }
-  render(sim: Simulation, dt: number, alpha=1, members:readonly Member[]=[]) {
+  render(sim: Simulation, dt: number, alpha=1, members:readonly Member[]=[], overview=false) {
     if(this.previewRect&&this.preview){
       this.previewTime+=dt;
       if(this.mobile&&this.previewTime<1/30-.001)return;
@@ -1054,7 +1055,37 @@ export class GameRenderer {
     const age=finale?(operation!.tick-finale.start)/60:0;
     const clear=operation?wreckTiming(operation).clear:breakerDeath.clear;
     const wreck=operation?.issued&&!operation.wreck&&excavatorWave(sim.wave)?[...this.tanks.values()].find(v=>v.lastEnemy?.excavator):undefined;
-    if(operation&&(operation.production||operation.thunder||operation.pole||this.layout.portrait||this.layout.phoneLandscape)){
+    const field=sim.districtField;
+    const enteringPort=sim.wave===61&&operation?.base&&!sim.enemies.length&&operation.tick<90;
+    if(field===launchField){
+      const u=this.reducedMotion?1:clamp01((sim.elapsed-sim.expedition!.started)/2.25);
+      const pan=u*u*(3-2*u);
+      const d=Math.max(1,Math.hypot(focus.x,focus.z));
+      const look=Math.min(this.layout.portrait?.71:.57,(this.layout.portrait?12:10)/d);
+      // Frame the crown along the camera's depth axis independently of the
+      // lateral follow. Limit the lead so the driver stays above the controls.
+      const depth=focus.x*.65+focus.z*.76;
+      const lift=this.layout.portrait?2:this.layout.phoneLandscape?9:6.7;
+      const lead=Math.max(-12,Math.min(this.layout.phoneLandscape?19.1:17.8,.7*depth+lift));
+      const shift=(lead-depth*look)*pan;
+      center={x:focus.x*(1-look*pan)-shift*.65,z:focus.z*(1-look*pan)-shift*.76+3*(1-pan)};
+      const zoom=this.layout.portrait?.68:this.layout.phoneLandscape?.51:.96;
+      this.camera.zoom*=zoom*(.68+.32*pan);
+    }else if(operation?.base&&!operation.fort&&(overview||(enteringPort||sim.breakTime>0)&&!this.reducedMotion)){
+      // Only widen on a clear field. Ease back to the driver before the
+      // next portal, except for the continuous approach to the final apron.
+      const elapsed=sim.elapsed-sim.expedition!.started-operation.tick/60;
+      const u=overview?1:enteringPort&&!sim.breakTime?clamp01((90-operation.tick)/60):
+        clamp01(Math.min(elapsed/1.27,sim.wave===66?1:sim.breakTime/1.28));
+      // On desktop put the tower just to the right of the award banners.
+      const pan=u*u*(3-2*u),{portrait,phoneLandscape}=this.layout;
+      const x=portrait?2:phoneLandscape?-8:-15,z=portrait||phoneLandscape?-9:1;
+      const zoom=portrait?.35:phoneLandscape?.29:.50;
+      const distance=Math.hypot(focus.x-x,focus.z-z);
+      const pull=pan*Math.min(1,(portrait?21:phoneLandscape?24:33)/Math.max(1,distance));
+      center={x:focus.x*(1-pull)+x*pull,z:focus.z*(1-pull)+z*pull};
+      this.camera.zoom*=1-(1-zoom)*pan;
+    }else if(operation&&(operation.production||operation.thunder||operation.pole||this.layout.portrait||this.layout.phoneLandscape)){
       const boss=arrival??sim.enemies.find(e=>principalKind(e.kind))??(finale?{...finale,kind:operation.production?'factory' as const:operation.thunder||operation.hurricane||operation.pole?'hail' as const:'drill' as const}:wreck?.lastEnemy);
       const radius=boss&&principalKind(boss.kind)?principalSize(boss.kind,sim.wave).radius:0;
       if(boss&&radius>2.5){
@@ -1093,7 +1124,7 @@ export class GameRenderer {
       }
     }
     const district=sim.expedition?.arena;
-    if(district!==this.activeDistrict){
+    if(district!==this.activeDistrict||field===launchField&&this.north?.field!==field){
       if(this.activeDistrict!==undefined)this.fortressWaves.reset();
       this.activeDistrict=district;
       this.cameraRig.reset();this.clearTracks();
@@ -1129,9 +1160,9 @@ export class GameRenderer {
     const launchPad=!!sim.expedition?.operation?.fort;
     const eastPass=!!sim.expedition?.operation?.mine&&sim.wave===60;
     const alteredCover=!!sim.expedition?.operation&&(sim.wave===9||sim.wave===15||sim.wave===18||sim.wave===20||sim.wave===25||sim.wave===27||sim.wave===30||sim.wave===35||sim.wave===45||sim.wave===50||sim.wave===55);
-    if(arena!==undefined&&(this.north?.id!==arena||this.north.blackout!==blackout||this.north.launchPad!==launchPad||this.north.eastPass!==eastPass||this.north.alteredCover!==alteredCover||this.north.foundry!==!!operation?.foundry)){
+    if(arena!==undefined&&field&&(this.north?.id!==arena||this.north.blackout!==blackout||this.north.launchPad!==launchPad||this.north.eastPass!==eastPass||this.north.alteredCover!==alteredCover||this.north.field!==field)){
       this.north?.dispose();
-      this.north=new NorthWorld(arena,blackout,sim.obstacles,eastPass,launchPad,alteredCover,!!operation?.foundry);
+      this.north=new NorthWorld(arena,blackout,sim.obstacles,field,eastPass,launchPad,alteredCover);
       this.scene.add(this.north.root);
     }
     if(this.north){

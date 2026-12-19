@@ -7,7 +7,7 @@ import { aliveWorld, breakLightCover, clipScenery, damageGate, terrainSpeed, typ
 import { worldKey } from './world-layout';
 import { SOUND_WAVE, isHidden, echoWaiting, type Mutation, type Shade } from './eclipse';
 import { citadelVolley, evolution, windup } from './boss-patterns';
-import { arrivalAt,fieldFor,FIELDS,onLand,onPad,polarFreight } from './arenas';
+import { arrivalAt,fieldFor,FIELDS,onField,onPad,polarFreight } from './arenas';
 import type { Elite, Expedition } from './expedition';
 import { FORTRESS_SLOW_PERCENT, fortressBlast, hasTalent,fury, powerDuration, type Loadout } from './roles';
 import { DRILL_OPENING, vulnerability, type Choice, type Tactic } from './tactics';
@@ -322,11 +322,12 @@ export class Simulation {
     if (this.player.hp === 0) { this.phase = 'dying'; this.stopSupport(); this.deathTime = 0.8; this.emit('explode', this.player, undefined, 'roma', { tier: 'mini' }); }
   }
   get pvp() { return !!(this.intercept || this.sector || this.race); }
-  get arenaBounds() { return this.race ? RACE.arena : this.sector ? SECTOR.arena : this.intercept ? INTERCEPT.arena : this.expedition ? fieldFor(this.expedition.arena,this.expedition.operation&&this.wave) : C.arena; }
+  get districtField(){return this.expedition&&fieldFor(this.expedition.arena,this.expedition.operation&&this.wave);}
+  get arenaBounds() { return this.race ? RACE.arena : this.sector ? SECTOR.arena : this.intercept ? INTERCEPT.arena : this.districtField??C.arena; }
   walkable(x: number, z: number, radius: number, obstacles=this.obstacles) {
     const {halfWidth, halfDepth} = this.arenaBounds;
     return Math.abs(x) <= halfWidth - radius && Math.abs(z) <= halfDepth - radius
-      && (!this.expedition||onLand(this.expedition.arena,x,z,radius,this.expedition.operation&&this.wave))
+      && (!this.expedition||onField(this.districtField!,x,z,radius))
       && !obstacles.some(o => circleBox(x, z, radius, o));
   }
   move(t: Tank, dx: number, dz: number, radius: number, steer=true) {
@@ -484,7 +485,7 @@ export class Simulation {
       ...(isRaceBossKind(kind)&&{raceBoss:makeRaceBossCombat(kind,base.bodyAngle,this.elapsed)}) };
   }
   private entryPoint(radius:number,kind:EnemyKind){
-    const field=fieldFor(this.expedition!.arena,this.expedition!.operation&&this.wave),targets=this.targetPlayers();
+    const field=this.districtField!,targets=this.targetPlayers();
     const occupied=[...this.portals,...this.enemies];
     if(this.expedition?.operation?.fort){
       if(kind==='citadel')return {x:0,z:0};

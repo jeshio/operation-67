@@ -1,6 +1,6 @@
 import { consoles, cloudsAt } from './pole-shape';
 import { ringLights, lightOn, lightCooldown } from './polar-shape';
-import { DISTRICTS, fieldFor, PAD_RADIUS } from './arenas';
+import { DISTRICTS, type Field, PAD_RADIUS } from './arenas';
 import { ENEMY_META } from './config';
 import { darkness,isHidden } from './eclipse';
 import type { Simulation,Point } from './simulation';
@@ -15,7 +15,7 @@ export class DistrictMap {
   readonly canvas=document.createElement('canvas');
   private base=document.createElement('canvas');
   private last=-1;
-  private arena=-1;
+  private field?:Field;
   private scale=1;
   constructor(){
     this.canvas.id='district-map';this.canvas.hidden=true;
@@ -26,15 +26,15 @@ export class DistrictMap {
   }
   update(sim:Simulation){
     const run=sim.expedition;
-    const field=run&&fieldFor(run.arena,run.operation&&sim.wave);
+    const field=sim.districtField;
     if(!run||!field||field.percent<130||sim.phase!=='playing'||sim.breakTime>0||sim.opening){
       this.canvas.hidden=true;return;
     }
     const op=run.operation;
-    if(!this.canvas.hidden&&this.arena===run.arena&&sim.elapsed>=this.last&&sim.elapsed-this.last<.1)return;
+    if(!this.canvas.hidden&&this.field===field&&sim.elapsed>=this.last&&sim.elapsed-this.last<.1)return;
     this.last=sim.elapsed;this.canvas.hidden=false;
-    if(this.arena!==run.arena){
-      this.arena=run.arena;
+    if(this.field!==field){
+      this.field=field;
       const c=this.base.getContext('2d')!;
       c.resetTransform();c.clearRect(0,0,this.base.width,this.base.height);
       const k=this.scale=Math.min(151/Math.max(...field.outline.map(([x,z])=>horizontal(x,z))),

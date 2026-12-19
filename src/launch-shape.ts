@@ -1,5 +1,6 @@
 import type { Operation } from './operation';
 import type { Point } from './simulation';
+import { testInterval } from './launch-sequence';
 
 export const BASE={limit:2700,hold:96,open:360,radius:1.65,hit:1.07};
 export const systems=[
@@ -35,14 +36,19 @@ export function baseGuide(wave:number,op:Operation,p:Point){
   const i=nearestSystem(op,p,wave===65);
   if(i<0)return;
   const target=systems[i];
+  if(!unlockedBase(op,i)&&launchDistance(p,target.panel)<=BASE.radius)return;
   return {point:unlockedBase(op,i)?target:target.panel,label:target.icon};
 }
 export const tally=(op:Operation)=>systems.filter((_,i)=>disabled(op,i)).length;
 export function baseHint(wave:number,op:Operation,p:Point){
   const b=op.base!,i=nearestSystem(op,p,wave===65),o=systems[i],q=op.objects[i];
-  if(wave===61)return 'ОБОРОНА · ◎ РАДАР   ϟ ГЕНЕРАТОР   ⚙ ЦЕХ';
+  if(wave===61)return 'ЦИТАДЕЛЬ 67 · СИСТЕМЫ СПЯТ';
+  if(wave===62&&op.settled)return '◎ РАДАР ВКЛЮЧЁН · ЛИНИИ ПОД НАПРЯЖЕНИЕМ';
   if(wave===63)return b.opened?'ОБХОД ОТКРЫТ':'ОТКРОЙ ОБХОД · 1,6 С';
-  if(wave===64)return o.name+' · '+o.effect+' · НАЧНИ С ЛЮБОГО';
+  if(wave===64){
+    if(launchDistance(o.panel,p)<2.8)return o.name+' · '+o.effect+' · НАЧНИ С ЛЮБОГО';
+    return ['◎ РАДАР · СОПРОВОЖДЕНИЕ','ϟ ГЕНЕРАТОР · БОКОВОЙ ЩИТ','⚙ ЦЕХ · ВЫПУСК ШАССИ'][Math.floor(op.tick/(60*testInterval))%3];
+  }
   if(wave===65){
     const count=tally(op)+'/3';
     if(b.closed)return 'Диверсия '+count+(op.settled?' · ГОТОВО':' · ЗАЧИСТИ ОХРАНУ');

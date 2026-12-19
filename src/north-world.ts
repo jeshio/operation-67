@@ -3,7 +3,11 @@ import { eastPillar } from './mine-shape';
 import { incident } from './living-world';
 import { seconds } from './eclipse';
 import type { Simulation } from './simulation';
-import { fieldFor, arenaObstacles, type ArenaId } from './arenas';
+import { launchField, arenaObstacles, type Field, type ArenaId } from './arenas';
+import { launchSequence } from './launch-sequence';
+import { launchFort } from './launch-fort';
+import { gantry, serviceHall } from './launch-yard';
+import { plinthId, TABLE } from './launch-table';
 import { ground } from './district-ground';
 import type { Obstacle } from './config';
 import { cover, crane, crystal, harbourShip, pine, rocket, timber } from './district-models';
@@ -41,14 +45,15 @@ export class NorthWorld {
   private leaning=false;
   private snow?:THREE.Points<THREE.BufferGeometry,THREE.PointsMaterial>;
   private obj=new THREE.Object3D();
-  constructor(readonly id:ArenaId,readonly blackout:boolean,obstacles:readonly Obstacle[],readonly eastPass=false,readonly launchPad=false,readonly alteredCover=false,readonly foundry=false){
+  private fort?:ReturnType<typeof launchFort>;
+  constructor(readonly id:ArenaId,readonly blackout:boolean,obstacles:readonly Obstacle[],readonly field:Field,readonly eastPass=false,readonly launchPad=false,readonly alteredCover=false){
     this.sun=new THREE.Color(sun[id]);this.background=new THREE.Color(sky[id]);
     let seed=1267+id;
     const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
     const standing=new Set(obstacles.filter(o=>o.kind==='cover').map(o=>o.id));
-    const walls=arenaObstacles(id).filter(o=>o.kind==='cover'&&standing.has(o.id));
+    const walls=field===launchField?obstacles.filter(o=>o.kind==='cover'&&o.id<plinthId):
+      arenaObstacles(id).filter(o=>o.kind==='cover'&&standing.has(o.id));
     if(eastPass)for(const o of walls)if(o.id===706)Object.assign(o,eastPillar);
-    const field=fieldFor(id,foundry?40:id===4&&alteredCover?45:undefined);
     this.surfaces=[ground(id,true,blackout,random,walls,field),ground(id,false,blackout,random,walls,field)];
     this.root.add(...this.surfaces);
     const m=new Miniature(),l=new Miniature();
@@ -73,7 +78,7 @@ export class NorthWorld {
     };
     for(const s of sides)edge(s.x,s.z,s.u,s.v);
     // Keep a short strand of festive lights along each approach to the map.
-    if(!blackout)for(const d of [-1,1]){
+    if(!blackout&&id!==8)for(const d of [-1,1]){
       const x=id===0?10:d*6,z=d*(h+1);
       const bulbs=[0xffcf6d,0x89e8ff,0xff8069,0x85fac2];
       for(const k of [-1,1])m.block(steel,x+k*5,1,z,.16,3.8,.16);
@@ -117,6 +122,14 @@ export class NorthWorld {
       this.snow=new THREE.Points(g,new THREE.PointsMaterial({color:0xffffff,size:.11,transparent:true,opacity:.8,depthWrite:false}));
       this.snow.frustumCulled=false;
       this.root.add(this.snow);
+    }
+    if(field===launchField){
+      this.fort=launchFort();this.root.add(this.fort.root);
+      for(const s of [-1,1]){
+        this.vents.push(new THREE.Vector3(s*6,3.8,-s*5.8));
+        serviceHall(m,l,s*(w+4),-s*7);
+        for(const sign of [-1,1])gantry(m,l,s*7.4,sign*(h+2.2),sign>0?5:11);
+      }
     }
     for(const d of [-1,1]){
       if(id===0){
@@ -221,7 +234,7 @@ export class NorthWorld {
           m.block(black,x+4+i*3,.82,z,2.18,.16,1.46);
         }
       }else{
-        const x=d*14,z=-d*(h+6);
+        const x=d*(field===launchField?22:d>0?24:17),z=-d*(h+6);
         const body=new Miniature();
         rocket(m,l,body,x,z);
         const ship=new THREE.Mesh(body.geometry(),matte);
@@ -232,7 +245,9 @@ export class NorthWorld {
           m.block(steel,px,.54,d*(h+1),.24,2.6,.24);
           l.block(i%2?0xff7954:glow,px,1.92,d*(h+1),.36,.27,.39);
         }
-        dome(-d*6,-d*(h+7));
+        if(field===launchField)dome(-d*16,-d*(h+7));
+        else if(d<0)dome(-d*6,-d*(h+7));
+        else for(const s of [-1,1])gantry(m,l,s*TABLE.gantryX,-h-3,8);
       }
     }
     for(const [part,material] of [[m,matte],[l,blackout?unlit:lit]] as const){
@@ -255,6 +270,10 @@ export class NorthWorld {
   }
   update(time:number,still:boolean,sim:Simulation){
     const t=(still||this.blackout)?0:time;
+    if(this.fort){
+      const age=sim.elapsed-sim.expedition!.started,down=sim.expedition!.operation!.base!.down;
+      this.fort.update(launchSequence(67,age,down,0,still),sim.focus??sim.player);
+    }
     const night=sim.expedition?.eclipse,l=sim.life,action=!night&&!sim.expedition?.operation?.polar&&!sim.expedition?.operation?.mine&&!sim.expedition?.operation?.base&&l&&sim.breakTime<=0?incident(l):undefined;
     const active=action&&action.phase>=0?action:undefined;
     const power=active?.kind!=='outage'&&active?.kind!=='radar'&&!this.blackout;
@@ -311,6 +330,7 @@ export class NorthWorld {
   }
   dispose(){
     this.root.removeFromParent();
+    this.fort?.dispose();
     for(const mesh of this.surfaces){mesh.material.map?.dispose();mesh.material.dispose();}
     for(const mesh of this.solids)mesh.geometry.dispose();
     this.snow?.geometry.dispose();this.snow?.material.dispose();
