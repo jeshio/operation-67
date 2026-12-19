@@ -89,7 +89,8 @@ test('67 explicit slots preserve districts, selections, escort budgets and point
         s.expedition!.pressure=pressure;
         const count=s.countFor(n);
         const former=Number(baseline[(n-1)*67+r.wave-1][6]);
-        if(r.wave===66)assert.equal(count,4+2*n);
+        if(r.wave===40)assert.equal(count,[0,53,61,69,77][n]+pressure);
+        else if(r.wave===66)assert.equal(count,4+2*n);
         else assert.equal(count-plan.bosses.length,former-old.length+(r.wave>=6&&r.wave<67?pressure:0));
       }
     }
@@ -121,7 +122,7 @@ test('cargo, mini repairs and score survive early travel and handoff exactly onc
       steps(s,1);assert.equal(s.expedition!.pressure,0);
     }
     const before=s.score,charge=s.members.get(-1)!.charge,kills=s.kills;
-    if(wave===60||wave===50){
+    if(wave===60||wave===50||wave===40||wave===15){
       s.remainingToSpawn=0;
       s.finishWave();assert.equal(s.breakTime,0);
       steps(s,ticks(wreckTiming(s.expedition!.operation!).choice));
@@ -265,6 +266,7 @@ test('four seats keep rights and a delayed repair after district travel',()=>{
   const batch=s.lootBatch!;
   assert.deepEqual(batch.eligible,[-1,-2,-3,-4]);
   assert.equal(s.deliveries[0].count+s.pickups.filter(p=>p.module).length,9);
+  steps(s,ticks(wreckTiming(s.expedition!.operation!).choice));
   s.finishWave();s.advanceBreak(s.breakTime);
   assert.equal(s.expedition!.arena,4);
   assert.equal(s.lootBatch!.id,batch.id);

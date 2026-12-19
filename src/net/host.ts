@@ -1,3 +1,4 @@
+import { dockTank } from '../factory-shape';
 import { ballot, equip } from '../challenge';
 import { CAMPAIGN } from '../arenas';
 import { SectorSimulation } from '../sector-simulation';
@@ -83,6 +84,24 @@ export class HostSimulation {
       }
       const g=op.ranged;
       if(g)g.target=owner(g.target);
+      if(op.foundry){
+        const a=op.foundry;
+        if(a.target&&!present.has(a.target.id))delete a.target;
+        a.grace=a.grace.filter(g=>present.has(g.id));
+        for(const z of a.zones)z.hit=z.hit.filter(id=>id>0||present.has(id));
+        for(const e of this.sim.enemies)if(dockTank(e.kind)&&e.targetId&&!present.has(e.targetId))delete e.targetId;
+      }
+      if(op.arsenal){
+        const a=op.arsenal;
+        a.drivers=a.drivers.filter(d=>present.has(d.id));
+        for(const e of this.sim.enemies)if(dockTank(e.kind)&&e.targetId&&!present.has(e.targetId))delete e.targetId;
+        if(a.last&&!present.has(a.last.id))delete a.last;
+        a.hits=a.hits.filter(h=>present.has(h.id));
+        if(a.load){
+          a.load.victims=a.load.victims.filter(id=>present.has(id));
+          if(a.load.cut&&!present.has(a.load.cut.by))a.load.cut.by=0;
+        }
+      }
       if(op.pole){
         const p=op.pole,o=p.order;
         p.hits=p.hits.filter(q=>present.has(q.id));

@@ -13,6 +13,7 @@ import { canIntercept } from '../src/hurricane-shape';
 import { isStroke, local, surge, wing, viseSpec } from '../src/vise-shape';
 import { autopilot } from '../src/autopilot';
 import { boreSpec, FAULT, blade, firstPassEnd, offset, returnAt, sawBase, swingAt, tunnel, wingStart } from '../src/melee-shape';
+import { fixtures } from '../src/arsenal-shape';
 import { FACTORY, exposed, hinge } from '../src/factory-shape';
 import { mission } from '../src/campaign';
 import { inLane, pulseLeft, partition, anchors, drops, relays, unlocked, pinnedLoad, MINE } from '../src/mine-shape';
@@ -121,7 +122,7 @@ while(s.phase==='playing'&&s.wave<=end){
     if(first>=0&&!defeated&&!s.enemies.some(e=>e.kind===row.boss))defeated=op.tick;
     const c=op.production?.cycle;
     if(op.attack&&op.tick>=op.attack.fire||op.melee&&op.tick>=op.melee.fire||op.ranged&&op.tick>=op.ranged.fire||
-       c?.kind==='batch'&&c.lines.some(l=>op.tick>=l.start+FACTORY.build||l.result==='stopped'))shown=true;
+       c?.kind==='batch'&&c.lines.some(l=>op.tick>=l.start+(l.frames??FACTORY.build)||l.result==='stopped'))shown=true;
   }else if(duration>=0){
     assert.equal(!!members[0].offer,talentWave(wave));
     if(talentWave(wave))talents.push(wave);
@@ -353,7 +354,12 @@ while(s.phase==='playing'&&s.wave<=end){
             if(heal){cmd.x=heal.x-p.x;cmd.z=heal.z-p.z;}
           }
           const c=op.production?.cycle;
-          if(c?.kind==='batch'){
+          const carrier=op.arsenal&&s.enemies.find(q=>q.kind==='factory');
+          if(carrier){
+            const visible=fixtures(op,carrier).filter(q=>q.kind!=='part'&&s.lineOfSight(p,q.p));
+            const target=visible.find(q=>q.kind==='rope'&&!('y' in q.p))??visible.find(q=>q.kind==='tank')??visible[0];
+            if(target){cmd.aim={x:target.p.x,z:target.p.z};cmd.fire=true;}
+          }else if(c?.kind==='batch'){
             const line=c.lines.find(l=>exposed(l,op.tick)&&s.lineOfSight(p,hinge(c,l)));
             if(line){cmd.aim=hinge(c,line);cmd.fire=true;}
           }
@@ -371,7 +377,16 @@ while(s.phase==='playing'&&s.wave<=end){
               }
               return false;
             };
-            for(const h of s.hazards){
+            const lift=op.arsenal?.load;
+            if(lift&&!lift.cut){
+              const time=((lift.mode==='throw'?lift.end:lift.fire)-op.tick)/60;
+              const dx=p.x-lift.target.x,dz=p.z-lift.target.z;
+              if((lift.mode==='throw'||lift.mode==='press')&&time>0&&time<.72&&Math.hypot(dx,dz)<4.2)
+                urgent=avoid(dx||1,dz,time);
+              if(lift.mode==='ram'&&time<.9)urgent=avoid(Math.cos(lift.angle),-Math.sin(lift.angle),time);
+              if(lift.mode==='swing'&&time<.52)urgent=avoid(p.x-lift.origin.x,p.z-lift.origin.z,time);
+            }
+            if(!urgent)for(const h of s.hazards){
               if(h.hit||h.delay>.64)continue;
               const dx=p.x-h.x,dz=p.z-h.z,a=h.angle;
               if(h.kind==='circle'&&Math.hypot(dx,dz)<h.radius+.75)urgent=avoid(dx||1,dz,h.delay);

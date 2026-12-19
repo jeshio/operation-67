@@ -33,7 +33,9 @@ import { coreHint } from './citadel-shape';
 import { mineHint, mineTarget } from './mine-shape';
 import { polarGuide, polarHint, POLAR, lightCooldown } from './polar-shape';
 import { worksHint, worksTarget } from './works-shape';
-import { productionHint } from './factory-shape';
+import { dockTank, FIREBOX, portNames, productionHint, progress } from './factory-shape';
+import { millHint as foundryHint, productName, MILL, mounted, names as millNames } from './foundry-shape';
+import { arsenalHint } from './arsenal-shape';
 import { radiatorOpen, rotaryHeat } from './squall-shape';
 import { coreOpen, clutchExposed, isStroke, VISE, viseSpec, viseHint } from './vise-shape';
 import { POLE, consoles, consoleNames, dist, hatch, partNames, poleHint, reactor, veiled } from './pole-shape';
@@ -62,6 +64,58 @@ function poleStatus(op:Operation,sim:Simulation){
     reactor(op)?'БЕЙ В ЦЕНТР ×2,5':b.fixing>=0?'БЕЙ СЮДА · '+partNames[hatch(b.fixing)]+' '+seconds(b.repairAt-t):
     veiled(op,sim.player)?'В ОБЛАКЕ':b.spotted?.at!==t?'НЕТ СИГНАЛА':'АНТЕННА '+health(4);
   return '<div class="polar-feeds"><strong>'+bank+'</strong><small>'+signal+'</small><strong class="jam">'+control+'</strong></div>';
+}
+function foundryStatus(op:Operation){
+  const a=op.foundry!,g=op.production!.cycle;
+  const rows=g?.kind==='batch'?g.lines.filter(l=>l.result==='pending').sort((l,r)=>l.lane!-r.lane!):[];
+  const installed=a.mounts.filter(v=>v.hp&&mounted(v,op.tick));
+  const recent=a.mounts.find(v=>v.hp&&op.tick-v.at<MILL.fit+78);
+  const job=rows.find(l=>l.upgrade);
+  const upgrade=recent?(mounted(recent,op.tick)?'+ ':'МОНТАЖ · ')+millNames[recent.kind]:
+    job?productName(job)+' '+Math.floor(progress(job,op.tick)*100)+'%':'';
+  const cars=rows.filter(l=>!l.upgrade);
+  const next=cars.sort((l,r)=>l.start-r.start)[0];
+  const line=next?productName(next)+' '+Math.floor(progress(next,op.tick)*100)+'%':
+    a.free?'ОРУДИЯ '+(a.guns.filter(v=>v.hp).length+installed.length):'ЗАХВАТ '+a.captured+'/'+MILL.limit;
+  const feed=a.pull>op.tick?'МАГНИТ':a.boost>op.tick?'ФОРСАЖ':'ЛОМ '+a.steel+'/2';
+  return '<div class="polar-feeds"><strong>'+line+'</strong><small>'+(a.free?'':feed)+
+    '</small><strong class="'+(recent?'restart':'')+'">'+(upgrade||'МОДУЛИ')+'　'+installed.length+'/4</strong></div>';
+}
+function boilerHint(op:Operation){
+  const a=op.boiler!,t=op.tick,g=op.production!.cycle;
+  if(op.changingUntil)return 'ВТОРОЙ ЦЕХ';
+  if(a.hot>t)return 'БЕЙ В КОТЁЛ ×2';
+  if(g?.kind==='steam')return g.lance?'СТРУЯ · ВБОК!':'ВЫЙДИ ИЗ ПАРА';
+  if(a.volley)return 'ЗАКЛЁПКИ · ВБОК';
+  if(g?.kind==='batch'&&g.lines.some(l=>l.result==='pending'&&l.product==='medic'&&progress(l,t)>=FIREBOX.salvage))
+    return 'СБЕЙ ШАРНИР · РЕМОНТ';
+  return '';
+}
+function boilerStatus(op:Operation){
+  const a=op.boiler!,g=op.production!.cycle,t=op.tick;
+  const bay=(side:number)=>{
+    const l=g?.kind==='batch'&&g.lines.find(q=>q.side===side);
+    if(!l)return '';
+    if(l.result!=='pending')return l.result==='built'?'ВЫПУСК':l.result==='stopped'?'СОРВАНО':'ЗАТОР';
+    const u=progress(l,t);
+    return (l.product==='medic'?(u>=FIREBOX.salvage?'✚ РЕМОНТ':'МЕДИК'):'ЛЁГКИЙ')+' '+Math.floor(u*100)+'%';
+  };
+  const status=a.hot>t?'КОТЁЛ '+((a.hot-t)/60).toFixed(1).replace('.',',')+' с':
+    g?.kind==='steam'?'ПАР':a.volley?'ЗАЛП':g?.kind==='batch'&&t<g.end?'СБОРКА':'ПЕРЕЕЗД';
+  return '<div class="polar-feeds"><strong>'+bay(-1)+'</strong><small>'+status+'</small><strong>'+bay(1)+'</strong></div>';
+}
+function arsenalStatus(op:Operation){
+  const a=op.arsenal!,g=op.production!.cycle,t=op.tick;
+  const line=(side:number)=>{
+    const l=g?.kind==='batch'&&g.lines.find(q=>q.side===side);
+    if(!l)return 'ЦЕХ '+(side<0?'I':'II');
+    if(t<l.start&&dockTank(l.product))return portNames[l.product];
+    if(l.result!=='pending')return l.result==='built'?'ВЫПУСК':l.result==='returned'?'ЗАТОР':'СОРВАНО';
+    return (dockTank(l.product)?portNames[l.product]:'ЦЕХ')+' '+Math.floor(progress(l,t)*100)+'%';
+  };
+  const status=a.hot>t?'КОТЁЛ '+Math.ceil((a.hot-t)/60)+'с':a.boost>t?'ФОРСАЖ '+Math.ceil((a.boost-t)/60)+'с':
+    'ПУШКИ '+[0,1,4].filter(i=>a.parts[i].hp).length+'/3';
+  return '<div class="polar-feeds"><strong>'+line(-1)+'</strong><small>'+status+'</small><strong>'+line(1)+'</strong></div>';
 }
 function rocketStatus(op:Operation){
   const armor=huntArmor(op);
@@ -587,17 +641,17 @@ export class GameUI {
       ['Уйди с линии распила','Берегись возврата диска','Меняй курс во время удара'][sim.expedition.operation.variant-1]:
       (arrival?.kind==='squall'||arrival?.kind==='barrier'&&sim.expedition?.operation?.vise)&&sim.expedition?.operation?mission(sim.wave).hint:
       arrival?.shade?'ПОГЛОЩЁННЫЕ':arrival?.kind==='drill'?(sim.wave===60&&sim.expedition?.operation?'Замани под груз, сбей крепление':sim.wave===20?'Уйди от подкопа, бей по двигателю':'Уходи от тарана вбок'):arrival?.kind==='hail'?(sim.expedition?.operation?.pole?'Пульт ◎ · удержи 1,6 с':sim.expedition?.operation?.hurricane?'Меняй курс, сбей радар':sim.expedition?.operation?.thunder?'Сбей ракету или заведи её в Града':'Выходи из красных зон'):
-      arrival?.kind==='citadel'&&sim.expedition?.operation?.fort?'Освободи центр':arrival?.kind==='factory'?'Оставь путь для отхода':'Держи дистанцию';
+      arrival?.kind==='citadel'&&sim.expedition?.operation?.fort?'Освободи центр':arrival?.kind==='factory'?(sim.expedition?.operation?.foundry?'Перехвати продукцию в зелёном круге':sim.expedition?.operation?.arsenal?'Перебей трос над Заводом':sim.expedition?.operation?.boiler?'Дважды попади в шарнир':'Оставь путь для отхода'):'Держи дистанцию';
     let bossWarning=!!arrival;
     const bossMarkup = arrival?
-      `<div class="boss-bar arrival"><div><b>⚠ ${arrival.shade?SHADES[arrival.shade].name:arrival.kind==='hail'&&sim.expedition?.operation?.pole?'ГРАД III · ПОЛЮС':arrival.kind==='hail'&&sim.expedition?.operation?.hurricane?'ГРАД II · УРАГАН':arrival.kind==='hail'&&sim.expedition?.operation?.thunder?'ГРАД I · РАСКАТ':arrival.kind==='barrier'&&sim.expedition?.operation?.vise?['','БАРЬЕР I · ЗАСЛОН','БАРЬЕР II · ТИСКИ','БАРЬЕР III · БЛОКАДА'][sim.expedition.operation.variant]:arrival.kind==='squall'&&sim.expedition?.operation?'ШКВАЛ '+['','I','II','III'][sim.expedition.operation.variant]:arrival.kind==='drill'&&sim.expedition?.operation&&sim.wave===60?'БУР III':arrival.kind==='drill'&&sim.wave===20&&sim.expedition?.operation?'БУР II':arrival.kind==='drill'&&sim.wave===5&&sim.expedition?.operation?'БУР I':ENEMY_META[arrival.kind].name}</b><span>${warning}</span></div><i><em style="width:${Math.round(100*(1-arrival.remaining/C.waves.warning))}%"></em></i></div>`
+      `<div class="boss-bar arrival"><div><b>⚠ ${arrival.shade?SHADES[arrival.shade].name:arrival.kind==='factory'&&sim.expedition?.operation?.foundry?'ЗАВОД III · КОМБИНАТ':arrival.kind==='factory'&&sim.expedition?.operation?.arsenal?'ЗАВОД II · АРСЕНАЛ':arrival.kind==='factory'&&sim.expedition?.operation?.boiler?'ЗАВОД I · КОТЕЛЬНАЯ':arrival.kind==='hail'&&sim.expedition?.operation?.pole?'ГРАД III · ПОЛЮС':arrival.kind==='hail'&&sim.expedition?.operation?.hurricane?'ГРАД II · УРАГАН':arrival.kind==='hail'&&sim.expedition?.operation?.thunder?'ГРАД I · РАСКАТ':arrival.kind==='barrier'&&sim.expedition?.operation?.vise?['','БАРЬЕР I · ЗАСЛОН','БАРЬЕР II · ТИСКИ','БАРЬЕР III · БЛОКАДА'][sim.expedition.operation.variant]:arrival.kind==='squall'&&sim.expedition?.operation?'ШКВАЛ '+['','I','II','III'][sim.expedition.operation.variant]:arrival.kind==='drill'&&sim.expedition?.operation&&sim.wave===60?'БУР III':arrival.kind==='drill'&&sim.wave===20&&sim.expedition?.operation?'БУР II':arrival.kind==='drill'&&sim.wave===5&&sim.expedition?.operation?'БУР I':ENEMY_META[arrival.kind].name}</b><span>${warning}</span></div><i><em style="width:${Math.round(100*(1-arrival.remaining/C.waves.warning))}%"></em></i></div>`
       :[...groups.values()].map(({enemy:e,count,hp,maxHp}) => {
       const stop=race?.stops.findIndex(item=>item.bossId===e.id)??-1;
       const op=sim.expedition?.operation;
       const rank=op?.variant??(sim.expedition&&!night?evolution(sim.wave,e):1);
       const pattern=!op&&sim.expedition&&e.state==='windup'&&(e.kind==='citadel'||e.attack%2)?patternName(sim.wave,e):undefined;
       const stroke=op&&isStroke(op.ranged)?op.ranged:undefined;
-      const multiplier=op?.thunder?thunderBonus(op):op?.pole&&reactor(op)?2.5:op?.hurricane&&e.state==='recover'||stroke&&op&&coreOpen(stroke,op.tick)?2:radiatorOpen(op,e.id,e.kind)?1.75:vulnerability(e);
+      const multiplier=op?.boiler&&op.boiler.hot>op.tick||op?.arsenal&&op.arsenal.hot>op.tick?2:op?.thunder?thunderBonus(op):op?.pole&&reactor(op)?2.5:op?.hurricane&&e.state==='recover'||stroke&&op&&coreOpen(stroke,op.tick)?2:radiatorOpen(op,e.id,e.kind)?1.75:vulnerability(e);
       let arrivalTime=Infinity;
       if(e.shade?.type==='bell')for(const h of sim.hazards){
         if(h.ring&&bosses.some(b=>b.id===h.source))arrivalTime=Math.min(arrivalTime,waveArrival(h,sim.player));
@@ -641,9 +695,9 @@ export class GameUI {
         tool.kind==='drill'&&op.phase===2&&op.variant>=2&&!tool.repeat&&!tool.wall?'РАЗВОРОТ':'ОТКАТ'):
         millHint|| (step==='push'?'К КОРМЕ':step==='return'?'ЕЩЁ ВЗМАХ':tool.kind==='saw'?(tool.repeat&&op.tick<returnAt(tool)?'ДВА ВЗМАХА':'ЗА ДУГУ'):
         tool.repeat?'ЕЩЁ ТАРАН':'ВБОК!'):undefined);
-      const phaseLabel=op?.pole&&op.changingUntil?'СМЕНА ФАЗЫ':op?.pole?['','ОСАДА','ОХОТА','ОБВАЛ'][op.phase]:op?.hurricane&&op.phase===2&&percent<=20?'АВАРИЯ':drum?.mode==='spin'?'АВАРИЯ':drum&&op&&!compact&&op.tick<drum.end?
+      const phaseLabel=op?.boiler?(op.phase===1?'ПУСК':'РАЗГОН'):op?.foundry?['','ЗАПУСК','ФОРСАЖ','ПРОРЫВ'][op.phase]:op?.arsenal?['','СБОРКА','ШТУРМ','АВАРИЯ'][op.phase]:op?.pole&&op.changingUntil?'СМЕНА ФАЗЫ':op?.pole?['','ОСАДА','ОХОТА','ОБВАЛ'][op.phase]:op?.hurricane&&op.phase===2&&percent<=20?'АВАРИЯ':drum?.mode==='spin'?'АВАРИЯ':drum&&op&&!compact&&op.tick<drum.end?
         'ФАЗА '+op.phase+(touch?' · ':' · НАГРЕВ ')+Math.floor(rotaryHeat(drum,op.tick)*100)+'%':motor&&!compact&&motor.heat&&motor.vent==='closed'?'ФАЗА '+op?.phase+' · НАГРЕВ '+motor.heat+'/3':e.kind==='saw'&&op&&op.variant>1&&percent<=20?'АВАРИЯ':'ФАЗА '+op?.phase;
-      const status=op?(phaseLabel+' · '+((op.thunder&&thunderHint(op,sim.localId))||(op.pole&&poleHint(op,sim.localId))||(op.hurricane&&hurricaneHint(op,sim.localId))||(op.fort&&coreHint(op))||(op.mine&&mineHint(sim,op,sim.player))||(op.polar&&polarHint(sim.wave,op))||(op.works&&(!tool||op.works.spans.some(t=>t>0))&&worksHint(sim.wave,op))||(op.production&&productionHint(op.production,op.tick))||(stroke&&op.vise&&viseHint(stroke,op.tick,op.vise))||(op.ranged&&rangedHint(op.ranged,op.tick))||toolHint||action||(plate?flank+' +35%':percent+'%'))):plate&&!warning?(exposedSide(e,sim.player,sim.elapsed)?'БЕЙ! +35%':flank+' ОТКРЫТ')+' · '+Math.ceil(plate.until-sim.elapsed)+' с':trial?(compact?trial.split(' · ').at(-1):trial):compact?(
+      const status=op?(phaseLabel+' · '+((op.boiler&&boilerHint(op))||(op.foundry&&foundryHint(op,sim.player))||(op.arsenal&&arsenalHint(op))||(op.thunder&&thunderHint(op,sim.localId))||(op.pole&&poleHint(op,sim.localId))||(op.hurricane&&hurricaneHint(op,sim.localId))||(op.fort&&coreHint(op))||(op.mine&&mineHint(sim,op,sim.player))||(op.polar&&polarHint(sim.wave,op))||(op.works&&(!tool||op.works.spans.some(t=>t>0))&&worksHint(sim.wave,op))||(op.production&&productionHint(op.production,op.tick))||(stroke&&op.vise&&viseHint(stroke,op.tick,op.vise))||(op.ranged&&rangedHint(op.ranged,op.tick))||toolHint||action||(plate?flank+' +35%':percent+'%'))):plate&&!warning?(exposedSide(e,sim.player,sim.elapsed)?'БЕЙ! +35%':flank+' ОТКРЫТ')+' · '+Math.ceil(plate.until-sim.elapsed)+' с':trial?(compact?trial.split(' · ').at(-1):trial):compact?(
         ring?(dodge?'РЫВОК!':'ВОЛНА!'):pattern?pattern.toUpperCase()+'!':warning?(e.kind==='drill'?'ВБОК!':'АТАКА!'):
         multiplier>1?'×'+String(multiplier).replace('.',',')+' · '+Math.ceil(e.stateTime)+' с':
         (e.enraged&&e.kind!=='citadel'?'II · ':'')+percent+'%'
@@ -652,7 +706,7 @@ export class GameUI {
         : pattern?pattern.toUpperCase()+'!'
         : e.state==='windup' && e.kind==='drill' ? 'ТАРАН · УЙДИ ВБОК'
         : (e.enraged&&e.kind!=='citadel'?'ФАЗА 2 · ':'')+(e.state==='windup'?'АТАКА!':`${Math.ceil(hp)} / ${Math.ceil(maxHp)}`);
-      return `<div class="boss-bar ${ENEMY_META[e.kind].tier}${op?.fort?' citadel':''}${e.enraged?' enraged':''}${multiplier>1||plate?' vulnerable':''}${warning?' danger':''}"><div><b>${RACE.stops[stop]?.boss??name}${count>1?' ×'+count:''}${rank>1||op&&(e.kind==='hail'||e.kind==='drill'||e.kind==='squall'||e.kind==='barrier')?' '+['','I','II','III'][rank]:''}${op?.pole&&!touch?' · ПОЛЮС':op?.hurricane&&!touch?' · УРАГАН':op?.thunder&&!touch?' · РАСКАТ':''}</b><span>${status}</span></div><i><em style="width:${compact?percent:Math.max(0, hp / maxHp * 100)}%"></em></i>${op?.pole?poleStatus(op,sim):op?.hurricane?rocketStatus(op):op?.vise&&e.kind==='barrier'?viseStatus(op):op&&e.kind==='squall'?batteryStatus(op):''}</div>`;
+      return `<div class="boss-bar ${ENEMY_META[e.kind].tier}${op?.fort?' citadel':''}${e.enraged?' enraged':''}${multiplier>1||plate?' vulnerable':''}${warning?' danger':''}"><div><b>${RACE.stops[stop]?.boss??name}${count>1?' ×'+count:''}${rank>1||op?.boiler&&e.kind==='factory'||op&&(e.kind==='hail'||e.kind==='drill'||e.kind==='squall'||e.kind==='barrier')?' '+['','I','II','III'][rank]:''}${op?.boiler&&!touch?' · КОТЕЛЬНАЯ':op?.foundry&&!touch?' · КОМБИНАТ':op?.arsenal&&!touch?' · АРСЕНАЛ':op?.pole&&!touch?' · ПОЛЮС':op?.hurricane&&!touch?' · УРАГАН':op?.thunder&&!touch?' · РАСКАТ':''}</b><span>${status}</span></div><i><em style="width:${compact?percent:Math.max(0, hp / maxHp * 100)}%"></em></i>${op?.boiler?boilerStatus(op):op?.foundry?foundryStatus(op):op?.arsenal?arsenalStatus(op):op?.pole?poleStatus(op,sim):op?.hurricane?rocketStatus(op):op?.vise&&e.kind==='barrier'?viseStatus(op):op&&e.kind==='squall'?batteryStatus(op):''}</div>`;
     }).join('');
     if (bossMarkup!==this.bossMarkup) { this.el['boss-bars'].innerHTML=bossMarkup;this.bossMarkup=bossMarkup; }
     const nearby=compactCrew?nearbyModule(sim):'';
@@ -898,7 +952,7 @@ export class GameUI {
 
     const priority=compactCrew?(status==='last-stand'||status==='upgrade-notice'?status:null)
       :lastStand?'last-stand':playing&&this.upgrades.waiting?'upgrade-notice'
-      :playing&&this.achievementTime>0?'achievement':playing&&this.waveTime>0&&!(sim.expedition?.operation?.thunder&&sim.expedition.operation.tick>=48)?'wave-banner'
+      :playing&&this.achievementTime>0?'achievement':playing&&this.waveTime>0&&!((sim.expedition?.operation?.thunder||sim.expedition?.operation?.boiler||sim.expedition?.operation?.arsenal)&&sim.expedition.operation.tick>=48)?'wave-banner'
       :(playing||intro)&&this.dialogueTime>0&&sim.breakTime<=0?'dialogue':null;
     // On the shortest viewports, the installation/major announcement temporarily owns
     // the secondary status row. Delivery markers and tank effects remain visible.

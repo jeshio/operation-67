@@ -1,20 +1,66 @@
+import { settleOrder } from './foundry-production';
 import { resetControls, stopLine } from './works';
 import { WORKS } from './works-shape';
 import { sizes } from './boss-size';
 import { CONFIG } from './config';
-import { bay, berths, capacity, exposed, hinge, reserved, rim, FACTORY, valve,
+import { bearing, distance, wrap } from './arsenal-shape';
+import { damageGate } from './living-world';
+import { bay, bombLimit, capacity, exposed, hinge, reserved, rim, FACTORY, FIREBOX, firebox, firingWindow, nozzle, progress, spread, valve,
   type Batch, type Line, type Production, type Steam } from './factory-shape';
 import { offset } from './melee-shape';
 import type { Operation } from './operation';
 import type { Enemy, Point, Simulation } from './simulation';
-import { obstacleHitTime, segmentCircle } from './tank-shape';
+import { obstacleClearance, obstacleHitTime, segmentCircle } from './tank-shape';
 import { bossScale } from './waves';
 
-const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z);
-const bearing=(a:Point,b:Point)=>Math.atan2(b.x-a.x,b.z-a.z);
 const point=(p:Point)=>({x:p.x,z:p.z});
 function cue(s:Simulation,source:number,weapon:string,p:Point){
   s.emit('scenery',p,undefined,'factory',{source,weapon});
+}
+function vent(s:Simulation,e:Enemy,op:Operation,frames:number){
+  const a=op.boiler!;
+  a.hot=Math.max(a.hot,op.tick+frames);delete a.volley;
+  a.next=a.hot+4;
+  cue(s,e.id,'overheat',firebox(e));
+}
+
+// Track between volleys, then keep the announced bearing. Breaking a
+// hinge dumps pressure and cancels the remaining rounds.
+export function pressureGun(s:Simulation,e:Enemy,op:Operation){
+  const a=op.boiler!,t=op.tick,g=op.production!.cycle;
+  const players=s.targetPlayers().sort((l,r)=>distance(e,l)-distance(e,r));
+  const p=players.find(q=>s.lineOfSight(e,q))??players[0];
+  if(!p)return;
+  if(!a.born){
+    a.born=t;a.next=t+95;a.gun=bearing(e,p);
+    cue(s,e.id,'dock',e);
+  }
+  const prev=a.last;
+  a.last=point(p);
+  // Once the steam dissipates the gun covers the move to the next berth,
+  // even if both bays are full and a new order cannot be started.
+  const end=firingWindow(a.hot,g,op.next);
+  if(op.changingUntil||op.pending&&!g||t>=end||a.hot>t){
+    delete a.volley;
+    return;
+  }
+  if(!a.volley){
+    const lead=prev&&distance(p,prev)<.24?Math.min(32,distance(e,p)*1.7):0;
+    const aim=bearing(e,{x:p.x+(p.x-(prev?.x??p.x))*lead,z:p.z+(p.z-(prev?.z??p.z))*lead});
+    const delta=wrap(aim-a.gun);
+    a.gun=wrap(a.gun+Math.max(-.058,Math.min(.058,delta)));
+    if(t<a.next||Math.abs(delta)>.13||t+FIREBOX.lock+op.phase*FIREBOX.interval>=end||!s.lineOfSight(e,p))return;
+    a.volley={at:t+FIREBOX.lock,angle:a.gun};
+    cue(s,e.id,'rivet-ready',e);
+  }
+  const delay=t-a.volley.at;
+  if(delay<0||delay%FIREBOX.interval)return;
+  const i=delay/FIREBOX.interval;
+  a.shot=t;a.barrel=i%2?1:-1;
+  const angle=a.volley.angle+(op.phase===2?[0,-.105,.105][i]:0);
+  s.shoot(e,'enemy',op.phase===1?8:9,false,'factory',angle,undefined,
+    {...nozzle(e,a.gun,a.barrel),y:3.42,barrel:i%2,speed:FIREBOX.speed});
+  if(i>=op.phase){delete a.volley;a.next=t+55;}
 }
 function occupied(s:Simulation,g:Batch,l:Line){
   const q=bay(g,l),r=CONFIG.enemy[l.product].radius;
@@ -23,23 +69,15 @@ function occupied(s:Simulation,g:Batch,l:Line){
     ||[...s.enemies,...s.portals].some(p=>p.id!==g.source&&distance(p,q)<r+CONFIG.enemy[p.kind].radius+.25);
 }
 function selectBatch(s:Simulation,e:Enemy,op:Operation,f:Production,target:Point){
-  const port=op.variant===2;
-  const start=op.tick+(op.works?WORKS.supply:port?FACTORY.supply:0);
+  const start=op.tick+(op.works?WORKS.supply:0);
   const pair=op.phase===2||op.variant>1;
   const first:Line['side']=f.batches%2?1:-1;
-  const lines:Line[]=[{side:first,product:port&&first>0?'flanker':'medic',start,hits:0,result:'pending'}];
+  const lines:Line[]=[{side:first,product:'medic',start,hits:0,result:'pending'}];
   if(pair&&s.remainingToSpawn>=2)lines.push({side:first===1?-1:1,
-    product:port?(first>0?'medic':'flanker'):'light',start:start+FACTORY.stagger,hits:0,result:'pending'});
+    product:'light',start:start+FACTORY.stagger,hits:0,result:'pending'});
   const end=lines.at(-1)!.start+FACTORY.build;
   const g:Batch={kind:'batch',source:e.id,origin:point(e),angle:0,start:op.tick,end,recover:end+FACTORY.cool,lines};
-  // Keep both hinges on the approach side where possible. On the pier the
-  // crane and bays share this orientation until both deliveries resolve.
   if(op.works){g.angle=Math.PI;return g;}
-  const dock=port&&berths.find(q=>distance(q,e)<.01);
-  if(dock){
-    g.angle=dock.angle;
-    if(lines.every(l=>!occupied(s,g,l)))return g;
-  }
   const face=bearing(e,target);
   let best=face,score=-Infinity;
   for(let i=0;i<24;i++){
@@ -64,44 +102,57 @@ function steam(s:Simulation,e:Enemy,t:number,p:Point):Steam{
     direction:angle,start:t,end,recover:end+FACTORY.cool,ranges:[],hit:[]};
   const v=valve(g);
   g.direction=bearing(v,p);
+  if(distance(v,p)>FACTORY.range-1)g.lance=true;
+  const range=g.lance?FIREBOX.range:FACTORY.range;
   for(let i=0;i<=FACTORY.slices;i++){
-    const to=offset(v,g.direction+(i/FACTORY.slices-.5)*FACTORY.arc,FACTORY.range);
-    let d:number=s.lineOfSight(e,v,.1)?FACTORY.range:0;
+    const to=offset(v,g.direction+(i/FACTORY.slices-.5)*spread(g),range);
+    let d:number=s.lineOfSight(e,v,.1)?range:0;
     for(const o of s.obstacles){
       const hit=obstacleHitTime(v,to,o,0);
-      if(hit!==undefined)d=Math.min(d,hit*FACTORY.range);
+      if(hit!==undefined)d=Math.min(d,hit*range);
     }
     g.ranges.push(d);
   }
   return g;
 }
+// The driver's tile may be unreachable for a platform this wide. Steer to
+// a clear stopping point on the approach, crushing only wooden obstacles.
+function relocate(s:Simulation,e:Enemy,p:Point,dt:number,phase:number){
+  const r=sizes.factory.radius,players=s.targetPlayers();
+  const aim=bearing(e,p),side=e.attack%2?1:-1;
+  const drive=aim+(distance(e,p)<7.2?side*1.75:0);
+  const solid=s.obstacles.filter(o=>o.kind!=='crate');
+  const free=(q:Point)=>s.walkable(q.x,q.z,r,solid)&&players.every(v=>distance(v,q)>r+CONFIG.player.radius+.28||distance(v,q)>=distance(v,e));
+  for(const turn of [0,.52,-.52,1.08,-1.08,1.57,-1.57,2.18,-2.18]){
+    const angle=drive+side*turn;
+    if(!free(offset(e,angle,.65)))continue;
+    const q=offset(e,angle,dt*(phase===1?3.3:4.5));
+    if(!free(q))continue;
+    for(const o of s.obstacles)if(o.kind==='crate'&&obstacleClearance(q.x,q.z,o)<r)damageGate(s,o,o.hp,false,'factory');
+    s.move(e,q.x-e.x,q.z-e.z,r,false);
+    break;
+  }
+  e.bodyAngle=e.angle=wrap(e.bodyAngle+Math.max(-.05,Math.min(.05,wrap(aim-e.bodyAngle))));
+}
 export function startFactory(s:Simulation,e:Enemy,op:Operation,dt:number){
   const f=op.production!;
   const p=s.targetPlayers().sort((a,b)=>distance(a,e)-distance(b,e))[0];
   if(!p)return;
-  if(op.tick<op.next){
-    if(op.works)return;
-    // Travel only after the last piece and the folded belts have cleared.
-    if(distance(e,p)>9)s.steer(e,p,dt);
-    else{
-      const q=offset(e,bearing(e,p)+(e.attack%2?1:-1)*1.9,2);
-      if(s.canDrive(e,q,sizes.factory.radius))s.steer(e,q,dt);
-    }
-    return;
-  }
-  const limit=capacity(op.variant);
-  const canBuild=s.remainingToSpawn>0&&f.built.length<limit&&f.batches<(op.phase===1?1:limit);
-  const slots=(op.phase===2||op.variant>1)&&s.remainingToSpawn>=2?2:1;
-  if(canBuild&&s.enemies.length+s.portals.length+slots>s.pacing().maxActive)return;
+  if(op.tick<op.next)return relocate(s,e,p,dt,op.phase);
+  const limit=capacity(op.variant,s.peak);
+  const slots=op.phase===2&&s.remainingToSpawn>=2?2:1;
+  const canBuild=s.remainingToSpawn>0&&f.built.length<limit&&f.batches<limit&&
+    (op.phase===2?e.attack%3!==2:e.attack%2===0)&&s.enemies.length+s.portals.length+slots<=s.pacing().maxActive&&
+    s.enemies.filter(q=>f.built.includes(q.id)).length<s.peak+1;
   const g=f.cycle=canBuild?selectBatch(s,e,op,f,p):steam(s,e,op.tick,p);
   if(g.kind==='batch')f.batches++;
   e.bodyAngle=e.angle=g.angle;e.attack++;e.state='windup';e.stateTime=(g.end-op.tick)/60;
-  cue(s,e.id,g.kind==='steam'?'vent-ready':op.variant===2?'hoist':'conveyor',e);
+  cue(s,e.id,g.kind==='steam'?'vent-ready':'conveyor',e);
 }
 
 function inCone(g:Steam,p:Point){
   const from=valve(g),angle=bearing(from,p)-g.direction;
-  const u=(Math.atan2(Math.sin(angle),Math.cos(angle))/FACTORY.arc+.5)*FACTORY.slices;
+  const u=(Math.atan2(Math.sin(angle),Math.cos(angle))/spread(g)+.5)*FACTORY.slices;
   if(u>=0&&u<=FACTORY.slices&&distance(from,p)<=g.ranges[Math.round(u)])return true;
   const r=CONFIG.player.radius;
   if(segmentCircle(from,rim(g,0),p,r)!==undefined||segmentCircle(from,rim(g,FACTORY.slices),p,r)!==undefined)return true;
@@ -113,16 +164,16 @@ export function advanceFactory(s:Simulation,e:Enemy,op:Operation,f:Production){
   if(g.kind==='steam'){
     const fire=g.start+FACTORY.warning;
     if(t===fire)cue(s,e.id,'vent-open',valve(g));
+    if(t===g.end)vent(s,e,op,FACTORY.cool);
     if(t>=fire&&t<g.end)for(const p of s.targetPlayers()){
       if(g.hit.includes(p.id)||!inCone(g,p)||!s.lineOfSight(valve(g),p,0))continue;
       g.hit.push(p.id);
-      s.damageTank(p,CONFIG.enemy.factory.damage*bossScale(s.wave).damage,e.id,'factory');
+      s.damageTank(p,(g.lance?16:21)*bossScale(s.wave).damage,e.id,'factory');
     }
     e.state=t<fire?'windup':t<g.end?'execute':'recover';
   }else{
     for(const l of g.lines){
       if(t===l.start&&l.result==='pending')cue(s,e.id,'weld',hinge(g,l));
-      if(t===l.start-FACTORY.supply&&op.variant===2)cue(s,e.id,'hoist',e);
     }
     e.state=t>=g.end?'recover':t>=g.lines[0].start?'execute':'windup';
   }
@@ -140,20 +191,22 @@ function consume(s:Simulation){
 export function settleBatch(s:Simulation,op:Operation){
   const f=op.production,g=f?.cycle;
   if(!f||g?.kind!=='batch')return;
+  if(op.foundry)return settleOrder(s,op,g);
   for(const l of g.lines){
-    if(l.result==='pending'&&f.built.length>=capacity(op.variant)){
+    if(l.result==='pending'&&f.built.length>=capacity(op.variant,s.peak)){
       // If two workshops competed for the final launch, immediately retract
       // the other line. It cannot award points for an impossible delivery.
       l.result='returned';f.returned++;
       cue(s,g.source,'return',bay(g,l));continue;
     }
-    const due=l.start+FACTORY.build;
+    const due=l.start+(l.frames??FACTORY.build);
     if(l.result!=='pending'||op.tick<due)continue;
-    const full=s.enemies.length+s.portals.length>=s.pacing().maxActive||
-      s.enemies.filter(e=>f.built.includes(e.id)).length>=2;
+    const full=l.product==='dockBomb'&&s.enemies.filter(e=>e.kind==='dockBomb').length>=bombLimit(s.peak)||
+      s.enemies.length+s.portals.length>=s.pacing().maxActive||
+      s.enemies.filter(e=>f.built.includes(e.id)).length>=(op.arsenal?5+s.peak:1+s.peak);
     if(full||occupied(s,g,l)){
       if(op.tick<due+FACTORY.wait){
-        g.end=Math.max(g.end,op.tick+1);g.recover=Math.max(g.recover,g.end+FACTORY.cool);
+        g.end=Math.max(g.end,op.tick+1);g.recover=Math.max(g.recover,g.end+(g.mobile?36:FACTORY.cool));
         continue;
       }
       l.result='returned';f.returned++;
@@ -161,18 +214,29 @@ export function settleBatch(s:Simulation,op:Operation){
     }
     const e=s.createEnemy(l.product,bay(g,l));
     e.angle=e.bodyAngle=g.angle;
+    if(g.mobile)e.cooldown=l.product==='dockBomb'?.7:.85;
     s.enemies.push(e);f.built.push(e.id);consume(s);l.result='built';
     cue(s,g.source,'motor',e);
   }
 }
 export function hitHinge(s:Simulation,at:Point,margin:number){
   const op=s.expedition?.operation,f=op?.production,g=f?.cycle;
-  if(!op||!f||g?.kind!=='batch')return false;
+  if(!op||!f||op.arsenal||g?.kind!=='batch')return false;
   const l=g.lines.find(l=>exposed(l,op.tick)&&distance(at,hinge(g,l))<=FACTORY.hingeRadius+margin+1e-6);
   if(!l)return false;
   if(l.hits===0)l.hits=1;
   else{
     stopLine(s,l);
+    if(op.boiler){
+      const boss=s.enemies.find(q=>q.id===g.source);
+      if(boss)vent(s,boss,op,FIREBOX.open);
+      if(l.product==='medic'&&progress(l,op.tick)>=FIREBOX.salvage)s.launchPickup(bay(g,l),'heal',{life:14});
+    }
+    if(g.heavy&&op.foundry){
+      op.foundry.hot=op.tick+145;
+      const boss=s.enemies.find(q=>q.id===g.source);
+      if(boss)s.hurtEnemy(boss,380,at,'roma',undefined,'collapse',false);
+    }
   }
   cue(s,g.source,l.hits===1?'dent':'snap',hinge(g,l));
   return true;

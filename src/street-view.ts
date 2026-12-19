@@ -72,7 +72,7 @@ export class StreetView {
     }
     for(const block of plan.blocks){
       if(s.expedition?.operation&&s.wave===20&&block.id===605)continue;
-      if(s.expedition?.operation?.hurricane)continue;
+      if(s.expedition?.operation?.hurricane||s.expedition?.operation?.arsenal)continue;
       if((s.expedition?.operation?.works&&s.wave>=35||s.expedition?.operation?.polar&&s.wave>=45)&&!s.obstacles.some(o=>o.id===block.id&&o.kind==='cover'))continue;
       if(s.expedition?.operation?.base&&block.id>=813&&block.id<=816)continue;
       if(!close(block,focus)||!l.damaged.includes(block.id)||s.expedition?.operation?.mine&&cleared(s.wave,block.id))continue;

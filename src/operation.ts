@@ -1,3 +1,5 @@
+import { foundry, MILL, type Foundry } from './foundry-shape';
+import { runFoundry } from './foundry';
 import { POLE, pole, type Pole } from './pole-shape';
 import { poleTurn } from './pole';
 import { HURRICANE, hurricane, type Hurricane } from './hurricane-shape';
@@ -9,8 +11,10 @@ import { isStroke, viseSpec, vise, type Vise } from './vise-shape';
 import { mine, type Mine } from './mine-shape';
 import { polar, type Polar } from './polar-shape';
 import { works, type Works } from './works-shape';
-import { advanceFactory, startFactory } from './factory';
-import type { Production } from './factory-shape';
+import { arsenal, DOCK, type Arsenal } from './arsenal-shape';
+import { runArsenal } from './arsenal';
+import { advanceFactory, pressureGun, startFactory } from './factory';
+import { boiler, FIREBOX, type Boiler, type Production } from './factory-shape';
 import { advanceRanged, approachRanged } from './ranged';
 import { RACK, type Thunder, type Ranged } from './ranged-shape';
 import { startBorer, advanceBorer } from './borer';
@@ -26,6 +30,9 @@ import { BASE, type Base, type Mechanism } from './launch-shape';
 
 export type Phase=1|2|3;
 export interface Operation {
+  boiler?:Boiler;
+  foundry?:Foundry;
+  arsenal?:Arsenal;
   thunder?:Thunder;
   pole?:Pole;
   hurricane?:Hurricane;
@@ -36,11 +43,14 @@ export interface Operation {
   base?:Base; fort?:Fortress; objects:Mechanism[]; issued:boolean; settled:boolean;
 }
 export const ticks=(seconds:number)=>Math.round(seconds*NET.tickRate);
-export const wreckTiming=(op:Operation)=>op.pole?POLE:op.hurricane?HURRICANE:op.thunder?RACK:breakerDeath;
+export const wreckTiming=(op:Operation)=>op.boiler?FIREBOX:op.foundry?MILL:op.arsenal?DOCK:op.pole?POLE:op.hurricane?HURRICANE:op.thunder?RACK:breakerDeath;
 export const wreckActive=(op?:Operation)=>!!op?.wreck&&op.tick-op.wreck.start<ticks(wreckTiming(op).clear);
 export function operation(wave:number,previous?:Works):Operation{
   const row=mission(wave);
   return {...(row.arena===7?{mine:mine()}:{}),...(row.arena===4?{polar:polar(wave)}:{}),...(row.arena===3?{works:works(wave,previous)}:{}),variant:row.variant,tick:0,phase:1,next:0,escortsAt:ticks(row.escort.opening),
+    ...(wave===15?{boiler:boiler()}:{}),
+    ...(wave===40?{foundry:foundry()}:{}),
+    ...(wave===30?{arsenal:arsenal()}:{}),
     ...(wave===50?{pole:pole()}:{}),
     ...(wave===25?{hurricane:hurricane()}:{}),
     ...(wave===10?{thunder:{guided:[],hits:[],vx:0,vz:0}}:{}),
@@ -61,6 +71,12 @@ export function stage(op:Operation){
 export function cancelAttack(op:Operation){
   if(op.thunder){op.thunder.guided=[];delete op.thunder.locks;}
   if(op.pole){delete op.pole.order;delete op.pole.flare;delete op.pole.wall;op.pole.guided=[];op.pole.repairAt=0;op.pole.fixing=-1;}
+  if(op.arsenal){delete op.arsenal.load;delete op.arsenal.last;op.arsenal.speed=0;op.arsenal.hits=[];}
+  if(op.foundry){
+    const a=op.foundry;
+    a.zones=[];a.scrap=[];a.allies=[];a.grace=[];a.pull=0;a.speed=0;delete a.target;delete a.hatch;
+  }
+  if(op.boiler){delete op.boiler.volley;delete op.boiler.last;op.boiler.hot=0;}
   if(op.production)delete op.production.cycle;
   if(op.vise)delete op.vise.chase;
   delete op.ranged;delete op.melee;delete op.attack;delete op.pending;delete op.changingUntil;
@@ -73,6 +89,8 @@ export function transitionTicks(kind:Enemy['kind']){
   return ticks(kind==='citadel'?1.6:ENEMY_META[kind].tier==='mini'?.8:1.2);
 }
 export function advancePrincipal(s:Simulation,e:Enemy,op:Operation,dt:number){
+  if(op.foundry)return runFoundry(s,e,op);
+  if(op.arsenal)return runArsenal(s,e,op);
   if(op.vise)repairVise(s,e,op);
   const mill=e.kind==='saw'?sawSpec(op.variant):undefined;
   const threshold=op.thunder?.6:op.hurricane?.55:op.vise?viseSpec(op.variant).phase:e.kind==='drill'&&op.variant===1?RAM.phase:
@@ -103,6 +121,7 @@ export function advancePrincipal(s:Simulation,e:Enemy,op:Operation,dt:number){
   }
   e.pathTimer-=dt;
   e.recoil=Math.max(0,e.recoil-7*dt);
+  if(op.boiler)pressureGun(s,e,op);
   if(op.production?.cycle){
     if(op.production.cycle.source!==e.id)return;
     advanceFactory(s,e,op,op.production);
@@ -151,6 +170,7 @@ export function advancePrincipal(s:Simulation,e:Enemy,op:Operation,dt:number){
       return;
     }
     if(op.hurricane)op.hurricane.sequence=0;
+    if(op.boiler)e.attack=0;
     op.phase=op.pending;delete op.pending;delete op.changingUntil;
     e.enraged=true;op.next=now;
   }

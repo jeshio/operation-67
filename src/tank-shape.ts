@@ -1,6 +1,8 @@
 import { azimuth, port } from './citadel-shape';
 import { boiler, hot } from './works-shape';
-import { FACTORY, hinge, exposed } from './factory-shape';
+import { BASTION, chassis, furnace, socket, barrel, mounted } from './foundry-shape';
+import { dockHull, fixtures } from './arsenal-shape';
+import { FACTORY, firebox, hinge, exposed, shopHull } from './factory-shape';
 import { POLE } from './pole-shape';
 import { HURRICANE } from './hurricane-shape';
 import { principalKind, sizes, rotarySize, barrierSize } from './boss-size';
@@ -145,9 +147,31 @@ export function enemyHitTime(from: Point, to: Point, e: Pick<Enemy,'x'|'z'|'body
     }
     return best;
   }
+  if(op?.arsenal&&e.kind==='factory'){
+    let first=obstacleHitTime(from,to,dockHull(e),PROJECTILE.radius);
+    for(const q of fixtures(op,e)){
+      const hit=segmentCircle(from,to,q.p,q.r+PROJECTILE.radius);
+      if(hit!==undefined&&(first===undefined||hit<first))first=hit;
+    }
+    return first;
+  }
   if(op&&e.kind==='factory'){
-    let earliest=obstacleHitTime(from,to,{x:e.x,z:e.z,w:FACTORY.width,d:FACTORY.length,
-      yaw:e.bodyAngle,id:0,kind:'cover',hp:Infinity},PROJECTILE.radius);
+    let earliest=obstacleHitTime(from,to,op.foundry?chassis(e):shopHull(e),PROJECTILE.radius);
+    if(op.foundry){
+      const a=op.foundry;
+      const parts=[...a.guns,...a.mounts];
+      for(let i=-1;i<parts.length;i++){
+        if(i<0?!a.panic&&a.hot<=op.tick&&a.pull<=op.tick:!parts[i].hp)continue;
+        if(i>=2&&!mounted(a.mounts[i-2],op.tick))continue;
+        const at=i<0?furnace(e):i<2?barrel(e,i):socket(e,i-2);
+        const time=segmentCircle(from,to,at,(i<0?1.18:.76)+PROJECTILE.radius);
+        if(time!==undefined&&(earliest===undefined||time<earliest))earliest=time;
+      }
+    }
+    if(op.boiler&&op.boiler.hot>op.tick){
+      const t=segmentCircle(from,to,firebox(e),1.17+PROJECTILE.radius);
+      if(t!==undefined&&(earliest===undefined||t<earliest))earliest=t;
+    }
     if(hot(op)){
       const t=segmentCircle(from,to,boiler,1.12+PROJECTILE.radius);
       if(t!==undefined&&(earliest===undefined||t<earliest))earliest=t;
@@ -197,6 +221,7 @@ export function enemyHitTime(from: Point, to: Point, e: Pick<Enemy,'x'|'z'|'body
   if(e.kind==='factory')box(a,b,0,HULL.factoryZ,HULL.factoryWidth,HULL.factoryLength);
   const ta=local(from,e.angle),tb=local(to,e.angle);
   box(ta,tb,0,0,1.13,1.05);
+  if(e.kind==='bastion'&&op?.foundry)box(ta,tb,0,BASTION.z,BASTION.width,BASTION.depth);
   if(e.kind==='barrier')box(ta,tb,0,HULL.shieldZ,HULL.shieldWidth,HULL.shieldLength);
   return earliest;
 }

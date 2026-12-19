@@ -31,7 +31,7 @@ const slots:Slot[]=[
   clear(2,'service-gate','Проверь короткий путь'),
   point(2,'two-lanes','Следи за обоими подходами'),
   clear(3,'repair-bay','Разбей охрану медика'),
-  fight('factory',1,2,'workshop','Останови сборку медика'),
+  fight('factory',1,2,'workshop','Сбей шарнир двумя выстрелами, затем бей в котёл'),
 
   clear(3,'clearing','Проверь просеку'),
   point(2,'logging-road','Прикрой просеку'),
@@ -48,7 +48,7 @@ const slots:Slot[]=[
   fight('barrier',2,2,'shutters','Обойди щит или разбей приводы по краям'),
   point(3,'harbor-medic','Прерви ремонт у причала'),
   clear(3,'warehouse','Разведай выходы линий'),
-  fight('factory',2,2,'two-docks','Выбери линию для остановки'),
+  fight('factory',2,2,'two-docks','Перебей трос, пока груз над Заводом'),
 
   clear(2,'belt-arrows','Следи за лентой'),
   point(2,'belt-junction','Вернись в круг по ленте'),
@@ -59,7 +59,7 @@ const slots:Slot[]=[
   point(2,'supply-junction','Защити узел подачи'),
   clear(2,'cart-demo','Останови тележку'),
   clear(3,'shipment','Перехвати детали'),
-  fight('factory',3,2,'production','Разверни груз в цех'),
+  fight('factory',3,2,'production','Перехвати продукцию в зелёном круге или перегрей котёл реверсом'),
 
   clear(3,'lights','Изучи сектора света'),
   clear(2,'snow-demo','Держись света в метели'),

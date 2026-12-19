@@ -1,15 +1,19 @@
 import * as THREE from 'three';
-import { FACTORY as F, exposed, progress, type Product } from './factory-shape';
+import { CONFIG, ENEMY_META } from './config';
+import { buildTankModel } from './tank-model';
+import { enemyModelScale } from './tank-shape';
+import { dockTank, FIREBOX, FACTORY as F, shopOffset, exposed, progress, type DockTank, type Product } from './factory-shape';
 import { clamp01 } from './melee-shape';
 import { miniature } from './miniature';
 import type { Operation } from './operation';
-import type { Enemy } from './simulation';
+import type { Enemy, Point, Portal } from './simulation';
 
 const ink=0x142030,iron=0x516278,steel=0xb4ccd4,paint=0x147d73,top=0x36b39d;
 const gold=0xffb823,hot=0xff5725,white=0xf2ffff;
 const lit=new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false});
 
-function workshop(side:number){
+const finishes=new Map<DockTank,THREE.MeshStandardMaterial>();
+export function workshop(side:number){
   const root=new THREE.Group();
   const belt=miniature('shop/belt',m=>{
     m.block(ink,0,.39,0,3.24,.28,2.3,.12);
@@ -63,23 +67,22 @@ function workshop(side:number){
     m.block(top,0,1,0,1.07,.39,.95,.17);
     m.drum(ink,0,1,.99,.12,1.22,'z');
   });
-  const symbols=(['medic','flanker','light'] as Product[]).map(kind=>{
+  const symbols=(['medic','light'] as Product[]).map(kind=>{
     const mesh=miniature('shop/icon/'+kind,m=>{
       if(kind==='medic'){
         m.block(white,0,0,0,1.14,.08,.37);m.block(white,0,0,0,.37,.09,1.14);
-      }else if(kind==='flanker'){
-        for(const z of [-.38,.23])for(let j=-3;j<=3;j++)
-          m.block(gold,j*.18,0,z+.32-Math.abs(j)*.14,.21,.1,.36);
       }else m.drum(gold,0,0,0,.39,.11,'y',6);
     },lit);
     machine.add(mesh);return {kind,mesh};
   });
   machine.add(base,tracks,turret);root.add(machine);
+  let kit:{kind:DockTank;model:ReturnType<typeof buildTankModel>}|undefined;
   function update(op:Operation,t:number,dead:number,reduced:boolean){
     const g=op.production?.cycle;
     const l=g?.kind==='batch'?g.lines.find(q=>q.side===side):undefined;
     const fold=g?.kind==='batch'?clamp01((g.recover-t)/F.fold):0;
     const lift=l&&g?clamp01((t-g.start+1)/18)*fold:0;
+    root.position.set(op.arsenal?side*shopOffset.x:0,op.arsenal?.25:0,op.arsenal?shopOffset.z:0);
     root.visible=!!l&&lift>0;
     if(!l||!g||!root.visible)return;
     const moving=exposed(l,t),u=progress(l,t);
@@ -91,11 +94,28 @@ function workshop(side:number){
     joint.rotation.z=broken?side*1.58:0;
     joint.scale.setScalar(broken?.56:moving?1:lift);
     target.visible=moving;target.scale.setScalar(l.hits?1.35:1);
+    if(op.arsenal)target.position.y=.33;
     torch.position.y=.29;torch.rotation.y=-side*(broken?.08:.52+u*.34);
     spark.visible=moving&&!reduced&&t%7<5;
     machine.visible=l.result==='pending'&&t>=l.start&&!dead;
     machine.position.set(side*(4.16+.99*u),.73,F.bayZ);
-    tracks.visible=u>=.32;turret.visible=u>=.65;
+    if(dockTank(l.product)){
+      if(kit?.kind!==l.product){
+        if(kit)machine.remove(kit.model.body,kit.model.turret);
+        const kind=l.product;
+        if(!finishes.has(kind))finishes.set(kind,new THREE.MeshStandardMaterial({color:ENEMY_META[kind].color}));
+        kit={kind,model:buildTankModel(kind,false,finishes.get(kind)!,0,false)};
+        machine.add(kit.model.body,kit.model.turret);
+      }
+      machine.scale.setScalar(enemyModelScale(l.product));
+      base.visible=u<.29;
+      tracks.visible=turret.visible=false;
+      kit.model.body.visible=!base.visible;
+      kit.model.turret.visible=u>=.6;
+      kit.model.turret.scale.y=clamp01((u-.6)*6.7);
+    }else{
+      tracks.visible=u>=.32;turret.visible=u>=.65;
+    }
     for(const {mesh,kind} of symbols){mesh.visible=l.product===kind;mesh.position.y=1.34;}
   }
   return {root,update};
@@ -138,38 +158,111 @@ export function buildFactory(){
     lamp.position.set(s*2.62,2.24,.61);
     body.add(tube,lamp);return {tube,lamp};
   });
-  const crane=new THREE.Group();
-  crane.position.set(0,3,-.23);
-  crane.add(miniature('shop/crane',m=>{
-    m.drum(iron,0,.85,0,.4,1.74);
-    m.block(ink,0,1.57,-.91,1.11,.9,1.48,.12);
-    for(const y of [1.45,1.96])m.block(gold,0,y,2.64,.47,.16,5.5);
-    for(let i=0;i<8;i++)m.block(gold,0,1.72,.36+i*.66,.28,.49,.14);
-    m.block(ink,0,1.75,5.22,.61,.77,.52,.06);
-  }));
-  const load=miniature('shop/load',m=>{
-    m.drum(ink,0,.73,0,.045,1.46);
-    m.block(iron,0,0,0,1.1,.55,1.1,.06);
-    m.block(gold,0,.26,0,.34,.13,1.13);
+  const copper=0xc0642b;
+  const drum=miniature('shop/boiler',m=>{
+    m.drum(ink,0,1.4,2.64,1.21,.42,'z',16);
+    m.drum(copper,0,1.4,2.84,1.07,.17,'z',16);
+    m.drum(ink,0,1.4,2.94,.89,.1,'z',16);
+    for(let j=0;j<12;j++){
+      const a=j*Math.PI/6;
+      m.drum(gold,.98*Math.sin(a),1.4+.98*Math.cos(a),2.97,.075,.09,'z',6);
+    }
+    for(const k of [-1,1]){
+      m.drum(copper,k*1.45,1.57,2.51,.16,1.95);
+      m.drum(gold,k*1.45,2.36,2.51,.21,.17);
+      m.drum(copper,k*2,2.54,1.42,.18,2.4,'z');
+      for(const z of [.43,1.45,2.34])m.drum(gold,k*2,2.54,z,.24,.15,'z');
+      m.block(ink,k*2.55,1.5,-1.76,.84,.47,2.02,.15);
+      for(let j=0;j<6;j++)m.block(steel,k*2.55,1.75,-2.48+j*.3,.79,.1,.11);
+      for(let j=0;j<5;j++)m.drum(iron,k*3.1,.65,-2+j,.39,.23,'x',10);
+    }
   });
-  crane.add(load);body.add(crane);
-  function update(e:Enemy,op:Operation,reduced:boolean,death=0){
-    const t=op.tick,g=op.production?.cycle;
-    for(const shop of shops)shop.update(op,t,death,reduced);
-    stacks.forEach(({tube,lamp},i)=>{
-      const fall=clamp01((death-i*.28)*1.8);
-      tube.scale.y=1-.92*fall;tube.rotation.z=(i?1:-1)*fall*.59;
-      lamp.visible=!death&&(op.phase===2||op.variant===2||g?.kind==='batch'&&g.lines.some(l=>l.side===(i?1:-1)));
+  const fire=miniature('shop/coals',m=>{
+    m.drum(hot,0,0,0,.83,.1,'z',16);
+    m.drum(gold,0,0,.08,.61,.1,'z',16);
+    m.drum(white,0,0,.14,.36,.1,'z',12);
+  },lit);
+  fire.position.set(0,1.4,3.01);
+  const hatch=miniature('shop/grille',m=>{
+    m.drum(ink,0,0,0,.9,.19,'z',16);
+    for(let i=-3;i<=3;i++)m.block(i%2?steel:iron,i*.21,0,.14,.12,1.51-.065*i*i,.11);
+    m.drum(gold,0,0,.22,.31,.12,'z',8);
+    m.drum(copper,0,0,.31,.2,.11,'z',8);
+  });
+  const head=new THREE.Group();
+  const housing=miniature('shop/cannon',m=>{
+    m.drum(ink,0,-.41,0,.93,.23);
+    m.block(paint,0,0,0,2.18,.91,1.7,.32,.1);
+    m.block(ink,0,.49,0,1.86,.17,1.4,.22);
+    for(let i=-2;i<=2;i++)m.block(i%2?gold:copper,i*.29,.6,0,.17,.1,1.13);
+    for(const k of [-1,1]){
+      m.drum(iron,1.05*k,0,0,.37,1.26,'z');
+      m.drum(gold,1.05*k,0,.6,.39,.15,'z');
+    }
+  });
+  head.add(housing);body.add(head,drum,fire,hatch);
+  const barrels=[-1,1].map(side=>{
+    const stem=miniature('shop/ramrod',m=>{
+      m.drum(iron,0,0,1.46,.24,2.25,'z');
+      m.drum(copper,0,0,1.14,.31,.61,'z');
+      m.drum(ink,0,0,2.47,.32,.51,'z',8);
+      m.drum(gold,0,0,2.63,.34,.12,'z',8);
+      m.drum(iron,0,0,2.74,.16,.06,'z');
     });
-    crane.visible=op.variant===2;
-    if(crane.visible&&g?.kind==='batch'){
-      const [a,b]=g.lines;
-      const l=b&&t>=b.start-F.supply?b:a;
-      const swing=clamp01(1-(l.start-t)/F.supply);
-      crane.rotation.y=l.side*1.39*(swing-(l===a?0:1-swing));
-      load.visible=t<l.start;load.position.set(0,.11-1.16*swing,5.18);
-    }else{crane.rotation.y=0;load.visible=false;}
-    deck.position.y=-death*.62;
+    const flint=miniature('shop/ramrod-glow',m=>m.drum(gold,0,0,2.79,.15,.08,'z'),lit);
+    stem.add(flint);head.add(stem);stem.position.x=.42*side;
+    return {side,stem,flint};
+  });
+  function enter(p:Portal,_t:number,angle:number,reduced:boolean){
+    const rise=clamp01(1-p.remaining/CONFIG.waves.warning);
+    body.rotation.y=angle;
+    body.position.y=reduced?0:-2.35*(1-rise)**2;
+    head.position.y=1.65+rise*1.77;
+    hatch.position.set(0,1.4,3.29);
+    fire.visible=false;
+    for(const q of shops)q.root.visible=false;
+    for(const {tube} of stacks)tube.scale.y=.18+.82*rise;
   }
-  return {body,turret,gun,powerGuns,vents:undefined,update};
+  function update(_e:Enemy,op:Operation,reduced:boolean){
+    const t=op.tick,a=op.boiler!,g=op.production?.cycle;
+    const exposed=a.hot>t,active=g?.kind==='batch'&&t<g.end;
+    const lift=op.changingUntil?clamp01(1-(op.changingUntil-t)/72):op.phase===2?1:0;
+    body.position.y=reduced?0:.14*Math.sin(lift*Math.PI);
+    for(const shop of shops)shop.update(op,t,0,reduced);
+    stacks.forEach(({tube,lamp},i)=>{
+      tube.scale.y=1+lift*.22;
+      lamp.visible=exposed||active&&g.lines.some(l=>l.side===(i?1:-1)&&l.result==='pending');
+      lamp.scale.x=!reduced&&a.volley?1+.4*Math.sin(t*.38):1;
+    });
+    fire.visible=exposed;
+    fire.scale.setScalar(reduced?1:1+.09*Math.sin(t*.45));
+    const open=exposed?clamp01((a.hot-t)/12):0;
+    hatch.position.set(0,1.4+1.84*open,3.29);
+    hatch.rotation.z=open*1.26;
+    head.position.y=3.42+.24*lift;
+    head.rotation.y=a.gun-_e.bodyAngle;
+    for(const {side,stem,flint} of barrels){
+      const recoil=a.barrel===side&&a.shot?clamp01(1-(t-a.shot)/11):0;
+      stem.position.z=-recoil*.43;
+      flint.visible=!!a.volley||recoil>.5;
+      flint.scale.setScalar(recoil>.5&&!reduced?2:1);
+    }
+  }
+  function retire(_p:Point,age:number,reduced:boolean){
+    const fall=clamp01((age-FIREBOX.rupture)/(FIREBOX.clear-FIREBOX.rupture));
+    body.position.y=-4.2*fall*fall;body.rotation.z=reduced?0:fall*.21;
+    for(const [i,q] of shops.entries()){
+      q.root.visible=false;
+      const {tube,lamp}=stacks[i];
+      lamp.visible=false;
+      tube.rotation.z=(i?1:-1)*clamp01((age-.32-i*.46)/.75)**2*1.86;
+    }
+    for(const {flint} of barrels)flint.visible=false;
+    head.position.y=3.42-clamp01(age/1.75)*.78;
+    head.rotation.x=.42*clamp01(age/1.5);
+    fire.visible=age<FIREBOX.rupture;
+    fire.scale.setScalar(1+clamp01(age/FIREBOX.rupture)*.68);
+    hatch.position.set(0,1.4+clamp01(age*3)*1.82,3.29);
+  }
+  return {body,turret,gun,powerGuns,vents:undefined,enter,update,retire};
 }

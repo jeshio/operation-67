@@ -3,6 +3,11 @@ import { interceptSeeker } from './hurricane';
 import { systemStrike } from './launch';
 import { mineStrike } from './mine';
 import { workStrike } from './works';
+import { strikeArsenal } from './arsenal';
+import { chassis } from './foundry-shape';
+import { dockHull } from './arsenal-shape';
+import { obstacleClearance } from './tank-shape';
+import { shopHull } from './factory-shape';
 import { hitHinge } from './factory';
 import { SHOP,canDispatch,dispatch,type Delivery,type Airlift } from './workshop';
 import { ASSAULT,advanceBreaker,cannonAngle,clearRange,fireBreaker,clearAssault,type Heat,type Slug } from './assault';
@@ -111,11 +116,16 @@ function quickTarget(s:Simulation,t:Tank,from?:Point){
   return best??from??{x:t.x+Math.sin(t.angle)*6,z:t.z+Math.cos(t.angle)*6};
 }
 function strike(s:Simulation,t:Tank,p:Point,r:number,value:number,primary=false){
-  const joint=primary&&t.role==='artillery'&&(systemStrike(s,p)||mineStrike(s,p,t.id)||workStrike(s,p)||hitHinge(s,p,0));
+  const op=s.expedition?.operation;
+  const rig=t.role==='artillery'&&op?.production&&s.enemies.find(e=>e.kind==='factory');
+  const rigHit=primary&&rig&&op?.arsenal&&strikeArsenal(s,op!,rig,p,0,t.id,value);
+  const joint=rigHit||primary&&t.role==='artillery'&&(systemStrike(s,p)||mineStrike(s,p,t.id)||workStrike(s,p)||hitHinge(s,p,0));
   let hits=0,opening=false;
   const guided=seekersOf(s.expedition?.operation);
   if(guided)for(let i=guided.length-1;i>=0;i--)if(canIntercept(guided[i],s.expedition!.operation!.tick)&&dist(guided[i],p)<=r)interceptSeeker(s,i,t.id);
-  for(const e of enemies(s,p,r)){
+  const targets=enemies(s,p,r);
+  if(rig&&rig.hp>0&&!joint&&!targets.includes(rig)&&obstacleClearance(p.x,p.z,op?.foundry?chassis(rig):op?.boiler?shopHull(rig):dockHull(rig))<=r)targets.push(rig);
+  for(const e of targets){
     if(joint&&e.kind==='factory')continue;
     const ice=(e.chilled??0)>s.elapsed&&t.role==='assault';
     if(s.hurtEnemy(e,value*(ice?1.5:1),p,'roma',t.id,'arc',false)){

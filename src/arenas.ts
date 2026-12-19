@@ -73,7 +73,8 @@ export type Field=typeof FIELDS[number];
 
 const iceRadius=FIELDS[4].halfWidth*Math.SQRT2;
 export const polarField=district(iceRadius,iceRadius,'round');
-export const fieldFor=(id:ArenaId,wave?:number)=>id===4&&(wave===45||wave===50)?polarField:FIELDS[id];
+export const foundryField=district(29,21,[3,3,3,3]);
+export const fieldFor=(id:ArenaId,wave?:number)=>id===3&&wave===40?foundryField:id===4&&(wave===45||wave===50)?polarField:FIELDS[id];
 
 export function withinOutline(field:Field,x:number,z:number,r=0){
   for(const s of field.sides)if(x*s.nx+z*s.nz<s.offset+r-1e-8)return false;

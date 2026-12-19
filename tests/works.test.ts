@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { MILL } from '../src/foundry-shape';
+import { ticks, wreckTiming } from '../src/operation';
 import { practiceCampaign } from '../src/qa-eclipse-scenario';
 import { emptyInput, type Input, type Point } from '../src/simulation';
 import type { CoopSimulation } from '../src/coop';
@@ -8,7 +10,7 @@ import { HostSimulation } from '../src/net/host';
 import { validSnapshot, validCheckpoint } from '../src/net/validation';
 import { boiler, generator, hot, mill, panel, spans, trialCart, WORKS } from '../src/works-shape';
 import { groundFire } from '../src/skills';
-import { bay, FACTORY, hinge, reserved, type Batch } from '../src/factory-shape';
+import { bay, hinge, reserved, type Batch } from '../src/factory-shape';
 import { hitHinge } from '../src/factory';
 import { presentFriendlyBullet } from '../src/combat-view';
 
@@ -261,22 +263,25 @@ test('generator and return are independent, including the exact arrival tick and
     const h=transfer(q);step(h);
     assert.equal(hot(op(h)),reverse);assert.equal(h.score,100*(+shots + +reverse));
     assert.equal(h.kills,0);assert.equal(h.remainingToSpawn,before-Number(shots)-Number(reverse));
-    assert.equal(reserved(op(h).production!),2-Number(shots)-Number(reverse));
+    assert.equal(reserved(op(h).production!),4-Number(shots)-Number(reverse));
     const next=transfer(h);step(next,g.end-op(next).tick);
-    assert.equal(op(next).production!.built.length,2-Number(shots)-Number(reverse));
-    assert.equal(next.score,h.score);assert.equal(next.remainingToSpawn,before-2);
+    assert.equal(op(next).production!.built.length,3-Number(shots)-Number(reverse));
+    assert.equal(next.score,h.score);assert.equal(next.remainingToSpawn,before-4);
+    if(reverse)step(next,w(next).hotUntil-op(next).tick);
     assert.equal(hot(op(next)),false);transfer(next);
   }
 });
 test('a final-tick return overrides launch and keeps the boiler open for two full seconds',()=>{
   const {s,p,g}=production();
+  // Isolate the second batch from combat while waiting at the control panel.
+  s.members.get(-1)!.shield=30;
   const left=g.lines[1];artillery(s,generator);artillery(s,generator);
   assert.equal(left.result,'stopped');
   step(s,g.recover+60-op(s).tick);
   const batch=op(s).production!.cycle as Batch;
   const right=batch.lines[1];
   assert.equal(right.side,-1);
-  const due=right.start+FACTORY.build;
+  const due=right.start+right.frames!;
   step(s,due-op(s).tick-WORKS.divert-WORKS.hold);
   Object.assign(p,panel);step(s,WORKS.hold+WORKS.divert);
   assert.equal(right.result,'stopped');assert.equal(w(s).hotUntil,due+WORKS.hot);
@@ -317,6 +322,7 @@ test('both routes reach capture and loot, the district resets at the next arena'
       for(const l of g.lines)assert.ok(s.canDrive(e,bay(g,l),.75));
     }
     s.killEnemy(e);s.finishWave();
+    if(wave===40){assert.equal(s.breakTime,0);step(s,ticks(wreckTiming(op(s)).choice));}
     const loot=s.deliveries.find(d=>d.source==='boss')!;
     assert.ok(s.walkable(loot.x,loot.z,.64));
     assert.ok(s.canDrive(p,loot,.64)||s.findPath(p,loot).length);
@@ -353,12 +359,13 @@ test('the supply capture sends two finite groups and permits a late uncontested 
 });
 test('when the feeds swap, the right panel cannot return a part before its cart exists',()=>{
   const {s,p,g}=production();
-  step(s,g.recover+60-op(s).tick);
+  s.members.get(-1)!.shield=30;
+  step(s,g.recover+MILL.travel-op(s).tick);
   Object.assign(p,panel);
   const second=op(s).production!.cycle as Batch;
   assert.equal(second.lines[1].side,-1);
-  step(s,89);assert.equal(w(s).held,0);
-  step(s,45);assert.equal(w(s).switched,second.start+134);
+  step(s,47);assert.equal(w(s).held,0);
+  step(s,45);assert.equal(w(s).switched,second.start+92);
   const q=transfer(s);step(q,WORKS.divert);assert.ok(hot(op(q)));
   assert.equal(op(q).production!.stopped,1);
 });

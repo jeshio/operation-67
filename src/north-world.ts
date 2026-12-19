@@ -41,14 +41,14 @@ export class NorthWorld {
   private leaning=false;
   private snow?:THREE.Points<THREE.BufferGeometry,THREE.PointsMaterial>;
   private obj=new THREE.Object3D();
-  constructor(readonly id:ArenaId,readonly blackout:boolean,obstacles:readonly Obstacle[],readonly eastPass=false,readonly launchPad=false,readonly alteredCover=false){
+  constructor(readonly id:ArenaId,readonly blackout:boolean,obstacles:readonly Obstacle[],readonly eastPass=false,readonly launchPad=false,readonly alteredCover=false,readonly foundry=false){
     this.sun=new THREE.Color(sun[id]);this.background=new THREE.Color(sky[id]);
     let seed=1267+id;
     const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
     const standing=new Set(obstacles.filter(o=>o.kind==='cover').map(o=>o.id));
     const walls=arenaObstacles(id).filter(o=>o.kind==='cover'&&standing.has(o.id));
     if(eastPass)for(const o of walls)if(o.id===706)Object.assign(o,eastPillar);
-    const field=fieldFor(id,id===4&&alteredCover?45:undefined);
+    const field=fieldFor(id,foundry?40:id===4&&alteredCover?45:undefined);
     this.surfaces=[ground(id,true,blackout,random,walls,field),ground(id,false,blackout,random,walls,field)];
     this.root.add(...this.surfaces);
     const m=new Miniature(),l=new Miniature();

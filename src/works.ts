@@ -1,3 +1,4 @@
+import { coil, cylinders, pressMissed } from './foundry-shape';
 import { worksFreight } from './arenas';
 import { FACTORY, type Line } from './factory-shape';
 import { DISC } from './melee-shape';
@@ -21,6 +22,18 @@ export function prepareWorks(s:Simulation,op:Operation){
     if(!freight)continue;
     o.kind=s.wave===35?'crate':'cover';
     o.hp=s.wave===35?freight.hp:Infinity;
+  }
+  if(op.foundry){
+    // Start together outside the rail bed, clear of the overhead cranes.
+    const crew=s.targetPlayers();
+    crew.forEach((p,i)=>Object.assign(p,{x:(i-(crew.length-1)/2)*3,z:-5.25}));
+    // Keep the district's opened spans. Free the rail bed and the four feed lanes.
+    s.obstacles=s.obstacles.filter(o=>[305,307].includes(o.id));
+    for(const [i,[x,z,w,d]] of [[-17,-3,4,2],[17,-3,4,2],[-17,6,5,2],[17,6,5,2],
+        [-5,-10,4,1.6],[5,-10,4,1.6],[-11,-16,5,1.5],[11,-16,5,1.5],[-23,10,2,6],[23,10,2,6]].entries()){
+      if(s.targetPlayers().some(p=>Math.abs(p.x-x)<w/2+1&&Math.abs(p.z-z)<d/2+1))continue;
+      s.obstacles.push({x,z,w,d,id:360+i,kind:i>=8?'cover':'crate',hp:i>=8?Infinity:136});
+    }
   }
   op.works!.spans.forEach((state,i)=>{if(state!==-1)s.obstacles.push(partition(i));});
   if(s.capture)Object.assign(s.capture,{x:0,z:1.5,name:s.wave===32?'Перекрёсток':'Узел подачи'});
@@ -88,9 +101,26 @@ export function workHit(wave:number,op:Operation,from:Point,to:Point,r:number):W
   if(!op.works||op.settled)return;
   if(wave===40){
     const l=feed(op,1);
-    if(!l||op.tick>l.start+FACTORY.build)return;
-    const time=segmentCircle(from,to,generator,.79+r);
-    if(time!==undefined)return {time,index:0};
+    let first:WorkHit|undefined;
+    if(l&&op.tick<=l.start+(l.frames??FACTORY.build)){
+      const time=segmentCircle(from,to,generator,.79+r);
+      if(time!==undefined)first={time,index:0};
+    }
+    const a=op.foundry;
+    if(a?.pull&&a.pull>op.tick){
+      const time=segmentCircle(from,to,coil,.77+r);
+      if(time!==undefined&&(!first||time<first.time))first={time,index:-1};
+    }
+    const press=a?.zones.find(z=>pressMissed(z,op.tick));
+    if(press)for(const p of cylinders(press)){
+      const time=segmentCircle(from,to,p,.68+r);
+      if(time!==undefined&&(!first||time<first.time))first={time,index:-2};
+    }
+    for(const q of a?.scrap??[])if(!q.carrier){
+      const time=segmentCircle(from,to,q,.72+r);
+      if(time!==undefined&&(!first||time<first.time))first={time,index:q.id};
+    }
+    return first;
   }else if(wave===39){
     let result:WorkHit|undefined;
     for(const index of [0,1]){
@@ -104,6 +134,32 @@ export function workHit(wave:number,op:Operation,from:Point,to:Point,r:number):W
 }
 export function hitWork(s:Simulation,hit:WorkHit){
   const op=s.expedition!.operation!,w=op.works!;
+  if(op.foundry&&hit.index){
+    const a=op.foundry,e=s.enemies.find(v=>v.kind==='factory');
+    if(hit.index===-1&&e&&a.pull>op.tick){
+      a.pull=0;a.hot=op.tick+120;a.broken=op.tick+480;
+      cue(s,coil,'shear');cue(s,e,'overheat');
+      s.hurtEnemy(e,110,e,'roma',undefined,'overload',false);
+      return;
+    }
+    if(hit.index===-2&&e){
+      const press=a.zones.find(z=>pressMissed(z,op.tick));
+      if(press){
+        a.zones=a.zones.filter(z=>z!==press);cue(s,press,'shear');
+        s.hurtEnemy(e,125,e,'roma',undefined,'collapse',false);
+      }
+      return;
+    }
+    const q=a.scrap.find(v=>v.id===hit.index);
+    if(q&&!--q.hp){
+      a.scrap=a.scrap.filter(v=>v!==q);cue(s,q,'snap');
+      if(e&&a.pull>op.tick&&Math.hypot(e.x-q.x,e.z-q.z)<10){
+        a.pull=0;a.hot=op.tick+140;a.broken=op.tick+390;cue(s,e,'overheat');
+        s.hurtEnemy(e,150,e,'roma',undefined,'overload',false);
+      }
+    }
+    return;
+  }
   if(s.wave===39){
     const p=trialCart(s.wave,op,hit.index);
     if(p){

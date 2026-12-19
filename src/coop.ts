@@ -6,13 +6,16 @@ import { mission, reduction, waveBudget } from './campaign';
 import { advanceLaunch, prepareLaunch, secureLaunch } from './launch';
 import { advanceMine, clearWalls, prepareMine } from './mine';
 import { POLE } from './pole-shape';
+import { MILL, millBudget } from './foundry-shape';
+import { DOCK, freight } from './arsenal-shape';
+import { trackDrivers } from './arsenal-targets';
 import { advanceThunder } from './ranged';
 import { advanceHurricane } from './hurricane';
 import { harbourPassages, streetPassages, restorePassages } from './passages';
 import { prepareStation, updateStation } from './polar';
 import { advanceWorks, prepareWorks } from './works';
 import { settleBatch } from './factory';
-import { reserved } from './factory-shape';
+import { capacity, dockTank, reserved, steelTank } from './factory-shape';
 import { rotarySpec } from './squall-shape';
 import { viseSpec } from './vise-shape';
 import { excavatorWave, radiusOf } from './boss-size';
@@ -244,6 +247,11 @@ export class CoopSimulation extends Simulation {
     super.beginWave();
     if(run?.operation&&this.wave===9)this.obstacles=this.obstacles.filter(o=>!streetPassages.has(o.id));
     if(run?.operation&&this.wave===10)restorePassages(this,1,streetPassages);
+    if(run?.operation?.boiler)this.obstacles=this.obstacles.filter(o=>o.id!==204);
+    if(run?.operation?.arsenal){
+      // The last port encounter uses the surviving stacks as crane loads.
+      for(const o of this.obstacles)if(freight(o.id)){o.kind='crate';o.hp=180;}
+    }
     if(run?.operation?.hurricane){
       this.obstacles=this.obstacles.filter(o=>!harbourPassages.has(o.id));
       for(const o of this.obstacles)if(o.id>=500&&o.id<512){o.kind='crate';o.hp=210;}
@@ -361,19 +369,23 @@ export class CoopSimulation extends Simulation {
     const base=waveBudget(this.wave||1);
     if(!this.expedition||this.wave<6)return Math.min(24,Math.ceil(base*(1+.5*(n-1))));
     if(this.wave===FINALE)return 1;
+    if(this.expedition.operation?.foundry)return millBudget(n)+this.expedition.pressure;
     if(this.expedition.operation&&this.wave===66)return 4+2*n;
     const cap=[0,18,24,28,32][n];
     const removed=reduction(this.wave);
     return Math.min(cap,Math.ceil(base*(1+.5*(n-1))))+this.expedition.pressure-removed;
   }
   multiplier(kind:EnemyKind,n=this.peak){
-    if(ENEMY_META[kind].tier==='regular')return 1+.35*(n-1);
+    if(ENEMY_META[kind].tier==='regular'){
+      const massProduced=this.expedition?.operation?.foundry&&kind!=='juggernaut'&&(steelTank(kind)||dockTank(kind));
+      return (massProduced?.7:1)*(1+.35*(n-1));
+    }
     if(!this.expedition)return 1+.65*(n-1);
     const op=this.expedition.operation;
     const saw=op&&kind==='saw'?sawSpec(op.variant):undefined;
     if(this.wave<5)return saw?saw.health[n]:1+.65*(n-1);
     const solo=this.wave>30&&this.wave!==FINALE?.6:.78;
-    const base=op?.pole&&kind==='hail'?POLE.health[n]:op?.vise&&kind==='barrier'?viseSpec(op.variant).health[n]:op&&kind==='squall'?rotarySpec(op.variant).health[n]:
+    const base=op?.foundry&&kind==='factory'?MILL.health[n]:op?.arsenal&&kind==='factory'?DOCK.health[n]:op?.pole&&kind==='hail'?POLE.health[n]:op?.vise&&kind==='barrier'?viseSpec(op.variant).health[n]:op&&kind==='squall'?rotarySpec(op.variant).health[n]:
       op&&kind==='drill'&&excavatorWave(this.wave)?boreSpec(op.variant).health[n]:saw?saw.health[n]:n===1?solo:1+.65*(n-1);
     return base*(1+this.expedition.pressure*(n===4?.07:.035));
   }
@@ -381,7 +393,8 @@ export class CoopSimulation extends Simulation {
     if(this.phase!=='playing'||this.breakTime>0||this.pvp)return;
     this.roster.add(id);const next=Math.min(4,Math.max(this.peak,this.roster.size));if(next===this.peak)return;
     if(this.expedition?.eclipse)this.expedition.eclipse.size=next;
-    if(!this.capture&&!this.expedition?.eclipse&&!this.expedition?.operation?.base?.closed)this.remainingToSpawn+=this.countFor(next)-this.countFor(this.peak);
+    if(!this.capture&&!this.expedition?.eclipse&&!this.expedition?.operation?.base?.closed&&
+      !((this.expedition?.operation?.foundry||this.expedition?.operation?.boiler)&&this.expedition.operation.issued))this.remainingToSpawn+=this.countFor(next)-this.countFor(this.peak);
     for(const e of this.enemies){const ratio=this.multiplier(e.kind,next)/this.multiplier(e.kind);e.hp*=ratio;e.maxHp*=ratio;}
     this.peak=next;
   }
@@ -398,7 +411,7 @@ export class CoopSimulation extends Simulation {
     if(night){
       const level=stage(night);
       e.hp*=ENEMY_META[kind].tier==='regular'?.55+.105*level:.16+.03*level;
-    }else if(this.expedition&&this.wave>=6&&ENEMY_META[kind].tier==='regular'){
+    }else if(this.expedition&&this.wave>=6&&ENEMY_META[kind].tier==='regular'&&!dockTank(kind)&&!steelTank(kind)){
       const chance=Math.min(.5,([2,3,7].includes(this.expedition.arena) ? .11:0)+.055+this.peak*.02+this.wave*.002+this.expedition.pressure*.025);
       if(this.random()<chance){
         e.elite=(['plated','swift','unstable'] as const)[Math.floor(this.random()*3)];
@@ -579,6 +592,7 @@ export class CoopSimulation extends Simulation {
   }
   override killEnemy(e:Enemy,owner:'roma'|'lev'='roma',source?:number){
     if(!this.enemies.includes(e)||rescueEcho(this,e))return;
+    if(e.rebuilt)return super.killEnemy(e,owner,source);
     const m=this.members.get(source??this.player.id);
     if(this.expedition&&m){
       for(const q of this.members.values())if(q!==m&&q.tank.kit&&markedUntil(q,e.id)>this.elapsed){
@@ -766,6 +780,7 @@ export class CoopSimulation extends Simulation {
     const visible=night?this.targetPlayers().filter(t=>!this.concealed(t)):undefined;
     const op=this.expedition?.operation;
     if(op)op.tick++;
+    if(op?.arsenal)trackDrivers(op.arsenal,op.tick,this.targetPlayers());
     if(op?.wreck&&op.tick-op.wreck.start===ticks(wreckTiming(op).clear)){
       this.announce('boss');
       const delivery=this.deliveries.find(d=>d.source==='boss');
@@ -778,6 +793,7 @@ export class CoopSimulation extends Simulation {
     if(op?.mine)advanceMine(this,op);
     if(op?.base)advanceLaunch(this,op);
     for(const e of this.enemies){
+      if(op?.foundry&&!this.enemies.includes(e))continue;
       if(op&&ENEMY_META[e.kind].tier!=='regular'){
         advancePrincipal(this,e,op,dt);
         continue;
@@ -787,7 +803,7 @@ export class CoopSimulation extends Simulation {
       if(e.shade&&visible)updateShade(this,e,dt,visible);
       else this.updateEnemy(e,dt);
     }
-    for(const e of this.enemies)for(const q of this.enemies)if(q.id<e.id&&!q.excavator?.buried&&!(op?.fort&&e.kind==='citadel')&&op?.melee?.source!==e.id&&op?.ranged?.source!==e.id&&op?.production?.cycle?.source!==e.id){const d=Math.hypot(e.x-q.x,e.z-q.z);const radius=radiusOf(e.kind,!!op,this.wave);if(d<radius+radiusOf(q.kind,!!op,this.wave))this.move(e,(e.x-q.x||.1)/Math.max(d,.1)*dt*2,(e.z-q.z)/Math.max(d,.1)*dt*2,radius);}
+    for(const e of this.enemies)for(const q of this.enemies)if(q.id<e.id&&!(op?.foundry&&e.kind==='factory')&&!q.excavator?.buried&&!(op?.fort&&e.kind==='citadel')&&op?.melee?.source!==e.id&&op?.ranged?.source!==e.id&&op?.production?.cycle?.source!==e.id){const d=Math.hypot(e.x-q.x,e.z-q.z);const radius=radiusOf(e.kind,!!op,this.wave);if(d<radius+radiusOf(q.kind,!!op,this.wave))this.move(e,(e.x-q.x||.1)/Math.max(d,.1)*dt*2,(e.z-q.z)/Math.max(d,.1)*dt*2,radius);}
     this.updateBullets(dt);this.updateHazards(dt);
     const salvo=op?.ranged;
     if(op&&salvo?.kind==='hail'&&salvo.orbital&&op.tick>=salvo.end)salvo.orbital.armed=false;
@@ -817,7 +833,11 @@ export class CoopSimulation extends Simulation {
     const escort=op&&row&&this.spawnIndex>=this.wavePlan.bosses.length;
     // Hold the next escort portal during a saw or battery fight so there is room to dodge.
     const congested=(row?.boss==='saw'||!!op?.thunder||!!op?.hurricane||!!op?.pole)&&!op?.issued&&this.enemies.length+this.portals.length>this.peak;
-    const holding=escort&&(congested||op.tick<op.escortsAt||row.boss&&!op.firstDone||op.changingUntil!==undefined);
+    const supplying=op?.foundry&&!op.issued||op?.arsenal&&!op.issued&&Math.max(op.production!.batches,op.production!.built.length)<capacity(op.variant,this.peak);
+    // Leave room for both conveyors and keep a batch in reserve for phase two.
+    const shop=op?.boiler&&!op.issued&&(this.enemies.length+this.portals.length>this.peak+1||
+      this.remainingToSpawn<=Math.max(0,capacity(1,this.peak)-op.production!.built.length-op.production!.stopped));
+    const holding=escort&&(shop||supplying||congested||op.tick<op.escortsAt||row.boss&&!op.firstDone||op.changingUntil!==undefined);
     this.spawnTimer-=dt;
     const held=op?.production?reserved(op.production):0;
     const defended=row?.terrain==='supply-junction'&&this.spawnIndex>=row.escort.groupSize*2;

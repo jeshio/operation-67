@@ -25,7 +25,14 @@ import { loose } from './mine-shape';
 import { damageFeed, stationEntry } from './polar';
 import { beltBoost, boiler, hot, mill } from './works-shape';
 import { hitWork, workHit } from './works';
-import { berths } from './factory-shape';
+import { dockHull } from './arsenal-shape';
+import { strikeArsenal } from './arsenal';
+import { dockTarget, recordAttack } from './arsenal-targets';
+import { millImpact, salvage, steelUnit } from './foundry';
+import { clearMillWalls } from './foundry-production';
+import { chassis, MILL } from './foundry-shape';
+import { berths, dockTank, firebox, shopHull, steelTank } from './factory-shape';
+import { runDockTank } from './dock-tanks';
 import { closeFactory, hitHinge } from './factory';
 import { applyVisePull, hitVise } from './vise';
 import { viseSpec } from './vise-shape';
@@ -50,7 +57,7 @@ export type Phase = 'menu' | 'intro' | 'playing' | 'paused' | 'dying' | 'over';
 export interface Point { x: number; z: number; }
 export interface Input { skill?:boolean; skillAim?:Point|'auto'; tactic?:Choice; x: number; z: number; aim: Point; fire: boolean; firePressed?: boolean; power: boolean; dash?: boolean; shotId?: string; }
 export interface Tank extends Point, Loadout { chilled?:number; cast?:import('./skills').GroundCast; extraDash?:boolean; tactic?:Tactic; id: number; angle: number; bodyAngle: number; hp: number; maxHp: number; cooldown: number; recoil: number; displayName?: string; skin?: number; netInactive?: boolean; netRepairing?: boolean; netPower?: number; netShield?: number; modules?: ModuleId[]; lastDamageAt?: number; ramHits?: number[]; adrenaline?: boolean; controlEpoch?: number; knockback?:Knockback; }
-export interface Enemy extends Tank { excavator?:import("./melee-shape").Excavator; plate?:Plate; trial?:1|2; trialUntil?:number; shade?:Mutation; elite?:Elite; kind: EnemyKind; shotDelay: number; path: Point[]; pathTimer: number; state: 'move' | 'windup' | 'execute' | 'recover'; stateTime: number; target: Point; attack: number; attackHit: boolean; enraged: boolean; burst: number; hitPlayers?: number[]; targetId?: number; lane?: number; raceBoss?: RaceBossCombat; }
+export interface Enemy extends Tank { rebuilt?:true; dockPart?:number; excavator?:import("./melee-shape").Excavator; plate?:Plate; trial?:1|2; trialUntil?:number; shade?:Mutation; elite?:Elite; kind: EnemyKind; shotDelay: number; path: Point[]; pathTimer: number; state: 'move' | 'windup' | 'execute' | 'recover'; stateTime: number; target: Point; attack: number; attackHit: boolean; enraged: boolean; burst: number; hitPlayers?: number[]; targetId?: number; lane?: number; raceBoss?: RaceBossCombat; }
 interface EnemyDirective { target?: Tank; waypoint: Point; speed: number; attackRange: number; approach?: number; }
 
 export interface Bullet extends Point { id: number; vx: number; vz: number; owner: 'roma' | 'lev' | 'enemy'; damage: number; life: number; power: boolean; weapon?: string; source?: number; y?: number; barrel?: number; hitIds?: number[]; pierce?: boolean; splash?: boolean; splashDamage?: number; assaultOrigin?: Point; predictionId?: string; }
@@ -330,7 +337,7 @@ export class Simulation {
     const free = (x: number, z: number) => this.walkable(x, z, radius) && (!deploying||Math.hypot(x,z)>sizes.citadel.radius+radius) && (!this.targetPlayers().some(p=>p.id===t.id) || this.enemies.every(e => {
       if(isHidden(e))return true;
       const op=this.expedition?.operation;
-      const hull=op?.thunder&&e.kind==='hail'?streetHull(e):(op?.hurricane||op?.pole)&&e.kind==='hail'?hurricaneHull(e,!!op.pole):raceBossHull(e);
+      const hull=op?.boiler&&e.kind==='factory'?shopHull(e):op?.foundry&&e.kind==='factory'?chassis(e):op?.arsenal&&e.kind==='factory'?dockHull(e):op?.thunder&&e.kind==='hail'?streetHull(e):(op?.hurricane||op?.pole)&&e.kind==='hail'?hurricaneHull(e,!!op.pole):raceBossHull(e);
       if(hull)return !circleBox(x,z,radius,hull)||obstacleClearance(x,z,hull)>obstacleClearance(t.x,t.z,hull)+1e-8
         || (circleBox(t.x,t.z,radius,hull)&&Math.hypot(e.x-x,e.z-z)>Math.hypot(e.x-t.x,e.z-t.z)+1e-8);
       return Math.hypot(e.x-x,e.z-z)>=radius+radiusOf(e.kind,!!this.expedition?.operation,this.wave) || Math.hypot(e.x-x,e.z-z)>Math.hypot(e.x-t.x,e.z-t.z)+1e-8;
@@ -523,6 +530,9 @@ export class Simulation {
       // A wide chassis must start in a clearing. Prefer a direct approach,
       // even if a narrow street would make the shorter path impassable.
       const clearance=principalSize(kind,this.wave).clearance;
+      if(kind==='factory'&&this.wave===15){
+        for(const z of [-4.25,9.4])if(this.walkable(0,z,clearance)&&targets.every(p=>distance(p,{x:0,z})>8))return {x:0,z};
+      }
       if(kind==='factory'&&this.wave===40)return {...mill};
       if(kind==='factory'&&this.wave===30){
         const dock=berths.filter(q=>this.walkable(q.x,q.z,clearance)&&targets.every(t=>distance(q,t)>7))
@@ -584,7 +594,7 @@ export class Simulation {
     }
     if (!p) return false;
     this.portals.push({ ...p, id: this.nextId++, remaining: C.waves.warning, kind });
-    if(this.expedition?.operation&&(kind==='saw'||kind==='drill'||kind==='barrier'||kind==='hail'&&(this.wave===10||this.wave===25)))
+    if(this.expedition?.operation&&(kind==='saw'||kind==='drill'||kind==='barrier'||kind==='factory'||kind==='hail'&&(this.wave===10||this.wave===25)))
       this.emit('scenery',p,undefined,kind,{weapon:'entry'});
     if (!forced) { this.remainingToSpawn = Math.max(0, this.remainingToSpawn - 1); this.spawnIndex++; } return true;
   }
@@ -636,6 +646,7 @@ export class Simulation {
   protected concealed(_t:Tank){return false;}
   updateEnemy(e: Enemy, dt: number, directive?: EnemyDirective) {
     const pushed=advanceKnockback(e,dt,C.enemy[e.kind].radius,(x,z,r)=>this.walkable(x,z,r));
+    const op=this.expedition?.operation;
     const available=this.targetPlayers().filter(p=>p.hp>0);
     const regular=ENEMY_META[e.kind].tier==='regular';
     const mode=regular&&!directive&&this.expedition&&!this.expedition.eclipse&&this.wave>=16?
@@ -648,9 +659,12 @@ export class Simulation {
       if(!target&&!locked&&regular&&e.state==='move'&&!(mode==='watch'&&e.kind==='light'&&e.id%2===0))target=decoy(this,e);
       if(!target){
         const visible=available.filter(p=>!this.concealed(p));
-        target=visible.sort((a,b)=>priority(e,a,visible,mode)-priority(e,b,visible,mode))[0];
+        target=op?.arsenal&&dockTank(e.kind)?dockTarget(this,op,e,e.kind,visible):
+          visible.sort((a,b)=>priority(e,a,visible,mode)-priority(e,b,visible,mode))[0];
       }
     }
+    if(op?.foundry&&steelTank(e.kind))return steelUnit(this,e,e.kind,target,op,dt);
+    if((op?.arsenal||op?.foundry)&&dockTank(e.kind))return runDockTank(this,e,e.kind,op,target,dt);
     if (!target && !directive) return;
     const cfg = C.enemy[e.kind], tier = ENEMY_META[e.kind].tier, scaling = bossScale(this.wave);
     const damage = cfg.damage * (tier === 'regular' ? 1 : scaling.damage), interval = cfg.cooldown * (tier === 'regular' ? 1 / this.scale() : scaling.interval);
@@ -712,6 +726,20 @@ export class Simulation {
     const goal = directive?.waypoint ?? (this.capture && e.id % 3 === 0 ? this.capture : target);
     const approach = directive?.approach ?? (directive ? cfg.radius + C.player.radius + .55 : range - 1);
     if (e.kind === 'medic') {
+      // Only a medic fresh off these conveyors can weld the boiler. Its
+      // first three actions share the normal attack timer with the welder.
+      if(op?.boiler&&e.attack<3&&op.production!.built.includes(e.id)){
+        const boss=this.enemies.find(q=>q.kind==='factory'&&q.hp<q.maxHp);
+        if(boss&&distance(boss,e)<6.5&&this.lineOfSight(e,boss)){
+          e.angle=Math.atan2(boss.x-e.x,boss.z-e.z);
+          if(e.cooldown<=0){
+            boss.hp=Math.min(boss.maxHp,boss.hp+24);
+            e.cooldown=2;e.shotDelay=.4;e.attack++;
+            this.emit('heal',boss,undefined,'enemy',{source:e.id,target:boss.id});
+          }
+          return;
+        }
+      }
       const ally = this.enemies.filter(q => q.id !== e.id && ENEMY_META[q.kind].tier === 'regular' && q.hp < q.maxHp).sort((a, b) => distance(e, a) - distance(e, b))[0];
       if (ally) { this.steer(e, ally, dt); if (distance(e, ally) < 5 && this.lineOfSight(e, ally) && e.cooldown <= 0) { ally.hp = Math.min(ally.maxHp, ally.hp + 15); e.cooldown = interval; this.emit('heal', ally, undefined, 'enemy', { source: e.id, target: ally.id }); } return; }
     }
@@ -811,7 +839,12 @@ export class Simulation {
   killEnemy(e: Enemy, owner: 'roma' | 'lev' = 'roma', source?: number) {
     if (this.phase !== 'playing' || !this.enemies.includes(e)) return;
     const tier = ENEMY_META[e.kind].tier;
-    this.enemies = this.enemies.filter(q => q.id !== e.id); this.score += tier === 'boss' ? 1500 : tier === 'mini' ? 500 : 100;
+    this.enemies = this.enemies.filter(q => q.id !== e.id);
+    if(e.rebuilt){
+      this.emit('explode',e,undefined,owner,{tier,target:e.id,weapon:e.kind});
+      return;
+    }
+    this.score += tier === 'boss' ? 1500 : tier === 'mini' ? 500 : 100;
     this.kills++; this.streak++;
     const reward = this.expedition?.eclipse ? C.power.eclipse : C.power;
     this.addCharge(reward.kill + (hasModule(this.player,'capacitor') ? reward.capacitor : 0));
@@ -820,13 +853,18 @@ export class Simulation {
     if (this.powerTime > 0 && ++this.powerKills === 6) this.announce('six');
     if(this.expedition?.eclipse)return;
     const op=this.expedition?.operation;
+    if(op?.foundry&&tier==='regular')salvage(this,op,e);
     if(op&&tier!=='regular'){
       if(e.kind==='factory')closeFactory(this,op);
+      if(op.foundry||op.boiler){
+        if(op.foundry)clearMillWalls(this);
+        this.spawnIndex+=this.remainingToSpawn;this.remainingToSpawn=0;
+      }
       if(op.mine)clearWalls(this,op);
       cancelAttack(op);
       const {reward,boss}=mission(this.wave);
       if(!op.issued&&boss===e.kind){
-        if(this.wave===60&&e.kind==='drill'||(op.thunder||op.hurricane||op.pole)&&e.kind==='hail'){
+        if(e.kind==='factory'||this.wave===60&&e.kind==='drill'||(op.thunder||op.hurricane||op.pole)&&e.kind==='hail'){
           if(op.hurricane){op.hurricane.burns=[];op.hurricane.guided=[];op.hurricane.stunUntil=0;delete op.hurricane.motion;}
           op.wreck={id:e.id,x:e.x,z:e.z,angle:e.bodyAngle,start:op.tick};
         }else if(tier==='boss')this.announce('boss');
@@ -1157,7 +1195,26 @@ export class Simulation {
   hurtEnemy(e:Enemy,amount:number,from:Point,owner:'roma'|'lev',source:number|undefined,weapon:string|undefined,direct:boolean,b?:Bullet) {
     const op=this.expedition?.operation;
     if(e.excavator?.buried)return false;
+    if(op?.arsenal&&e.kind==='factory'){
+      if((b||weapon==='breaker')&&strikeArsenal(this,op,e,from,PROJECTILE.radius,source??this.player.id,amount))return false;
+      if(op.arsenal.hot>op.tick)amount*=2;
+    }
     if(e.kind==='factory'&&op&&(b||weapon==='breaker')&&hitHinge(this,from,PROJECTILE.radius))return false;
+    if(op?.boiler&&e.kind==='factory'&&op.boiler.hot>op.tick&&(b||weapon==='breaker'||weapon==='arc')&&
+        distance(from,firebox(e))<=1.28+PROJECTILE.radius)amount*=2;
+    if(op?.foundry&&e.kind==='factory'){
+      const a=op.foundry;
+      if(b||weapon==='breaker'||weapon==='arc'){
+        const boilerHit=hot(op)&&distance(from,boiler)<=1.2+PROJECTILE.radius;
+        const overhead=weapon==='arc'&&this.targetPlayers().some(p=>p.id===source&&p.role==='artillery');
+        amount*=boilerHit?2:millImpact(this,op,e,from,amount,overhead);
+      }
+      if(a.free&&op.tick<a.free+MILL.breakout)amount*=.28;
+    }
+    if(op?.foundry&&e.kind==='bastion'&&b&&Math.cos(Math.atan2(-b.vx,-b.vz)-e.angle)>.42){
+      amount*=.3;b.pierce=false;
+      this.emit('shield',from,undefined,'enemy',{target:e.id,weapon:e.kind});
+    }
     if(op?.vise&&e.kind==='barrier'){
       const multiplier=hitVise(this,op,e,b??from,amount,!!b||weapon==='breaker');
       if(!multiplier)return false;
@@ -1166,7 +1223,6 @@ export class Simulation {
       if(!isHidden(e)&&!echoWaiting(e))this.emit('shield',e,undefined,'enemy');
       return false;
     }
-    if(op&&e.kind==='factory'&&hot(op)&&(b||weapon==='breaker'||weapon==='arc')&&distance(from,boiler)<=1.2+PROJECTILE.radius)amount*=2;
     if(op?.thunder&&e.kind==='hail')amount*=thunderBonus(op);
     if(op?.pole&&e.kind==='hail')amount*=hitPole(this,op,e,b??from,amount,!!b||weapon==='breaker'||weapon==='arc');
     if(op?.hurricane&&e.kind==='hail'){
@@ -1180,12 +1236,15 @@ export class Simulation {
     const rear=(from.x-e.x)*Math.sin(e.bodyAngle)+(from.z-e.z)*Math.cos(e.bodyAngle)<0;
     const bonus=radiatorOpen(op,e.id,e.kind)?1.75:e.excavator?.vent==='engine'&&this.wave!==5&&!rear?1:vulnerability(e);
     const damage=Math.min(e.hp,amount*bonus*this.squadDamage(e,source,direct&&weapon!=='copy',b,weapon==='breaker'?from:undefined));e.hp-=damage;
+    if(e.kind==='factory'&&op?.arsenal)recordAttack(this,source,damage);
     if(e.kind==='squall'&&op?.polar&&direct&&b&&e.hp>0)damageFeed(this,op,e,b,damage);
     if(previous&&e.hp>0&&evolution(this.wave,e)>previous){
       e.enraged=true;
       this.emit('phase',e,'ЦИТАДЕЛЬ · ФАЗА '+evolution(this.wave,e),'enemy',{tier:'boss',weapon:e.kind});
     }
-    if(direct&&b)this.creditHit(b,damage);else this.creditDamage(source,damage);
+    if(!e.rebuilt){
+      if(direct&&b)this.creditHit(b,damage);else this.creditDamage(source,damage);
+    }
     this.emit('hit',e,undefined,owner,{source,target:e.id,damage,weapon});
     if(e.hp<=0)this.killEnemy(e,owner,source);return true;
   }
@@ -1214,7 +1273,7 @@ export class Simulation {
       const rotary=b.owner==='enemy'&&b.weapon==='squall'&&this.expedition?.operation
         ?rotarySpec(this.expedition.operation.variant):undefined;
       // Sweep the falling round through the guardian's curved wall in 3D.
-      const elevation=rotary?rotary.height+rotary.drumRadius:
+      const elevation=b.owner==='enemy'&&b.weapon==='factory'&&this.expedition?.operation?.boiler?3.42:b.owner==='enemy'&&b.weapon==='factory'&&this.expedition?.operation?.arsenal?(b.barrel===2?4.36:2.68):rotary?rotary.height+rotary.drumRadius:
         b.owner==='enemy'&&b.weapon==='barrier'&&this.expedition?.operation?.vise?viseSpec(this.expedition.operation.variant).height:undefined;
       const height=elevation===undefined?undefined:1.1+(elevation+GUN.rootY-1.1)*Math.max(0,1-(BULLET_LIFETIME-b.life)/.22);
       let hit=false, directTarget:number|undefined;

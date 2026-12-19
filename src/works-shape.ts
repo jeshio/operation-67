@@ -1,3 +1,4 @@
+import { supplyTime } from './foundry-shape';
 import type { Obstacle } from './config';
 import { FACTORY, type Line } from './factory-shape';
 import type { MillMove } from './melee-shape';
@@ -5,7 +6,7 @@ import type { Operation } from './operation';
 import type { Point } from './simulation';
 
 export const WORKS={fall:96,jam:120,hold:45,radius:1.5,supply:114,divert:36,hot:120,cart:360};
-export const mill={x:0,z:10.8},boiler={x:0,z:7.82},panel={x:1.65,z:2.9},generator={x:-1.65,z:2.9};
+export const mill={x:0,z:14},boiler={x:0,z:7.82},panel={x:1.65,z:2.9},generator={x:-1.65,z:2.9};
 export const spans=[
   {x:8.9,z:2.65,gateX:12,gateZ:2.65,w:.72,d:4.3},
   {x:-8.9,z:-2.65,gateX:-12,gateZ:-2.65,w:.72,d:4.3},
@@ -29,7 +30,7 @@ export function works(wave:number,previous?:Works):Works|undefined{
 }
 export function feed(op:Operation,side:number){
   const g=op.production?.cycle;
-  return g?.kind==='batch'?g.lines.find(l=>l.side===side&&l.result==='pending'):undefined;
+  return g?.kind==='batch'?g.lines.find(l=>!g.heavy&&(l.lane??0)<2&&l.side===side&&l.result==='pending'):undefined;
 }
 export const hot=(op:Operation)=>!!op.works&&op.tick<op.works.hotUntil;
 export function beltDirection(wave:number,op:Operation,x:number,z:number){
@@ -56,14 +57,18 @@ export function trialCart(wave:number,op:Operation,i:number):Point|undefined{
     if(u>=0&&u<1)return {x:i?-1.65:1.65,z:-4+11.4*u};
   }
 }
+export function feedTime(op:Operation){
+  const g=op.production?.cycle;
+  return g?.kind==='batch'&&g.mill?supplyTime(!!g.fast):WORKS.supply;
+}
 export function shipment(op:Operation,l:Line):Point|undefined{
   if(l.result!=='pending')return;
+  if(l.product==='juggernaut'||(l.lane??0)>1)return;
   const switched=l.side===-1?op.works!.switched:0;
   const t=switched||op.tick;
-  const u=(t-l.start+WORKS.supply)/WORKS.supply;
+  const supply=feedTime(op),u=(t-l.start+supply)/supply;
   if(u<0||u>=1&&!switched)return;
-  const x=-l.side*(1.65+2*Math.max(0,Math.min(1,(u-.7)/.3)));
-  const z=-4+12.25*Math.min(1,u);
+  const x=-l.side*1.65,z=-4+10.65*Math.min(1,u);
   if(!switched)return {x,z};
   const v=Math.min(1,(op.tick-switched)/WORKS.divert);
   return {x:x*(1-v),z:z+(boiler.z-z)*v};
@@ -71,8 +76,8 @@ export function shipment(op:Operation,l:Line):Point|undefined{
 export function canSwitch(wave:number,op:Operation){
   if(!op.works||op.settled||op.works.switched)return false;
   const line=feed(op,-1);
-  return wave===33||wave===38||wave===40&&!!line&&op.tick>=line.start-WORKS.supply
-    &&op.tick+WORKS.divert<=line.start+FACTORY.build;
+  return wave===33||wave===38||wave===40&&!!line&&op.tick>=line.start-feedTime(op)
+    &&op.tick+WORKS.divert<=line.start+(line.frames??FACTORY.build);
 }
 export function worksTarget(wave:number,op:Operation,p:Point){
   const w=op.works!;
