@@ -661,6 +661,17 @@ export class GameRenderer {
           this.delayedBlasts.push({at:relative(e,angle,dx,delay<1?2.36:-1.45),delay});
         continue;
       }
+      if(e.type==='scenery'&&e.owner==='citadel'&&e.weapon?.startsWith('siege-')){
+        if(e.weapon==='siege-break'||e.weapon==='siege-jam'||e.weapon==='siege-shatter'){
+          this.blast({...e,y:2.3},e.weapon==='siege-break'?1.52:.94,true);
+          if(!this.reducedMotion)this.shake=Math.max(this.shake,.13);
+        }
+        if(!this.reducedMotion&&e.weapon==='siege-fan')this.shake=Math.max(this.shake,.117);
+        if(!this.reducedMotion&&e.weapon==='siege-fire'){
+          for(let j=0;j<4;j++)this.particle({...e,y:4.45},'smoke',1.14,.4);
+          this.shake=Math.max(this.shake,.066);
+        }
+      }
       if(e.type==='scenery'&&e.owner==='factory'){
         if(e.weapon==='derail'||e.weapon==='meltdown'||e.weapon==='recycle'){
           if(!this.reducedMotion)this.shake=Math.max(this.shake,e.weapon==='derail'?.49:.19);
@@ -1205,7 +1216,8 @@ export class GameRenderer {
     }
     // Static district cover is part of the combined world mesh. Only crates
     // and the independent non-expedition modes need per-obstacle views.
-    const props=(operation?.arsenal||operation?.hurricane)&&sim.life?sim.obstacles.filter(o=>o.id>=500&&o.id<512):sim.life||sim.intercept?[]:district===undefined&&!sim.sector?sim.obstacles:sim.obstacles.filter(o=>o.kind==='crate');
+    const props=field===launchField?sim.obstacles.filter(o=>o.kind==='crate'):
+      (operation?.arsenal||operation?.hurricane)&&sim.life?sim.obstacles.filter(o=>o.id>=500&&o.id<512):sim.life||sim.intercept?[]:district===undefined&&!sim.sector?sim.obstacles:sim.obstacles.filter(o=>o.kind==='crate');
     const signature = props.map(o => o.id).join(',');
     if (signature !== this.obstacleSignature) {
       for (const [id, group] of this.obstacleViews) if (!props.some(o => o.id === id)) { this.disposeGroup(group); this.obstacleViews.delete(id); }
@@ -1422,6 +1434,7 @@ export class GameRenderer {
     this.roleEffects.update(displayed,this.clock,this.reducedMotion,sim.soloCrew&&friends.length===1,t=>this.motion.point(t),sim.wave,sim.elapsed,guide,members);
     const bossIds=new Set<number>();
     for(const enemy of sim.enemies){
+      if(operation?.siege&&enemy.kind==='citadel')continue;
       if(!isRaceBossKind(enemy.kind)){updateTank(enemy,enemy.kind);continue;}
       bossIds.add(enemy.id);
       let view=this.raceBossViews.get(enemy.id);

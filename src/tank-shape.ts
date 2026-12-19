@@ -1,4 +1,5 @@
 import { azimuth, port } from './citadel-shape';
+import { droneCenter, SIEGE } from './siege-shape';
 import { boiler, hot } from './works-shape';
 import { BASTION, chassis, furnace, socket, barrel, mounted } from './foundry-shape';
 import { dockHull, fixtures } from './arsenal-shape';
@@ -139,6 +140,12 @@ export function panelHit(from:Point,to:Point,g:Stroke,t:number,v:Vise|undefined)
 }
 export function enemyHitTime(from: Point, to: Point, e: Pick<Enemy,'x'|'z'|'bodyAngle'|'angle'|'kind'>, op?:Operation): number | undefined {
   if(op?.fort&&e.kind==='citadel'){
+    if(op.siege){
+      const hull=segmentCircle(from,to,e,SIEGE.rim);
+      const d=op.siege.drone;
+      const drone=d&&segmentCircle(from,to,droneCenter(d.gun),SIEGE.droneRadius+PROJECTILE.radius);
+      return drone===undefined?hull:hull===undefined?drone:Math.min(drone,hull);
+    }
     let best=segmentCircle(from,to,e,sizes.citadel.radius+PROJECTILE.radius);
     const angle=op.attack?azimuth(op.attack,op.tick):op.fort.angle;
     for(let i=0;i<4;i++){

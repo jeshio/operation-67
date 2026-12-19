@@ -4,6 +4,8 @@ import { advanceWing } from './scout';
 import { echoArmor, echoHit, rescueEcho } from './echoes';
 import { mission, reduction, waveBudget } from './campaign';
 import { advanceLaunch, prepareLaunch, secureLaunch } from './launch';
+import { siegeDurability } from './siege-shape';
+import { driveOut } from './siege';
 import { advanceMine, clearWalls, prepareMine } from './mine';
 import { POLE } from './pole-shape';
 import { MILL, millBudget } from './foundry-shape';
@@ -378,7 +380,7 @@ export class CoopSimulation extends Simulation {
   multiplier(kind:EnemyKind,n=this.peak){
     if(ENEMY_META[kind].tier==='regular'){
       const massProduced=this.expedition?.operation?.foundry&&kind!=='juggernaut'&&(steelTank(kind)||dockTank(kind));
-      return (massProduced?.7:1)*(1+.35*(n-1));
+      return (this.expedition?.operation?.siege ? .56:massProduced?.7:1)*(1+.35*(n-1));
     }
     if(!this.expedition)return 1+.65*(n-1);
     const op=this.expedition.operation;
@@ -393,7 +395,16 @@ export class CoopSimulation extends Simulation {
     if(this.phase!=='playing'||this.breakTime>0||this.pvp)return;
     this.roster.add(id);const next=Math.min(4,Math.max(this.peak,this.roster.size));if(next===this.peak)return;
     if(this.expedition?.eclipse)this.expedition.eclipse.size=next;
-    if(!this.capture&&!this.expedition?.eclipse&&!this.expedition?.operation?.base?.closed&&
+    const siege=this.expedition?.operation?.siege;
+    if(siege){
+      const {hp,armor}=siegeDurability(next);
+      for(const u of siege.units){
+        u.hp=u.hp/siege.hp*hp;
+        u.shield=u.shield/siege.armor*armor;
+      }
+      siege.hp=hp;siege.armor=armor;
+    }
+    if(!siege&&!this.capture&&!this.expedition?.eclipse&&!this.expedition?.operation?.base?.closed&&
       !((this.expedition?.operation?.foundry||this.expedition?.operation?.boiler)&&this.expedition.operation.issued))this.remainingToSpawn+=this.countFor(next)-this.countFor(this.peak);
     for(const e of this.enemies){const ratio=this.multiplier(e.kind,next)/this.multiplier(e.kind);e.hp*=ratio;e.maxHp*=ratio;}
     this.peak=next;
@@ -411,7 +422,7 @@ export class CoopSimulation extends Simulation {
     if(night){
       const level=stage(night);
       e.hp*=ENEMY_META[kind].tier==='regular'?.55+.105*level:.16+.03*level;
-    }else if(this.expedition&&this.wave>=6&&ENEMY_META[kind].tier==='regular'&&!dockTank(kind)&&!steelTank(kind)){
+    }else if(this.expedition&&!this.expedition.operation?.siege&&this.wave>=6&&ENEMY_META[kind].tier==='regular'&&!dockTank(kind)&&!steelTank(kind)){
       const chance=Math.min(.5,([2,3,7].includes(this.expedition.arena) ? .11:0)+.055+this.peak*.02+this.wave*.002+this.expedition.pressure*.025);
       if(this.random()<chance){
         e.elite=(['plated','swift','unstable'] as const)[Math.floor(this.random()*3)];
@@ -717,7 +728,7 @@ export class CoopSimulation extends Simulation {
     }
   }
   protected advanceCrewHoliday(members:Iterable<Member>=this.members.values()){
-    if(this.elapsed>=this.holiday.nextAt)this.updateHoliday(Array.from(members).filter(m=>m.present&&m.connected).map(m=>m.tank));
+    if(!this.expedition?.operation?.siege&&this.elapsed>=this.holiday.nextAt)this.updateHoliday(Array.from(members).filter(m=>m.present&&m.connected).map(m=>m.tank));
   }
   updateAll(dt:number,inputs:Map<number,Input>){
     if(this.phase==='dying'){super.update(dt,emptyInput());return;}if(this.phase!=='playing')return;
@@ -798,6 +809,7 @@ export class CoopSimulation extends Simulation {
         advancePrincipal(this,e,op,dt);
         continue;
       }
+      if(op?.siege&&driveOut(e,op))continue;
       if((e.chilled??0)>this.elapsed&&ENEMY_META[e.kind].tier==='regular'&&this.tick%2)continue;
       if(!night&&ENEMY_META[e.kind].tier!=='regular')trial(this,e);
       if(e.shade&&visible)updateShade(this,e,dt,visible);

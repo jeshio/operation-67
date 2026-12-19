@@ -44,7 +44,7 @@ export class StreetView {
     paintSkills(b,s,still,aim);
     if(!s.expedition?.operation?.base)this.barriers(s,plan,a?.kind==='crane',still);
     if(a)districtEvent(b,a,still,small);
-    for(const [i,p] of plan.props.entries()){
+    if(!s.expedition?.operation?.siege)for(const [i,p] of plan.props.entries()){
       if(!close(p,focus))continue;
       const {x,z,kind,yaw}=p;
       if(l.fallen.includes(i)){

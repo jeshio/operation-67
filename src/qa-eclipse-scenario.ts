@@ -4,6 +4,7 @@ import { operation } from './operation';
 import { launchField, type ArenaId } from './arenas';
 import { TABLE, tableObstacles } from './launch-table';
 import { testInterval } from './launch-sequence';
+import { siegeState } from './siege-shape';
 import { CoopSimulation } from './coop';
 import { CONFIG, FINALE } from './config';
 import { COUNTDOWN, INTRO, MIRRORS, PULSE, shadeKind } from './eclipse';
@@ -59,6 +60,7 @@ export function practiceDistrict(role:Role,arena:ArenaId,wave=6,build=defaultBui
 
 class TableTour extends CoopSimulation {
   quiet=false;
+  siege=false;
   override get districtField(){return this.wave===67?launchField:super.districtField;}
   override updateAll(...args:Parameters<CoopSimulation['updateAll']>){
     if(this.quiet&&this.wave<67&&this.phase==='playing'&&!this.breakTime){
@@ -76,8 +78,7 @@ class TableTour extends CoopSimulation {
     if(this.quiet)this.spawnTimer=Infinity;
     if(this.wave!==67)return;
     this.obstacles=tableObstacles();
-    this.life=undefined;
-    this.spawnTimer=Infinity;
+    if(!this.siege){this.life=undefined;this.spawnTimer=Infinity;}
     this.bullets=[];this.hazards=[];
     for(const m of this.members.values())if(m.present){
       this.spawn(m,m.tank.hp,{x:0,z:TABLE.entry});
@@ -85,13 +86,20 @@ class TableTour extends CoopSimulation {
     }
     for(const p of this.pickups)if(!this.walkable(p.x,p.z,.5))
       Object.assign(p,this.landingSpot({x:0,z:TABLE.entry},2,0));
+    if(this.siege){
+      const boss=this.createEnemy('citadel',{x:0,z:0});
+      this.expedition!.operation!.siege=siegeState(boss.id,this.peak);
+      this.enemies=[boss];this.portals=[];this.remainingToSpawn=0;this.spawnIndex=1;
+    }
   }
 }
 
-export function practiceCampaign(role:Role,wave:number,build=defaultBuild,down=0,tour:boolean|'quiet'=false){
+export function practiceCampaign(role:Role,wave:number,build=defaultBuild,down=0,tour:boolean|'quiet'|'siege'=false){
   const {arena}=mission(wave);
   const {sim,driver}=practiceCrew(role,arena,tour&&arena===8?new TableTour(6702,6702,arena):undefined);
-  if(sim instanceof TableTour)sim.quiet=tour==='quiet';
+  if(sim instanceof TableTour){
+    sim.quiet=tour==='quiet';sim.siege=tour==='siege';
+  }
   // Leave empty slots for testing the actual module offers and delivery rights.
   driver.tank.modules=[];
   driver.tank.hp=driver.tank.maxHp=tankStats(driver.tank).maxHp;

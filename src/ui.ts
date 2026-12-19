@@ -663,6 +663,11 @@ export class GameUI {
       const warning=!!trial||ring||e.state==='windup'||!!(op?.melee||op?.production||op?.attack||op?.hurricane||op?.thunder||stroke||drum?.mode==='spin')&&e.state==='execute';
       bossWarning||=warning;
       const percent=Math.max(0,Math.ceil(hp/maxHp*100));
+      if(op?.siege&&e.kind==='citadel'){
+        const active=op.siege.units.filter(u=>u.hp>0).length;
+        const title='ЦИТАДЕЛЬ';
+        return `<div class="boss-bar boss citadel siege${warning?' danger':''}"><div><b>${title} · ${percent}%</b><span>${coreHint(op)}</span></div><i><em style="width:${percent}%"></em></i><small>Орудия ${active}/4　·　Цель 65%</small></div>`;
+      }
       const full=eclipseTitle(e);
       const name=compact&&e.shade?.type==='crimson'?'ЦИТАДЕЛЬ':full;
       const plate=e.plate&&e.plate.until>sim.elapsed?e.plate:undefined;

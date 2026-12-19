@@ -291,6 +291,38 @@ export class GameAudio {
       const volume = 1 / (1 + Math.hypot(e.x - sim.player.x, e.z - sim.player.z) * 0.07);
       if(e.type==='scenery'&&e.owner==='citadel'){
         const w=e.weapon;
+        if(w?.startsWith('siege-')){
+          const gain=.47+.53*volume;
+          if(w==='siege-roll'){
+            this.tone(48,.72,'sawtooth',.12*gain,97,0,pan);
+            for(let i=0;i<5;i++)this.burst(.074*gain,.09,pan,.12*i);
+          }else if(w==='siege-fan'){
+            this.burst(.75*gain,.36,0);
+            this.tone(165,.36,'triangle',.79*gain,29);
+            for(const side of [-1,1])this.weaponReport('armor',.5*gain,side*.75,.57,.049);
+          }else if(w==='siege-fire'){
+            this.burst(.59*gain,.34,pan);
+            this.tone(168,.41,'triangle',.67*gain,33,.01,pan);
+            this.weaponReport('armor',.63*gain,pan,.56,.08);
+          }else if(w==='siege-rattle'){
+            this.burst(.27*gain,.079,pan);
+            this.tone(134,.08,'square',.13*gain,52,0,pan);
+          }else if(w==='siege-break'||w==='siege-shatter'||w==='siege-jam'){
+            this.burst(.4,.41,pan);
+            this.weaponReport('plate',.7,pan,w==='siege-shatter'?1.4:.63);
+            this.tone(w==='siege-break'?133:538,.72,'triangle',.48,37,.07,pan);
+          }else if(w==='siege-sweep'||w==='siege-hangar'){
+            this.tone(53,1.6,'sawtooth',.11,124);
+            this.burst(.16,.76,pan,.04);
+          }else if(w==='siege-weld'||w==='siege-charge'){
+            this.tone(278,.48,'triangle',.22,760,0,pan);
+          }else if(w==='siege-stop'){
+            for(const [i,hz] of [220,330,440].entries())this.tone(hz,.88,'triangle',.41,hz,.18*i);
+          }else{
+            for(let i=0;i<2;i++)this.tone(w==='siege-rockets'?840:372,.18,'sine',.23,558,.18*i,pan);
+          }
+          continue;
+        }
         if(w==='system-hit'||w==='lock-base')this.tone(266,.12,'square',.11*volume,98,0,pan);
         else if(w==='unlock'||w==='core-open'||w==='secured'){
           for(let i=0;i<3;i++)this.tone(310*1.5**i,.23,'triangle',.29*volume,420*1.5**i,i*.085,pan);
@@ -780,6 +812,8 @@ export class GameAudio {
         continue;
       }
       if (e.type === 'shot') {
+        if(sim.expedition?.operation?.siege?.source===e.source&&e.owner==='enemy'&&
+           (e.weapon==='citadel-shell'||e.weapon==='siege-mg'))continue;
         if(e.weapon==='dockRiveter'){
           this.weaponReport('steel',.42*volume,pan,1.67);
           this.weaponReport('cannon',.53*volume,pan,1.42);

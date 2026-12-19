@@ -52,6 +52,7 @@ export function terrainSpeed(life:WorldLife|undefined,p:Point){
 }
 const d2=(a:Point,b:Point)=>(a.x-b.x)**2+(a.z-b.z)**2;
 function dislodge(s:Simulation,i:number){
+  if(s.expedition?.operation?.siege)return;
   const l=s.life!;
   if(l.fallen.includes(i))return;
   l.fallen.push(i);
@@ -98,6 +99,7 @@ export function breakLightCover(s:Simulation,p:Point,r:number){
   for(const b of s.obstacles)if(b.kind==='crate'&&nearBlock(p,b,r))damageGate(s,b,b.hp);
 }
 function scatter(s:Simulation,p:Point,r:number,facades:boolean,facadeReach=r*.63){
+  if(s.expedition?.operation?.siege)return;
   const l=s.life!,plan=streetPlan(l.key);
   for(const [i,t] of plan.props.entries())if(d2(p,t)<r*r)dislodge(s,i);
   if(!facades)return;

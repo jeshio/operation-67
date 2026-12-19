@@ -25,11 +25,14 @@ import { ENEMY_META } from './config';
 import { NET } from './net/config';
 import type { Enemy, Simulation } from './simulation';
 import { advanceCore, startCore } from './citadel';
+import { advanceSiege } from './siege';
+import type { Siege } from './siege-shape';
 import { fortress, type Fortress, type Strike } from './citadel-shape';
 import { BASE, type Base, type Mechanism } from './launch-shape';
 
 export type Phase=1|2|3;
 export interface Operation {
+  siege?:Siege;
   boiler?:Boiler;
   foundry?:Foundry;
   arsenal?:Arsenal;
@@ -89,6 +92,7 @@ export function transitionTicks(kind:Enemy['kind']){
   return ticks(kind==='citadel'?1.6:ENEMY_META[kind].tier==='mini'?.8:1.2);
 }
 export function advancePrincipal(s:Simulation,e:Enemy,op:Operation,dt:number){
+  if(op.siege&&e.kind==='citadel')return advanceSiege(s,e,op);
   if(op.foundry)return runFoundry(s,e,op);
   if(op.arsenal)return runArsenal(s,e,op);
   if(op.vise)repairVise(s,e,op);

@@ -625,3 +625,12 @@ details[name=battle-info] summary::-webkit-details-marker,.yard-rules summary::-
 }
 #battle-stack .boss-bar.citadel i{position:relative}
 #battle-stack .boss-bar.citadel i::after{content:"";position:absolute;inset:0 33.333%;border-inline:2px solid #281622}
+#battle-stack .boss-bar.siege i::after{inset:0 35% 0 0;border:0;border-right:2px solid #fff8cb;background:#19152996}
+#battle-stack .boss-bar.siege small{display:block;text-align:center;font-size:11px;color:#ffe1ac;line-height:1.25;margin-top:3px}
+@media (orientation:landscape) {
+  #battle-stack:has(#boss-bars:not([hidden]) .siege):not(:has(#net-team:not([hidden]))){
+    left:var(--safe-left,16px);width:min(405px,39vw);transform:none;display:flex;margin:0;
+  }
+  #battle-stack .boss-bar.siege>div{flex-wrap:wrap;row-gap:2px}
+  #battle-stack .boss-bar.siege span{white-space:normal}
+}

@@ -21,6 +21,7 @@
 #practice>button small{display:block;margin-top:3px;font-size:12px}
 #practice #practice-resume{background:#ffcec0}
 #practice [data-start=table]{margin-bottom:8px;background:#87eced;color:#113047}
+#practice [data-start=siege]{margin-bottom:8px;background:#ff995b;color:#33111b}
 #practice [data-start=quiet]{margin-bottom:8px;background:#b8e2ff;color:#113047}
 #practice .practice-jumps{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-top:8px}
 #practice .practice-jumps button{font-size:clamp(12px,3vw,15px);padding:10px 0}

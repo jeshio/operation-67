@@ -1,5 +1,6 @@
 import { FIELDS } from './arenas';
 import { disabled } from './launch-shape';
+import { siegeHint } from './siege-shape';
 import { clamp01, offset } from './melee-shape';
 import type { Operation } from './operation';
 import type { Point, Simulation } from './simulation';
@@ -65,6 +66,7 @@ export function touches(ray:ReturnType<typeof beams>[number],p:Point,r=.64){
   return ray.length>0&&Math.hypot(Math.max(0,-u,u-ray.length),Math.max(0,Math.abs(v)-CORE.width))<=r;
 }
 export function coreHint(op:Operation){
+  if(op.siege)return siegeHint(op);
   const a=op.attack;
   if(op.changingUntil)return 'ПЕРЕСТРОЙКА';
   if(!a)return op.next>op.tick?'СЛЕДИ ЗА МЕТКАМИ':'';

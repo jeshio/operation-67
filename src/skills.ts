@@ -1,6 +1,7 @@
 import { canIntercept, seekersOf } from './hurricane-shape';
 import { interceptSeeker } from './hurricane';
 import { systemStrike } from './launch';
+import { SIEGE } from './siege-shape';
 import { mineStrike } from './mine';
 import { workStrike } from './works';
 import { strikeArsenal } from './arsenal';
@@ -76,7 +77,8 @@ export function limitTarget(t:Point,p:Point){
   const f=Math.min(1,AIM_RANGE/Math.max(.001,dist(t,p)));
   return {x:t.x+(p.x-t.x)*f,z:t.z+(p.z-t.z)*f};
 }
-const enemies=(s:Simulation,p:Point,r:number)=>s.enemies.filter(e=>e.hp>0&&!isHidden(e)&&!echoWaiting(e)&&dist(p,e)<=r);
+const enemies=(s:Simulation,p:Point,r:number)=>s.enemies.filter(e=>e.hp>0&&!isHidden(e)&&!echoWaiting(e)&&
+  dist(p,e)<=r+(e.kind==='citadel'&&s.expedition?.operation?.siege?SIEGE.rim:0));
 export function skillRadius(t:Tank,wave:number){
   const k=t.kit!;
   const radius=t.role==='guardian'&&unlocked(k,wave,0)?5.5:t.role==='assault'?3:4;
@@ -96,7 +98,7 @@ function quickTarget(s:Simulation,t:Tank,from?:Point){
     let best:Point|undefined,score=-Infinity;
     for(const e of enemies(s,t,ASSAULT.range)){
       const d=dist(t,e);
-      if(d>clearRange(s,t,cannonAngle(t,e)))continue;
+      if(d-(e.kind==='citadel'&&s.expedition?.operation?.siege?SIEGE.rim:0)>clearRange(s,t,cannonAngle(t,e)))continue;
       const value=(ENEMY_META[e.kind].tier!=='regular'?30:0)+(s.markingScout(e.id)?12:0)-d;
       if(value>score){best=e;score=value;}
     }

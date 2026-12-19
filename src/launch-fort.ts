@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { miniature, circle, corners, type Miniature } from './miniature';
 import { TABLE } from './launch-table';
 import type { LaunchPose } from './launch-sequence';
+import type { Siege } from './siege-shape';
 import type { Point } from './simulation';
 
 const tar=0x101728,gunmetal=0x283548,steel=0x536884,edge=0x8eacc3,ceramic=0xeaf1ed;
@@ -288,11 +289,19 @@ export function launchFort(distant=false){
         m.drum(tar,x,0,3.53,.46,.08,'z');
       }
     });
-    part(gun,'hot',m=>{
+    const lamps=part(gun,'hot',m=>{
       for(const s of [-1,1])m.drum(fire,s*.69,0,3.58,.26,.03,'z');
       m.block(ice,0,1.31,.02,1.33,.15,.05);
     },true);
-    return {turret,gun};
+    const wreck=distant?undefined:part(turret,'ruin',m=>{
+      m.block(tar,0,1.82,0,4.5,1.17,3.8,.53,.17);
+      m.block(steel,-.92,2.28,.4,1.14,.7,2.41,.23,.09);
+      for(let j=-2;j<=2;j++){
+        m.block(gunmetal,.65*j,2.41,.5*Math.sin(j),.6,.44,1.76,.14);
+        m.block(red,.65*j,2.49,-.92,.38,.12,.73);
+      }
+    });
+    return {turret,gun,lamps,wreck};
   });
   const legs=Array.from({length:4},(_,i)=>{
     const arm=pivot(root,(i+.5)*quarter);
@@ -417,7 +426,7 @@ export function launchFort(distant=false){
     lock.position.set(0,.93,9.9);
     return {bridge,lock,side};
   });
-  function update(pose:LaunchPose,tank?:Point){
+  function update(pose:LaunchPose,tank?:Point,siege?:Siege,tick=0){
     const {t,down,energized,turn,lift,alert,deploy,still}=pose;
     if(tank)driver.set(tank.x,.78,tank.z);
     lit.color.setScalar(.018+.982*energized);
@@ -435,8 +444,15 @@ export function launchFort(distant=false){
     weld.scale.setScalar(weld.visible?1:0);
     door.rotation.z=pose.jam*.32;
     weld.rotation.z=door.rotation.z;
-    door.position.set(0,1.75+.67*pose.gate,10);
-    door.scale.y=1-.97*pose.gate;
+    if(siege){
+      door.position.set(0,1.28+1.24*pose.gate,10.22);
+      door.scale.y=1.76-1.73*pose.gate;
+      weld.position.z=10.54;
+    }else{
+      door.position.set(0,1.75+.67*pose.gate,10);
+      door.scale.y=1-.97*pose.gate;
+      weld.position.z=10.19;
+    }
     sled.visible=pose.chassis>0;
     sled.scale.setScalar(sled.visible?1:0);
     sled.position.set(0,.63,9+pose.chassis*4.65);
@@ -458,18 +474,27 @@ export function launchFort(distant=false){
       petals.forEach((leaf,i)=>leaf.rotation.x=.37+.23*Math.sin(t*2*Math.PI/TABLE.ventPeriod+(i%2)*.48));
       legs.forEach((leg,i)=>leg.rotation.x=.13+.032*Math.sin(t*1.3+i));
     }
-    turrets.forEach(({turret,gun},i)=>{
+    turrets.forEach(({turret,gun,lamps,wreck},i)=>{
       const aim=[.33,-1.09,-.77,1.09][i];
-      turret.rotation.y=aim*alert*(1-deploy)+deploy*.23*Math.sin(t*.35+i*1.8);
-      gun.rotation.x=-.29*(1-alert)-.1*alert-deploy*.057*Math.cos(t*.84+i);
-      gun.position.z=1.44+.71*deploy;
+      const unit=siege?.units[i],lost=unit?.hp===0;
+      const age=unit?.fired?tick-unit.fired:99;
+      const recoil=still||age>12?0:(1-age/12)**2;
+      const fall=lost?(still?1:Math.min(1,(tick-unit.hit)/24)):0;
+      turret.rotation.y=aim*alert*(1-deploy)+deploy*(unit?unit.aim-i*quarter:.23*Math.sin(t*.35+i*1.8));
+      turret.rotation.z=.23*fall;
+      turret.position.y=3.7-fall*.56;
+      gun.rotation.x=unit?-.1*(1-deploy)+.28*fall:-.29*(1-alert)-.1*alert-deploy*.057*Math.cos(t*.84+i);
+      gun.position.z=1.44+.71*deploy-.68*recoil;
+      gun.scale.z=1-.52*fall;
+      if(wreck)wreck.visible=lost;
+      lamps.visible=!lost;
     });
   }
   rig?.bind(root);
   const assembly=new THREE.Group();
   assembly.add(root);
   if(halo)assembly.add(halo);
-  return {root:assembly,hull:root,update,dispose(){
+  return {root:assembly,hull:root,armor,update,dispose(){
     for(const m of [armor,lit,beacon,glass])m.dispose();
     halo?.material.dispose();
     rig?.dispose();

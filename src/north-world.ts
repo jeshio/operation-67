@@ -5,6 +5,8 @@ import { seconds } from './eclipse';
 import type { Simulation } from './simulation';
 import { launchField, arenaObstacles, type Field, type ArenaId } from './arenas';
 import { launchSequence } from './launch-sequence';
+import { gateLift, mechanism } from './siege-shape';
+import { SiegeView } from './siege-view';
 import { launchFort } from './launch-fort';
 import { gantry, serviceHall } from './launch-yard';
 import { plinthId, TABLE } from './launch-table';
@@ -46,6 +48,7 @@ export class NorthWorld {
   private snow?:THREE.Points<THREE.BufferGeometry,THREE.PointsMaterial>;
   private obj=new THREE.Object3D();
   private fort?:ReturnType<typeof launchFort>;
+  private siege?:SiegeView;
   constructor(readonly id:ArenaId,readonly blackout:boolean,obstacles:readonly Obstacle[],readonly field:Field,readonly eastPass=false,readonly launchPad=false,readonly alteredCover=false){
     this.sun=new THREE.Color(sun[id]);this.background=new THREE.Color(sky[id]);
     let seed=1267+id;
@@ -271,8 +274,18 @@ export class NorthWorld {
   update(time:number,still:boolean,sim:Simulation){
     const t=(still||this.blackout)?0:time;
     if(this.fort){
-      const age=sim.elapsed-sim.expedition!.started,down=sim.expedition!.operation!.base!.down;
-      this.fort.update(launchSequence(67,age,down,0,still),sim.focus??sim.player);
+      const op=sim.expedition!.operation!,v=op.siege;
+      const pose=launchSequence(67,sim.elapsed-sim.expedition!.started,op.base!.down,0,still);
+      if(v){
+        if(!this.siege){this.siege=new SiegeView(this.fort.armor);this.root.add(this.siege.root);}
+        this.siege.root.visible=true;this.siege.update(sim,op,still);
+        const drive=mechanism(v,op.tick);
+        pose.barrier=0;
+        pose.turn=(drive.yaw-Math.PI/4)/(Math.PI*2);
+        pose.lift=drive.lift;
+        pose.gate=v.bay?gateLift(v.bay,op.tick):0;
+      }else if(this.siege)this.siege.root.visible=false;
+      this.fort.update(pose,sim.focus??sim.player,v,op.tick);
     }
     const night=sim.expedition?.eclipse,l=sim.life,action=!night&&!sim.expedition?.operation?.polar&&!sim.expedition?.operation?.mine&&!sim.expedition?.operation?.base&&l&&sim.breakTime<=0?incident(l):undefined;
     const active=action&&action.phase>=0?action:undefined;
@@ -331,6 +344,7 @@ export class NorthWorld {
   dispose(){
     this.root.removeFromParent();
     this.fort?.dispose();
+    this.siege?.dispose();
     for(const mesh of this.surfaces){mesh.material.map?.dispose();mesh.material.dispose();}
     for(const mesh of this.solids)mesh.geometry.dispose();
     this.snow?.geometry.dispose();this.snow?.material.dispose();

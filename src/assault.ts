@@ -113,7 +113,7 @@ export function advanceBreaker(s:Simulation,t:Tank,onHit:(e:Enemy,first:boolean)
     const scout=s.markingScout(e.id),ice=(e.chilled??0)>s.elapsed;
     const decay=k.spec===1||s.wave>60?1:Math.max(.4,.85**b.hits.length);
     const amount=breakerDamage(b.charge)*b.power*decay*(ice?1.5:1)*(scout?1.25:1);
-    const origin=(e.kind==='barrier'||e.kind==='factory')&&s.expedition?.operation?along(b,b.angle,b.distance+(reach-b.distance)*u):b;
+    const origin=(e.kind==='barrier'||e.kind==='factory'||e.kind==='citadel'&&s.expedition?.operation?.siege)&&s.expedition?.operation?along(b,b.angle,b.distance+(reach-b.distance)*u):b;
     if(!s.hurtEnemy(e,amount,origin,'roma',t.id,'breaker',false)){stop(u);return;}
     if(ice)delete e.chilled;
     if(scout&&!b.precision){

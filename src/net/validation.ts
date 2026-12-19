@@ -11,9 +11,11 @@ import { COMBO_WINDOW,comboCharge } from '../combo';
 import { PANEL_TIME, streetPlan } from '../world-layout';
 import { FIRST_DARK, INTRO, nightWindow, SHADES, shadeKind, type Shade } from '../eclipse';
 import { SUPPORT } from '../squad-support';
-import { FIELDS, isArena, onLand, withinOutline, type ArenaId } from '../arenas';
+import { FIELDS, isArena, launchField, onField, onLand, withinOutline, type ArenaId } from '../arenas';
 import { campaignPlan, mission } from '../campaign';
 import { BASE, systems } from '../launch-shape';
+import { plinthId, tableObstacles } from '../launch-table';
+import { actions, BAY, bayClose, guardBatch, guardLimit, guardTypes, localAngle, schedule, siegeDurability, SIEGE, type Bay, type SiegeOrder } from '../siege-shape';
 import { CORE, pattern, spans, warnings, azimuth, type Strike } from '../citadel-shape';
 import { POLE, ORBIT, FLARE, flareShots, flareDelay, lockTime, hunterMode, orderAt, poleTiming, warheads, hasPack, minimumFire, packSize, packStep, type PoleOrder } from '../pole-shape';
 import { POLAR, lightStage, receiver } from '../polar-shape';
@@ -543,6 +545,58 @@ function validBase(v:Data,op:Data,round:number){
    &&[1,-1].includes(f.direction)&&finite(f.angle)&&Math.abs(f.angle)<=1.51*Math.PI
    &&op.settled===!!v.expedition.won&&(!op.settled||!v.enemies.length&&!v.portals.length);
 }
+function validSiege(world:Data,op:Data){
+ const v=op.siege,t=op.tick;
+ if(v===undefined)return world.wave!==67||!world.obstacles.some((o:Data)=>o?.id===plinthId);
+ // The separate rehearsal is never a valid battle in a release client.
+ if(import.meta.env?.PROD||world.wave!==67||!obj(v)||op.phase!==1||op.issued||op.settled||op.pending||
+    op.attack!==undefined||!crewSize(world.peak)||!matchesLayout(world.obstacles,tableObstacles()))return false;
+ const boss=world.enemies.find((e:Data)=>e.kind==='citadel'),down=op.base.down;
+ const {hp,armor}=siegeDurability(world.peak);
+ const tick=(x:number,max=t)=>integer(x)&&x>=0&&x<=max;
+ const gun=(x:number)=>tick(x,3);
+ const radians=(x:number)=>finite(x)&&Math.abs(x)<=Math.PI*2+.1;
+ if(!boss||!integer(v.source)||v.source<=0||boss.id!==v.source||boss.x!==0||boss.z!==0||
+    !nums(boss,'hp maxHp')||boss.maxHp<=0||boss.hp>boss.maxHp||boss.hp<boss.maxHp*SIEGE.stop-1e-6||
+    v.hp!==hp||v.armor!==armor||!radians(v.yaw)||Math.abs(v.yaw)>Math.PI||
+    !tick(v.sequence)||!tick(v.next,t+SIEGE.entry)||!tick(v.driveHit)||!tick(v.done)||
+    !list(v.units,u=>obj(u)&&time(u.hp)&&u.hp<=hp&&time(u.shield)&&u.shield<=armor&&
+      tick(u.recharge,t+SIEGE.recharge)&&(!u.recharge||!u.shield&&!(down&2))&&radians(u.aim)&&
+      tick(u.fired)&&tick(u.hit)&&tick(u.barrel,1),4)||v.units.length!==4)return false;
+ if(!list(v.tracks,q=>point(q)&&playerId(q.id)&&onField(launchField,q.x,q.z)&&
+      nums(q,'vx vz')&&Math.abs(q.vx)<=10.001&&Math.abs(q.vz)<=10.001,world.peak)||
+    new Set(v.tracks.map((q:Data)=>q.id)).size!==v.tracks.length||
+    !list(v.locks,q=>obj(q)&&integer(q.id)&&playerId(q.target)&&[.12,SIEGE.guideUntil,1.31].includes(q.lead)&&
+      world.hazards.some((h:Data)=>obj(h)&&h.id===q.id&&h.source===v.source&&h.artillery?.style==='rocket'),down&1?0:5)||
+    new Set(v.locks.map((q:Data)=>q.id)).size!==v.locks.length)return false;
+ if(!tick(v.nextBay,t+BAY.period)||v.nextBay<BAY.first||world.portals.length||
+    world.enemies.length>1+guardLimit(world.peak)||world.enemies.some((e:Data)=>e!==boss&&!guardTypes.includes(e.kind))||
+    down&4&&(world.enemies.length!==1||v.bay!==undefined||v.nextBay!==BAY.first))return false;
+ const b=v.bay;
+ if(b!==undefined){
+   if(!obj(b)||v.done||!tick(b.start)||b.start<BAY.first||v.nextBay!==b.start+BAY.period||
+      !tick(b.size,guardBatch(world.peak))||!b.size||!list(b.ids,id=>integer(id)&&id>v.source,b.size)||
+      new Set(b.ids).size!==b.ids.length||t>=bayClose(b as Bay)+BAY.close)return false;
+   const released=Math.max(0,Math.floor((t-b.start-BAY.open)/BAY.spacing)+1);
+   if(b.ids.length!==Math.min(released,b.size)||b.ids.some((id:number,i:number)=>
+      world.enemies.some((e:Data)=>e.id===id&&e.kind!==guardTypes[i])))return false;
+ }
+ if(!optional(v.drone,d=>!(down&4)&&obj(d)&&gun(d.gun)&&v.units[d.gun].hp>0&&
+    time(d.hp)&&d.hp>0&&d.hp<=SIEGE.drone&&tick(d.start)&&t-d.start<315))return false;
+ const a=v.order;
+ if(v.done)return v.done>=SIEGE.entry&&Math.abs(boss.hp-boss.maxHp*SIEGE.stop)<1e-6&&
+   !v.locks.length&&!v.drone&&a===undefined&&!world.portals.length&&!world.hazards.length&&world.enemies.length===1;
+ if(a===undefined)return !v.locks.length;
+ if(!obj(a)||typeof a.kind!=='string'||!Object.hasOwn(actions,a.kind)||!gun(a.gun)||!playerId(a.target)||
+    !tick(a.start)||a.start<SIEGE.entry||!tick(a.jam)||!radians(a.angle)||a.from!==v.yaw||!finite(a.turn)||
+    Math.abs(a.turn)>Math.PI*4||v.locks.length&&a.kind!=='rockets')return false;
+ const order=a as SiegeOrder;
+ if(a.kind==='sweep'){
+   if(Math.abs(localAngle(a.from+a.turn-a.angle))>1e-6||
+      a.jam&&(a.jam<a.start+14||a.jam>=a.start+actions.sweep.aim||v.driveHit<a.jam))return false;
+ }else if(a.jam||a.turn)return false;
+ return t<schedule(order,t).end+actions[order.kind].rest;
+}
 function validVise(op:Data,battle:Data){
  const v=op.vise,wave=battle.wave;
  if(mission(wave).boss!=='barrier')return v===undefined;
@@ -807,6 +861,7 @@ function validOperation(v:Data,players:Data[],round:number){
    ||!optional(op.changingUntil,n=>!!row.boss&&!!op.pending&&tick(n)&&n>op.tick&&n<=op.tick+(row.boss==='saw'?sawSpec(row.variant).transition:transitionTicks(row.boss)))
    ||!list(op.objects,o=>within(o)&&integer(o.id)&&o.id>0&&o.id<=64&&time(o.hp)&&o.hp<=10000&&tick(o.activeUntil),16)
    ||new Set(op.objects.map((o:Data)=>o.id)).size!==op.objects.length||!validBase(v,op,round)||!validWorks(v,op)||!validMine(v,op,players)||!validPolar(v,op,players)||!validPole(v,op,players)||!validVise(op,v)||!validHurricane(v,op,players)||!validThunder(v,op,players)||!validBoiler(v,op)||!validArsenal(v,op,players)||!validFoundry(v,op,players))return false;
+ if(!validSiege(v,op))return false;
  const principals=[...v.enemies,...v.portals].filter(e=>ENEMY_META[e.kind as EnemyKind].tier!=='regular');
  if(principals.length>1||principals.some(e=>e.kind!==row.boss)||op.issued&&(!row.boss||principals.length)
    ||op.pending&&!principals.length||op.settled&&principals.length)return false;
@@ -1045,7 +1100,8 @@ function districtState(v:Data) {
  const terminal=(id:number)=>plan.panels.some(t=>t.gate===id);
  const closed=(id:number)=>v.race?v.race.crossings[id-3000]>0:v.obstacles.some((o:Data)=>o.id===id);
  return unique(l.fallen,plan.props.length,i=>i>=0&&i<plan.props.length)
-   &&optional(l.fronts,fronts=>!!v.expedition&&list(fronts,f=>point(f)&&onLand(l.key,f.x,f.z,0,v.expedition?.operation&&v.wave)
+   &&optional(l.fronts,fronts=>!!v.expedition&&list(fronts,f=>point(f)&&(v.expedition?.operation?.siege?
+      onField(launchField,f.x,f.z):onLand(l.key,f.x,f.z,0,v.expedition?.operation&&v.wave))
      &&typeof f.final==='boolean'&&(f.final?f.reach===11||f.reach===13:f.reach===7||f.reach===9)
      &&optional(f.peak,n=>f.final?finite(n)&&Number(n)>=fortressBlast.empty.center&&Number(n)<=fortressBlast.full.center:n===fortressBlast.opening.center)
      &&time(f.at)&&f.at<=v.elapsed&&v.elapsed-f.at<=frontLifetime(f.final)+.01,maxFronts))

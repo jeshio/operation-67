@@ -27,7 +27,7 @@ import { GameStorage } from './storage';
 import { GameUI } from './ui';
 import { guardGameGestures, measureViewport } from './viewport';
 
-type Start=keyof typeof practiceStarts|'day'|'campaign'|'table'|'quiet';
+type Start=keyof typeof practiceStarts|'day'|'campaign'|'table'|'quiet'|'siege';
 let overview=false;
 type Battle=ReturnType<typeof practiceBattle|typeof practiceDistrict>;
 const app=document.querySelector<HTMLElement>('#app')!;
@@ -43,7 +43,7 @@ dialog.setAttribute('aria-labelledby','practice-title');
 dialog.innerHTML=`
   <small>ОПЕРАЦИЯ 67　 /　 ТРЕНИРОВКА</small>
   <h1 id="practice-title">Отряд и Затмение</h1>
-  <p id="practice-info">Один игрок · Полная броня и заряд · 11 модулей</p>
+  <p id="practice-info">Один игрок · В «Отряде» и осаде старт без модулей</p>
   <button id="practice-resume" hidden>Продолжить</button>
   ${rolePicker('lobby-role')}
   <details id="practice-build"><summary>Специализация и навыки</summary><div></div></details>
@@ -54,6 +54,7 @@ dialog.innerHTML=`
   <label id="practice-disabled" hidden>Вне строя
     <select aria-label="Системы вне строя">${Array.from({length:8},(_,mask)=>'<option value="'+mask+'">'+(['Радар','Генератор','Цех'].filter((_,i)=>mask&(1<<i)).join(' + ')||'Все работают')+'</option>').join('')}</select>
   </label>
+  <button data-start="siege" hidden>Осада Цитадели<small>100–65% · Сбивай пушки и бей по жёлтому приводу</small></button>
   <button data-start="table" hidden><span>Осмотр Цитадели</span><small>Новая площадка · без обстрела</small></button>
   <button data-start="quiet" hidden>Пробуждение без охраны<small>Общий план · пульты и диверсия работают</small></button>
   <button data-start="campaign">Отряд · по номеру волны<small>Без модулей · все 67 волн</small></button>
@@ -72,10 +73,12 @@ const preset=new URLSearchParams(location.search).get('wave');
 if(preset&&campaign.some(row=>String(row.wave)===preset))pickerWave.value=preset;
 const table=dialog.querySelector<HTMLButtonElement>('[data-start=table]')!;
 const quiet=dialog.querySelector<HTMLButtonElement>('[data-start=quiet]')!;
+const siege=dialog.querySelector<HTMLButtonElement>('[data-start=siege]')!;
 const showDefense=()=>{
   const wave=Number(pickerWave.value);
   disabledSystems.hidden=wave<66;
   quiet.hidden=wave<61||wave>66;
+  siege.hidden=wave!==67;
   table.hidden=wave<61;
   table.querySelector('span')!.textContent=wave===67?'Осмотр Цитадели':'Подступы к Цитадели';
   table.querySelector('small')!.textContent=wave===67?'Новая площадка · без обстрела':'Бой до 66-й волны · затем осмотр площадки';
@@ -115,7 +118,9 @@ sound.onclick=toggleSound;
 function showMenu(){
   if(!battle||dialog.open)return;
   const {sim,run,offset}=battle;
-  const done=sim.phase==='over';
+  const result=sim.expedition?.operation?.siege;
+  const cleared=!!result?.done;
+  const done=sim.phase==='over'||cleared;
   if(!done)sim.pause();
   if(sim.districtField===launchField){
     pickerWave.value=String(sim.wave);
@@ -127,9 +132,10 @@ function showMenu(){
   document.body.dataset.controls='inactive';
   eclipse.update(undefined,-1,false);
   resume.hidden=done;
-  const duration=clockText(run?seconds(run)-Math.max(0,offset):sim.elapsed);
-  dialog.querySelector('h1')!.textContent=done?'Итоги тренировки':'Пауза';
-  const score=run?'Уничтожено '+run.kills+' · Боссов '+run.bosses:'Волна '+sim.wave+' · Уничтожено '+battle.driver.kills;
+  const duration=clockText(result?.done?result.done/NET.tickRate:run?seconds(run)-Math.max(0,offset):sim.elapsed);
+  dialog.querySelector('h1')!.textContent=cleared?'Осада пройдена · 65%':done?'Итоги тренировки':'Пауза';
+  const score=result?'Орудия сбиты '+result.units.filter(u=>!u.hp).length+'/4 · Броня '+Math.ceil(Math.max(0,battle.driver.tank.hp)) :
+    run?'Уничтожено '+run.kills+' · Боссов '+run.bosses:'Волна '+sim.wave+' · Уничтожено '+battle.driver.kills;
   dialog.querySelector('p')!.textContent=duration+' в бою · '+score;
   dialog.showModal();
 }
@@ -145,7 +151,8 @@ function start(mode:Start){
   const selection=(w:number):Side=>dialog.querySelector<HTMLSelectElement>('#practice-'+w)?.value==='1'?1:0;
   const build={spec:selection(10),mods:{15:selection(15),30:selection(30),50:selection(50)}};
   overview=mode==='quiet';
-  battle=mode==='campaign'||mode==='table'||mode==='quiet'?practiceCampaign(role,wave,build,Number(disabledSystems.querySelector('select')!.value),overview?'quiet':mode==='table')
+  battle=mode==='campaign'||mode==='table'||mode==='quiet'||mode==='siege'?
+    practiceCampaign(role,wave,build,Number(disabledSystems.querySelector('select')!.value),mode==='quiet'||mode==='siege'?mode:mode==='table')
     :mode==='day'?practiceDistrict(role,arena,wave,build):practiceBattle(role,mode,arena,build);
   renderer.reset();ui.reset();audio.reset();
   play();
@@ -217,5 +224,6 @@ renderer.renderer.setAnimationLoop(now=>{
     ui.audioRecovery(audio.needsAction);
     ui.arrange(sim,renderer);
   });
-  if(sim.phase==='over')showMenu();
+  const op=sim.expedition?.operation;
+  if(sim.phase==='over'||op?.siege?.done&&op.tick-op.siege.done>105)showMenu();
 });
