@@ -54,9 +54,9 @@ test('opponents respond to formation and change priorities when support moves un
 });
 test('solo boss spacing changes only the relevant portals',()=>{
   const {s}=squad(['assault']);
-  s.wave=62;s.beginWave();s.spawnIndex=1;assert.equal(s.pacing().spawnInterval,6);
-  s.spawnIndex=2;assert.equal(s.pacing().spawnInterval,3.5);
-  s.spawnIndex=3;assert(s.pacing().spawnInterval<2);
+  s.wave=59;s.beginWave();s.spawnIndex=1;assert.equal(s.pacing().spawnInterval,3.5);
+  s.spawnIndex=2;assert(s.pacing().spawnInterval<2);
+  s.wave=62;s.beginWave();s.spawnIndex=1;assert(s.pacing().spawnInterval<2);
   s.peak=4;s.spawnIndex=1;assert(s.pacing().spawnInterval<2);
 });
 test('all specialty meshes are finite, cached and change at each evolution',()=>{

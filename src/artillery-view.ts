@@ -1,11 +1,14 @@
+import { seekersOf } from './hurricane-shape';
 import * as THREE from 'three';
 import { artilleryImpacts, artilleryPosition, playerFlightTime, type ArtilleryFlight } from './artillery';
+import { HuntView } from './hunt-view';
+import { Miniature, circle } from './miniature';
 import { BALANCE } from './config';
 import { NET } from './net/config';
 import type { EclipseShots } from './eclipse-shots';
 import type { Hazard, Simulation } from './simulation';
 
-const samples=12, maxFlights=BALANCE.hazards*4+NET.players;
+const samples=12, maxFlights=BALANCE.hazards*4+NET.players+2;
 const puff=new THREE.IcosahedronGeometry(1,1);
 const white=new THREE.Color(0xe4e0d5), grey=new THREE.Color(0x47535d);
 const ember=new THREE.Color(0xff1837),ink=new THREE.Color(0x1f011b);
@@ -13,8 +16,22 @@ const shellColor=new THREE.Color(0xffc662), rocketColor=new THREE.Color(0xff7940
 const hot=new THREE.Color(0xff591e),flare=new THREE.Color(0xfffcca),trail=new THREE.Color(0xffa11d);
 const up=new THREE.Vector3(0,0,1);
 
+function missileBody(){
+  const m=new Miniature();
+  m.drum(0xffedd4,0,0,-.08,.185,1.14,'z');
+  m.drum(0x3b4850,0,0,-.55,.198,.29,'z');
+  m.drum(0xffad19,0,0,.28,.19,.14,'z');
+  m.loft('z',0,0,0,0xff3912,[[.48,circle(.187,8)],[.89,circle(.02,8)]]);
+  for(const s of [-1,1]){
+    m.block(0xff5326,s*.21,0,-.46,.36,.055,.29);
+    m.block(0xff5326,0,s*.21,-.46,.055,.36,.29);
+  }
+  return new THREE.InstancedMesh(m.geometry(),new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false}),maxFlights);
+}
 export class ArtilleryView {
   readonly root=new THREE.Group();
+  private hunt?:HuntView;
+  private missiles=missileBody();
   private smoke=new THREE.InstancedMesh(puff,new THREE.MeshBasicMaterial({transparent:true,opacity:.43,depthWrite:false,toneMapped:false}),maxFlights*samples+NET.players);
   private rounds=new THREE.InstancedMesh(puff,new THREE.MeshBasicMaterial({toneMapped:false}),maxFlights+NET.players*samples);
   private flames=new THREE.InstancedMesh(puff,new THREE.MeshBasicMaterial({color:0xffe6a3,toneMapped:false}),maxFlights);
@@ -24,7 +41,7 @@ export class ArtilleryView {
   private shade=new THREE.Color();
 
   constructor(){
-    for(const group of [this.smoke,this.rounds,this.flames]){
+    for(const group of [this.smoke,this.rounds,this.flames,this.missiles]){
       group.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       group.frustumCulled=false;
       this.root.add(group);
@@ -34,8 +51,9 @@ export class ArtilleryView {
   }
 
   reset(){
+    if(this.hunt)this.hunt.root.visible=false;
     this.phase.clear();
-    this.smoke.count=this.rounds.count=this.flames.count=0;
+    this.smoke.count=this.rounds.count=this.flames.count=this.missiles.count=0;
   }
 
   private remaining(id:number,delay:number,dt:number){
@@ -47,8 +65,8 @@ export class ArtilleryView {
     return Math.max(0,delay-phase.drawnFor);
   }
 
-  update(hazards:Hazard[],dt:number,reducedMotion:boolean,eclipse?:EclipseShots,world?:Pick<Simulation,'elapsed'|'pvp'|'player'|'allies'>){
-    let smokes=0, rounds=0, flames=0;
+  update(hazards:Hazard[],dt:number,reducedMotion:boolean,eclipse?:EclipseShots,world?:Pick<Simulation,'elapsed'|'pvp'|'player'|'allies'|'expedition'>){
+    let missiles=0,smokes=0, rounds=0, flames=0;
     const present=new Set<number>();
     for(const hazard of hazards){
       const flight=hazard.artillery;
@@ -67,10 +85,16 @@ export class ArtilleryView {
         const cursed=eclipse&&!rocket&&hazard.kind==='circle';
         if(!impacted&&!(cursed&&eclipse.orb(tip,hazard.id))){
           this.scratch.position.set(tip.x,tip.y,tip.z);
-          this.scratch.scale.set(rocket?.19:.14,rocket?.19:.14,rocket?.58:.32);
-          this.scratch.updateMatrix();
-          this.rounds.setMatrixAt(rounds,this.scratch.matrix);
-          this.rounds.setColorAt(rounds++,rocket?rocketColor:shellColor);
+          if(rocket&&(world?.expedition?.operation?.thunder||world?.expedition?.operation?.hurricane||hazard.pole)){
+            this.scratch.scale.setScalar(flight.payload==='cluster'?1.68:flight.payload==='bomblet'?.58:1);
+            this.scratch.updateMatrix();
+            this.missiles.setMatrixAt(missiles++,this.scratch.matrix);
+          }else{
+            this.scratch.scale.set(rocket?.19:.14,rocket?.19:.14,rocket?.58:.32);
+            this.scratch.updateMatrix();
+            this.rounds.setMatrixAt(rounds,this.scratch.matrix);
+            this.rounds.setColorAt(rounds++,rocket?rocketColor:shellColor);
+          }
           if(rocket){
             this.scratch.position.addScaledVector(this.along,-.64);
             this.scratch.scale.set(.12,.12,.43);
@@ -82,7 +106,7 @@ export class ArtilleryView {
           const age=i/trailCount, past=progress-age*(rocket?.53:.36);
           if(past<0)break;
           const at=artilleryPosition(flight,target,past), wiggle=hazard.id*2.17+i*1.93;
-          const radius=cursed?.35-age*.19:(rocket?.23:.14)+age*(rocket?.53:.33);
+          const radius=cursed?.35-age*.19:flight.payload==='bomblet'?.1+.14*age:(rocket?.23:.14)+age*(rocket?.53:.33);
           this.scratch.position.set(at.x+Math.sin(wiggle)*radius*.31,at.y+age*.25,at.z+Math.cos(wiggle)*radius*.31);
           this.scratch.rotation.set(wiggle,age,wiggle*.31);
           this.scratch.scale.setScalar(radius*fade*(1-age*.16));
@@ -93,6 +117,12 @@ export class ArtilleryView {
         }
       }
     }
+    const op=world?.expedition?.operation;
+    const guided=seekersOf(op);
+    if(op&&guided?.length){
+      if(!this.hunt){this.hunt=new HuntView();this.root.add(this.hunt.root);}
+      this.hunt.update(guided,op.tick,reducedMotion);
+    }else if(this.hunt)this.hunt.root.visible=false;
     // Crew IDs are negative. Each tank can have only one shell in flight.
     // Use the frozen origin even if the driver has moved since launch.
     let active=0;
@@ -102,7 +132,7 @@ export class ArtilleryView {
       if(!a||a.echo||t.hp<=0||a.until<=world.elapsed)continue;
       active++;
       present.add(t.id);
-      const flight:ArtilleryFlight={from:a.from,duration:playerFlightTime(world.pvp),style:'shell'};
+      const flight:ArtilleryFlight={from:a.from,duration:a.duration??playerFlightTime(world.pvp),style:'shell'};
       const progress=THREE.MathUtils.clamp(1-this.remaining(t.id,a.until-world.elapsed,dt)/flight.duration,0,.997);
       const tip=artilleryPosition(flight,a,progress),ahead=artilleryPosition(flight,a,progress+.002);
       this.along.set(ahead.x-tip.x,ahead.y-tip.y,ahead.z-tip.z).normalize();
@@ -152,7 +182,8 @@ export class ArtilleryView {
     this.smoke.count=smokes;
     this.rounds.count=rounds;
     this.flames.count=flames;
-    for(const group of [this.smoke,this.rounds,this.flames]){
+    this.missiles.count=missiles;
+    for(const group of [this.smoke,this.rounds,this.flames,this.missiles]){
       if(group.count)group.instanceMatrix.needsUpdate=true;
       if(group.instanceColor)group.instanceColor.needsUpdate=true;
     }

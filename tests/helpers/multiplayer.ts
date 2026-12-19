@@ -1,3 +1,4 @@
+import { rolesThrough } from '../../src/roles';
 import { BattleCoordinator } from '../../server/coordinator';
 import { NetworkGame, type HostPort } from '../../src/network';
 import { HostRunner } from '../../src/net/host-worker';
@@ -6,7 +7,7 @@ import { emptyInput, type Input } from '../../src/simulation';
 import type { BattleCheckpoint } from '../../src/protocol';
 
 /** Real coordinator, binary packets, host engine and client prediction on a controllable network clock. */
-export async function multiplayer({lag=0,fps=60,count=2}={}) {
+export async function multiplayer({lag=0,fps=60,count=2,clearedWave=55}={}) {
   let now=10000,serial=0,tick=0,accumulator=0;
   const jobs:{at:number;serial:number;run:()=>void}[]=[],clients:NetworkGame[]=[],links:Link[]=[],runners:HostRunner[]=[];
   const queue=(run:()=>void,delay=0)=>jobs.push({at:now+delay,serial:serial++,run});
@@ -31,6 +32,7 @@ export async function multiplayer({lag=0,fps=60,count=2}={}) {
       if(type==='checkpoint'||type==='host-stopped')coordinator.checkpoint(this.id,unpack<BattleCheckpoint>(data),type==='host-stopped');
       if(type==='health')coordinator.health(this.id,data);
       if(type==='start')coordinator.start(this.id);
+      if(type==='squad-role')coordinator.selectRole(this.id,data);
       if(type==='battle-mode')coordinator.selectMode(this.id,data);
       if(type==='ping')this.receive('pong',data);
       if(type==='relay')for(const target of data.targets)links.find(l=>l.id===target)?.receive('relay',{sender:this.id,bytes:data.bytes});
@@ -56,7 +58,7 @@ export async function multiplayer({lag=0,fps=60,count=2}={}) {
     const game=new NetworkGame(null,'test',()=>now,{endpoint:'http://127.0.0.1:1',webrtc:false,hostFactory:async()=>port});
     clearInterval((game as any).timer);(game as any).host=port;port.onmessage=e=>(game as any).workerMessage(e.data);
     (game as any).bind(link);game.connected=true;clients.push(game);
-    link.id=coordinator.join(`identity-${i}`,`Игрок ${i+1}`,i,true,`session-${i}`);
+    link.id=coordinator.join(`identity-${i}`,`Игрок ${i+1}`,i,true,`session-${i}`,'assault',rolesThrough(clearedWave));
     link.receive('joined',{id:link.id,info:coordinator.info});run(.5);await Promise.resolve();run(.1);
   }
   await Promise.resolve();run(.3);

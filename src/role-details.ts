@@ -6,11 +6,10 @@ import { showCharacteristics } from './role-manual';
 import { showGrowth,type GrowthWave } from './role-growth';
 import { showAbilities } from './role-lessons';
 import type { Lesson } from './role-demo';
-import { ROLES, type Role } from './roles';
-import { icon, roleIcon } from './ui-icons';
+import { available, promotions, requirement, specialists as roles, ROLES, type CampaignProgress,type Role } from './roles';
+import { bossPortrait, icon, roleIcon } from './ui-icons';
 import './role-details.css';
 
-const roles=Object.keys(ROLES) as Role[];
 const tabs=[
   ['Характеристики','Параметры','Отряд · без улучшений'],
   ['Способности','Навыки','Отряд · базовые способности'],
@@ -40,7 +39,7 @@ function showPartners(panel:HTMLElement,role:Role,partner?:Role){
   preview(Math.max(0,index));
 }
 
-type DetailOptions={topic:RoleTab;trigger:HTMLButtonElement;partner?:Role};
+type DetailOptions={preview?:Role;progress:CampaignProgress;topic:RoleTab;trigger:HTMLButtonElement;partner?:Role};
 export function showRoleDetails(current:Role|undefined,select:(role:Role)=>void,options:DetailOptions){
   if(document.querySelector('.role-details'))return;
   const dialog=document.createElement('dialog');
@@ -67,7 +66,7 @@ export function showRoleDetails(current:Role|undefined,select:(role:Role)=>void,
   const controls=dialog.querySelectorAll<HTMLButtonElement>('.detail-roles button');
   const sections=dialog.querySelectorAll<HTMLButtonElement>('[role=tab]');
   const panels=dialog.querySelectorAll<HTMLElement>('[role=tabpanel]');
-  let role:Role=current??'guardian',active:number=options.topic,peer:Role|undefined;
+  let role:Role=options.preview??current??'assault',active:number=options.topic,peer:Role|undefined;
   let stopDemo:(()=>void)|undefined,lesson:Lesson='skill';
   let wave:GrowthWave=10;
   function render(){
@@ -85,7 +84,7 @@ export function showRoleDetails(current:Role|undefined,select:(role:Role)=>void,
       else if(details.getBoundingClientRect().bottom>panel.getBoundingClientRect().bottom)
         panel.scrollTop+=details.getBoundingClientRect().top-panel.getBoundingClientRect().top;
     };
-    dialog.querySelector('.detail-context')!.textContent=tabs[active][2];
+    if(!accept.disabled)dialog.querySelector('.detail-context')!.textContent=tabs[active][2];
   }
   function showRole(next:Role){
     if(peer===next)peer=role;
@@ -95,6 +94,13 @@ export function showRoleDetails(current:Role|undefined,select:(role:Role)=>void,
     dialog.querySelector('.detail-visual')!.innerHTML=illustration(role);
     dialog.querySelector<HTMLElement>('.detail-title span')!.hidden=current!==role;
     accept.hidden=current===role;
+    accept.disabled=!available(role,options.progress.unlockedRoles);
+    accept.textContent=accept.disabled?'Волна '+promotions[role].wave:'Выбрать';
+    if(accept.disabled){
+      const record=options.progress.clearedWave;
+      dialog.querySelector('.detail-context')!.innerHTML=bossPortrait(role)+
+        `<span>${requirement(role)}${record?`<small>Рекорд · ${record}</small>`:''}</span>`;
+    }
     controls.forEach((b,i)=>b.setAttribute('aria-pressed',String(roles[i]===role)));
     showTab(active);
   }

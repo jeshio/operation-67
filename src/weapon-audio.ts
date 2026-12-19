@@ -1,3 +1,4 @@
+import { squallReports } from './squall-audio';
 import { fortressSound } from './fortress-audio';
 
 // Short, pre-rendered reports keep each shot to one Web Audio voice.
@@ -8,7 +9,7 @@ const profiles = {
   mortar: { duration:.37, crack:.48, body:.52, boom:.40, tail:.24, pitch:106, floor:57 },
   rocket: { duration:.74, crack:.64, body:.46, boom:.31, tail:.48, pitch:198, floor:80 },
 } as const;
-export type WeaponReport = keyof typeof profiles|'toll'|'armor'|'deploy'|'rupture';
+export type WeaponReport = keyof typeof profiles|keyof ReturnType<typeof squallReports>|'siren'|'toll'|'armor'|'deploy'|'rupture';
 
 // Short metallic attack and a dull knock, mixed once for small speakers.
 function armorImpact(context:BaseAudioContext,rate:number){
@@ -37,10 +38,29 @@ function toll(context:BaseAudioContext,rate:number){
   return buffer;
 }
 
+// One slow wail and two short yelps. Integrate the changing frequency
+// so there is no click at the turnarounds or between the two cadences.
+function patrolSiren(context:BaseAudioContext,rate:number){
+  const duration=1.82,buffer=context.createBuffer(1,Math.ceil(rate*duration),rate);
+  const out=buffer.getChannelData(0),echo=Math.round(.083*rate);
+  let phase=0;
+  for(let i=0;i<out.length;i++){
+    const t=i/rate,turn=t<.96?t/.96:1+(t-.96)/.38;
+    const rise=.5-.5*Math.cos(2*Math.PI*turn);
+    phase+=2*Math.PI*(590+710*rise)/rate;
+    const horn=Math.sin(phase)+.36*Math.sin(2*phase)+.17*Math.sin(3*phase)+.08*Math.sin(5*phase);
+    const envelope=Math.min(1,t/.04,Math.max(0,(1.72-t)/.18));
+    const reflection=i>=echo?.19*out[i-echo]:0;
+    out[i]=(.53*envelope*Math.tanh(horn*1.32)+reflection)*Math.min(1,(duration-t)/.05);
+  }
+  return buffer;
+}
+
 export function buildWeaponReports(context:BaseAudioContext) {
   const rate=24000;
-  const reports={} as Record<WeaponReport,AudioBuffer>;
+  const reports=squallReports(context,rate) as Record<WeaponReport,AudioBuffer>;
   const envelope=(time:number,attack:number,decay:number)=>(1-Math.exp(-time/attack))*Math.exp(-time/decay);
+  reports.siren=patrolSiren(context,rate);
   reports.toll=toll(context,rate);
   reports.armor=armorImpact(context,rate);
   reports.deploy=fortressSound(context,rate,false);

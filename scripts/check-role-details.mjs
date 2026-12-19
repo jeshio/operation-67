@@ -8,7 +8,7 @@ const server=await createServer({envFile:false,cacheDir:'node_modules/.vite-role
   server:{host:'127.0.0.1',port:0,hmr:false}});
 const out='test-artifacts/role-details/'+engine.name();
 const roles=[
-  ['Артиллерист','67,5','50','Гроза'],['Штурмовик','25–32,5','200','Разрушитель брони'],
+  ['Артиллерист','67,5–101,25','50','Гроза'],['Штурмовик','25–32,5','200','Разрушитель брони'],
   ['Защитник','25','200','Стена'],['Инженер','25','200','Ремонт'],['Разведчик','25','200','Копия'],
 ];
 let browser;
@@ -30,15 +30,16 @@ try{
     const saved=()=>page.locator('#hangar-role').getAttribute('data-job');
     const trigger=page.locator('#role-details');
     const shot=label=>page.screenshot({path:out+'/'+width+'-'+label+'.png'});
+    await page.addInitScript(()=>localStorage.setItem('roma-online-v1',JSON.stringify({clearedWave:55})));
     await page.goto(url,{timeout:60000});
     await page.locator('#hangar-role').waitFor();
-    assert.equal(await saved(),null);
-    await press(trigger);
+    assert.equal(await saved(),'recruit');
+    await press(page.locator('.next-role'));
     await dialog.waitFor();
     assert.ok(await dialog.locator('.detail-title button').isVisible());
     await press(dialog.locator('.detail-close'));
     await dialog.waitFor({state:'detached'});
-    assert.equal(await saved(),null);
+    assert.equal(await saved(),'recruit');
     await press(page.locator('#hangar-role [data-role=assault]'));
     if(width===1280||width===320)await shot('hangar');
     if(!mobile)await page.emulateMedia({reducedMotion:'no-preference'});
@@ -54,7 +55,7 @@ try{
     assert.equal(await dialog.locator('h2').textContent(),'Штурмовик');
     await shot('overview');
     for(const [i,[name,damage,rpm,skill]] of roles.entries()){
-      await press(dialog.locator('.detail-roles button').nth(i));
+      await press(dialog.locator('.detail-roles').getByRole('button',{name,exact:true}));
       assert.equal(await dialog.locator('h2').textContent(),name);
       assert.equal(await saved(),'assault');
       assert.equal(await dialog.locator('.detail-title button').isVisible(),i!==1);
@@ -201,7 +202,7 @@ try{
     }
     // The title remains a second way to open the same card.
     await press(page.locator('.role-heading strong'));
-    await press(dialog.locator('.detail-roles button').nth(2));
+    await press(dialog.locator('.detail-roles').getByRole('button',{name:'Защитник',exact:true}));
     await press(dialog.locator('.detail-title button'));
     await dialog.waitFor({state:'detached'});
     assert.equal(await saved(),'guardian');

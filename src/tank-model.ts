@@ -4,6 +4,8 @@ import { KITS } from './career';
 import { ENEMY_META, type EnemyKind } from './config';
 import { Miniature, circle, corners, miniature, type XY } from './miniature';
 import { HULL } from './tank-shape';
+import { BASTION } from './foundry-shape';
+import { dockTank } from './factory-shape';
 import { ARTILLERY_GUN, GUN, MORTAR_GUN, SNIPER } from './weapons';
 
 const ink=0x152536, rubber=0x1d2c3d,steel=0x44576b,edge=0x8194a2;
@@ -66,6 +68,12 @@ function chassis(m:Miniature,paint:number,kind:EnemyKind,hero:boolean,kit:number
   // Opponents share a dark face band. Profiles and large roof symbols identify their roles.
   m.block(ink,0,.69,.937,1.11,.225,.1);
   for(const s of sides)m.block(0xff9358,s*.329,.704,.998,.272,.091,.024);
+  if(dockTank(kind)){
+    for(const s of sides){
+      m.block(ink,s*.782,.908,0,.34,.12,1.82);
+      for(let j=-2;j<=2;j++)m.block(j%2?paint:gold,s*.782,.978,j*.31,.29,.041,.156);
+    }
+  }
   if(kind==='flanker'){
     m.block(ink,0,.956,-.84,1.96,.21,.42,.09);
     m.block(gold,0,1.066,-.85,1.7,.04,.2);
@@ -175,6 +183,39 @@ function playerTop(m:Miniature,paint:number,kit:number,showroom:boolean,role?:Ro
 
 function opponentTop(m:Miniature,kind:EnemyKind,paint:number){
   switch(kind){
+    case 'dockWelder':
+      m.block(paint,0,.21,.06,1.07,.46,.95,.12);
+      for(const s of sides){
+        m.drum(steel,s*.52,.36,-.5,.217,.91,'y',6);
+        m.drum(ice,s*.52,.82,-.5,.17,.08,'y',6);
+      }
+      m.block(ink,0,.472,.07,.86,.09,.68);
+      m.block(ice,0,.53,.07,.58,.06,.15);
+      m.block(ice,0,.535,.07,.15,.065,.58);
+      break;
+    case 'dockBomb':
+      m.drum(ink,0,.38,0,.76,.94,'x',10);
+      for(const s of sides){
+        m.drum(paint,s*.49,.38,0,.67,.16,'x',8);
+        m.drum(gold,s*.59,.38,0,.37,.1,'x',8);
+      }
+      m.block(red,0,1.11,0,.83,.13,.61,.07);
+      m.block(white,0,1.2,.033,.16,.06,.32);
+      m.block(white,0,1.2,-.21,.16,.06,.105);
+      break;
+    case 'dockRam':
+      m.block(ink,0,.16,0,1.25,.42,1.44,.17);
+      m.block(paint,0,.423,0,1.12,.22,1.28,.19);
+      chevron(m,.56,-.34,ink,1);chevron(m,.56,.02,ink,1);
+      break;
+    case 'dockRiveter':
+      m.block(ink,0,.17,-.1,1.28,.5,1.21,.16);
+      for(const s of sides){
+        m.block(paint,s*.34,.39,-.12,.58,.24,1.23,.08);
+        for(let i=0;i<3;i++)m.block(white,s*.34,.527,-.51+.26*i,.35,.04,.116);
+        m.drum(gold,s*.69,.25,-.31,.29,.24,'x',6);
+      }
+      break;
     case 'light':
       m.drum(paint,0,.147,-.046,.675,.47);
       m.drum(ink,0,.411,-.046,.381,.097);
@@ -252,6 +293,33 @@ function opponentTop(m:Miniature,kind:EnemyKind,paint:number){
         m.block(0xff4382,s*.54,.34,.58,.25,.17,.12);
       }
       break;
+    case 'bastion':
+      m.block(steel,0,.47,0,1.47,.74,1.32,.18);
+      m.block(paint,0,.62,BASTION.z,BASTION.width,1.52,BASTION.depth,.16,.07);
+      for(let i=-4;i<=4;i++)m.block(i%2?gold:ink,i*.31,1.41,BASTION.z,.27,.08,.37);
+      for(const k of sides)m.block(ice,k*(BASTION.width/2-.13),.72,BASTION.z,.14,1.47,.44);
+      break;
+    case 'burner':
+      for(const k of sides){
+        m.drum(red,k*.46,.42,-.27,.36,1.28,'z');
+        m.drum(gold,k*.46,.42,.47,.18,.23,'z');
+        m.block(ink,k*.46,.78,-.17,.49,.13,.26);
+      }
+      break;
+    case 'recycler':
+      m.block(paint,0,.3,0,1.67,.69,1.43,.16);
+      for(const k of sides)m.block(gold,k*.76,.45,.75,.24,.96,1.5,.08);
+      for(let j=-2;j<=2;j++)m.drum(steel,j*.26,.49,.92,.44,.18,'x',6);
+      break;
+    case 'juggernaut':
+      m.block(ink,0,.39,0,1.67,.82,1.52,.26,.1);
+      m.block(paint,0,.82,0,1.44,.45,1.44,.2,.11);
+      for(const k of sides){
+        m.drum(steel,k*.54,.55,.98,.19,1.47,'z');
+        m.drum(ink,k*.54,.55,1.61,.25,.41,'z');
+        m.block(gold,k*.54,1,-.1,.18,.21,1.1);
+      }
+      break;
     case 'factory':
       m.block(steel,0,.132,.304,.939,.399,.725,.099);
       m.block(ice,0,.228,.662,.667,.119,.047);
@@ -260,6 +328,23 @@ function opponentTop(m:Miniature,kind:EnemyKind,paint:number){
 }
 
 function nose(m:Miniature,kind:EnemyKind,hero:boolean,showroom:boolean){
+  if(!hero&&dockTank(kind)){
+    if(kind==='dockBomb'){
+      m.drum(gold,0,.18,.86,.19,.57,'z',6);
+      m.block(red,0,.18,1.2,.27,.29,.18);
+    }else if(kind==='dockRam'){
+      for(const s of sides)m.drum(steel,s*.51,-.08,.72,.14,1.06,'z',6);
+      m.block(ink,0,-.18,1.17,2.15,1.12,.34,.06);
+      m.block(gold,0,.27,1.19,2.17,.21,.39);
+      for(let i=-3;i<=3;i++)m.block(i%2?gold:steel,i*.295,-.22,1.38,.234,.69,.19);
+    }else for(const s of sides){
+      const torch=kind==='dockWelder',x=s*(torch?.23:.34);
+      m.drum(steel,x,.15,.95,.15,1.35,'z',6);
+      m.drum(torch?ice:gold,x,.15,1.59,.21,.26,'z',6);
+      m.drum(ink,x,.15,1.73,.1,.04,'z',6);
+    }
+    return;
+  }
   if(!hero&&kind==='sniper'){
     const end=SNIPER.tip;
     m.block(ink,0,GUN.y,.68,.57,.45,.96,.08,.07);
@@ -317,7 +402,7 @@ export function buildTankModel(kind:EnemyKind,hero:boolean,paint:THREE.MeshStand
   const top=miniature('top/'+key+'/'+(role??''),m=>hero?playerTop(m,color,kit,showroom,role):opponentTop(m,kind,color));
   turret.position.y=GUN.turretY;
   turret.add(top,gun,powerGuns);
-  const noseKey=hero?'crew/'+Number(showroom):kind==='sniper'?'sniper':kind==='mortar'?'arc':kind==='shooter'||kind==='squall'?'double':'single';
+  const noseKey=hero?'crew/'+Number(showroom):dockTank(kind)?kind:kind==='sniper'?'sniper':kind==='mortar'?'arc':kind==='shooter'||kind==='squall'?'double':'single';
   gun.add(miniature('nose/'+noseKey,m=>nose(m,kind,hero,showroom)));
   if(hero)powerGuns.add(miniature('power',power));
   powerGuns.visible=false;

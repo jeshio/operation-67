@@ -1,3 +1,5 @@
+import { isRole, pilotOf } from '../roles';
+import { dockTank } from '../factory-shape';
 import { ballot, equip } from '../challenge';
 import { CAMPAIGN } from '../arenas';
 import { SectorSimulation } from '../sector-simulation';
@@ -26,6 +28,7 @@ export class HostSimulation {
     this.squad=mode==='coop'||mode==='eclipse';
     const seed=Array.from(assignment.matchId).reduce((hash,c)=>Math.imul(hash,31)+c.charCodeAt(0)|0, assignment.round);
     this.sim=mode==='race'?new RaceSimulation(seed):mode==='sector'?new SectorSimulation(seed):mode==='intercept'?new InterceptSimulation(seed):new CoopSimulation(seed,seed,mode==='eclipse'?ballot(assignment.players,seed):CAMPAIGN[0].arena);
+    this.sim.campaignRound=assignment.round;
     const available=assignment.checkpoint;
     const cp=available?.round===assignment.round?available:null;
     if(cp)this.sim.importCheckpoint(cp.simulation);
@@ -55,11 +58,76 @@ export class HostSimulation {
       const fresh=!m;
       if(!m?.present)m=this.sim.addMember(p.id,p.name,p.skin);
       const yard=this.sim.intercept??this.sim.sector??this.sim.race;
-      if(yard&&(!yard.roles[p.id]||this.sim.phase==='menu'))yard.roles[p.id]=p.role??'assault';
-      if(this.squad&&p.role&&(!m.tank.role||this.sim.phase==='menu'))this.sim.assignRole(m,p.role);
+      if(yard&&(!yard.roles[p.id]||this.sim.phase==='menu'))yard.roles[p.id]=isRole(p.role)?p.role:'assault';
+      if(this.squad&&p.role&&(!pilotOf(m.tank)||this.sim.phase==='menu'))this.sim.assignRole(m,p.role);
       if(fresh&&this.sim.expedition?.standalone)equip(m,p);
       m.name=p.name;m.skin=p.skin;m.tank.displayName=p.name;m.tank.skin=p.skin;m.connected=p.connected;m.away=!p.foreground;
       if(!p.connected||!p.foreground)this.drivers.delete(p.id);
+    }
+    const op=this.sim.expedition?.operation;
+    if(op&&present.size){
+      // Keep the shared charge and any locked target coordinates when its owner leaves.
+      const successor=players.find(p=>p.present&&p.connected&&p.foreground)??present.values().next().value!;
+      const owner=(id:number)=>id&&!present.has(id)?successor.id:id;
+      if(op.attack){
+        op.attack.target=owner(op.attack.target);
+        op.attack.hit=op.attack.hit.filter(id=>present.has(id));
+      }
+      if(op.polar)op.polar.ready=owner(op.polar.ready);
+      if(op.mine)op.mine.operators=op.mine.operators.map(owner);
+      if(op.melee){
+        op.melee.target=owner(op.melee.target);
+        if(op.melee.kind==='drill'){
+          op.melee.pushed=op.melee.pushed.filter(id=>present.has(id));
+          const b=op.melee.bore;
+          if(b)b.crossings=b.crossings.filter(q=>present.has(q.id));
+        }
+      }
+      const g=op.ranged;
+      if(g)g.target=owner(g.target);
+      if(op.foundry){
+        const a=op.foundry;
+        if(a.target&&!present.has(a.target.id))delete a.target;
+        a.grace=a.grace.filter(g=>present.has(g.id));
+        for(const z of a.zones)z.hit=z.hit.filter(id=>id>0||present.has(id));
+        for(const e of this.sim.enemies)if(dockTank(e.kind)&&e.targetId&&!present.has(e.targetId))delete e.targetId;
+      }
+      if(op.arsenal){
+        const a=op.arsenal;
+        a.drivers=a.drivers.filter(d=>present.has(d.id));
+        for(const e of this.sim.enemies)if(dockTank(e.kind)&&e.targetId&&!present.has(e.targetId))delete e.targetId;
+        if(a.last&&!present.has(a.last.id))delete a.last;
+        a.hits=a.hits.filter(h=>present.has(h.id));
+        if(a.load){
+          a.load.victims=a.load.victims.filter(id=>present.has(id));
+          if(a.load.cut&&!present.has(a.load.cut.by))a.load.cut.by=0;
+        }
+      }
+      if(op.pole){
+        const p=op.pole,o=p.order;
+        p.hits=p.hits.filter(q=>present.has(q.id));
+        p.guided=p.guided.filter(q=>present.has(q.target));
+        p.motion=p.motion.filter(q=>present.has(q.id));
+        if(p.flare)p.flare.targets=p.flare.targets.map(id=>id!==null&&present.has(id)?id:null);
+        if(o){
+          o.crew=o.crew.map(id=>id!==null&&present.has(id)?id:null);
+          o.tracks=o.tracks.filter(r=>present.has(r.id));
+        }
+      }
+      if(op.thunder){
+        const h=op.thunder;
+        h.hits=h.hits.filter(q=>present.has(q.id));
+        h.guided=h.guided.filter(q=>present.has(q.target));
+        if(h.locks)h.locks=h.locks.map(id=>id!==null&&present.has(id)?id:null);
+      }
+      if(op.hurricane){
+        op.hurricane.hits=op.hurricane.hits.filter(hit=>present.has(hit.id));
+        if(g?.kind==='hail'&&g.battery?.locks){
+          g.battery.locks=g.battery.locks.map(id=>id!==null&&present.has(id)?id:null);
+          op.hurricane.guided=op.hurricane.guided.filter(q=>present.has(q.target));
+        }
+      }
+      if(g?.kind==='hail'&&g.orbital)g.orbital.returned=owner(g.orbital.returned);
     }
   }
   private driver(id:number):Driver {

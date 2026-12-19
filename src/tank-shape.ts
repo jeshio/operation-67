@@ -1,3 +1,16 @@
+import { azimuth, port } from './citadel-shape';
+import { droneCenter, SIEGE } from './siege-shape';
+import { boiler, hot } from './works-shape';
+import { BASTION, chassis, furnace, socket, barrel, mounted } from './foundry-shape';
+import { dockHull, fixtures } from './arsenal-shape';
+import { FACTORY, firebox, hinge, exposed, shopHull } from './factory-shape';
+import { POLE } from './pole-shape';
+import { HURRICANE } from './hurricane-shape';
+import { principalKind, sizes, rotarySize, barrierSize } from './boss-size';
+import { isStroke, wing, indexOfArm, type Stroke, type Vise } from './vise-shape';
+import { rangedKind } from './ranged-shape';
+import type { Operation } from './operation';
+import { boreSpec, submerged, mountedBlade, offset, DISC, toolKind } from './melee-shape';
 import { CONFIG as C, type EnemyKind, type Obstacle } from './config';
 import type { Enemy, Point } from './simulation';
 import { isRaceBossKind, RACE_BOSSES } from './race-boss';
@@ -59,6 +72,44 @@ export function obstacleRouteClearance(x: number, z: number, o: Obstacle) {
   const c=yaw?Math.cos(yaw):1,s=yaw?Math.sin(yaw):0;
   return Math.max(0,Math.abs(dx*c-dz*s)-o.w/2,Math.abs(dx*s+dz*c)-o.d/2);
 }
+export function streetHull(e:Pick<Enemy,'x'|'z'|'bodyAngle'>):Obstacle{
+  const w=sizes.hail.radius*2;
+  return {x:e.x,z:e.z,w,d:w*1.28,yaw:e.bodyAngle,id:0,hp:Infinity,kind:'cover'};
+}
+export function hurricaneHull(e:Pick<Enemy,'x'|'z'|'bodyAngle'>,pole=false):Obstacle{
+  const size=pole?POLE:HURRICANE;
+  return {x:e.x,z:e.z,w:size.width,d:size.length,yaw:e.bodyAngle,id:0,hp:Infinity,kind:'cover'};
+}
+/** Only raised, intact jaws block driving. Use the same moving boxes as projectiles. */
+export function viseJaws(op?:Operation){
+  const g=op?.ranged;
+  if(!op?.vise||!isStroke(g)||g.press.action!=='clamp'||op.tick>=g.end)return;
+  const jaws:Obstacle[]=[];
+  for(const side of [-1,1]){
+    if(!op.vise.arms[indexOfArm(side)].hp)continue;
+    const jaw=wing(g,side,op.tick);
+    if(jaw.active)jaws.push(jaw.box);
+  }
+  return jaws;
+}
+// A deploying jaw may already overlap the driver. Keep the tangential
+// component and any movement away, even along a diagonal panel.
+export function slideAlongJaw(p:Point,dx:number,dz:number,r:number,jaw:Obstacle){
+  const a=jaw.yaw??0,c=Math.cos(a),s=Math.sin(a);
+  const x=(p.x-jaw.x)*c-(p.z-jaw.z)*s,z=(p.z-jaw.z)*c+(p.x-jaw.x)*s;
+  const ax=Math.abs(x)-jaw.w/2,az=Math.abs(z)-jaw.d/2;
+  const d=Math.hypot(Math.max(0,ax),Math.max(0,az));
+  if(d>=r+Math.hypot(dx,dz))return {dx,dz};
+  const nx=(Math.sign(x)||1)*(d?Math.max(0,ax)/d:ax>az?1:0);
+  const nz=(Math.sign(z)||1)*(d?Math.max(0,az)/d:ax>az?0:1);
+  const wx=c*nx+s*nz,wz=c*nz-s*nx;
+  const into=Math.min(0,dx*wx+dz*wz+Math.max(0,d-r));
+  return {dx:dx-into*wx,dz:dz-into*wz};
+}
+export function clearOfJaws(p:Point,x:number,z:number,r:number,jaws:Obstacle[]){
+  return jaws.every(o=>obstacleClearance(x,z,o)>=r-1e-8||
+    obstacleRouteClearance(x,z,o)>=obstacleRouteClearance(p.x,p.z,o)-1e-8);
+}
 export function obstacleHitTime(from: Point, to: Point, o: Obstacle, radius: number) {
   const w=o.w/2+radius,d=o.d/2+radius;
   if(!o.yaw){
@@ -72,10 +123,98 @@ export function obstacleHitTime(from: Point, to: Point, o: Obstacle, radius: num
 export function coverHitTime(from: Point, to: Point, o: Obstacle, radius:number=PROJECTILE.coverRadius) {
   return obstacleHitTime(from,to,o,radius);
 }
-export function enemyHitTime(from: Point, to: Point, e: Pick<Enemy,'x'|'z'|'bodyAngle'|'angle'|'kind'>): number | undefined {
+export function viseContact(from:Point,to:Point,g:Stroke,t:number,v:Vise){
+  let closest:{time:number;side:number}|undefined;
+  for(const side of [-1,1]){
+    if(!v.arms[indexOfArm(side)].hp)continue;
+    const arm=wing(g,side,t);
+    if(!arm.active)continue;
+    // Rechecking the interpolated contact can round just outside the plate.
+    const time=obstacleHitTime(from,to,arm.box,PROJECTILE.radius+(from===to?1e-6:0));
+    if(time!==undefined&&(!closest||time<closest.time))closest={time,side};
+  }
+  return closest;
+}
+export function panelHit(from:Point,to:Point,g:Stroke,t:number,v:Vise|undefined){
+  return v&&viseContact(from,to,g,t,v)?.time;
+}
+export function enemyHitTime(from: Point, to: Point, e: Pick<Enemy,'x'|'z'|'bodyAngle'|'angle'|'kind'>, op?:Operation): number | undefined {
+  if(op?.fort&&e.kind==='citadel'){
+    if(op.siege){
+      const hull=segmentCircle(from,to,e,SIEGE.rim);
+      const d=op.siege.drone;
+      const drone=d&&segmentCircle(from,to,droneCenter(d.gun),SIEGE.droneRadius+PROJECTILE.radius);
+      return drone===undefined?hull:hull===undefined?drone:Math.min(drone,hull);
+    }
+    let best=segmentCircle(from,to,e,sizes.citadel.radius+PROJECTILE.radius);
+    const angle=op.attack?azimuth(op.attack,op.tick):op.fort.angle;
+    for(let i=0;i<4;i++){
+      const t=segmentCircle(from,to,port(e,angle,i),.53+PROJECTILE.radius);
+      if(t!==undefined&&(best===undefined||t<best))best=t;
+    }
+    return best;
+  }
+  if(op?.arsenal&&e.kind==='factory'){
+    let first=obstacleHitTime(from,to,dockHull(e),PROJECTILE.radius);
+    for(const q of fixtures(op,e)){
+      const hit=segmentCircle(from,to,q.p,q.r+PROJECTILE.radius);
+      if(hit!==undefined&&(first===undefined||hit<first))first=hit;
+    }
+    return first;
+  }
+  if(op&&e.kind==='factory'){
+    let earliest=obstacleHitTime(from,to,op.foundry?chassis(e):shopHull(e),PROJECTILE.radius);
+    if(op.foundry){
+      const a=op.foundry;
+      const parts=[...a.guns,...a.mounts];
+      for(let i=-1;i<parts.length;i++){
+        if(i<0?!a.panic&&a.hot<=op.tick&&a.pull<=op.tick:!parts[i].hp)continue;
+        if(i>=2&&!mounted(a.mounts[i-2],op.tick))continue;
+        const at=i<0?furnace(e):i<2?barrel(e,i):socket(e,i-2);
+        const time=segmentCircle(from,to,at,(i<0?1.18:.76)+PROJECTILE.radius);
+        if(time!==undefined&&(earliest===undefined||time<earliest))earliest=time;
+      }
+    }
+    if(op.boiler&&op.boiler.hot>op.tick){
+      const t=segmentCircle(from,to,firebox(e),1.17+PROJECTILE.radius);
+      if(t!==undefined&&(earliest===undefined||t<earliest))earliest=t;
+    }
+    if(hot(op)){
+      const t=segmentCircle(from,to,boiler,1.12+PROJECTILE.radius);
+      if(t!==undefined&&(earliest===undefined||t<earliest))earliest=t;
+    }
+    const g=op.production?.cycle;
+    if(g?.kind==='batch')for(const l of g.lines)if(exposed(l,op.tick)){
+      const hit=segmentCircle(from,to,hinge(g,l),FACTORY.hingeRadius+PROJECTILE.radius);
+      if(hit!==undefined&&(earliest===undefined||hit<earliest))earliest=hit;
+    }
+    return earliest;
+  }
+  if(op&&e.kind==='hail'){
+    const hull=op.hurricane||op.pole?hurricaneHull(e,!!op.pole):streetHull(e);
+    return obstacleHitTime(from,to,hull,PROJECTILE.radius);
+  }
+  if(op&&rangedKind(e.kind)){
+    const r=(e.kind==='squall'?rotarySize(op.variant):e.kind==='barrier'?barrierSize(op.variant):sizes[e.kind]).radius;
+    const body=obstacleHitTime(from,to,{x:e.x,z:e.z,w:2*r,d:2*r*1.08,
+      yaw:e.bodyAngle,id:0,hp:Infinity,kind:'cover'},PROJECTILE.radius);
+    const g=op.ranged;
+    const plate=g?.kind==='barrier'&&e.kind==='barrier'?panelHit(from,to,g,op.tick,op.vise):undefined;
+    return plate===undefined?body:body===undefined?plate:Math.min(body,plate);
+  }
+  if(op&&toolKind(e.kind)){
+    const move=op.melee;
+    const rig=e.kind==='drill'?boreSpec(op.variant):undefined;
+    if(rig&&move?.kind==='drill'&&submerged(move,op.tick))return;
+    const body=segmentCircle(from,to,e,(rig??sizes[e.kind]).radius+PROJECTILE.radius);
+    const disk=mountedBlade(move?.kind==='saw'?move:undefined,op.tick);
+    const tool=rig?offset(e,e.bodyAngle,rig.tip):offset(e,e.bodyAngle+disk.angle,disk.distance);
+    const hit=tool&&segmentCircle(from,to,tool,(rig?rig.bit:DISC.radius)+PROJECTILE.radius);
+    return hit===undefined?body:body===undefined?hit:Math.min(hit,body);
+  }
   const hull=raceBossHull(e);
   if(hull)return obstacleHitTime(from,to,hull,PROJECTILE.radius);
-  const scale=enemyModelScale(e.kind), margin=PROJECTILE.radius/scale;
+  const scale=op&&principalKind(e.kind)?sizes[e.kind].radius:enemyModelScale(e.kind), margin=PROJECTILE.radius/scale;
   const local=(p:Point,angle:number):Point=>{const x=p.x-e.x,z=p.z-e.z,c=Math.cos(angle),s=Math.sin(angle);return{x:(x*c-z*s)/scale,z:(x*s+z*c)/scale};};
   const a=local(from,e.bodyAngle),b=local(to,e.bodyAngle),stretch=e.kind==='flanker'?HULL.flankerStretch:1;
   let earliest:number|undefined;
@@ -89,6 +228,7 @@ export function enemyHitTime(from: Point, to: Point, e: Pick<Enemy,'x'|'z'|'body
   if(e.kind==='factory')box(a,b,0,HULL.factoryZ,HULL.factoryWidth,HULL.factoryLength);
   const ta=local(from,e.angle),tb=local(to,e.angle);
   box(ta,tb,0,0,1.13,1.05);
+  if(e.kind==='bastion'&&op?.foundry)box(ta,tb,0,BASTION.z,BASTION.width,BASTION.depth);
   if(e.kind==='barrier')box(ta,tb,0,HULL.shieldZ,HULL.shieldWidth,HULL.shieldLength);
   return earliest;
 }

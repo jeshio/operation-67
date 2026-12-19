@@ -65,15 +65,9 @@ export function mountQA(sim: Simulation, render: GameRenderer, start: (intro: bo
   button('Рекорд +2000', () => { sim.score += 2000; });
   button('Последние секунды предметов', () => { for(const p of sim.pickups)p.life=3; });
   for (const wave of [2,3,5,6,9,10,15]) button(`Волна ${wave}`, () => { start(false); sim.wave = wave-1; sim.enemies=[];sim.portals=[];sim.beginWave(); });
-  button('Два босса', () => {
-    start(false);sim.wave=14;sim.beginWave();sim.player.x=0;sim.player.z=4;sim.player.hp=10000;
-    for(let i=0;i<180;i++){sim.update(1/60,{x:0,z:0,aim:{x:0,z:-5},fire:false,power:false});render.handle(sim.drainEvents());render.render(sim,1/60);}
-  });
-  button('Четыре босса · 45',()=>{
-    start(false);sim.wave=44;sim.beginWave();sim.obstacles=[];sim.portals=[];sim.spawnTimer=9999;sim.remainingToSpawn=0;sim.player.x=0;sim.player.z=5;sim.player.hp=10000;
-    sim.enemies=sim.wavePlan.bosses.map((kind,i)=>{const e=sim.createEnemy(kind,{x:-9+i*6,z:-5});e.cooldown=999;e.state='recover';e.stateTime=999;return e;});
-    result.textContent='45-я волна: 2 Завода + 2 Барьера. Четыре отдельные шкалы.';
-  });
+  for(const [wave,label] of [[15,'Завод'],[45,'Шквал'],[60,'Бур'],[65,'Диверсия'],[67,'Цитадель']] as const){
+    button('Отряд · '+wave+' · '+label,()=>location.assign('/qa-eclipse.html?wave='+wave));
+  }
   button('Боевой тест', async () => {
     start(false);let frames=0;
     while(sim.phase==='playing'&&sim.wave<11&&frames<60*600){

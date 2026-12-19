@@ -1,3 +1,4 @@
+import { enter } from './helpers/campaign';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {HostSimulation} from '../src/net/host';
@@ -12,7 +13,7 @@ for(const [index,[first,second,title]] of PAIRS.entries()){
     const host=new HostSimulation();
     const assignment:HostAssignment={matchId:'pair',round:1,host:-1,hostEpoch:1,checkpoint:null,nonce:'n',battleMode:'coop',
       players:[first,second].map((role,i)=>({id:-i-1,name:'P'+i,skin:i,role,present:true,connected:true,foreground:true}))};
-    host.load(assignment);
+    host.load(assignment);enter(host.sim,5);
     const s=host.sim;s.obstacles=[];s.spawnTimer=999;
     const [m,q]=[...s.members.values()];
     for(const a of [m,q]){a.shield=0;Object.assign(a.tank,{x:0,z:0,hp:40});}

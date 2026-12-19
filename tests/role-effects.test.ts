@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { FortressWaves } from '../src/fortress-waves';
 import { travelTime } from '../src/fortress-front';
-import { fortressBlast, fortressDamage } from '../src/roles';
+import { fortressBlast, fortressDamage, powerDuration } from '../src/roles';
 import { fortressPhase, stowTurret } from '../src/fortress-view';
 import { RoleEffects } from '../src/role-effects';
 import { aimArea, paintSkills } from '../src/skill-view';
@@ -234,7 +234,7 @@ test('fortress tint follows each core independently and never transfers to anoth
   second.netPower=0;
   assert.deepEqual(draw(1.09),[0]);
   effects.reset();
-  guard.netPower=7;
+  guard.netPower=powerDuration(guard);
   assert.deepEqual(draw(1.1),[0,0]);
 });
 
@@ -275,7 +275,7 @@ test('the released shell keeps the final hit through a slot change and fractures
   guard.netPower=0;
   draw(2.3);
   assert.deepEqual(state(0),[0,0]);
-  guard.netPower=8;
+  guard.netPower=powerDuration(guard);
   draw(2.4);
   assert.deepEqual(state(0),[0,0]);
 });
@@ -349,29 +349,30 @@ test('Fortress raises the actual arena floor, releases fragments and leaves the 
 test('Fortress reverses its hinged plates before expiry and follows the extended power timer',()=>{
   const {friends,effects,scene}=party(),guard=friends[0];
   guard.talents=['anchor'];
+  const duration=powerDuration(guard);
   const part=(name:string)=>scene.getObjectByName('fortress-'+name) as THREE.InstancedMesh;
   const draw=(left:number,reduced=false)=>{
     guard.netPower=left;
     effects.update(friends,13,reduced);
   };
   const pose=(partName:string)=>new THREE.Matrix4().fromArray(part(partName).instanceMatrix.array);
-  draw(11);
+  draw(duration);
   assert(!part('plates').visible);
   assert.equal(stowTurret(fortressPhase(guard,false)),0);
-  draw(10.9);
+  draw(duration-.1);
   assert.equal(part('plates').count,2);
-  draw(11-1.35*.5);
+  draw(duration-1.35*.5);
   assert.equal(part('plates').count,8);
   assert.equal(part('roof').count,8);
   const half=pose('roof');
   assert(!part('eye').visible);
-  draw(11-1.94);
+  draw(duration-1.94);
   assert(!half.equals(pose('roof')));
   assert.equal(stowTurret(fortressPhase(guard,false)),1);
   assert(part('eye').visible&&part('lens').visible&&part('glow').visible);
   const eye=pose('eye'),plate=pose('plates');
   guard.angle+=1;
-  draw(11-2.4);
+  draw(duration-2.4);
   assert(!eye.equals(pose('eye')));
   assert(plate.equals(pose('plates')));
   assert(!part('glow').visible);
@@ -389,7 +390,7 @@ test('Fortress can stay fully deployed without blinking, and clears on disconnec
     for(const t of friends){t.role='guardian';t.netPower=left;}
     effects.update(friends,1,true);
   };
-  draw(10);
+  draw(6);
   assert.equal(part('plates').count,NET.players*8);
   assert.equal(part('glow').count,NET.players);
   const start=part('beacon').instanceColor!.array.slice();
@@ -406,7 +407,7 @@ test('Fortress can stay fully deployed without blinking, and clears on disconnec
 test('Fortress follows the displayed hull and host radius, ripples on blocks, then clears on reset',()=>{
   const {s,members,friends,effects,fields,surface}=party();
   const [guard,engineer]=friends;
-  guard.talents=['canopy'];guard.netPower=members[0].powerTime=7;
+  guard.talents=['canopy'];guard.netPower=members[0].powerTime=3;
   effects.update(friends,1,false,false,t=>({x:t.x+.1,z:t.z-.1}));
   assert.equal(fields[0].position.x,.1);
   assert.equal(fields[0].scale.x,9);assert.equal(fields[0].scale.z,9);
@@ -438,7 +439,7 @@ test('workshop and actual healing are distinct signals even with reduced motion'
   effects.update(friends,2,true);
   assert.equal(motes.geometry.instanceCount,4);
   patient.netRepairing=false;patient.hp=patient.maxHp;
-  scout.netPower=attacker.netPower=6;
+  scout.netPower=attacker.netPower=4;
   effects.update(friends,3,false);
   assert(!fields[0].visible);assert(motes.geometry.instanceCount>3);
   effects.update(friends,3.2,true);

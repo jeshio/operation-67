@@ -51,9 +51,11 @@ function mounts(body:THREE.Group,kind:Enemy['kind']){
   return [0,1,2,3].map(side=>{
     const socket=new THREE.Group(),cover=armorPanel(),angle=side*Math.PI/2;
     const drill=side===0&&kind==='drill',factory=side===2&&kind==='factory';
-    const distance=drill?1.14:factory?1.22:.94;
+    const machine=body.name==='operation-'+kind;
+    const distance=machine?(kind==='factory'?(side%2?3.26:2.81):kind==='saw'?1.52:kind==='drill'?2.27:kind==='squall'?.94:kind==='barrier'?1.06:side%2===0?1.58:1.17):drill?1.14:factory?1.22:.94;
+    if(machine)socket.scale.setScalar(kind==='saw'?1.24:kind==='drill'||kind==='factory'?1.46:.94);
     socket.rotation.y=angle;
-    socket.position.set(Math.sin(angle)*distance,drill?1.34:factory?1.54:.94,Math.cos(angle)*distance);
+    socket.position.set(Math.sin(angle)*distance,machine?(kind==='saw'?1.06:kind==='drill'||kind==='factory'?1.51:1.02):drill?1.34:factory?1.54:.94,Math.cos(angle)*distance);
     socket.add(cover);body.add(socket);
     return {socket,cover};
   });
@@ -104,7 +106,8 @@ export class TankCondition {
   const heat=!!t.adrenaline&&t.hp>0;
   for(const p of this.paints){p.material.color.copy(p.base);p.material.emissive.copy(p.emissive);p.material.emissiveIntensity=p.intensity;
    if(heat){p.material.color.lerp(hot,.66);p.material.emissive.setHex(0x9d2307);p.material.emissiveIntensity=.4;}
-   if(fury&&!p.module){p.material.emissive.setHex(0xff630d);p.material.emissiveIntensity=reduced?.52:.52+.09*Math.sin(time*5);}
+   // Keep the driver's paint readable behind the illuminated armour.
+   if(fury&&!heat&&!p.module){p.material.emissive.setHex(0xff8c25);p.material.emissiveIntensity=reduced?0.09:.09+.035*Math.sin(time*5);}
    if(flash&&p.module){p.material.emissive.copy(p.base);p.material.emissiveIntensity=.8;}
    if(breached){
     p.material.emissive.setHex(0xf63b03);p.material.emissiveIntensity=reduced?.1:.12+.05*Math.sin(time*8);

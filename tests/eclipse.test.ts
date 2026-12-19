@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { darkness, FIRST_DARK, INTRO, PULSE, MIRRORS, COUNTDOWN, arrivals, seconds, stage, clockText, infect, updateShade, type Shade, shadeKind } from '../src/eclipse';
 import { moduleEffect } from '../src/modules';
+import { powerDuration } from '../src/roles';
 import { battleTrack } from '../src/music';
 import { HostSimulation } from '../src/net/host';
 import { validCheckpoint,validSnapshot } from '../src/net/validation';
@@ -217,7 +218,7 @@ for(const size of [1,4])test('Eclipse hit and evade rewards, 67 cap and no charg
   assert.equal(m.tank.kit!.hundredths,size===4?10:0);
   m.charge=65;hit();assert.equal(m.charge,67);
   s.inPlayer(m,()=>assert(s.activatePower()));
-  assert.equal(m.powerTime,m.tank.role==='guardian'?10:7);hit();assert.equal(m.charge,0);
+  assert.equal(m.powerTime,powerDuration(m.tank));hit();assert.equal(m.charge,0);
 });
 
 test('one blackout plan survives serialization, host migration and the next draw',()=>{

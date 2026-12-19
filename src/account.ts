@@ -1,7 +1,7 @@
 import { Career, careerDay } from './career';
 import { GameProfile } from './profile';
 import { GameStorage } from './storage';
-import { isRole } from './roles';
+import { isPilot, validUnlocks } from './roles';
 
 export type Provider='yandex'|'vk';
 export const providers:Record<Provider,string>={yandex:'Яндекс ID',vk:'VK ID'};
@@ -28,6 +28,8 @@ export function localSave(storage:Pick<Storage,'getItem'|'setItem'>|null){
 // Name the improvement even when the level and squad score shown in the profile are identical.
 function betterResult(a:Save,b:Save){
   if(a.career.xp>b.career.xp)return 'больше опыта';
+  if(a.online.unlockedRoles.some(r=>!b.online.unlockedRoles.includes(r)))return 'открыты новые роли';
+  if(a.online.clearedWave>b.online.clearedWave)return 'дальше пройдена кампания';
   if(a.career.completed>b.career.completed)return 'больше выполненных заданий';
   if(a.career.waves>b.career.waves)return 'больше пройденных волн';
   if(a.career.points>b.career.points)return 'больше очков за карьеру';
@@ -71,6 +73,8 @@ function readStats(value:unknown){
   if(!object(value)||!object(value.record)||!object(value.raceBest)||!object(value.favorites)||
     !object(value.sectorBest)||!object(value.yardBest)||typeof value.eclipseUnlocked!=='boolean')return;
   const {score,wave,time}=value.record;
+  if(value.unlockedRoles!==undefined&&!validUnlocks(value.unlockedRoles))return;
+  if(value.clearedWave!==undefined&&!count(value.clearedWave,67))return;
   if(![score,wave,time].every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=1e9))return;
   for(const list of [value.eclipseBest,value.challengeBest]){
     if(!Array.isArray(list)||list.length!==4||!list.every(n=>count(n,1e9)))return;
@@ -81,7 +85,7 @@ function readStats(value:unknown){
   return clean;
 }
 export function readSave(value:unknown):Save|undefined{
-  if(!object(value)||value.version!==1||!isRole(value.role)||typeof value.skin!=='number'||!count(value.skin,5)||
+  if(!object(value)||value.version!==1||!isPilot(value.role)||typeof value.skin!=='number'||!count(value.skin,5)||
      !object(value.career)||!Array.isArray(value.career.recent)||value.career.recent.length>12)return;
   for(const field of ['xp','waves','points','time','date','today','completed','kit']){
     if(!count(value.career[field]))return;

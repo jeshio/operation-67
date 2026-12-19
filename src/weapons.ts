@@ -13,10 +13,13 @@ export const BULLET_LIFETIME = 4;
 export const HEAVY_SHELL = { speed:27, radius:.29, length:1.16, damageMultiplier:2, blastRadius:1.65, splashFraction:.25 } as const;
 
 export function isHeavyShell({owner,weapon}: {owner?:string; weapon?:string}) {
-  return owner==='enemy'&&(weapon==='railWrecker'||weapon==='railSwitcher'||weapon==='railTitan');
+  return owner==='enemy'&&(weapon==='railWrecker'||weapon==='railSwitcher'||weapon==='railTitan'||weapon==='citadel-shell');
 }
 
 export interface Muzzle extends Point { y: number; barrel: number; }
+export function enemyMuzzle(t:Point,angle:number):Muzzle{
+  return {x:t.x+Math.sin(angle)*1.25,z:t.z+Math.cos(angle)*1.25,y:.75,barrel:0};
+}
 export function muzzles(t: Pick<Tank, 'x'|'z'|'angle'|'recoil'>, power = false, scale = 1): Muzzle[] {
   const forward = ((power ? GUN.powerTip : GUN.normalTip) - t.recoil * (power ? GUN.powerRecoil : GUN.normalRecoil)) * scale;
   const sx = Math.sin(t.angle), sz = Math.cos(t.angle);

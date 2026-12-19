@@ -71,9 +71,23 @@ export const FIELDS=[
 ] as const;
 export type Field=typeof FIELDS[number];
 
-export function onLand(id:ArenaId,x:number,z:number,r=0){
-  const field=FIELDS[id];
+const iceRadius=FIELDS[4].halfWidth*Math.SQRT2;
+export const polarField=district(iceRadius,iceRadius,'round');
+export const foundryField=district(29,21,[3,3,3,3]);
+// The launch table is a separate apron. The approach and its three timed
+// sabotage routes keep the original footprint of district 8.
+export const launchField=district(38,28,[10,10,10,10]);
+export const fieldFor=(id:ArenaId,wave?:number)=>id===3&&wave===40?foundryField:id===4&&(wave===45||wave===50)?polarField:FIELDS[id];
+
+export function withinOutline(field:Field,x:number,z:number,r=0){
   for(const s of field.sides)if(x*s.nx+z*s.nz<s.offset+r-1e-8)return false;
+  return true;
+}
+export function onLand(id:ArenaId,x:number,z:number,r=0,wave?:number){
+  return onField(fieldFor(id,wave),x,z,r);
+}
+export function onField(field:Field,x:number,z:number,r=0){
+  if(!withinOutline(field,x,z,r))return false;
   for(const b of field.water)if(Math.abs(x-b.x)<b.w/2+r&&Math.abs(z-b.z)<b.d/2+r)return false;
   return true;
 }
@@ -119,3 +133,22 @@ export function arenaObstacles(id:ArenaId):Obstacle[]{
   return [...cover,...crates.map(([x,z],i)=>({id:id*100+walls.length+i,x,z,w:1.3,d:1.3,kind:'crate' as const,hp:50})),
     ...shutters[id].map(([x,z,w,d],i)=>({x,z,w,d,id:3000+i,kind:'crate' as const,hp:75}))];
 }
+
+// The polar battery can breach every wall. The five station shelters
+// withstand a longer burst than the supply stacks on the perimeter.
+export const lightCount=7,lightRadius=20.5;
+export const outerShelters=Array.from({length:lightCount},(_,i):Obstacle=>{
+  const a=(i+.5)*2*Math.PI/lightCount,alongX=Math.abs(Math.cos(a))>.7;
+  return {id:420+i,kind:'crate',hp:120,x:22*Math.sin(a),z:22*Math.cos(a),w:alongX?5:2,d:alongX?2:5};
+});
+export const polarFreight:Obstacle[]=[...arenaObstacles(4).filter(o=>o.kind==='cover')
+  .map(o=>({...o,kind:'crate' as const,hp:Math.abs(o.z)<9?144:120})),...outerShelters];
+
+// The six long freight containers can be breached during demolition.
+// The steel pier stays solid. The gates still require a falling beam.
+export const worksFreight:Obstacle[]=arenaObstacles(3).filter(o=>o.kind==='cover'&&Math.max(o.w,o.d)>=5)
+  .map(o=>({...o,kind:'crate',hp:180}));
+
+// The long covers are log piles. Keep the raised tree beds solid.
+export const millStacks:Obstacle[]=arenaObstacles(6).filter(o=>o.kind==='cover'&&o.w>o.d)
+  .map(o=>({...o,kind:'crate',hp:125}));

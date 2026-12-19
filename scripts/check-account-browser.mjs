@@ -157,6 +157,8 @@ try{
   assert.equal(account.revision,original.revision+1);
   assert.equal(account.save.career.xp,6100);
   assert.equal(account.save.online.record.score,47500);
+  assert.deepEqual(account.save.online.unlockedRoles,['assault','engineer']);
+  assert.equal(account.save.online.clearedWave,15);
   await menu.click();await click('Выйти из аккаунта');
   await page.locator('#account-status').getByText('Гость').waitFor({state:'attached'});
   await page.goto(url+'/?room=0042&match=test');
@@ -179,7 +181,7 @@ try{
   },{times:1});
   try{
     await page.locator('#quick-entry').click();
-    await page.locator('.role-guide [data-choice=guardian]').click();
+    assert.equal(await page.locator('.role-guide').count(),0);
     await page.locator('[data-screen=loading] #net-joining').waitFor();
     assert.ok(await page.locator('#net-heading').innerText());
     assert.equal(await page.locator('#net-room, #lobby-role, #net-start, #net-back').filter({visible:true}).count(),0);
@@ -189,9 +191,12 @@ try{
   await page.locator('#online-entry').click();
   await page.locator('#net-confirm-create').click();
   await page.locator('#lobby-role[data-value]').waitFor();
-  assert.equal(await page.locator('#lobby-role button span:visible').count(),5);
-  await page.locator('#lobby-role [data-role="engineer"]').click();
-  await page.locator('#lobby-role[data-value="engineer"]').waitFor();
+  assert.equal(await page.locator('#lobby-role [data-role]:visible').count(),6);
+  assert.equal(await page.locator('#lobby-role [data-role]:disabled').count(),5);
+  const rows=await page.locator('#lobby-role [data-role]').evaluateAll(buttons=>buttons.map(b=>b.offsetTop));
+  assert.equal(new Set(rows).size,2);
+  assert.deepEqual(await page.locator('#lobby-role [data-wave]').evaluateAll(buttons=>buttons.map(b=>b.dataset.wave)),['5','15','35','50','55']);
+  assert.equal(await page.locator('#lobby-role [data-role="recruit"]').getAttribute('aria-pressed'),'true');
   await page.locator('#net-leave').click();
   assert.deepEqual(errors,[]);
   console.log('PASS guest, fifth level, persistent dismissal, sign-in UI, transfer, sync, conflict, retry, logout, protected cloud save, confirmed guest upgrade, invite, quick join loading, cancel and role selection');

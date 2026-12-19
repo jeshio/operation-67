@@ -1,4 +1,4 @@
-import { playerFlightTime, shellCooldown, shellDamage } from './artillery';
+import { PRECISION, playerFlightTime, shellCooldown, shellDamage } from './artillery';
 import { assaultShotFactor, ASSAULT } from './assault';
 import { BALANCE } from './config';
 import { tankStats } from './modules';
@@ -8,7 +8,7 @@ import { burstArmor, fortressBlast, fortressRadius, fortressReach, FORTRESS_SLOW
 import { SWAP } from './scout';
 import { AIM_RANGE, primaryRadius } from './skills';
 import { SUPPORT } from './squad-support';
-import { currentDamage, TEMPEST } from './tempest';
+import { currentDamage, focusDamage, TEMPEST } from './tempest';
 import { icon } from './ui-icons';
 import { WALL } from './wall';
 import { BULLET_LIFETIME } from './weapons';
@@ -24,23 +24,23 @@ export const guide:Record<Role,{strength:string;weakness:string;passive:string;s
   artillery:{
     strength:'Бьёт по группе врагов через укрытия. Радиус взрыва — '+fmt(primaryRadius({role:'artillery'}))+' м.',
     weakness:'Снаряд летит с задержкой. По движущейся цели стреляй с упреждением.',
-    passive:'За две цели одним ударом оставшаяся перезарядка сокращается на 30%. За три цели следующий взрыв шире на 30%, за четыре бьёт молния, за пять удар повторяется. Если двое обычных врагов подойдут на 3,8 м, танк оттолкнёт их. Этот приём доступен раз в 12 с.',
+    passive:`Ближайшая к центру цель в радиусе ${fmt(PRECISION.radius)} м получает +50% урона. В этой зоне ломаются лёгкие укрытия. За две цели одним ударом оставшаяся перезарядка сокращается на 30%. За три цели следующий взрыв шире на 30%, за четыре бьёт молния, за пять удар повторяется. Если двое обычных врагов подойдут на 3,8 м, танк оттолкнёт их. Этот приём доступен раз в 12 с.`,
     skill:'В течение 4 с урон в грозовой туче растёт. Нажми ещё раз, чтобы один раз переместить её вслед за врагами.',
-    power:`Молнии бьют по врагам. Попадания основной атакой ставят до ${TEMPEST.capacity} громоотводов на расстоянии от ${TEMPEST.spacing} м друг от друга. Нажми «67» ещё раз для разряда между ними или дождись конца. Разряд наносит ${[1,2,3].map(currentDamage).join(' / ')} урона за один, два или три громоотвода.`,
+    power:`Основная атака даёт до ${TEMPEST.capacity} зарядов за ульту. Ставь громоотводы в ${TEMPEST.spacing} м друг от друга или попадай в пределах ${fmt(PRECISION.radius)} м от уже установленного. Разряд по цепи наносит ${[1,2,3].map(currentDamage).join(' / ')} урона. В центре усиленной точки два заряда дают ${focusDamage(2)} урона, три — ${focusDamage(3)}. Нажми «67» ещё раз для разряда или дождись конца.`,
   },
   assault:{
     strength:'До +30% урона вблизи. Пробитая броня босса открывает цель всему отряду.',
     weakness:'Попадания в корму наносят на 30% больше урона. После пробоя танк перегревается.',
-    passive:'Лоб снижает урон на 10%. Пушка наносит на 30% больше урона до 5 м, на 15% с 6 до 10 м и на 5% с 11 до 14 м. С 15 м бонуса нет.',
+    passive:'В обычном режиме лоб снижает урон на 10%, борта принимают полный урон, корма — на 30% больше. Важен поворот корпуса. Пушка наносит на 30% больше урона до 5 м, на 15% с 6 до 10 м и на 5% с 11 до 14 м. С 15 м бонуса нет.',
     skill:`Копи заряд ${ASSAULT.charge} с или нажми ещё раз, чтобы выстрелить раньше. Снаряд пробивает врагов, ящики и ворота на ${ASSAULT.range} м. Урон ${ASSAULT.minDamage}–${ASSAULT.maxDamage}, после каждой цели −15% до минимума в 40%. По открытому боку босса или мини-босса отряд бьёт на ${fmt(ASSAULT.bonus*100)}% сильнее 2–${ASSAULT.exposure} с. При перегреве на ${ASSAULT.overheat} с скорость падает на ${fmt((1-ASSAULT.hotSpeed)*100)}%, темп огня — на ${fmt((1-ASSAULT.hotRate)*100)}%.`,
-    power:`Две пушки, двойной темп огня и взрывы при попадании. За ${ASSAULT.thresholds[0]} попадания получишь 1 с форсажа, за ${ASSAULT.thresholds[1]} — 2 с, за ${ASSAULT.thresholds[2]} — 3 с. Нажми «67» ещё раз или дождись конца. Скорость +20%, рывок восстанавливается вдвое быстрее у тебя и в 1,5 раза быстрее у союзников.`,
+    power:`Бирюзовая плита снижает урон спереди на 60%, янтарные полосы на бортах — на 30%. Сзади по-прежнему получаешь на 30% больше урона. От атак по площади пластины не защищают. Две пушки, двойной темп огня и взрывы при попадании. За ${ASSAULT.thresholds[0]} попадания получишь 1 с форсажа, за ${ASSAULT.thresholds[1]} — 2 с, за ${ASSAULT.thresholds[2]} — 3 с. Нажми «67» ещё раз или дождись конца. Скорость +20%, рывок восстанавливается вдвое быстрее у тебя и в 1,5 раза быстрее у союзников.`,
   },
   guardian:{
     strength:'Больше всего брони. Прикрывает союзников и отражает снаряды куполом.',
     weakness:'Самый медленный танк. В «Крепости» нельзя стрелять, скорость падает ещё на '+FORTRESS_SLOW_PERCENT+'%.',
     passive:`Союзники в радиусе ${shieldRadius(guardian)} м получают на ${fmt(SUPPORT.guard*100)}% меньше урона. Поглощённый урон заряжает ядро. При заряде 50 следующий выстрел наносит двойной урон, при 100 рывок отталкивает врагов. Вне «Крепости» при ${capacity} срабатывает волна.`,
     skill:`Поворачивается с башней и ловит снаряды спереди и сверху. Держится ${WALL.duration} с или до потери ${WALL.hp} очков прочности.`,
-    power:`Купол отражает снаряды и ускоряет огонь союзников на ${fmt(SUPPORT.haste*100)}%. Ты получаешь на 90% меньше урона и не можешь стрелять. Первая волна на ${fortressRadius(guardian)} м наносит ${opening.center} урона в центре и ${opening.edge} на краю. Для раннего выхода нажми «67» ещё раз. Чем больше урона поглотишь, тем сильнее вторая волна на ${fortressReach(guardian)} м — ${empty.center}–${full.center} в центре и ${empty.edge}–${full.edge} на краю.`,
+    power:`Купол отражает снаряды. Союзники внутри не получают урона, но стреляют на ${SUPPORT.domeSlowPercent}% реже. Штраф от нескольких куполов не складывается. Ты получаешь на 90% меньше урона и не можешь стрелять. Первая волна на ${fortressRadius(guardian)} м наносит ${opening.center} урона в центре и ${opening.edge} на краю. Для раннего выхода нажми «67» ещё раз. Чем больше урона поглотишь, тем сильнее вторая волна на ${fortressReach(guardian)} м — ${empty.center}–${full.center} в центре и ${empty.edge}–${full.edge} на краю.`,
   },
   engineer:{
     strength:'Чинит отряд в бою и поднимает подбитого союзника за 1,6 с.',
@@ -63,7 +63,7 @@ const roster=Object.keys(ROLES) as Role[];
 function figures(role:Role){
   const stats=tankStats({role},true),shell=role==='artillery';
   const damage=shell?shellDamage(stats.damage,false):stats.damage;
-  const peak=role==='assault'?damage*assaultShotFactor(0):damage;
+  const peak=role==='assault'?damage*assaultShotFactor(0):shell?damage*PRECISION.multiplier:damage;
   const cooldown=shell?shellCooldown(stats.cooldown,false):stats.cooldown;
   const {dash}=BALANCE;
   const ratings=roleAttributes(role);
@@ -72,7 +72,7 @@ function figures(role:Role){
     ['Темп огня',fmt(60/cooldown)+' выстр./мин'],
     ['Перезарядка',fmt(cooldown)+' с'],
     shell?['Дальность прицела',AIM_RANGE+' м']:['Предел полёта',fmt(stats.bulletSpeed*BULLET_LIFETIME)+' м · '+BULLET_LIFETIME+' с'],
-    shell?['Время до удара',fmt(playerFlightTime(false))+' с']:['Скорость снаряда',fmt(stats.bulletSpeed)+' м/с'],
+    shell?['Время до удара',fmt(playerFlightTime(false,0))+'–'+fmt(playerFlightTime(false,AIM_RANGE))+' с']:['Скорость снаряда',fmt(stats.bulletSpeed)+' м/с'],
     ['Броня',fmt(stats.maxHp)],
     ['Скорость',fmt(stats.speed)+' м/с · '+ROLES[role].speed+'%'],
     ['Запас рывков',role==='scout'?'2':'1'],

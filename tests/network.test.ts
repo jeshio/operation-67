@@ -1,3 +1,4 @@
+import { enter } from './helpers/campaign';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { multiplayer } from './helpers/multiplayer';
@@ -5,7 +6,7 @@ import { emptyInput } from '../src/simulation';
 
 test('moving bosses and friendly shells share fresh time, including batched arrivals and removal',async()=>{
  const f=await multiplayer();try{
-  await f.start();const g=f.clients[0],s=f.host().sim;s.enemies=[];s.obstacles=[];
+  await f.start();const g=f.clients[0],s=f.host().sim;enter(s,5);s.obstacles=[];
   const e=s.createEnemy('drill',{x:0,z:0});e.state='execute';e.bodyAngle=Math.PI/2;s.enemies=[e];
   s.bullets=[{id:999,x:8,z:0,vx:0,vz:24,life:4,owner:'roma',source:-2,damage:25,power:false}];f.snapshot();
   s.elapsed+=.05;e.x=.9;s.bullets[0].z=1.2;f.host().tick++;f.snapshot();g.render(.016);
@@ -130,7 +131,7 @@ test('a guest can move a mature storm and discharge once without ending Heavenly
     const guest=f.clients[1];
     f.coordinator.selectRole(guest.id,{...f.coordinator.context,role:'artillery'});
     await f.settle(.2);await f.start();
-    const s=f.host().sim,m=s.members.get(guest.id)!;
+    const s=f.host().sim,m=s.members.get(guest.id)!;enter(s,5);
     s.obstacles=[];s.spawnTimer=999;s.remainingToSpawn=1;
     Object.assign(m.tank,{x:0,z:0,cooldown:0});m.charge=67;
     const aim={x:0,z:-7};
@@ -167,6 +168,7 @@ test('both clients see the guest hit, overheat and share the rally expiry',async
     f.coordinator.selectRole(guest.id,{...f.coordinator.context,role:'assault'});
     await f.settle(.2);await f.start();
     const s=f.host().sim,m=s.members.get(guest.id)!;
+    enter(s,5);s.spawnTimer=999;
     const mate=s.members.get(f.clients[0].id)!;
     Object.assign(m.tank,{x:0,z:0,angle:Math.PI/2,bodyAngle:Math.PI/2,cooldown:0});
     m.charge=67;mate.dashCooldown=4;
@@ -186,6 +188,8 @@ test('both clients see the guest hit, overheat and share the rally expiry',async
     tap(false);
     assert.equal(m.tank.x,0);assert.equal(m.tank.kit!.next,next);
     assert(mate.dashCooldown<2.5);
+    // Both taps take 1.54 s, plus input and snapshot latency.
+    assert(Math.abs(m.powerTime-(5-1.54))<.2);
     for(const g of f.clients){
       const t=g.view.allies!.find(t=>t.id===guest.id)!;
       const ally=g.view.allies!.find(t=>t.id===mate.id)!;
@@ -195,7 +199,7 @@ test('both clients see the guest hit, overheat and share the rally expiry',async
       assert.equal(t.kit.overheatUntil,t.kit.slug.at+2);assert(!ally.kit?.overheatUntil);
       assert((g.view.enemies[0]?.plate?.until??0)>g.view.elapsed);
       assert(t.kit.sprintUntil&&t.kit.sprintUntil===ally.kit?.rallyUntil);
-      assert(t.netPower!>4);
+      assert(Math.abs(t.netPower!-m.powerTime)<.2);
     }
   }finally{f.cleanup();}
 });

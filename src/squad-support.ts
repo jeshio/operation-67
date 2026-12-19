@@ -2,7 +2,7 @@ import type { Member } from './coop';
 import { fortressRadius, shieldRadius } from './roles';
 
 export const SUPPORT = {
-  guard: .15, haste: .15, chargeDelay: 1,
+  guard: .15, domeSlowPercent: 20, chargeDelay: 1,
   mark: .20, bossMark: .10, markSeconds: 3, scanLimit: 24, lureLimit: 8,
   reserve: 20, reserveSeconds: 8, rescueSpeed: 1.5,
 } as const;

@@ -8,7 +8,7 @@ import { CHOICE_SECONDS, talentWindow } from './tactics';
 import { voting } from './expedition';
 import './style.css';import './hangar.css';import './battle-ui.css';
 import './phone-hud.css';
-import { isRole, fortressDischarge, fortressRadius, powerDuration } from './roles';
+import { isRole, rewardRole, fortressDischarge, fortressRadius, powerDuration } from './roles';
 import { advanceFortressFronts } from './living-world';
 import { repel } from './guardian';
 import { GuideView } from './guide-view';
@@ -26,11 +26,11 @@ let online:OnlineUI;const noop=()=>{};
 const ui=new GameUI(app,storage,{pause:()=>online.toggle(),resume:noop,restart:noop,skip:noop,mute:noop,music:noop,narrator:noop,settings:()=>ui.settings(),repeat:noop,menu:noop},profile,records,records);
 online=new OnlineUI(game,app,profile,records,{gesture:noop,settings:()=>ui.settings()});
 const mode=params.get('case')??'break',module=(params.get('module')??'turbo') as ModuleId;
+// Static UI fixtures set synthetic wave numbers and carry no live campaign state.
+if(s.expedition&&!['boss','upgrade','final','capture','phone'].includes(mode))delete s.expedition.operation;
 const livePhone=mode==='phone'&&params.has('live')||mode==='skill'||mode==='combo';
 const controls=new Controls(r.renderer.domElement,r,()=>livePhone&&!online.controlsBlocked,()=>online.toggle(),()=>r.resize());controls.setTouchMode(params.get('desktop')!=='1');document.body.classList.add('network-mode');document.body.dataset.controls='active';
-if(mode==='boss'||mode==='upgrade'){s.breakTime=0;s.wave=45;s.enemies=['factory','factory','barrier','barrier'].map((kind,i)=>s.createEnemy(kind as 'factory'|'barrier',{x:-8+i*5,z:-8}));}
 if(mode==='entry'){s.breakTime=0;s.wave=5;s.portals=[{id:7,x:9,z:5,remaining:.85,kind:'drill'}];}
-if(params.has('enraged'))for(const enemy of s.enemies)if(enemy.kind==='factory'){enemy.enraged=true;enemy.hp=enemy.maxHp*.42;}
 const district=Number(params.get('arena'));
 if(s instanceof RaceSimulation){
   const index=[0,1,2,3].find(i=>i===Number(params.get('stop')))??0;
@@ -63,6 +63,20 @@ if(s instanceof RaceSimulation){
     if(!s.walkable(p.x,p.z,1.3))Object.assign(p,{x:14,z:0});
   }
 }
+function stageCrew(){
+  for(const [i,m] of [...s.members.values()].entries()){
+    const [x,z]=[[0,6],[-6,2],[5,5],[1,10]][i];
+    if(s.walkable(x,z,.67))Object.assign(m.tank,{x,z});
+  }
+}
+if(mode==='boss'||mode==='upgrade'){
+  s.wave=44;s.beginWave();s.spawnTimer=999;s.spawnIndex=1;s.remainingToSpawn--;
+  stageCrew();
+  const boss=s.createEnemy('squall',{x:0,z:-6});s.enemies=[boss];
+  if(params.has('enraged')){s.expedition!.operation!.phase=2;boss.enraged=true;boss.hp=boss.maxHp*.42;}
+  for(let i=0;i<48;i++)s.updateAll(1/60,new Map());
+  s.drainEvents();
+}
 const liveVote=mode==='victory'&&params.has('live');
 if(mode==='victory'){
   s.wave=67;s.breakTime=0;s.finishWave();
@@ -70,10 +84,13 @@ if(mode==='victory'){
   game.chooseTactic=slot=>{if(slot!==2)s.members.get(-1)!.vote=slot;};
 }
 if(mode==='final'){
-  s.wave=67;s.breakTime=0;
-  const boss=s.createEnemy('citadel',{x:0,z:-5});
-  boss.hp=boss.maxHp*.29;boss.cooldown=0;
-  s.enemies=[boss];s.updateEnemy(boss,.05);
+  s.wave=66;s.beginWave();s.spawnIndex=1;s.remainingToSpawn=0;
+  stageCrew();
+  const boss=s.createEnemy('citadel',{x:0,z:0});
+  boss.hp=boss.maxHp*.29;boss.enraged=true;
+  s.expedition!.operation!.phase=3;s.enemies=[boss];
+  for(let i=0;i<65;i++)s.updateAll(1/60,new Map());
+  s.drainEvents();
   for(const [i,elite] of (['swift','plated','unstable'] as const).entries()){
     const e=s.createEnemy('light',{x:-10+10*i,z:-10});e.elite=elite;s.enemies.push(e);
   }
@@ -86,12 +103,15 @@ if(mode==='drone'){
 if(mode==='tactic'){s.wave=Number(params.get('wave')??1);s.breakTime=CHOICE_SECONDS.tactic;game.chooseTactic=slot=>{if(slot!==2)s.members.get(-1)!.nextTactic=slot;};}
 if(mode==='talent'||mode==='roles'||mode==='choices'){
   const roles=['guardian','engineer','scout','assault'] as const;
-  for(const [i,m] of [...s.members.values()].entries())s.assignRole(m,roles[i]);
   const sample=Number(params.get('wave'));
-  s.wave=mode==='talent'&&[5,15,20,30,50,60].includes(sample)?sample:mode==='talent'?5:10;
+  const recruit=mode==='talent'&&sample===5&&params.has('recruit');
+  const lead=params.has('reward')&&rewardRole(sample)==='guardian'?'assault':roles[0];
+  for(const [i,m] of [...s.members.values()].entries())s.assignRole(m,recruit?'recruit':i?roles[i]:lead);
+  s.wave=mode==='talent'&&[5,15,20,27,30,35,40,50,55,60].includes(sample)?sample:mode==='talent'?5:10;
   if(s.wave>10)for(const m of s.members.values())m.tank.kit!.spec=0;s.breakTime=0;
   if(mode==='talent'||mode==='choices'){
     s.finishWave();
+    if(params.has('reward'))game.unlockedRole=rewardRole(s.wave);
     game.chooseTactic=slot=>{
       const me=s.members.get(-1)!;
       if(talentWindow(s.wave,s.breakTime))me.nextTalent=slot;
@@ -279,7 +299,8 @@ if(mode==='evolution'){
     s.player=own.tank;s.powerTime=own.powerTime;s.charge=own.charge;
     s.dashCooldown=own.dashCooldown;s.dashTime=own.dashTime;
   }else if(role==='artillery'){
-    const move=params.has('shift'),release=params.has('discharge');
+    const focus=params.has('focus')||params.has('strike');
+    const move=params.has('shift'),release=params.has('discharge')||params.has('strike');
     s.wave=12;s.capture=null;
     own.name=own.tank.displayName='Гром';
     Object.assign(own.tank,{x:1,z:8,cooldown:0});
@@ -289,10 +310,11 @@ if(mode==='evolution'){
     s.enemies=points.map((p,i)=>Object.assign(s.createEnemy(i===1?'drill':'shooter',
       {x:p.x-1.45,z:p.z-1.65}),{state:'recover' as const,stateTime:6}));
     for(const x of [-9,7])s.enemies.push(s.createEnemy('shooter',{x,z:-4}));
+    if(focus)s.enemies=[Object.assign(s.createEnemy('drill',points[1]),{hp:2000,maxHp:2000,state:'recover' as const,stateTime:12})];
     for(let i=0;i<226;i++){
       if(i===215)s.drainEvents();
-      const aim=points[Math.min(2,Math.floor(i/85))];
-      s.updateAll(1/60,new Map([[own.id,{x:0,z:0,aim,skill:i===102||move&&i===211,
+      const aim=focus?points[1]:points[Math.min(2,Math.floor(i/85))];
+      s.updateAll(1/60,new Map([[own.id,{x:0,z:0,aim,skill:!focus&&i===102||move&&i===211,
         skillAim:i===102?points[0]:points[2],power:i===0||release&&i===222,fire:i%85===0}]]));
     }
     s.player=own.tank;s.powerTime=own.powerTime;s.charge=own.charge;
@@ -397,6 +419,7 @@ if(mode==='fortress'){
   for(const m of s.members.values())m.present=m===driver;
   s.assignRole(driver,'guardian');
   const t=driver.tank,duration=powerDuration(t);
+  const hitTimes=[duration/4,duration/2,3*duration/4];
   const hitDamage=params.get('core')==='empty'?0:params.get('core')==='half'?25/.9:60;
   s.wave=16;s.breakTime=0;s.capture=null;s.player=t;s.allies=[t];
   Object.assign(t,{x:3,z:3.4,angle:.36,bodyAngle:.36,hp:t.maxHp});
@@ -418,7 +441,7 @@ if(mode==='fortress'){
     if(previous<0&&age>=0)repel(s,t,'deploy');
     // Three sample hits exercise the same armour, charge and discharge as a live match.
     if(driver.powerTime>0){
-      for(const at of [2,4,6])if(hitDamage&&(previous<at||age<previous)&&age>=at)s.damageTank(t,hitDamage);
+      for(const at of hitTimes)if(hitDamage&&(previous<at||age<previous)&&age>=at)s.damageTank(t,hitDamage);
     }
     if(previous>=0&&fortressDischarge(duration-previous,driver.powerTime))repel(s,t,'fortress');
     if(s.events.length)r.handle(s.drainEvents(),s);
@@ -503,6 +526,7 @@ if(marksman){
 const nav=document.createElement('details');nav.style.cssText='position:fixed;z-index:60;bottom:0;left:0;background:#123849;color:white;font:10px Arial';nav.innerHTML='<summary>QA</summary>'+['choices','talent','sniper','watcher','break','tactic','victory','final','drone','night','shades','echoes','lost','rescue','opening','boss','upgrade','capture','gallery','detail'].map(c=>`<a style="color:white;padding:5px" href="?case=${c}">${c}</a>`).join('')+Object.keys(MODULES).map(id=>`<a style="color:white;padding:5px" href="?case=detail&module=${id}">${id}</a>`).join('')+'<button id="qa-menu">Меню отряда</button><pre id="layout-report"></pre>';app.append(nav);document.getElementById('qa-menu')!.onclick=()=>online.toggle();
 window.addEventListener('resize',()=>r.resize());let last=performance.now(),previewAge=0;
 const rotation=mode==='evolution'&&params.has('turn')?{frames:0,lag:0,error:0}:undefined;
+const guidance=mode==='skill'?r.scene.getObjectByName('skill-guidance'):undefined;
 function sampleTurn(){
   const chassis=r.scene.getObjectByName('tank-chassis-'+s.localId)!;
   const parts=r.scene.getObjectByName(s.player.role==='assault'?'assault-vanes':'scout-projectors') as InstancedMesh;
@@ -536,7 +560,7 @@ function frame(now:number){const dt=Math.max(0,Math.min(.05,(now-last)/1000));la
  }
  const input=livePhone?controls.read(s.player):undefined;
  if(input){
-   r.aimAllowed=true;r.skillAim=input.aim;
+   r.aimAllowed=true;r.skillAim=input.aim;r.aiming=controls.aiming||!!input.firePressed;
    if(mode==='combo'){
      if(input.skill)abilities(s,s.members.get(s.localId)!,input);
      if(!params.has('freeze'))s.elapsed+=dt;
@@ -567,6 +591,6 @@ function frame(now:number){const dt=Math.max(0,Math.min(.05,(now-last)/1000));la
  guide?.update(s,dt,r,!ui.noticeBusy&&!online.controlsBlocked);ui.arrange(s,r);
  const kit=s.player.kit;
  document.getElementById('layout-report')!.textContent=JSON.stringify({input,rotation,free:r.layout.free,player:r.screen(s.player),stats:r.stats(),preview:r.skillPreview,cursor:r.skillPreview&&r.screen(r.skillPreview),
-   field:kit?.field,circuit:kit?.circuit,delivery:kit?.delivery,airlift:kit?.airlift,reserve:s.members.get(s.localId)?.reserve,
+   guidance:guidance?.visible,field:kit?.field,circuit:kit?.circuit,delivery:kit?.delivery,airlift:kit?.airlift,reserve:s.members.get(s.localId)?.reserve,
    slug:kit?.slug,plate:s.enemies.find(e=>e.plate)?.plate,overheat:kit?.overheatUntil,cooled:kit?.cooledAt,heat:kit?.heat,sprint:kit?.sprintUntil,rally:s.members.get(-2)?.tank.kit?.rallyUntil,dash:s.dashCooldown});requestAnimationFrame(frame);}
 requestAnimationFrame(frame);

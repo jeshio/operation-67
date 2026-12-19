@@ -4,13 +4,15 @@ import { cooldowns,jobs } from './skills';
 import { RACE_ROLES } from './race';
 import { SECTOR_ROLES } from './sector';
 import { YARD_ROLES } from './intercept';
-import { isRole, powerEffect, ROLES, type Role } from './roles';
+import { isPilot, available, pilots, requirement, promotions, powerEffect, PILOTS, type Pilot, type Role } from './roles';
 
 export function rolePicker(id:string){
-  const buttons=Object.entries(ROLES).map(([key,r])=>
-    `<button type="button" data-role="${key}" aria-label="${r.name}" style="--role:${r.color}" title="${r.name} · ${r.passive}">
-      ${roleIcon(key as Role)}
-      <span>${r.name}</span></button>`).join('');
+  const buttons=pilots.map(key=>{
+    const r=PILOTS[key];
+    return `<button type="button" data-role="${key}" aria-label="${r.name}" style="--role:${r.color}" title="${r.name} · ${r.passive}">
+      ${roleIcon(key)}
+      <span>${r.name}</span></button>`;
+  }).join('');
   return `<section class="role-picker" id="${id}" aria-label="Роль в отряде">
     <div role="group" aria-label="Выбери роль в отряде">${buttons}</div>
     ${advicePanel}
@@ -20,12 +22,12 @@ export function rolePicker(id:string){
       <div class="role-power"><b></b><span></span></div></div>
   </section>`;
 }
-export function bindRoles(picker:HTMLElement,select:(role:Role)=>void){
+export function bindRoles(picker:HTMLElement,select:(role:Pilot)=>void){
   for(const button of picker.querySelectorAll<HTMLButtonElement>('[data-role]')){
-    button.onclick=()=>{const role=button.dataset.role;if(isRole(role))select(role);};
+    button.onclick=()=>{const role=button.dataset.role;if(!button.disabled&&isPilot(role))select(role);};
   }
 }
-export function paintRole(picker:HTMLElement,role:Role|undefined,mode?:string){
+export function paintRole(picker:HTMLElement,role:Pilot|undefined,mode?:string,unlocked:Role[]=[]){
   if(!role){
     picker.style.removeProperty('--pilot-color');
     delete picker.dataset.value;delete picker.dataset.job;
@@ -35,25 +37,35 @@ export function paintRole(picker:HTMLElement,role:Role|undefined,mode?:string){
   const yard=mode==='intercept'||mode==='sector'||mode==='race';
   const hints=mode==='race'?RACE_ROLES:mode==='sector'?SECTOR_ROLES:YARD_ROLES;
   const key=yard?mode+'-'+role:role;
-  if(picker.dataset.value===key)return;
+  if(picker.dataset.value===key&&picker.dataset.cleared===unlocked.join(','))return;
   picker.dataset.value=key;
-  picker.style.setProperty('--pilot-color',ROLES[role].color);
+  picker.dataset.cleared=unlocked.join(',');
+  picker.style.setProperty('--pilot-color',PILOTS[role].color);
   picker.dataset.job=role;
   const where=mode==='race'?'в гонке':mode==='sector'?'в «Царе сектора»':mode==='intercept'?'в «Перехвате»':'в отряде';
   picker.setAttribute('aria-label','Роль '+where);
   picker.querySelector('[role=group]')!.setAttribute('aria-label','Выбери роль '+where);
   for(const button of picker.querySelectorAll<HTMLButtonElement>('[data-role]')){
-    const id=button.dataset.role as Role;
-    button.title=ROLES[id].name+' · '+(yard?hints[id]:ROLES[id].passive);
+    const id=button.dataset.role as Pilot;
+    button.hidden=(yard||mode==='eclipse')&&id==='recruit';
+    const locked=!yard&&mode!=='eclipse'&&id!=='recruit'&&!available(id,unlocked);
+    button.disabled=locked;
+    button.title=PILOTS[id].name+' · '+(locked?requirement(id):yard&&id!=='recruit'?hints[id]:PILOTS[id].passive);
+    if(locked)button.dataset.wave=String(promotions[id].wave);
+    else delete button.dataset.wave;
   }
-  const r=ROLES[role];
+  const r=PILOTS[role];
   for(const button of picker.querySelectorAll('[data-role]'))
     button.setAttribute('aria-pressed',String(button.getAttribute('data-role')===role));
   const info=picker.querySelector<HTMLElement>('.role-info')!;
   info.style.setProperty('--role',r.color);
   info.querySelector('strong')!.textContent=r.name;
-  for(const row of info.querySelectorAll<HTMLElement>(':scope > div:not(.role-stats)'))row.hidden=yard;
-  info.querySelector('.role-stats span')!.textContent=yard?hints[role]:r.hp+' брони · скорость '+r.speed+'%';
+  for(const row of info.querySelectorAll<HTMLElement>(':scope > div:not(.role-stats)'))row.hidden=yard||role==='recruit';
+  info.querySelector('.role-stats span')!.textContent=yard&&role!=='recruit'?hints[role]:r.hp+' брони · скорость '+r.speed+'%';
+  if(role==='recruit'){
+    info.querySelector('.role-stats span')!.textContent+=' · Без навыка и 67';
+    return;
+  }
   if(yard)return;
   info.querySelector('.role-passive span')!.textContent=r.passive;
   info.querySelector('.role-skill b')!.innerHTML=icon(role)+jobs[role][0];

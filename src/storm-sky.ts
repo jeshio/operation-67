@@ -50,7 +50,21 @@ export function cloudBanks(){
         return max(n,puff(q,vec2(.0,-.27),vec2(.81,.35)));
       }
       void main(){
-        float flash=weather.r,cold=weather.g;
+        float flash=weather.r;
+        // A charged rod pulls the cloud into a spinning funnel.
+        if(weather.g>1.5){
+          float r=length(p),a=atan(p.y,p.x+.00001)+3.9*r-time*1.8;
+          vec2 q=vec2(cos(a),sin(a))*r;
+          float n=fog(q*3.+time*.03);
+          float crest=fog(q*5.+vec2(.1,.2));
+          float h=r+.44*(n-.5)+.08*sin(a*4.);
+          float cloud=(1.-smoothstep(.63,.96,h))*smoothstep(.025,.26,h);
+          vec3 tint=mix(vec3(.07,.11,.2),vec3(.64,.76,.9),smoothstep(.31,.7,n+.24*(crest-.5)));
+          tint+=vec3(.68,.81,1.)*(.35+flash)*exp(-4.*r)*(.5+crest);
+          gl_FragColor=vec4(tint,weather.b*cloud);
+          return;
+        }
+        float cold=weather.g;
         vec2 wind=vec2(time*.047,0.);
         vec2 uv=p*vec2(2.65,1.);
         float n=fog(uv+wind)-.5;
@@ -69,7 +83,7 @@ export function cloudBanks(){
         float edge=1.-smoothstep(.83,1.,max(abs(p.x),abs(p.y)));
         gl_FragColor=vec4(tint,weather.b*edge*mix(wisp,.95,rim));
       }`
-  }),NET.players);
+  }),NET.players*2); // One storm and at most one concentrated charge per tank.
   mesh.renderOrder=2;
   return mesh;
 }

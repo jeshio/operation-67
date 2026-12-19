@@ -1,4 +1,6 @@
-import { DISTRICTS, FIELDS, PAD_RADIUS } from './arenas';
+import { consoles, cloudsAt } from './pole-shape';
+import { ringLights, lightOn, lightCooldown } from './polar-shape';
+import { DISTRICTS, type Field, PAD_RADIUS } from './arenas';
 import { ENEMY_META } from './config';
 import { darkness,isHidden } from './eclipse';
 import type { Simulation,Point } from './simulation';
@@ -13,7 +15,7 @@ export class DistrictMap {
   readonly canvas=document.createElement('canvas');
   private base=document.createElement('canvas');
   private last=-1;
-  private arena=-1;
+  private field?:Field;
   private scale=1;
   constructor(){
     this.canvas.id='district-map';this.canvas.hidden=true;
@@ -24,14 +26,15 @@ export class DistrictMap {
   }
   update(sim:Simulation){
     const run=sim.expedition;
-    if(!run||FIELDS[run.arena].percent<130||sim.phase!=='playing'||sim.breakTime>0||sim.opening){
+    const field=sim.districtField;
+    if(!run||!field||field.percent<130||sim.phase!=='playing'||sim.breakTime>0||sim.opening){
       this.canvas.hidden=true;return;
     }
-    const field=FIELDS[run.arena];
-    if(!this.canvas.hidden&&this.arena===run.arena&&sim.elapsed>=this.last&&sim.elapsed-this.last<.1)return;
+    const op=run.operation;
+    if(!this.canvas.hidden&&this.field===field&&sim.elapsed>=this.last&&sim.elapsed-this.last<.1)return;
     this.last=sim.elapsed;this.canvas.hidden=false;
-    if(this.arena!==run.arena){
-      this.arena=run.arena;
+    if(this.field!==field){
+      this.field=field;
       const c=this.base.getContext('2d')!;
       c.resetTransform();c.clearRect(0,0,this.base.width,this.base.height);
       const k=this.scale=Math.min(151/Math.max(...field.outline.map(([x,z])=>horizontal(x,z))),
@@ -60,10 +63,27 @@ export class DistrictMap {
       c.lineWidth=shape==='open'?3:2;c.strokeStyle=shape==='open'?color:'#0d1b25';c.stroke();
     };
     if(sim.capture&&sim.capture.status!=='complete')dot(sim.capture,14,'#acfa86','open');
-    if(!run.eclipse||!darkness(run.eclipse)){
+    if(op?.pole&&!op.issued){
+      const b=op.pole;
+      for(const cell of cloudsAt(op.tick,b.crew)){
+        if(cell.thin)continue;
+        c.save();c.setTransform(.761*this.scale,.451*this.scale,-.649*this.scale,.529*this.scale,168,118);
+        c.beginPath();c.ellipse(cell.x,cell.z,cell.rx,cell.rz,0,0,turn);
+        c.fillStyle='rgba(198,229,252,.22)';c.fill();c.restore();
+      }
+      consoles.forEach((p,i)=>dot(p,8,b.disabled[i]>op.tick||!i&&op.phase===3?'#eb6343':
+        b.energy>op.tick?'#7196a4':['#ffb830','#ef88ff','#39c9ff'][i],'open'));
+      if(b.spotted&&b.spotted.at!==op.tick)dot(b.spotted,12,'#8cc2ff','open');
+      if(b.ping)dot(b.ping,14,b.ping.kind==='cover'?'#5fffba':'#ff7122','open');
+      for(const q of b.guided)dot(q,5,q.mode==='chase'?'#ff4328':q.mode==='lead'?'#48aeff':'#ffdd34');
+    }
+    if(op?.polar?.guns&&!op.issued){
+      ringLights.forEach((p,i)=>dot(p,6,lightOn(op,i)?'#48ffda':lightCooldown(op)?'#7196a4':'#ffcb57','open'));
+    }
+    if((!run.eclipse||!darkness(run.eclipse))&&(!op?.polar?.track||op.polar.until.some(n=>n>op.tick))){
       for(const p of sim.portals)dot(p,7,'#ffb672','open');
       for(const e of sim.enemies){
-        if(e.hp<=0||isHidden(e))continue;
+        if(e.hp<=0||isHidden(e)||e.kind==='hail'&&op?.pole&&op.pole.spotted?.at!==op.tick)continue;
         if(ENEMY_META[e.kind].tier!=='regular')dot(e,11,'#ffb342','boss');
         else dot(e,6,'#ff6e6b');
       }

@@ -1,3 +1,4 @@
+import {artilleryPosition} from './artillery';
 import type {CoopSimulation,Member} from './coop';
 import type {Point} from './simulation';
 import {supporting} from './squad-support';
@@ -46,6 +47,19 @@ export function flyDrones(s:CoopSimulation,m:Member){
       continue;
     }
     if(s.wave>30&&!intercepted){
+      if(s.expedition.operation){
+        const incoming=s.hazards.filter(h=>h.kind==='circle'&&h.artillery?.style==='rocket'&&h.delay>0&&dist(t,h)<4)
+          .sort((a,b)=>a.delay-b.delay);
+        for(const h of incoming){
+          const flight=h.artillery!,at=artilleryPosition(flight,h,1-h.delay/flight.duration);
+          if(dist(t,at)>=4)continue;
+          s.hazards.splice(s.hazards.indexOf(h),1);
+          f.beams.push({unit,x:at.x,z:at.z,kind:'catch'});
+          s.emit('hit',at,undefined,'enemy',{weapon:'rocket',y:at.y});
+          f.blocks++;intercepted=true;break;
+        }
+        if(intercepted)continue;
+      }
       const i=s.bullets.findIndex(b=>b.owner==='enemy'&&dist(t,b)<4);
       if(i>=0){
         const [b]=s.bullets.splice(i,1);f.blocks++;intercepted=true;

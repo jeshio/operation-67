@@ -20,6 +20,7 @@ try {
   page.on('pageerror',err => errors.push(err.message));
   await page.addInitScript(apple => {
     if (apple) Object.defineProperty(document,'fullscreenEnabled',{value:false});
+    localStorage.setItem('roma-online-v1',JSON.stringify({clearedWave:55}));
     localStorage.setItem('roma-online-profile',JSON.stringify({name:'Снежок',skin:2,role:'guardian',nameConfirmed:true}));
   },apple);
   await page.goto(base);

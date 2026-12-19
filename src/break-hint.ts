@@ -1,5 +1,7 @@
+import { mission } from './campaign';
 import { FINALE } from './config';
 import type { Simulation } from './simulation';
+import { ENEMY_META } from './config';
 import { planWave } from './waves';
 
 export function breakHint(sim:Simulation) {
@@ -11,11 +13,11 @@ export function breakHint(sim:Simulation) {
   const available=sim.pickups.filter(p=>p.kind==='module' && p.module && !sim.moduleBlock(p,sim.player));
   if(available.length) return available.length>1?'Выбери один модуль':'Подбери модуль';
   if(sim.player.hp<sim.player.maxHp && sim.pickups.some(p=>p.kind==='heal'))return 'Подбери ремонт';
-  if(sim.pickups.some(p=>p.kind==='rapid'||p.kind==='charge'))return 'Подбери усиление';
+  if(sim.pickups.some(p=>p.kind==='rapid'||p.kind==='charge'&&!sim.player.recruit))return 'Подбери усиление';
+  if(sim.expedition?.operation)return mission(sim.wave+1).hint;
   const next=planWave(sim.wave+1);
   if(next.captureIndex!==null)return 'Дальше — захват точки';
-  if(next.bosses.length>1)return 'Готовься к боссам';
   if(next.bosses[0]==='drill')return 'Уйди от тарана босса — урон ×2';
-  if(next.bosses.length)return sim.wave%5===4?'Большой босс':'Мини-босс';
+  if(next.bosses.length)return ENEMY_META[next.bosses[0]].tier==='boss'?'Большой босс':'Мини-босс';
   return `Дальше — волна ${next.wave}`;
 }

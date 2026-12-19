@@ -7,7 +7,7 @@ import { clockText, seconds } from './eclipse';
 import { signalGuide, paintName, roleDial, SquadSignals, updateDial } from './squad-hud';
 import { SquadActions } from './squad-actions';
 import { rolePicker,bindRoles,paintRole } from './role-picker';
-import { ROLES } from './roles';
+import { available, PILOTS } from './roles';
 import { rescueProgress,SHOP } from './workshop';
 import { RESCUE } from './tactics';
 import { icon } from './ui-icons';
@@ -43,7 +43,7 @@ export class OnlineUI {
   private gift?:HTMLDialogElement;
   private refs:Record<string,HTMLElement>={};
   element:HTMLElement;private card:HTMLElement;private flow:JoinFlow;private entryStage='';private menu=false;private feed:{text:string;until:number}[]=[];private copied='';private copiedUntil=0;private savedRound=-1;private names=new Map<number,HTMLElement>();
-  constructor(private game:NetworkGame,root:HTMLElement,private profile:GameProfile,private records:BattleRecords,private actions:{gesture:()=>void;settings:()=>void;clearInput?:()=>void},private entryPage:keyof typeof entryTitles='create'){
+  constructor(private game:NetworkGame,root:HTMLElement,private profile:GameProfile,private records:BattleRecords,private actions:{gesture:()=>void;settings:()=>void;clearInput?:()=>void;celebrate?:()=>void},private entryPage:keyof typeof entryTitles='create'){
     if(this.entryPage==='eclipse'&&!records.storage.eclipseUnlocked)this.entryPage='create';
     const direct=this.entryPage==='eclipse';
     this.element=document.createElement('section');this.element.id='online';this.element.innerHTML=`
@@ -86,13 +86,19 @@ export class OnlineUI {
         ${signalGuide()}<div id="net-results"></div><details id="mode-options"><summary>Сменить режим</summary><div id="net-switch-mode" hidden>${roomModes.map(mode=>`<button id="net-switch-${mode}" class="secondary-button" hidden>${BATTLE_MODES[mode].action}</button>`).join('')}<button id="net-cancel-mode" class="secondary-button" hidden>Отменить смену режима</button></div></details></div>
       <p id="net-status" role="status"></p><button id="net-leave" class="text-button">Выйти в главное меню</button></div></div>`;
     root.append(this.element);for(const e of this.element.querySelectorAll<HTMLElement>('[id]'))this.refs[e.id]=e;this.card=this.element.querySelector('.net-card')!;
-    bindRoles(this.get('lobby-role'),role=>{game.selectRole(role);profile.selectRole(role);});
+    bindRoles(this.get('lobby-role'),role=>{
+      if(this.get('lobby-role').hidden)return;
+      const coop=(game.room?.nextMode??game.room?.battleMode)==='coop';
+      if(coop&&!available(role,profile.campaign.unlockedRoles))return;
+      game.selectRole(role);
+      if(coop)profile.selectRole(role);
+    });
     this.challenge=new ChallengeLobby(this.get('challenge'),game,records.storage);
     this.get('open-nights').querySelector('button')!.onclick=()=>void this.listNights();
     this.yard=new YardLobby(this.get('yard-ballot'),game);
     this.eclipse=new EclipseUI(root);
     this.signals=new SquadSignals(this.get('net-names'));
-    this.squad=new SquadActions(game,this.element,actions.clearInput);
+    this.squad=new SquadActions(game,this.element,actions.clearInput,actions.celebrate);
     this.flow=new JoinFlow(profile,request=>{actions.gesture();if(request.battleMode==='eclipse'&&records.storage.eclipseUnlocked)request.eclipsePass=true;game.enter(request);},()=>game.stop());
     const name=this.get<HTMLInputElement>('net-name');name.value=profile.nameConfirmed?profile.name:'';
     name.oninput=()=>{this.flow.error='';this.get('net-name-error').textContent='';name.removeAttribute('aria-invalid');};
@@ -425,8 +431,8 @@ export class OnlineUI {
     this.yard.update(room,yard);
     picker.hidden=(!squad&&!yard)||playing||room.stage!=='running'||g.recovering;
     const roles=overlayOpen&&(squad||yard||challenge)?new Map(room.players.map(p=>[p.id,(playing?s.players.find(m=>m.id===p.id)?.tank.role:undefined)??p.role??'assault'])):undefined;
-    if(!picker.hidden)paintRole(picker,roles?.get(g.id)??this.profile.role,mode);
-    if(!picker.hidden)paintAdvice(picker,room.players,g.id,squad);
+    if(!picker.hidden)paintRole(picker,roles?.get(g.id)??this.profile.role,room.nextMode??mode,this.profile.campaign.unlockedRoles);
+    if(!picker.hidden)paintAdvice(picker,room.players,g.id,squad,this.profile.campaign.unlockedRoles);
     const team=this.get('net-team');
     const order=(member:Member)=>Number(teams?.sides[member.id]==='orange');
     const members=teams?[...s.players].sort((a,b)=>order(a)-order(b)):s.players;
@@ -448,7 +454,7 @@ export class OnlineUI {
         if(dials)line.append(roleDial(p));
         line.append(name);
         if(overlayOpen&&(squad||yard||challenge)){
-          const tag=document.createElement('small'),r=ROLES[roles?.get(p.id)??'assault'];
+          const tag=document.createElement('small'),r=PILOTS[roles?.get(p.id)??'assault'];
           tag.textContent=r.name;
           tag.style.color=r.color;
           line.append(tag);

@@ -8,17 +8,23 @@ const reportJSON=value=>JSON.stringify(value,(key,value)=>/token|sessionId/i.tes
 await mkdir('test-artifacts/multiplayer',{recursive:true});
 for(const name of names){
  const reportName=name+(process.env.QA_REPORT_SUFFIX??'');
- const browser=await({chromium,firefox,webkit}[name]).launch({headless:true,...(process.env.QA_PROXY_SERVER?{proxy:{server:process.env.QA_PROXY_SERVER}}:{}),...(name==='chromium'?{channel:'chromium',args:process.env.QA_LOCAL_ICE==='1'?['--disable-features=WebRtcHideLocalIpsWithMdns']:[]}:{})}),pages=[],errors=[],results={browser:name,version:browser.version(),localIceTest:process.env.QA_LOCAL_ICE==='1',samples:[],transportWarnings:[]};let faultAt=0;
+ const browser=await({chromium,firefox,webkit}[name]).launch({headless:true,...(process.env.QA_PROXY_SERVER?{proxy:{server:process.env.QA_PROXY_SERVER}}:{}),...(name==='chromium'?{channel:'chromium',args:process.env.QA_LOCAL_ICE==='1'?['--allow-loopback-in-peer-connection','--disable-features=WebRtcHideLocalIpsWithMdns']:[]}:{})}),pages=[],errors=[],results={browser:name,version:browser.version(),localIceTest:process.env.QA_LOCAL_ICE==='1',samples:[],transportWarnings:[]};let faultAt=0;
  const state=p=>p.evaluate(()=>window.__multiplayerQA.state());
  try{
   for(let i=0;i<4;i++){
    const ctx=await browser.newContext({viewport:{width:960,height:720}}),page=await ctx.newPage();pages.push(page);page.on('pageerror',e=>{if(name==='webkit'&&faultAt&&Date.now()-faultAt<4000&&e.message==='Error sending binary data through RTCDataChannel.')results.transportWarnings.push({message:e.message,afterFaultMs:Date.now()-faultAt});else errors.push(e.message);});
+   if(process.env.QA_LOCAL_ICE==='1')await ctx.addInitScript(()=>{
+     const Peer=window.RTCPeerConnection;
+     window.RTCPeerConnection=class extends Peer{constructor(options){super({...options,iceServers:[]});}};
+   });
    await page.goto(`${base}?qa&guest=${i+1}`);await page.waitForFunction(()=>!!window.__multiplayerQA);
    const started=Date.now();if(i===0)await page.evaluate(()=>window.__multiplayerQA.join('public'));else{const code=(await state(pages[0])).room.code;await page.evaluate(code=>window.__multiplayerQA.join('code',code),code);}
    await page.waitForFunction(()=>!!window.__multiplayerQA.state().state);results.samples.push({joinMs:Date.now()-started});
   }
   await Promise.all(pages.map(p=>p.waitForFunction(()=>window.__multiplayerQA.state().state?.phase==='playing',null,{timeout:20000})));
-  const before=await Promise.all(pages.map(state));await Promise.all(pages.map(p=>p.evaluate(()=>{window.__multiplayerQA.input({x:.65,z:-.3,aim:{x:0,z:-8},fire:true});window.__frames=[];let previous=performance.now();function frame(t){window.__frames.push(t-previous);previous=t;if(window.__frames.length<600)requestAnimationFrame(frame)}requestAnimationFrame(frame)})));
+  const before=await Promise.all(pages.map(state));
+  assert(before.every(p=>p.state.expedition?.operation&&p.state.wave===1));
+  await Promise.all(pages.map(p=>p.evaluate(()=>{window.__multiplayerQA.input({x:.65,z:-.3,aim:{x:0,z:-8},fire:true});window.__frames=[];let previous=performance.now();function frame(t){window.__frames.push(t-previous);previous=t;if(window.__frames.length<600)requestAnimationFrame(frame)}requestAnimationFrame(frame)})));
   await pages[0].waitForTimeout(1000);await Promise.all(pages.map(p=>p.evaluate(()=>window.__multiplayerQA.input(null))));
   // The one-second input window is independent of delivery time. Wait for authoritative convergence.
   await Promise.all(pages.map((p,i)=>p.waitForFunction(before=>{const s=window.__multiplayerQA.state(),a=before.state.players.find(p=>p.id===before.id),b=s.state.players.find(p=>p.id===s.id);return b.fired>a.fired&&Math.hypot(b.tank.x-a.tank.x,b.tank.z-a.tank.z)>.5;},before[i],{timeout:5000})));

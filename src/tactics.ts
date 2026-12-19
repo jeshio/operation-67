@@ -19,7 +19,8 @@ export const CHOICE_SECONDS={talent:15,victory:20,tactic:5,allVoted:3} as const;
 export const tacticSeconds=(wave:number)=>offerAfter(wave)?CHOICE_SECONDS.tactic:0;
 export const talentWindow=(wave:number,seconds:number)=>talentWave(wave)&&seconds>tacticSeconds(wave);
 const offers = [['tempo','mobility'],['guard','energy'],['salvage','sprint']] as const;
-export function offerAfter(wave:number) {
+export function offerAfter(wave:number,recruit=false) {
+  if(recruit&&wave>0&&wave!==FINALE&&wave%9===4)return ['guard','sprint'] as const;
   return wave>0 && wave!==FINALE && wave%3===1 ? offers[((wave-1)/3)%offers.length] : undefined;
 }
 export function lastTacticWave(wave:number) {
@@ -39,7 +40,8 @@ export const EVADE = { charge:7, refund:1.5 } as const;
 
 export const DRILL_OPENING = 1.8;
 /** Shared by the host and the boss bar, including after host migration. */
-export function vulnerability(enemy:Pick<Enemy,'kind'|'state'|'attackHit'>) {
+export function vulnerability(enemy:Pick<Enemy,'kind'|'state'|'attackHit'|'excavator'>) {
+  if(enemy.excavator)return enemy.excavator.vent==='engine'?2:enemy.excavator.vent==='belly'?1.5:1;
   if(enemy.state!=='recover')return 1;
   if(enemy.kind==='citadel')return 1.5;
   if(enemy.kind==='drill'&&!enemy.attackHit)return 2;

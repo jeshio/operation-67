@@ -1,3 +1,4 @@
+import { armorMultiplier } from './assault';
 import { ROLES,type Role } from './roles';
 import { rolePaths } from './ui-icons';
 
@@ -42,7 +43,7 @@ export function drawing(canvas:HTMLCanvasElement,role:Role){
       rect(x+2,y+1,26,4,'#95bbc9',2);line(x+6,y+21,x+23,y+9,'#335873',3);
     }
   }
-  function tank(x:number,y:number,tint:string=color,size=1,yaw=0,alpha=1,twin=false){
+  function tank(x:number,y:number,tint:string=color,size=1,yaw=0,alpha=1,twin=false,extension=0){
     c.save();c.translate(x,y);c.rotate(yaw);c.scale(size,size);c.globalAlpha*=alpha;
     rect(-28,-19,56,45,'#0006',8);
     for(const side of [-1,1]){
@@ -55,6 +56,18 @@ export function drawing(canvas:HTMLCanvasElement,role:Role){
     rect(-22,10,45,6,'#00193148',2);
     for(const side of [-1,1])rect(19,side*11-2,5,4,'#ffe7a1',1);
     for(const i of [-17,-13,-9])rect(i,-8,2,16,'#10293c88');
+    if(role==='assault'&&tint===color){
+      const front=26+6*extension,back=-26-4*extension;
+      rect(front-3,-21,7,42,'#10283e',3);
+      rect(front,-20,3,40,twin?'#57ffec':'#51afac',2);
+      for(const s of [-1,1]){
+        const track=s*(21+6*extension);
+        rect(-26,track-3,53,7,'#10283e',2);
+        for(let i=-1;i<=1;i++)rect(i*17-6,track-1,13,3,twin?'#ffb338':'#ba8546',1);
+      }
+      rect(back-4,-11,10,22,'#10283e',2);
+      for(let i=-1;i<=1;i++)line(back-1,i*6+1,back+3,i*6-1,twin?'#ff3942':'#ca5148',3);
+    }
     circle(0,0,15,'#052133');
     for(const d of twin?[-7,7]:[0]){
       rect(9,d-4,26,8,'#061a2a',2);rect(11,d-3,25,4,'#a4c0cc',2);
@@ -180,7 +193,7 @@ function scene(canvas:HTMLCanvasElement,role:Role,lesson:Lesson){
     if(ultimate){
       for(const offset of [-14,14])line(x-22,108+offset,8,108+offset,'#ffb45090',4);
     }
-    tank(x,108,color,1,0,1,ultimate);
+    tank(x,108,color,1,0,1,ultimate,ultimate?ease(t*8):0);
     foe(target,108,1.12);
     if(charging){
       foe(205,108,.65);
@@ -201,6 +214,21 @@ function scene(canvas:HTMLCanvasElement,role:Role,lesson:Lesson){
     }else{
       fire(x+40,ultimate?101:108,297,108,t*(ultimate?9:4)%1,hot,passive?16+t*24:29);
       if(ultimate)fire(x+40,115,297,119,(t*9+.5)%1);
+      c.save();
+      rect(0,175,400,49,'#071c2edb');
+      c.textAlign='center';c.font='bold 16px system-ui';
+      for(const [side,name,at,tint] of [['front','Лоб',66,'#6dfff1'],['left','Борт',200,'#ffbf63'],['rear','Корма',334,'#ff8177']] as const){
+        const delta=Math.round((armorMultiplier(side,ultimate)-1)*100);
+        const sign=delta<0?'−':delta>0?'+':'';
+        c.fillStyle=tint;c.fillText(name+' '+sign+Math.abs(delta)+'%',at,211);
+        if(side==='front')line(at-18,186,at+18,186,tint,4);
+        else for(let i=-1;i<=1;i++){
+          const a=at+i*13;
+          if(side==='rear')line(a-2,189,a+2,183,tint,4);
+          else line(a-3,186,a+3,186,tint,4);
+        }
+      }
+      c.restore();
     }
     health(target,65,charging?(t>.64?.45:1):1-.82*t,enemy);
   }
@@ -262,22 +290,42 @@ function scene(canvas:HTMLCanvasElement,role:Role,lesson:Lesson){
   function artillery(t:number){
     tank(56,150,color,.88,-.29);
     const points=[[219,101],[323,81],[285,157]];
+    if(ultimate&&t>=.5){
+      const u=(t-.5)*2,x=264,y=120,n=Math.min(3,Math.floor(u*4.6)+1);
+      foe(x,y,1.12);
+      for(let i=0;i<n;i++){
+        const a=u*4.6-i;
+        fire(90,139,x,y,a,hot,27);
+        if(a>.64)rect(x-25+i*18,y+31,14,6,hot,2);
+      }
+      for(let i=0;i<7;i++){
+        const a=i*tau/7+u*4;
+        circle(x+Math.cos(a)*27,34+Math.sin(a)*9,19,'#465e76');
+      }
+      glow(x,44,18+12*n,ice);
+      if(u>.71){
+        for(const dx of [-20,0,20])bolt(x+dx,37,x,y,u+dx);
+        blast(x,y,(u-.71)/.29,hot,93);
+      }
+      return;
+    }
     for(const [x,y] of points)foe(x,y,.67);
     if(ultimate){
+      t*=2;
       const n=Math.min(3,Math.floor(t*5)+1);
       for(let i=0;i<n;i++){
         const [x,y]=points[i];
         line(x-14,y,x-14,y-26,hot,4);glow(x-14,y-26,15,ice);
         if(i===n-1)bolt(x-25,0,x-14,y-26,t);
         if(t>.63){
-          const [a,b]=points[(i+1)%3];bolt(x-14,y-26,a-14,b-26,t);
+          if(i){const [a,b]=points[i-1];bolt(x-14,y-26,a-14,b-26,t);}
           blast(x,y,(t-.64)*3,ice);
         }
       }
     }else if(passive){
-      const u=t*2%1,f=clamp(u*1.6),x=mix(91,270,f),y=mix(139,114,f)-Math.sin(Math.PI*f)*88;
+      const u=t*2%1,f=clamp(u*1.6),x=mix(91,219,f),y=mix(139,101,f)-Math.sin(Math.PI*f)*88;
       glow(x,y,17,hot);circle(x,y,5,'#ffe7b1');
-      blast(270,114,(u-.62)/.38,hot,90);
+      blast(219,101,(u-.62)/.38,hot,90);
     }else{
       const x=217+98*ease((t-.4)/.27);
       if(t*7%1<.65)bolt(x,40,x,107,t);

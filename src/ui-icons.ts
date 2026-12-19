@@ -1,13 +1,17 @@
-import type { Role } from './roles';
+import { promotions, type Pilot, type Role } from './roles';
 
-export const rolePaths:Record<Role,string>={
+export const bossPortrait=(role:Role)=>
+  `<img class="boss-portrait" alt="" src="/icons/boss-${promotions[role].boss}.webp" width="192" height="192">`;
+
+export const rolePaths:Record<Pilot,string>={
+  recruit:'M4 9h16v10H4zM9 9V6h6v3M12 6V2M5 13h14M8 16h.1M16 16h.1',
   assault:'M3 12 12 4l9 8M3 20l9-8 9 8',
   guardian:'M12 2 3 6v5c0 5 5 9 9 11 4-2 9-6 9-11V6Z M12 7v9',
   engineer:'M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z',
   artillery:'M12 2v5m0 10v5M2 12h5m10 0h5M4 12a8 8 0 1 1 16 0 8 8 0 1 1-16 0',
   scout:'m3 20 9-17 9 17-9-5Z',
 };
-export function roleIcon(role:Role){
+export function roleIcon(role:Pilot){
   return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><path d="${rolePaths[role]}"/></svg>`;
 }
 

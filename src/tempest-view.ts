@@ -3,7 +3,7 @@ import type { GameEvent,Point,Tank } from './simulation';
 import type { Zone } from './skills';
 import { NET } from './net/config';
 import { powerDuration } from './roles';
-import { TEMPEST } from './tempest';
+import { TEMPEST, focusDamage, rodCount, type Rod } from './tempest';
 import { cloudBanks, Lightning } from './storm-sky';
 
 const steel=0x202b55,brass=0xc47833,amber=0xffb325,warm=0xfff7bd,white=0xf1ffff;
@@ -64,7 +64,7 @@ export class TempestView{
   readonly lightning:Lightning;
   private ground=Array.from({length:NET.players},shadow);
   private preview=pathPreview();
-  private flashes=new Map<number,{at:number;rods:Point[]}>();
+  private flashes=new Map<number,{at:number;rods:Rod[]}>();
   private pose=new THREE.Object3D();
   private color=new THREE.Color();
   private forward=new THREE.Vector3(0,0,1);
@@ -87,7 +87,12 @@ export class TempestView{
   }
   flash(e:GameEvent,clock:number){
     if(e.actorId===undefined||!e.impacts?.length||e.impacts.length>TEMPEST.capacity)return;
-    this.flashes.set(e.actorId,{at:clock,rods:e.impacts});
+    const rods=e.impacts.map(({x,z}):Rod=>{
+      const rod:Rod={x,z,at:clock};
+      if(e.powered&&x===e.x&&z===e.z)rod.charge=e.amount===focusDamage(3)?3:2;
+      return rod;
+    });
+    this.flashes.set(e.actorId,{at:clock,rods});
   }
   private draw(batch:THREE.InstancedMesh,c:number){
     this.pose.updateMatrix();
@@ -162,6 +167,25 @@ export class TempestView{
       if(level)this.wire(warm,xx,h+.73,zz,xx+.27*sign,h+.98,zz-.21,.081);
     }
   }
+  private vortex(p:Point,charge:2|3,age:number,flash:boolean,still:boolean){
+    const level=charge===3?1:.7,span=5.55*level;
+    const fade=flash?1-ease(age):1;
+    const top=charge===3?8.6:6.8;
+    this.pose.position.set(p.x,top,p.z);
+    this.pose.rotation.set(0,0,0);
+    this.pose.scale.set(span,span*.54,1);
+    this.pose.updateMatrix();
+    this.mist.setMatrixAt(this.mist.count,this.pose.matrix);
+    this.mist.setColorAt(this.mist.count++,this.color.setRGB(flash&&!still?fade*2:.3,2,fade*.92));
+    for(let i=0;i<charge;i++){
+      const a=this.time*1.4+Math.PI*2*i/charge;
+      const start={x:p.x+Math.sin(a)*span*.58,z:p.z+Math.cos(a)*span*.58};
+      const end={x:p.x+Math.sin(a+.95)*span*.53,z:p.z+Math.cos(a+.95)*span*.53};
+      this.lightning.bolt(start,top,end,top-.15,.092,fade*.82,i+.5);
+      if(flash&&charge===3)this.lightning.bolt(start,top,p,.6,still?.1:.19,fade*.85,i+1.8);
+    }
+    if(flash)this.lightning.bolt(p,top+.25,p,.16,(still?.3:.63)*level*fade+.04,fade,2.9);
+  }
   private post(p:Point,height:number,local:boolean){
     const color=local?amber:0x69e8ff;
     const h=.73+2.11*height;
@@ -200,13 +224,14 @@ export class TempestView{
       const f=t.kit.field,left=t.netPower??0,c=t.kit.circuit,flash=this.flashes.get(t.id);
       if(f&&f.until>now&&n<this.ground.length)this.storm(f,now-t.kit.last,t.kit.pulse,now,t.kit.spec===1,still,n++);
       const rods=flash?.rods??(left>0&&!c?.fired?c?.rods:undefined);
-      if(left>0)this.coil(t,point(t),still?1:ease(Math.min(left,powerDuration(t)-left)*3),rods?.length??0);
+      if(left>0)this.coil(t,point(t),still?1:ease(Math.min(left,powerDuration(t)-left)*3),rods?rodCount(rods):0);
       if(!rods)continue;
       const duration=flash?(clock-flash.at)/.53:0,localOwner=t.id===local;
       for(let i=0;i<rods.length;i++){
         const p=rods[i],a=rods[i-1],color=localOwner?amber:0x66d8ff;
         if(localOwner)this.footprint(p,a,flash?1.42*(1-duration):1);
-        this.post(p,still?1:flash?1-ease(duration):ease((now-c!.rods[i].at)*5),localOwner);
+        this.post(p,still?1:flash?1-ease(duration):ease((now-p.at)*5),localOwner);
+        if(p.charge)this.vortex(p,p.charge,duration,!!flash,still);
         if(flash){
           const size=(still?.2:.36*(1-duration)+.06);
           this.lightning.bolt(p,still?5:7-duration*3,p,.24,size*.57,1-duration*.68,i*2.5,localOwner);

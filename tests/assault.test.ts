@@ -1,3 +1,4 @@
+import { enter } from './helpers/campaign';
 import {strict as assert} from 'node:assert';
 import test from 'node:test';
 import * as THREE from 'three';
@@ -9,20 +10,24 @@ import type {Role} from '../src/roles';
 import {flyDrones} from '../src/drones';
 import {assaultShotFactor,hullFactor,ASSAULT,dashWait,stages,exposedSide,clearRange} from '../src/assault';
 import {AssaultView} from '../src/assault-view';
+import {GameAudio} from '../src/audio';
 
 const dt=1/60,aim={x:10,z:0},skill={...emptyInput(),skill:true,aim},power={...emptyInput(),power:true};
 const near=(x:number,y:number)=>assert(Math.abs(x-y)<1e-6,x+' vs '+y);
-function setup(roles:Role[]=['assault']){
+function setup(roles:Role[]=['assault'],wave=5){
   const host=new HostSimulation();
   const context:HostAssignment={matchId:'rush',round:1,hostEpoch:1,host:-1,nonce:'r',checkpoint:null,battleMode:'coop',
     players:roles.map((role,i)=>({id:-1-i,name:'Рысь',skin:i,role,present:true,connected:true,foreground:true}))};
-  host.load(context);
+  host.load(context);enter(host.sim,wave);
   const s=host.sim,team=[...s.members.values()],m=team[0],t=m.tank,k=t.kit!;
   s.obstacles=[];s.spawnTimer=999;s.remainingToSpawn=1;
   for(const [i,q] of team.entries()){
     Object.assign(q.tank,{x:0,z:i*3,angle:Math.PI*.5,bodyAngle:Math.PI*.5});
     q.shield=0;
   }
+  // Keep the drill in its approach cooldown for the plate measurements.
+  s.expedition!.operation!.next=170;
+  for(const q of team)delete q.tank.tactic;
   const boss=Object.assign(s.createEnemy('drill',aim),{state:'recover' as const,stateTime:15});
   s.enemies=[boss];
   const step=(frames:number,input?:Input)=>{for(let i=0;i<frames;i++)s.updateAll(dt,new Map(input?[[m.id,input]]:[]));};
@@ -161,7 +166,7 @@ test('Fury counts first direct hits of powered shots only and caps at three full
   }
   assert.equal(t.kit!.heat!.hits,24);
   assert.deepEqual(s.drainEvents().filter(e=>e.weapon==='heat').map(e=>e.amount),[1,2,3]);
-  step(1,power);assert(m.powerTime>6);
+  step(1,power);near(m.powerTime,5-dt);
   assert(t.kit!.heat!.spent&&t.kit!.sprintUntil);assert.equal(stages(t),0);
   s.creditHit(b,1);step(6,power);
   assert.equal(s.drainEvents().filter(e=>e.weapon==='overdrive').length,1);
@@ -266,6 +271,100 @@ test('front and rear follow the hull and the incoming projectile, not the turret
   const hp=t.hp;s.damageTank(t,10,4,'shot',{x:-1,z:0});near(t.hp,hp-10);
 });
 
+test('Fury replaces the normal directional factors and sends the struck panel to the crew',()=>{
+  for(const [x,z,side,damage] of [[1,0,'front',8],[0,-1,'left',14],[0,1,'right',14],[-1,0,'rear',26]] as const){
+    const {s,m,t,step,host,boss,context}=setup();
+    m.charge=67;step(1,power);near(m.powerTime,5);
+    t.angle=-Math.PI/2;t.bodyAngle=Math.PI/2;
+    s.bullets=[{id:800,x:x*2,z:z*2,vx:-x*20,vz:-z*20,life:1,damage:20,power:false,source:boss.id,owner:'enemy'}];
+    s.updateBullets(.1);near(t.hp,100-damage);
+    host.step(1);
+    const snap=host.snapshot(),hit=snap.events.find(e=>e.type==='hit'&&e.target===t.id)!;
+    assert.equal(hit.armorSide,side);near(hit.damage!,damage);
+    assert(validSnapshot(snap,context));
+    Object.assign(hit,{armorSide:'turret'});assert(!validSnapshot(snap,context));
+  }
+});
+
+test('Demolition adds one second to Fury and does not extend the automatic boost',()=>{
+  const {s,t,m,step}=setup();
+  t.talents=['demolition'];m.charge=67;step(1,power);
+  near(m.powerTime,6);
+  t.kit!.heat={hits:4};
+  step(359);near(m.powerTime,dt);
+  step(2);near(m.powerTime,0);
+  assert(Math.abs(t.kit!.sprintUntil!-s.elapsed-1)<=dt+1e-6);
+});
+
+test('Fury leaves area damage intact, ends before residual boost and can be lethal from behind',()=>{
+  const {s,t,m,k,step}=setup();
+  m.powerTime=1;s.damageTank(t,20,8,'circle');near(t.hp,80);
+  assert.equal(s.drainEvents().find(e=>e.type==='hit')?.armorSide,undefined);
+  k.heat={hits:12};m.powerTime=.005;step(1);
+  assert((k.sprintUntil??0)>s.elapsed);assert.equal(m.powerTime,0);
+  s.damageTank(t,20,8,'shot',{x:1,z:0});near(t.hp,62);
+  m.powerTime=2;s.damageTank(t,50,8,'shot',{x:-1,z:0});
+  assert.equal(t.hp,0);assert.equal(m.powerTime,0);
+});
+
+test('dash, spawn protection, allied fortress and other roles retain their immunity',()=>{
+  const {s,t,m,team}=setup(['assault','guardian']);
+  const guard=team[1];m.powerTime=guard.powerTime=3;
+  const hit=()=>s.damageTank(t,20,8,'shot',{x:-1,z:0});
+  m.dashTime=.1;hit();m.dashTime=0;m.shield=.2;hit();m.shield=0;
+  near(t.hp,100);near(guard.tank.kit!.core?.energy??0,0);
+  hit();near(t.hp,100);near(guard.tank.kit!.core!.energy,20);
+  guard.powerTime=0;hit();near(t.hp,100-26*.85);
+  for(const role of ['engineer','scout','artillery'] as const){
+    const q=setup([role]);q.m.powerTime=3;
+    const hp=q.t.hp;q.s.damageTank(q.t,20,8,'shot',{x:-1,z:0});near(q.t.hp,hp);
+  }
+});
+
+test('rear vents stay steady until impact, then return to their original color',()=>{
+  const {t}=setup();
+  const scene=new THREE.Scene(),view=new AssaultView(scene);
+  const lights=scene.getObjectByName('assault-glow') as THREE.InstancedMesh;
+  const vents=(clock:number)=>{
+    view.update([t],clock,false,q=>q,clock);
+    const result=[];
+    for(let i=0;i<lights.count;i++){
+      const matrix=new THREE.Matrix4(),color=new THREE.Color();
+      lights.getMatrixAt(i,matrix);
+      if(matrix.elements[12]>=-.9||Math.abs(matrix.elements[14])>.4)continue;
+      lights.getColorAt(i,color);
+      result.push({color:color.getHex(),pose:matrix.elements});
+    }
+    return result;
+  };
+  for(const power of [0,3]){
+    t.netPower=power;
+    const steady=vents(1);
+    assert.equal(steady.length,3);
+    assert.deepEqual(vents(1.14),steady);
+    view.impact(t.id,'rear',1.15);
+    assert.notEqual(vents(1.18)[0].color,steady[0].color);
+    assert.deepEqual(vents(1.5),steady);
+  }
+});
+
+test('incoming rounds stay silent until contact and impacts distinguish front and rear',()=>{
+  const {s,t,boss}=setup();
+  s.localId=t.id;s.player=t;
+  s.bullets=[{id:800,x:-6,z:0,vx:10,vz:0,life:1,damage:20,power:false,source:boss.id,owner:'enemy'}];
+  const audio=new GameAudio({muted:false,musicMuted:true,narratorMuted:true});
+  const ctx={state:'running',currentTime:1},sounds:string[]=[];
+  Object.assign(audio,{ctx,buses:{},engine:{},weaponReport:(name:string)=>sounds.push(name),
+    tone:(frequency:number)=>sounds.push(String(frequency)),burst:()=>sounds.push('burst')});
+  audio.update(s);
+  assert.deepEqual(sounds,[]);
+  const hit={type:'hit' as const,target:0,x:0,z:0,damage:8};
+  audio.handle([{...hit,armorSide:'front'}],s);
+  ctx.currentTime+=.2;
+  audio.handle([{...hit,armorSide:'rear',damage:26}],s);
+  assert.deepEqual(sounds,['deflect','1860','armor','142','burst']);
+});
+
 test('a piercing shot across two marks credits the pair once and halves heat across migration',()=>{
   const {s,team,k,step,host,context}=setup(['assault','scout']);
   step(1,skill);step(59);s.drainEvents();
@@ -287,13 +386,14 @@ test('a piercing shot across two marks credits the pair once and halves heat acr
 
 test('expired marks give no bonus and frontal barriers stop the shot without consuming frost',()=>{
   for(const shield of [true,false]){
-    const {s,team,k,step,boss}=setup(['assault','scout']);
+    const {s,team,k,step,boss}=setup(['assault','scout'],9);
     step(1,skill);step(59);
     const target=s.createEnemy(shield?'barrier':'shooter',{x:6,z:0});
     target.angle=target.bodyAngle=-Math.PI/2;target.hp=target.maxHp=200;
     if(shield)target.chilled=s.elapsed+1;
     team[1].focusMark={id:target.id,until:s.elapsed+(shield?2:0)};
-    s.enemies=[target,boss];
+    s.enemies=[target];
+    if(shield){s.expedition!.operation!.next=0;step(22);assert.equal(s.expedition!.operation!.ranged?.kind,'barrier');}
     const range=clearRange(s,team[0].tank,Math.PI/2,true);
     assert(shield?range<6:range===24);
     step(1,skill);step(12);

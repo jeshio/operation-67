@@ -98,7 +98,7 @@ const ordinary:EnemyKind[]=['light','shooter','flanker','sniper','mortar','medic
 const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z);
 const boss=(e:{kind:EnemyKind})=>ENEMY_META[e.kind].tier!=='regular';
 const mutation=(type:Shade):Mutation=>({type,special:type==='echo'?COUNTDOWN+2:2});
-export const isHidden=(e:Enemy)=>!!e.shade?.vanish&&e.shade.vanish>0;
+export const isHidden=(e:Enemy)=>!!e.excavator?.buried||!!e.shade?.vanish&&e.shade.vanish>0;
 export const echoWaiting=(e:Enemy)=>e.shade?.type==='echo'&&e.state==='windup';
 // Time until the leading edge touches a stationary hull. A passed wave
 // cannot hit that driver again, even if they catch up to it later.

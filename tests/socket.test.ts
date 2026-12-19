@@ -16,7 +16,7 @@ test('Colyseus testing: real four-player room, reserved seats, session replaceme
  let accumulator=0,previous=performance.now();const timer=setInterval(()=>{const now=performance.now();accumulator+=Math.min(.1,(now-previous)/1000);previous=now;while(accumulator>=1/60){clients.forEach(g=>g.step({...emptyInput(),x:.3,fire:true}));accumulator-=1/60;}clients.forEach(g=>g.render(.016));},8);
  async function wait(check:()=>boolean,description:string,ms=12000){const end=performance.now()+ms;while(!check()){if(performance.now()>end)throw Error(description+' '+clients.map(g=>g.error||g.connectionNotice).join(';'));await delay(20);}}
  async function join(code?:string,backend=storage(),mode:JoinIntent['mode']=code?'code':'private',matchId?:string){
-  const g=new NetworkGame(backend,'token',undefined,{endpoint,webrtc:false});clients.push(g);await g.enter({type:'join',mode,code,matchId,name:`Игрок ${clients.length}`,skin:clients.length%6});await wait(()=>!!g.state,'join');return g;
+  const g=new NetworkGame(backend,'token',undefined,{endpoint,webrtc:false});clients.push(g);await g.enter({type:'join',mode,code,matchId,unlockedRoles:['guardian','engineer','scout'],name:`Игрок ${clients.length}`,skin:clients.length%6});await wait(()=>!!g.state,'join');return g;
  }
  const tryJoin=(intent:JoinIntent,token?:string)=>fetch(endpoint+'/api/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:NET.version,token,request:{type:'join',...intent,name:'Друг',skin:0}})});
  try{

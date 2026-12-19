@@ -3,7 +3,8 @@ import { ARENAS, arrivalAt } from './arenas';
 import type { BattleState, Member } from './coop';
 import { result, voting, voterStatus } from './expedition';
 import type { NetworkGame } from './network';
-import { TALENTS, talentEffect, type Talent } from './roles';
+import { RoleTriumph } from './role-triumph';
+import { defeatedBoss, promotions, ROLES, TALENTS, talentEffect, type Talent } from './roles';
 import { CHOICE_SECONDS, offerAfter, tacticSeconds, TACTICS, talentWindow, type Tactic } from './tactics';
 import { icon } from './ui-icons';
 
@@ -71,6 +72,8 @@ function bonusCard(slot:number,symbol:Mark,category:string,name:string,effect:st
 export class ChoiceDialog {
   private panel=document.createElement('dialog');
   private reopen=document.createElement('button');
+  private unlock=document.createElement('div');
+  private triumph=new RoleTriumph();
   private list:HTMLElement;
   private voters:HTMLElement;
   private timer:HTMLElement;
@@ -83,7 +86,7 @@ export class ChoiceDialog {
   private selection='';
   get open(){return this.panel.open;}
 
-  constructor(private game:NetworkGame,root:HTMLElement,private clearInput?:()=>void){
+  constructor(private game:Pick<NetworkGame,'chooseTactic'|'unlockedRole'>,root:HTMLElement,private clearInput?:()=>void,private celebrate?:()=>void){
     const d=this.panel;
     d.id='tactic-offer';
     d.setAttribute('aria-labelledby','decision-title');
@@ -98,9 +101,10 @@ export class ChoiceDialog {
     this.timer=d.querySelector('.decision-time span')!;
     this.hint=d.querySelector('#decision-hint')!;
     d.querySelector('footer button')!.addEventListener('click',()=>this.minimize());
-    d.oncancel=e=>{e.preventDefault();this.minimize();};
+    d.oncancel=e=>{e.preventDefault();if(!this.triumph.dismiss())this.minimize();};
     d.onkeydown=e=>{
       if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
+      if(e.key!=='Escape'&&this.triumph.dismiss()){e.preventDefault();return;}
       const slot=['Digit1','Digit2','Digit3'].indexOf(e.code);
       if(slot>=0&&this.buttons[slot]){e.preventDefault();this.buttons[slot].click();}
     };
@@ -112,7 +116,10 @@ export class ChoiceDialog {
       this.collapsed=false;this.show();
     };
     root.append(d);
-    document.getElementById('context-slot')!.append(this.reopen);
+    this.unlock.className='role-unlock';
+    this.unlock.setAttribute('role','status');
+    this.unlock.hidden=true;
+    document.getElementById('context-slot')!.append(this.reopen,this.unlock);
   }
 
   private show(){
@@ -127,7 +134,8 @@ export class ChoiceDialog {
     this.panel.close();
     this.reopen.hidden=false;
   }
-  hide(){
+  hide(){this.triumph.dismiss();this.unlock.hidden=true;this.closeChoices();}
+  private closeChoices(){
     if(!this.key)return;
     this.quick=undefined;
     this.reopen.removeAttribute('title');
@@ -136,7 +144,7 @@ export class ChoiceDialog {
     this.key='';
     this.collapsed=false;
   }
-  destroy(){this.hide();this.panel.remove();this.reopen.remove();}
+  destroy(){this.hide();this.panel.remove();this.reopen.remove();this.unlock.remove();}
 
   private build(stage:Stage,s:BattleState,me:Member){
     const victory=stage==='victory',talent=stage==='talent';
@@ -181,6 +189,26 @@ export class ChoiceDialog {
 
   update(s:BattleState,me:Member|undefined,visible:boolean){
     if(!visible||!me?.present||s.breakTime<=0){this.hide();return;}
+    this.updateChoices(s,me);
+    const role=this.game.unlockedRole;
+    if(!role||promotions[role].wave!==s.wave){this.triumph.dismiss();this.unlock.hidden=true;return;}
+    // The talent dialog covers the HUD. Keep the reward visible without taking focus.
+    if(this.open){
+      if(this.unlock.parentElement!==this.panel)this.list.before(this.unlock);
+    }else if(this.unlock.parentElement!==this.reopen.parentElement)this.reopen.after(this.unlock);
+    if(this.unlock.dataset.role!==role){
+      this.unlock.dataset.role=role;
+      // Leave time to choose a skill even if the checkpoint arrived late.
+      if(s.breakTime-tacticSeconds(s.wave)>6){
+        this.triumph.show(role,this.panel);
+        this.celebrate?.();
+      }
+      this.unlock.style.setProperty('--new-role',ROLES[role].color);
+      this.unlock.innerHTML='<strong>'+defeatedBoss(role)+'! Открыт '+ROLES[role].name+'.</strong> Выбери танк перед следующим забегом.';
+    }
+    this.unlock.hidden=false;
+  }
+  private updateChoices(s:BattleState,me:Member){
     const fork=s.expedition?.fork;
     let stage:Stage,remaining=s.breakTime;
     if(talentWindow(s.wave,s.breakTime)&&me.offer){
@@ -188,11 +216,11 @@ export class ChoiceDialog {
     }else if(fork&&voting(s.wave,s.breakTime)){
       stage='victory';
     }else if(offerAfter(s.wave)&&s.breakTime<=CHOICE_SECONDS.tactic)stage='tactic';
-    else{this.hide();return;}
+    else{this.closeChoices();return;}
     if(stage==='tactic'){
       const id='quick/'+s.wave;
-      if(this.key!==id){this.hide();this.key=id;}
-      const options=offerAfter(s.wave)!,slot=me.nextTactic??0;
+      if(this.key!==id){this.closeChoices();this.key=id;}
+      const options=offerAfter(s.wave,me.tank.recruit)!,slot=me.nextTactic??0;
       this.quick=slot===0?1:0;
       const active=TACTICS[options[slot]],other=TACTICS[options[this.quick]];
       const text=active.name+' · '+active.effect+'  ⇄  '+other.name+' · '+Math.ceil(remaining)+' с';

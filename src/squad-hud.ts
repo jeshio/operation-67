@@ -3,34 +3,36 @@ import { CONFIG, ENEMY_META } from './config';
 import { echoWaiting, isHidden } from './eclipse';
 import type { GameRenderer } from './render';
 import { roleIcon } from './ui-icons';
-import { fortressBlast, powerDuration, ROLES } from './roles';
+import { fortressBlast, powerDuration, PILOTS,pilotOf } from './roles';
 import { markedUntil, protector, SUPPORT, supporting } from './squad-support';
 import type { Enemy } from './simulation';
 import { clamp, inside, type ViewRect } from './view';
 
 const targetIcon='<svg aria-hidden="true" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4"><path d="M3 13V3H13 M27 3H37V13 M37 27V37H27 M13 37H3V27"/></svg>';
 
+const domeLabel=`Купол · защита 100% · темп огня −${SUPPORT.domeSlowPercent}%`;
+
 export function signalGuide(){
   const roles=[
-    ['artillery','Гроза','Повторное нажатие переносит грозу','Урон растёт до конца грозы. Во время «67» попадай в разные точки. Разряд между ними сработает в конце или по повторному нажатию.'],
+    ['artillery','Гроза','Повторное нажатие переносит грозу','Урон растёт до конца грозы. Во время «67» бей по разным точкам для цепи молний или трижды в одно место для разряда на 200 урона в центре. Разряд сработает в конце или по повторному нажатию.'],
     ['assault','Разрушитель брони','Заряжай 2 с или нажми ещё раз','Снаряд пробивает врагов, ящики и ворота. Урон 55–180. Бей в открытую часть корпуса босса для +35% урона. Перегрев на 2 с. По метке Разведчика урон +25%, перегрев 1 с. В «Ярости» 4, 12 и 24 попадания дают 1, 2 и 3 с форсажа. Восстановление рывка у тебя ×2, у напарников ×1,5.'],
-    ['guardian','Стена','200 прочности на 5 с',`Направь прицел на врагов. Стена движется вместе с тобой. Козырёк ловит снаряды, падающие на него сверху. На 67 «Крепость» укрывает отряд куполом и ускоряет огонь союзников на 15%. Сам ты движешься медленнее и не стреляешь. Пока твоя «Крепость» активна, чужой купол тебя не защищает. Первая волна ломает укрытия. Вторая волна сработает сама. Поглощённый урон усиливает её до ${fortressBlast.full.center} в центре и ${fortressBlast.full.edge} на краю. Повторное нажатие «67» раскрывает Крепость раньше.`],
+    ['guardian','Стена','200 прочности на 5 с',`Направь прицел на врагов. Стена движется вместе с тобой. Козырёк ловит снаряды, падающие на него сверху. Под куполом «Крепости» союзники не получают урона, но стреляют на ${SUPPORT.domeSlowPercent}% реже. Сам ты движешься медленнее и не стреляешь. Пока твоя «Крепость» активна, чужой купол тебя не защищает. Первая волна ломает укрытия. Вторая волна сработает сама. Поглощённый урон усиливает её до ${fortressBlast.full.center} в центре и ${fortressBlast.full.edge} на краю. Повторное нажатие «67» раскрывает Крепость раньше.`],
     ['engineer','Ремонт','Подъедь к ремонтному дрону','Повторное нажатие сворачивает станцию. Дрон доставляет остаток ремонта самому раненому танку в 12 м. Если после включения «Реанимации» подбили союзника, нажми «67» ещё раз для спасения. В одиночку два дрона превращаются в 20 временной брони на 8 с.'],
     ['scout','Метка','Бей по цели в скобках','Союзники наносят на 20% больше урона 3 с. Голограмма даёт ещё +10% против боссов тебе и союзникам. Отъедь от копии и нажми навык ещё раз, чтобы поменяться с ней местами. Дальность до 17 м. Во время «Призрака» боковые копии выбирают цели по меткам, задняя стреляет по твоему прицелу.'],
   ] as const;
   return `<details id="signal-guide" name="battle-info" hidden><summary>Значки отряда</summary>
     <ul class="dial-guide"><li>Кольцо — заряд способности</li><li>67 — можно применить</li><li>После активации — остаток времени в секундах</li></ul>
     <ul class="crew-guide"><li>Стрелка — твой танк</li><li>Значок над союзником — его роль</li><li>Полоска под значком вверху — броня</li><li>Для спасения встань в круг с крестом</li></ul>
-    ${roles.map(([role,name,effect,hint])=>`<details style="--role:${ROLES[role].color}">
+    ${roles.map(([role,name,effect,hint])=>`<details style="--role:${PILOTS[role].color}">
       <summary>${role==='scout'?targetIcon:roleIcon(role)}<b>${name}</b><small>${effect}</small></summary>
       <p>${hint}</p></details>`).join('')}
   </details>`;
 }
 
 export function roleDial(m:Member){
-  const dial=document.createElement('i'),role=m.tank.role??'assault';
+  const dial=document.createElement('i'),role=pilotOf(m.tank)??'assault';
   dial.className='role-dial';
-  dial.style.setProperty('--role',ROLES[role].color);
+  dial.style.setProperty('--role',PILOTS[role].color);
   dial.setAttribute('role','img');
   dial.innerHTML=roleIcon(role)+'<small></small>';
   return dial;
@@ -53,10 +55,10 @@ export function updateDial(line:HTMLElement,m:Member){
   dial.dataset.value=key;
   dial.dataset.state=state;
   dial.style.setProperty('--filled',percent+'%');
-  const role=ROLES[m.tank.role??'assault'];
+  const role=PILOTS[pilotOf(m.tank)??'assault'];
   const caption=active?Math.ceil(m.powerTime)+' с':ready?'67':!live?'':percent+'%';
   dial.querySelector('small')!.textContent=active||ready?caption:'';
-  dial.setAttribute('aria-label',role.name+' · '+role.power+(active?' · осталось '+caption:ready?' · готово':live?' · '+caption:''));
+  dial.setAttribute('aria-label',m.tank.recruit?role.name:role.name+' · '+role.power+(active?' · осталось '+caption:ready?' · готово':live?' · '+caption:''));
   const hp=line.lastElementChild as HTMLElement;
   hp.textContent=!m.connected?'Нет связи':m.tank.hp<=0?'Подбит':m.away?'Отошёл':Math.ceil(m.tank.hp)+' ♥';
   line.setAttribute('aria-label',m.name+' · '+role.name+' · '+hp.textContent);
@@ -74,11 +76,11 @@ function conditions(s:BattleState,m:Member){
 
 export function paintName(label:HTMLElement,text:string,m:Member,s:BattleState,compact=false,own=false){
   if(compact){
-    const role=m.tank.role??'assault',key='marker/'+role+'/'+text+'/'+own;
+    const role=pilotOf(m.tank)??'assault',key='marker/'+role+'/'+text+'/'+own;
     if(label.dataset.status===key)return;
     label.dataset.status=key;
     label.setAttribute('aria-label',text);
-    label.style.setProperty('--role',ROLES[role].color);
+    label.style.setProperty('--role',PILOTS[role].color);
     label.innerHTML=own?'<svg aria-hidden="true" viewBox="0 0 20 14"><path d="M2 2H18L10 12Z" stroke="#103d4a" stroke-width="2" stroke-linejoin="round" fill="#8affdb"/></svg>':roleIcon(role);
     return;
   }
@@ -96,7 +98,7 @@ export function paintName(label:HTMLElement,text:string,m:Member,s:BattleState,c
     label.append(chip);
   };
   if(fx.fury)add('fury',roleIcon('assault'),'Ярость');
-  if(fx.guard)add(fx.dome?'dome':'guard',roleIcon('guardian'),fx.dome?'Крепость · защита и ускорение огня':'Защита союзника');
+  if(fx.guard)add(fx.dome?'dome':'guard',roleIcon('guardian'),fx.dome?domeLabel:'Защита союзника');
   if(fx.repair)add('repair',roleIcon('engineer'),'Идёт ремонт');
   if(fx.extra)add('extra','+'+fx.extra,'Временная броня +'+fx.extra);
 }
@@ -104,7 +106,7 @@ export function paintName(label:HTMLElement,text:string,m:Member,s:BattleState,c
 const tips={
   mark:'Бей по метке · +20% урона',
   scout:'Цель отмечена · союзникам +20% урона',
-  dome:'Под куполом · защита и +15% к темпу огня',
+  dome:domeLabel,
   extra:'Временная броня принимает урон первой',
   repair:'Инженер восстанавливает броню',
   guard:'Рядом защитник · урон по тебе −15%',
@@ -185,7 +187,7 @@ export class SquadSignals {
     }
     if(this.cue){
       const type=this.cue.type;
-      feed.style.setProperty('--cue',ROLES[colors[type]].color);
+      feed.style.setProperty('--cue',PILOTS[colors[type]].color);
       return tips[type];
     }
   }

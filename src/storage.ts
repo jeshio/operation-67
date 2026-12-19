@@ -1,5 +1,5 @@
 import { readPreset, type Preset } from './challenge';
-import { isRole, type Role } from './roles';
+import { isRole, rewardRole, rolesThrough, validUnlocks, type Role } from './roles';
 import type { RaceRecord } from './race';
 
 function readRace(value:unknown):RaceRecord|undefined{
@@ -29,6 +29,19 @@ export class GameStorage {
   readonly raceBest:Record<number,RaceRecord>={};
   readonly sectorBest:SectorRecord={tenths:0,boosts:0};
   readonly yardBest:YardRecord={deliveries:0,steals:0,passes:0};
+  clearedWave=0;
+  unlockedRoles:Role[]=[];
+  clearWave(wave:number){
+    if(!Number.isSafeInteger(wave)||wave<1||wave>67)return;
+    const role=rewardRole(wave);
+    // A late join can set a record without participating in the earlier boss fights.
+    const unlocked=role&&!this.unlockedRoles.includes(role)?role:undefined;
+    if(unlocked)this.unlockedRoles.push(unlocked);
+    else if(wave<=this.clearedWave)return;
+    this.clearedWave=Math.max(wave,this.clearedWave);
+    this.save();
+    return unlocked;
+  }
   eclipseUnlocked=false;
   private eclipseGift:'waiting'|'ready'|'seen'='waiting';
   get eclipseGiftPending(){return this.eclipseGift==='ready';}
@@ -75,6 +88,12 @@ export class GameStorage {
         }
         this.record = readRecord(saved.record) ?? this.record;
         this.eclipseUnlocked=saved.eclipseUnlocked===true||(saved.eclipseUnlocked===undefined&&this.eclipseBest.some(n=>n>0));
+        // Old score records name the current wave. Only the preceding one is known to be complete.
+        this.clearedWave=saved.clearedWave===undefined
+          ?this.eclipseUnlocked?67:Math.max(0,Math.min(66,Math.floor(this.record.wave)-1))
+          :Number.isSafeInteger(saved.clearedWave)&&saved.clearedWave>=0&&saved.clearedWave<=67?saved.clearedWave:0;
+        this.unlockedRoles=saved.unlockedRoles===undefined?rolesThrough(this.clearedWave)
+          :validUnlocks(saved.unlockedRoles)?saved.unlockedRoles:[];
         if(this.eclipseUnlocked){
           if(saved.eclipseGift==='seen'||saved.eclipseGiftSeen===true)this.eclipseGift='seen';
           else if(saved.eclipseGift!=='waiting')this.eclipseGift='ready'; // Includes legacy unlocks.
@@ -93,7 +112,7 @@ export class GameStorage {
   }
   progress() {
     const {score,wave,time,battleId}=this.record;
-    return {record:{score,wave,time,battleId},yardBest:this.yardBest,sectorBest:this.sectorBest,
+    return {clearedWave:this.clearedWave,unlockedRoles:[...this.unlockedRoles],record:{score,wave,time,battleId},yardBest:this.yardBest,sectorBest:this.sectorBest,
       raceBest:this.raceBest,eclipseBest:this.eclipseBest,eclipseUnlocked:this.eclipseUnlocked,
       eclipseGift:this.eclipseGift,favorites:this.favorites,challengeBest:this.challengeBest};
   }

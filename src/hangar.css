@@ -162,9 +162,8 @@ body[data-phase=menu] .topbar {display:none}
 #lobby-role button {min-height:50px;gap:3px}
 #lobby-role svg {width:18px;height:18px}
 /* Keep the names on the buttons, including during the short public countdown. */
-.net-card:not(.yard-lobby) #lobby-role>div[role] {grid-template-columns:repeat(6,minmax(0,1fr))}
-.net-card:not(.yard-lobby) #lobby-role button {grid-column:span 2;min-height:46px;font-size:clamp(10px,4cqw,13px)}
-.net-card:not(.yard-lobby) #lobby-role button:nth-last-child(-n+2) {grid-column:span 3}
+.net-card:not(.yard-lobby) #lobby-role>div[role] {grid-template-columns:repeat(3,minmax(0,1fr))}
+.net-card:not(.yard-lobby) #lobby-role button {min-height:46px;font-size:clamp(10px,4cqw,13px)}
 .net-card:not(.yard-lobby) #lobby-role button span {display:block}
 .net-card:not(.yard-lobby) #lobby-role .role-info {font-size:12px;line-height:1.35}
 .auto-start #net-room {display:grid;grid-template-columns:minmax(0,1fr)}
@@ -215,3 +214,10 @@ body[data-phase=menu] .topbar {display:none}
 .crew-advice strong{color:#8af6d5}
 .crew-advice p{font:inherit;color:inherit;margin:2px 0}
 .crew-advice summary{color:#ffcf86;cursor:pointer;padding:4px}
+
+#lobby-role button:disabled{opacity:.64;cursor:default}
+#lobby-role button:disabled svg{color:#adbed2}
+#lobby-role [data-wave]::before{
+  content:attr(data-wave);position:absolute;left:4px;top:4px;
+  color:#ffda94;font-size:11px;background:#0b2033;border-radius:4px;padding:2px 4px
+}

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FIELDS } from './arenas';
+import { fieldFor } from './arenas';
 import { BALANCE } from './config';
 import type { Hazard, Simulation } from './simulation';
 import { enemyModelScale, obstacleHitTime } from './tank-shape';
@@ -16,7 +16,7 @@ export function sniperRay(s:Simulation,h:Hazard){
   const dx=Math.sin(h.angle),dz=Math.cos(h.angle);
   let length=h.length;
   if(s.expedition){
-    for(const edge of FIELDS[s.expedition.arena].sides){
+    for(const edge of fieldFor(s.expedition.arena,s.expedition.operation&&s.wave).sides){
       const out=-dx*edge.nx-dz*edge.nz;
       if(out>0)length=Math.min(length,(h.x*edge.nx+h.z*edge.nz-edge.offset)/out);
     }

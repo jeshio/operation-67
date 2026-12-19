@@ -4,7 +4,9 @@ import type { Kit } from './skills';
 import { ENEMY_META,type Obstacle } from './config';
 import { isHidden,echoWaiting } from './eclipse';
 import { damageGate } from './living-world';
-import { coverHitTime,enemyHitTime } from './tank-shape';
+import { interceptSeeker } from './hurricane';
+import { HURRICANE, canIntercept, seekersOf, type Seeker } from './hurricane-shape';
+import { panelHit,coverHitTime,enemyHitTime,segmentCircle } from './tank-shape';
 import { recordPair,PRECISION } from './pairings';
 import { supporting } from './squad-support';
 
@@ -40,8 +42,14 @@ export function clearRange(s:Simulation,p:Point,angle:number,showShields=false){
     if(at!==undefined)range=Math.min(range,at*ASSAULT.range);
   }
   if(showShields)for(const e of s.enemies){
+    const op=s.expedition?.operation;
+    if(op?.ranged?.kind==='barrier'&&op.ranged.source===e.id){
+      const hit=panelHit(p,end,op.ranged,op.tick,op.vise);
+      if(hit!==undefined)range=Math.min(range,hit*ASSAULT.range);
+      continue;
+    }
     if(e.hp<=0||isHidden(e)||echoWaiting(e)||!s.blocksHit(e,p))continue;
-    const at=enemyHitTime(p,end,e);
+    const at=enemyHitTime(p,end,e,s.expedition?.operation);
     if(at!==undefined)range=Math.min(range,at*ASSAULT.range);
   }
   return range;
@@ -68,14 +76,20 @@ export function advanceBreaker(s:Simulation,t:Tank,onHit:(e:Enemy,first:boolean)
   const reach=Math.min(ASSAULT.range,(s.elapsed-b.at)*ASSAULT.speed);
   if(reach<=b.distance)return;
   const from=along(b,b.angle,b.distance),to=along(b,b.angle,reach);
-  const contacts:{u:number;target:Enemy|Obstacle}[]=[];
+  const contacts:{u:number;target:Enemy|Obstacle|Seeker}[]=[];
+  const guided=seekersOf(s.expedition?.operation);
+  if(guided)for(const q of guided){
+    if(!canIntercept(q,s.expedition!.operation!.tick))continue;
+    const u=segmentCircle(from,to,q,HURRICANE.seekerRadius+.2);
+    if(u!==undefined)contacts.push({u,target:q});
+  }
   for(const o of s.obstacles){
     const u=coverHitTime(from,to,o);
     if(u!==undefined)contacts.push({u,target:o});
   }
   for(const e of s.enemies){
     if(e.hp<=0||isHidden(e)||echoWaiting(e)||b.hits.includes(e.id))continue;
-    const u=enemyHitTime(from,to,e);
+    const u=enemyHitTime(from,to,e,s.expedition?.operation);
     if(u!==undefined)contacts.push({u,target:e});
   }
   const stop=(u:number)=>{
@@ -83,6 +97,9 @@ export function advanceBreaker(s:Simulation,t:Tank,onHit:(e:Enemy,first:boolean)
     b.stopped=s.elapsed;
   };
   for(const {u,target:e} of contacts.sort((a,b)=>a.u-b.u)){
+    if(!('kind' in e)){
+      interceptSeeker(s,guided!.indexOf(e),t.id);continue;
+    }
     if(e.kind==='cover'){
       stop(u);
       s.emit('hit',along(b,b.angle,b.distance),undefined,undefined,{weapon:'breaker'});
@@ -96,7 +113,8 @@ export function advanceBreaker(s:Simulation,t:Tank,onHit:(e:Enemy,first:boolean)
     const scout=s.markingScout(e.id),ice=(e.chilled??0)>s.elapsed;
     const decay=k.spec===1||s.wave>60?1:Math.max(.4,.85**b.hits.length);
     const amount=breakerDamage(b.charge)*b.power*decay*(ice?1.5:1)*(scout?1.25:1);
-    if(!s.hurtEnemy(e,amount,b,'roma',t.id,'breaker',false)){stop(u);return;}
+    const origin=(e.kind==='barrier'||e.kind==='factory'||e.kind==='citadel'&&s.expedition?.operation?.siege)&&s.expedition?.operation?along(b,b.angle,b.distance+(reach-b.distance)*u):b;
+    if(!s.hurtEnemy(e,amount,origin,'roma',t.id,'breaker',false)){stop(u);return;}
     if(ice)delete e.chilled;
     if(scout&&!b.precision){
       b.precision=true;
@@ -122,10 +140,20 @@ export function assaultShotFactor(metres:number){
 }
 
 // The incoming vector points towards the source. Each side occupies a 90° sector.
-export function hullFactor(yaw:number,x:number,z:number){
+export type HullSide='front'|'left'|'right'|'rear';
+export function hullSide(yaw:number,x:number,z:number):HullSide{
   const forward=Math.sin(yaw)*x+Math.cos(yaw)*z;
-  const side=Math.abs(Math.cos(yaw)*x-Math.sin(yaw)*z);
-  return forward>side+1e-8?.9:forward< -side-1e-8?1.3:1;
+  const lateral=Math.cos(yaw)*x-Math.sin(yaw)*z;
+  const side=Math.abs(lateral)+1e-8;
+  return forward>side?'front':forward< -side?'rear':lateral>0?'left':'right';
+}
+export function armorMultiplier(side:HullSide,fury:boolean){
+  if(side==='rear')return 1.3;
+  if(side==='front')return fury?0.4:0.9;
+  return fury?0.7:1;
+}
+export function hullFactor(yaw:number,x:number,z:number,fury=false){
+  return armorMultiplier(hullSide(yaw,x,z),fury);
 }
 export function stages(t:Tank){
   const h=t.kit?.heat;

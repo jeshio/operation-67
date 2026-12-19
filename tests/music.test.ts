@@ -1,3 +1,4 @@
+import { enter, clearFixture } from './helpers/campaign';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -31,7 +32,7 @@ test('all 67 waves use the music of the current district between breaks and boss
     assert.equal(battleTrack(sim), 'saw');
     sim.enemies = [];
     assert.equal(battleTrack(sim), theme);
-    sim.finishWave();
+    clearFixture(sim);
     assert.equal(battleTrack(sim), 'breather');
     if (wave < FINALE) sim.advanceBreak(sim.breakTime);
   }
@@ -189,12 +190,12 @@ test('district music resumes after interruptions and releases the old theme on t
   assert.equal(starts.at(-1), 9);
   assert.equal(fetch.mock.callCount(), 4);
 
-  sim.beginWave(1);
+  enter(sim,6);
   music.update(sim);
   await setImmediate();
   assert.equal(music.playing, 'nightDistrict');
   assert.equal(starts.at(-1), 0);
-  sim.beginWave(0);
+  sim.start();
   music.update(sim);
   await setImmediate();
   assert.equal(music.playing, 'crossing');

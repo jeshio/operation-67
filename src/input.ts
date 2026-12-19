@@ -8,7 +8,7 @@ const gameKeys = ['KeyE','KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','Arro
 export class Controls {
   private gesture?:SkillGesture;
   private released?:SkillGesture;
-  private skill=false; private keys = new Set<string>(); private firing = false; private power = false; private dash = false;
+  private skill=false; private keys = new Set<string>(); private mouseButtons = 0; private power = false; private dash = false;
   private mouseId: number | null = null; private mouseAimUntil=0;
   private pointer = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.35 };
   private touch = new TouchState();
@@ -47,16 +47,20 @@ export class Controls {
         return;
       }
       if (e.pointerType === 'touch' || this.touch.action(e.pointerId)) { this.moveTouch(e); return; }
+      // With one button held, further presses and releases arrive as pointermove.
+      if (e.pointerId === this.mouseId && e.buttons !== this.mouseButtons && this.active()) this.updateButtons(e.buttons);
       if (!this.touchMode) { if(this.active()&&e.target===canvas&&(Math.abs(e.clientX-this.pointer.x)+Math.abs(e.clientY-this.pointer.y)>.3))this.mouseAimUntil=performance.now()+250;this.pointer.x = e.clientX; this.pointer.y = e.clientY; }
     });
     canvas.addEventListener('pointerdown', e => {
-      if(e.button===2&&this.active()){this.skill=true;this.pointer={x:e.clientX,y:e.clientY};return;}
-      if (e.button !== 0 || !this.active()) return;
+      if ((e.button !== 0 && e.button !== 2) || !this.active()) return;
       if (e.pointerType === 'touch') {
         e.preventDefault();
         return;
       }
-      this.setTouchMode(false); this.pointer = { x: e.clientX, y: e.clientY }; this.mouseId = e.pointerId; this.firing = true; this.capture(canvas, e.pointerId);
+      this.setTouchMode(false); this.pointer = { x: e.clientX, y: e.clientY };
+      this.mouseId = e.pointerId;
+      this.updateButtons(e.buttons);
+      this.capture(canvas, e.pointerId);
     });
     const end = (e: PointerEvent) => {
       let cancelled=e.type!=='pointerup';
@@ -72,7 +76,7 @@ export class Controls {
         }
       }
       this.touch.end(e.pointerId, e.type !== 'pointerup'); this.release(e.pointerId,cancelled); this.paintSticks();
-      if (e.pointerId === this.mouseId) { this.mouseId = null; this.firing = false; }
+      if (e.pointerId === this.mouseId) { this.mouseId = null; this.mouseButtons = 0; }
     };
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
@@ -96,6 +100,11 @@ export class Controls {
     document.body.classList.toggle('touch-mode', enabled);
     this.renderer.setMobile(enabled); this.modeChanged();
   }
+  private updateButtons(buttons:number){
+    if ((buttons & 2) && !(this.mouseButtons & 2)) this.skill=true;
+    this.mouseButtons=buttons;
+  }
+  private get firing(){return (this.mouseButtons & 1)!==0;}
   get aiming(){return this.touchMode?this.touch.aiming:this.firing||performance.now()<this.mouseAimUntil;}
   get portrait() { return this.touchMode && window.innerHeight > window.innerWidth; }
   private capture(element: HTMLElement, id: number) {
@@ -142,7 +151,7 @@ export class Controls {
   clear() {
     this.gesture=this.released=this.renderer.skillPreview=undefined;
     document.getElementById('touch-skill')?.classList.remove('casting','cancel-cast');
-    this.skill=false;this.keys.clear(); this.mouseAimUntil=0; this.firing = this.power = this.dash = false; this.mouseId = null; this.touch.clear(); this.aimDirection = undefined;
+    this.skill=false;this.keys.clear(); this.mouseAimUntil=0; this.mouseButtons=0; this.power = this.dash = false; this.mouseId = null; this.touch.clear(); this.aimDirection = undefined;
     for (const id of [...this.captures.keys()]) this.release(id,true);
     for (const element of this.tapTimers.keys()) this.endTap(element);
     this.paintSticks();
