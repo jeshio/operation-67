@@ -660,6 +660,15 @@ body[data-controls=active]:not(.battle-menu-open,.launch-overview) #battle-camer
 #battle-camera[data-mode=classic] i {box-shadow:-8px 0 #a7f8ed,8px 0 #57777f}
 #battle-camera[data-mode=dynamic] i {background:#a7f8ed}
 #battle-camera[data-mode=chase] i {box-shadow:-8px 0 #57777f,8px 0 #a7f8ed}
+/* The barrel stays on the centre line, even when the mouse cursor is hidden. */
+body[data-controls=active]:not(.battle-menu-open,.launch-overview):has(#battle-camera[data-mode=chase]) #arena::after {
+  content:"";position:absolute;pointer-events:none;left:50%;top:43%;
+  width:24px;height:14px;transform:translate(-50%,-50%);
+  background:linear-gradient(#fff,#fff) left center/7px 2px no-repeat,
+    linear-gradient(#fff,#fff) right center/7px 2px no-repeat,
+    radial-gradient(circle,#c0fff2 1.5px,transparent 2px);
+  filter:drop-shadow(0 1px 2px #061624);
+}
 #battle-camera kbd,#battle-camera span {display:none}
 @media(min-width:1160px) {
   body:not(.touch-mode) #battle-camera {width:154px;height:42px}

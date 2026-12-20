@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { clamp, type ArenaLayout, type ScreenPoint } from './view';
 import type { Point, Phase } from './simulation';
-import { turn } from './motion';
 import type { Obstacle } from './config';
 import { obstacleHitTime } from './tank-shape';
 
@@ -11,7 +10,7 @@ export type BattleCamera = THREE.OrthographicCamera | THREE.PerspectiveCamera;
 
 export function projectPoint(camera: BattleCamera, layout: ArenaLayout, point: Point,height=.75): ScreenPoint {
   const p=new THREE.Vector3(point.x,height,point.z).applyMatrix4(camera.matrixWorldInverse);
-  // A negative clip W would mirror targets behind the turret onto the playfield.
+  // A negative clip W would mirror targets behind the camera onto the playfield.
   if(camera instanceof THREE.PerspectiveCamera && p.z>=-camera.near){
     const scale=Math.max(layout.width,layout.height)/Math.max(1,Math.abs(p.x),p.z);
     return {x:layout.width/2+p.x*scale,y:layout.height+Math.max(1,p.z)*scale};
@@ -38,15 +37,11 @@ export function viewWidth(camera:BattleCamera,point:Point,height=.75){
 
 // Both perspectives place the tank on the optical axis, shifting only the framing.
 // Undo the foreshortening along that axis before rotating into world coordinates.
-export interface StickAxes {x:number;z:number;pitch:number}
-export function stickAxes(camera:BattleCamera):StickAxes{
+export function stickDirection(camera:BattleCamera, _layout:ArenaLayout, stick:ScreenPoint):Point {
   const m=camera.matrixWorld.elements;
-  return {x:m[0],z:m[2],pitch:m[9]};
-}
-export function stickDirection(camera:BattleCamera, _layout:ArenaLayout, stick:ScreenPoint, axes=stickAxes(camera)):Point {
-  const down=stick.y/Math.max(.001,axes.pitch);
+  const down=stick.y/Math.max(.001,m[9]);
   const k=20/(Math.hypot(stick.x,down)||1);
-  return {x:(axes.x*stick.x-axes.z*down)*k,z:(axes.z*stick.x+axes.x*down)*k};
+  return {x:(m[0]*stick.x-m[2]*down)*k,z:(m[2]*stick.x+m[0]*down)*k};
 }
 
 type CameraPose={x:number;y:number;z:number;rotation:number[];zoom:number};
@@ -69,20 +64,37 @@ interface FollowView {
   zoom:number;
   pressure:number;
   obstacles:readonly Obstacle[];
-  holdBearing:boolean;
 }
 
 /** Lift the sightline over the nearest wall behind the tank. */
-function coverPitch(player:Point,yaw:number,obstacles:readonly Obstacle[]){
-  const rear={x:player.x-4*Math.sin(yaw),z:player.z-4*Math.cos(yaw)};
-  let pitch=0;
+function coverPitch(player:Point,yaw:number,obstacles:readonly Obstacle[],normal:number,chase:boolean){
+  const backX=-Math.sin(yaw),backZ=-Math.cos(yaw);
+  const rear={x:player.x+4*backX,z:player.z+4*backZ};
+  const limit=Math.PI/3,margin=.15,slope=Math.tan(normal);
+  let pitch=normal;
   for(const o of obstacles){
-    const hit=obstacleHitTime(player,rear,o,.15);
-    if(hit===undefined)continue;
     const rise=o.kind==='crate'?.55:1.22;
-    pitch=Math.max(pitch,Math.atan2(rise,hit*4));
+    const dx=o.x-player.x,dz=o.z-player.z,w=o.w/2+margin,d=o.d/2+margin;
+    const reach=rise/slope;
+    if(Math.abs(dx)>w+d+reach||Math.abs(dz)>w+d+reach)continue;
+    const hit=obstacleHitTime(player,rear,o,margin);
+    if(hit!==undefined)pitch=Math.max(pitch,Math.atan2(rise,hit*4));
+    if(pitch>=limit)return limit;
+    if(!chase)continue;
+    // A ray starts hitting a corner at a non-zero elevation. Ease into that
+    // elevation as the view turns past it, keeping the direct hit as a floor.
+    const c=Math.cos(o.yaw??0),s=Math.sin(o.yaw??0);
+    for(let i=0;i<4;i++){
+      const x=i&1?w:-w,z=i&2?d:-d;
+      const cx=dx+x*c+z*s,cz=dz+z*c-x*s;
+      const distance=Math.hypot(cx,cz);
+      if(distance>=reach||!distance)continue;
+      const facing=(cx*backX+cz*backZ)/distance;
+      const lift=THREE.MathUtils.smoothstep(facing,Math.SQRT1_2,1);
+      pitch=Math.max(pitch,normal+lift*(Math.min(limit,Math.atan2(rise,distance))-normal));
+    }
   }
-  return Math.min(pitch,Math.PI/3);
+  return pitch;
 }
 
 export class ArenaCamera {
@@ -91,7 +103,6 @@ export class ArenaCamera {
   private layout!: ArenaLayout;
   private lens=new THREE.PerspectiveCamera(50,1,.1,180);
   private lastMode?:CameraMode;
-  private yaw=0;
   private pitch=0;
   private distance=0;
   constructor(readonly camera: THREE.OrthographicCamera) {}
@@ -104,17 +115,17 @@ export class ArenaCamera {
     if(mode!==this.lastMode)this.reset();
     this.lastMode=mode;
   }
-  perspective({mode,player,angle,zoom,pressure,holdBearing,obstacles}:FollowView,dt:number,still=false){
+  perspective({mode,player,angle,zoom,pressure,obstacles}:FollowView,dt:number,still=false){
     const fresh=this.lastMode!==mode;
     this.select(mode);
     const {width,height,free,portrait,phoneLandscape}=this.layout, lens=this.lens;
     const chase=mode==='chase';
-    const targetYaw=chase?angle:Math.atan2(-29,-34);
-    if(fresh||still&&!holdBearing)this.yaw=targetYaw;
-    else if(!holdBearing)this.yaw=turn(this.yaw,targetYaw,1-Math.exp(-dt/.16));
+    // The turret already has its heading for this frame. A second turn filter
+    // would leave the sight trailing the barrel after the player stops aiming.
+    const yaw=chase?angle:Math.atan2(-29,-34);
 
     const normal=THREE.MathUtils.degToRad(chase?(portrait?30:26):33);
-    const pitch=Math.max(normal,coverPitch(player,this.yaw,obstacles));
+    const pitch=coverPitch(player,yaw,obstacles,normal,chase);
     if(fresh||still)this.pitch=pitch;
     else this.pitch+=(pitch-this.pitch)*(1-Math.exp(-dt/(pitch>this.pitch?.08:.3)));
     const base=chase?(portrait?11:8.5):(portrait?26:22);
@@ -123,7 +134,7 @@ export class ArenaCamera {
     if(fresh||still)this.distance=targetDistance;
     else this.distance+=(targetDistance-this.distance)*(1-Math.exp(-dt/.42));
     const back=this.distance*Math.cos(this.pitch);
-    lens.position.set(player.x-Math.sin(this.yaw)*back,.75+this.distance*Math.sin(this.pitch),player.z-Math.cos(this.yaw)*back);
+    lens.position.set(player.x-Math.sin(yaw)*back,.75+this.distance*Math.sin(this.pitch),player.z-Math.cos(yaw)*back);
     lens.lookAt(player.x,.75,player.z);
     lens.fov=portrait?65:chase?56:50;
     // Remove foreground scenery close to the lens without cutting the visible floor.

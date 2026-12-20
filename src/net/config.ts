@@ -1,6 +1,6 @@
 /** Shared timing and capacity limits, in milliseconds unless named otherwise. */
 export const NET = {
-  version: 77, players: 4, tickRate: 60, inputRate: 30, snapshotRate: 20,
+  version: 78, players: 4, tickRate: 60, inputRate: 30, snapshotRate: 20,
   keyframeTicks: 30,
   aimLimit: 256,
   checkpointMs: 250, heartbeatMs: 250, leaseMs: 1500, reconnectMs: 30_000,

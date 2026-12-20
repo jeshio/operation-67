@@ -558,9 +558,10 @@ function frame(now:number){const dt=Math.max(0,Math.min(.05,(now-last)/1000));la
    s.player=own.tank;s.powerTime=s.player.netPower=own.powerTime;
    r.handle(s.drainEvents(),s);
  }
- const input=livePhone?controls.read(s.player):undefined;
+ const input=livePhone?controls.read(s.player,dt):undefined;
+ const bearing=input&&Math.atan2(input.aim.x-s.player.x,input.aim.z-s.player.z);
  if(input){
-   r.aimAllowed=true;r.skillAim=input.aim;r.aiming=controls.aiming||!!input.firePressed;
+   r.aimAllowed=true;r.setAim(s.player,input);r.aiming=controls.aiming||!!input.firePressed;
    if(mode==='combo'){
      if(input.skill)abilities(s,s.members.get(s.localId)!,input);
      if(!params.has('freeze'))s.elapsed+=dt;
@@ -590,7 +591,10 @@ function frame(now:number){const dt=Math.max(0,Math.min(.05,(now-last)/1000));la
  if(turning)sampleTurn();
  guide?.update(s,dt,r,!ui.noticeBusy&&!online.controlsBlocked);ui.arrange(s,r);
  const kit=s.player.kit;
- document.getElementById('layout-report')!.textContent=JSON.stringify({input,rotation,free:r.layout.free,player:r.screen(s.player),stats:r.stats(),preview:r.skillPreview,cursor:r.skillPreview&&r.screen(r.skillPreview),
+ const cameraYaw=livePhone?Math.atan2(-r.camera.matrixWorld.elements[8],-r.camera.matrixWorld.elements[10]):undefined;
+ const hull=livePhone?{x:s.player.x,z:s.player.z,angle:s.player.bodyAngle}:undefined;
+ const turret=livePhone?r.scene.getObjectByName('tank-turret-'+s.localId)?.rotation.y:undefined;
+ document.getElementById('layout-report')!.textContent=JSON.stringify({input,bearing,cameraYaw,hull,turret,rotation,free:r.layout.free,player:r.screen(s.player),stats:r.stats(),preview:r.skillPreview,cursor:r.skillPreview&&r.screen(r.skillPreview),
    guidance:guidance?.visible,field:kit?.field,circuit:kit?.circuit,delivery:kit?.delivery,airlift:kit?.airlift,reserve:s.members.get(s.localId)?.reserve,
    slug:kit?.slug,plate:s.enemies.find(e=>e.plate)?.plate,overheat:kit?.overheatUntil,cooled:kit?.cooledAt,heat:kit?.heat,sprint:kit?.sprintUntil,rally:s.members.get(-2)?.tank.kit?.rallyUntil,dash:s.dashCooldown});requestAnimationFrame(frame);}
 requestAnimationFrame(frame);

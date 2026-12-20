@@ -91,12 +91,12 @@ import { SniperEffects } from './sniper-effects';
 import { AimSector } from './aim-sector';
 import * as THREE from 'three';
 import { fortressPhase, stowTurret } from './fortress-view';
-import { ArenaCamera, cameraFrame, projectPoint, groundPoint, stickDirection, viewWidth, type BattleCamera, type CameraMode, type StickAxes } from './camera';
+import { ArenaCamera, cameraFrame, projectPoint, groundPoint, stickDirection, viewWidth, type BattleCamera, type CameraMode } from './camera';
 import { calculateLayout, type ArenaLayout } from './view';
 import { SKINS } from './coop';
 import { MotionFrames,turn } from './motion';
 import { CONFIG as C, BALANCE as B, ENEMY_META, type EnemyKind } from './config';
-import type { Simulation, Tank, Enemy, GameEvent, Point } from './simulation';
+import type { Simulation, Tank, Enemy, GameEvent, Point, Input } from './simulation';
 
 const mat = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.84, ...extra });
 const zoneEdge=new THREE.MeshBasicMaterial({color:0x074855,toneMapped:false});
@@ -170,11 +170,17 @@ interface Particle { mesh: THREE.Mesh; vx: number; vy: number; vz: number; life:
 export class GameRenderer {
   renderer: THREE.WebGLRenderer; scene = new ArenaScene(); camera: BattleCamera;
   cameraMode:CameraMode='classic';
-  holdBearing=false;
   private tanks = new Map<number, TankView>(); private bulletViews = new Map<number, THREE.Mesh>(); private portalViews = new Map<number, THREE.Group>();
   private supportView=new SupportView();private installFlash=new Map<number,number>();
   skillPreview?:{x:number;z:number};
-  skillAim?:{x:number;z:number};
+  private skillAim?:Point;
+  private chaseYaw?:number;
+  setAim(player:Point,input:Pick<Input,'aim'|'tankDrive'>){
+    this.skillAim=input.aim;
+    // Measure from the same position used to build the target, before driving
+    // or network reconciliation changes it during this frame.
+    this.chaseYaw=input.tankDrive?Math.atan2(input.aim.x-player.x,input.aim.z-player.z):undefined;
+  }
   private readonly squallRounds=new SquallRounds();
   private aimSector = new AimSector(); private shotTrails=new ShotTrails(); aiming=false; aimAllowed=false;
   kit=0;
@@ -442,7 +448,7 @@ export class GameRenderer {
     const machine=op&&kind==='citadel'?buildCitadel():op&&kind==='factory'?(op.foundry?buildFoundry():op.arsenal?buildArsenal():buildFactory()):op&&toolKind(kind)?buildMachine(kind,op.variant):op&&rangedKind(kind)?buildGunner(kind,op.variant):undefined;
     const model=machine??buildTankModel(kind,friendly||echo,paint,kit,!register,info?.role);
     const {body,turret,gun,powerGuns}=model,vents=shade?undefined:model.vents;
-    if(friendly)body.name='tank-chassis-'+id;
+    if(friendly){body.name='tank-chassis-'+id;turret.name='tank-turret-'+id;}
     if(form&&info?.role&&info.kit?.spec!==undefined)
       turret.add(specializationModel(info.role,info.kit.spec,form>4?3:form>2?2:1));
     const animateShade=shade&&shadeModel(shade.type,body,turret,gun);
@@ -598,9 +604,12 @@ export class GameRenderer {
     document.body.style.setProperty('--view-top',`${this.layout.free.top}px`);document.body.style.setProperty('--view-bottom',`${this.layout.free.bottom}px`);
   }
   screen(point: Point,height=.75) { return projectPoint(this.camera,this.layout,this.motion.point(point),height); }
-  stickDirection(stick: { x: number; y: number }, axes?:StickAxes) { return stickDirection(this.camera, this.layout, stick, axes); }
+  stickDirection(stick: { x: number; y: number }) { return stickDirection(this.camera, this.layout, stick); }
   captureMotion(sim: Simulation) { this.motion.capture([...(sim.allies??[sim.player,sim.lev]),...sim.enemies,...sim.bullets]); }
-  movement(x: number, y: number): Point { const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0); const up = new THREE.Vector3(-right.z, 0, right.x); return { x: right.x * x - up.x * y, z: right.z * x - up.z * y }; }
+  movement(x:number,y:number):Point {
+    const m=this.camera.matrixWorld.elements;
+    return {x:m[0]*x+m[2]*y,z:m[2]*x-m[0]*y};
+  }
   private repairTag?:{text:string;tag:THREE.Sprite;track:THREE.Sprite;fill:THREE.Sprite};
   private updateRepairTag(job?:ReturnType<typeof repairStatus>){
     if(this.repairTag&&this.repairTag.text!==job?.text){
@@ -643,6 +652,7 @@ export class GameRenderer {
     this.hudExclusions.length=0;
     this.fortressWaves.reset();this.roleEffects.reset();this.blindness?.reset();this.eclipseShots.reset();this.eclipseHazards.reset();
     this.damagePulse.reset();
+    this.chaseYaw=this.skillAim=undefined;
     this.aimSector.reset();this.squallRounds.reset();this.shotTrails.reset();this.sniperEffects.reset();this.skillPreview=undefined;this.aiming=this.aimAllowed=false;this.supportView.reset();this.installFlash.clear();
     this.cameraRig.reset();
     this.motion.reset();
@@ -1293,8 +1303,11 @@ export class GameRenderer {
     const threaded=this.thread?.available&&this.scene.visibleOnly&&!overview&&this.simplified;
     if(!threaded)this.thread?.stop();
     const moving = sim.phase !== 'paused' && sim.phase !== 'over'; const delta = moving ? dt : 0; this.clock += delta;
-    for(const t of sim.allies??[])this.motion.sample(t,alpha,!moving);
-    const playerPose=this.motion.sample(sim.player,alpha,!moving);
+    const chaseYaw=this.aimAllowed&&sim.phase==='playing'&&!sim.opening&&!overview&&!sim.focus&&sim.player.hp>0
+      &&(this.cameraMode==='chase'||this.remoteCamera)?this.chaseYaw:undefined;
+    const playerPose=this.motion.sample(sim.player,alpha,!moving,chaseYaw);
+    const tankPose=(tank:Tank)=>tank.id===sim.player.id?playerPose:this.motion.sample(tank,alpha,!moving);
+    for(const t of sim.allies??[])tankPose(t);
     const focus=sim.focus?this.motion.point(sim.focus):playerPose;
     const night=sim.expedition?.eclipse;
     const dim=night&&sim.phase==='playing'?darkness(night):undefined;
@@ -1434,17 +1447,17 @@ export class GameRenderer {
         if(mode==='dynamic')for(const enemy of sim.enemies){
           if(enemy.hp>0)nearby+=clamp01((15-Math.hypot(enemy.x-focus.x,enemy.z-focus.z))/6);
         }
-        const bearing='angle' in focus&&typeof focus.angle==='number'?focus.angle:sim.player.angle;
+        const angle='angle' in focus&&typeof focus.angle==='number'?focus.angle:sim.player.angle;
         this.camera=this.cameraRig.perspective({
-          mode,player:focus,angle:bearing,zoom:framingZoom,pressure:clamp01(nearby/4),
-          obstacles:sim.obstacles,holdBearing:this.holdBearing&&!sim.focus,
+          mode,player:focus,angle,zoom:framingZoom,pressure:clamp01(nearby/4),
+          obstacles:sim.obstacles,
         },delta,this.reducedMotion);
       }
       if(this.thread&&threaded){
         const {aiming,aimAllowed,skillAim,skillPreview,kit}=this;
         if(this.thread.submit(dt,{view:sim,members,layout:this.layout,ratio,reducedMotion:this.reducedMotion,
           exclusions:this.hudExclusions,camera:cameraFrame(this.camera),
-          controls:{aiming,aimAllowed,skillAim,skillPreview,kit}})){
+          controls:{aiming,aimAllowed,chaseYaw,skillAim,skillPreview,kit}})){
           // Network poses are already interpolated. Project HUD markers
           // directly from them, without retaining the previous local draw.
           this.motion.reset();
@@ -1456,7 +1469,7 @@ export class GameRenderer {
     const raceOnField=!!sim.race&&sim.phase!=='menu';
     this.yardWorld.visible=!!sim.intercept;this.sectorWorld.visible=sim.sector?.map===0;this.coopWorld.visible=(!sim.pvp&&district===undefined)||!!sim.race&&!raceOnField;
     const holiday=sim.phase==='playing'?activeHoliday(sim.holiday,sim.elapsed):undefined;
-    const drivers=holiday?(sim.allies??[sim.player]).map(tank=>({...tank,...this.motion.sample(tank,alpha,!moving)})):[];
+    const drivers=holiday?(sim.allies??[sim.player]).map(tank=>({...tank,...tankPose(tank)})):[];
     this.holidayView.root.visible=!night||intro<4;
     const blackout=!!night&&intro>=3;
     this.festive.visible=!blackout;
@@ -1662,7 +1675,7 @@ export class GameRenderer {
     const shadows=this.simplified?this.tankShadows:undefined;
     shadows?.clear();
     const updateTank = (t: Tank, kind: EnemyKind = 'light') => {
-      const pose=this.motion.sample(t,alpha,!moving);
+      const pose=tankPose(t);
       const kit=t.id===sim.localId?this.kit:0;
       const cached=this.tanks.get(t.id);
       const form=(t.id<0||(t as Enemy).shade?.type==='echo')&&t.kit?.spec!==undefined?1+t.kit.spec+(sim.wave>60?4:sim.wave>50?2:0):0;

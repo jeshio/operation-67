@@ -47,6 +47,7 @@ export function validInput(value:unknown):value is Input {
   if (!value || typeof value!=='object') return false;
   const i=value as Input;
   return [i.x,i.z].every(n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<=100)
+    &&(i.tankDrive===undefined||i.tankDrive===true&&Math.abs(i.x)<=1&&Math.abs(i.z)<=1)
     &&validAim(i.aim)
     &&(i.skillAim===undefined||i.skill===true&&(i.skillAim==='auto'||validAim(i.skillAim)))
     &&(i.skill===undefined||typeof i.skill==='boolean')&&typeof i.fire==='boolean'&&typeof i.power==='boolean'

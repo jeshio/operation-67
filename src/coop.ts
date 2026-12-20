@@ -771,7 +771,7 @@ export class CoopSimulation extends Simulation {
         expireSupport(m,this.elapsed);m.shield=Math.max(0,m.shield-dt);
         const input=inputs.get(m.id)??emptyInput();
         this.inPlayer(m,()=>{
-          this.updateControlled(dt,{...emptyInput(),x:input.x,z:input.z,aim:input.aim,dash:input.dash});
+          this.updateControlled(dt,{...emptyInput(),tankDrive:input.tankDrive,x:input.x,z:input.z,aim:input.aim,dash:input.dash});
           this.updatePickups(0);
         });
       }

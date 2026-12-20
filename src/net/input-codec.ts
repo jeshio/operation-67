@@ -11,9 +11,11 @@ export function packInput(batch:InputBatch){
     if(frame.playerId!==playerId||!matches(batch,frame))throw Error('Mixed input batch');
     const {seq,controlEpoch,input:i}=frame;
     const shot=i.shotId===`${round}:${hostEpoch}:${playerId}:${seq}`?0:i.shotId??null;
-    const row=[seq,controlEpoch,i.x,i.z,i.aim.x,i.aim.z,i.fire,i.power,i.dash??null,
+    const row:unknown[]=[seq,controlEpoch,i.x,i.z,i.aim.x,i.aim.z,i.fire,i.power,i.dash??null,
       i.firePressed??null,i.skill??null,shot];
-    return i.skillAim!==undefined||i.tactic!==undefined?[...row,i.skillAim??null,i.tactic??null]:row;
+    if(i.skillAim!==undefined||i.tactic!==undefined)row.push(i.skillAim??null,i.tactic??null);
+    if(i.tankDrive!==undefined)row.push(i.tankDrive);
+    return row;
   });
   return pack([0,matchId,round,hostEpoch,playerId,rows]);
 }
@@ -28,16 +30,23 @@ export function unpackGame(bytes:Uint8Array):GamePacket{
     !Number.isSafeInteger(hostEpoch)||!Number.isSafeInteger(playerId)||!Array.isArray(rows)||
     !rows.length||rows.length>NET.queueFrames)throw Error('Invalid input batch');
   const frames=rows.map((row):InputFrame=>{
-    if(!Array.isArray(row)||(row.length!==12&&row.length!==14)||!Number.isSafeInteger(row[0]))
+    if(!Array.isArray(row)||row.length<12||row.length>15||!Number.isSafeInteger(row[0]))
       throw Error('Invalid input frame');
-    const [seq,controlEpoch,x,z,ax,az,fire,power,dash,firePressed,skill,shot,skillAim,tactic]=row;
+    const [seq,controlEpoch,x,z,ax,az,fire,power,dash,firePressed,skill,shot]=row;
     const input:InputFrame['input']={x,z,aim:{x:ax,z:az},fire,power};
     if(dash!==null)input.dash=dash;
     if(firePressed!==null)input.firePressed=firePressed;
     if(skill!==null)input.skill=skill;
     if(shot!==null)input.shotId=shot===0?`${round}:${hostEpoch}:${playerId}:${seq}`:shot;
-    if(skillAim!=null)input.skillAim=skillAim;
-    if(tactic!=null)input.tactic=tactic;
+    if(row.length>=14){
+      if(row[12]!=null)input.skillAim=row[12];
+      if(row[13]!=null)input.tactic=row[13];
+    }
+    // Only tank controls append a true flag after the 12 or 14 normal fields.
+    if(row.length===13||row.length===15){
+      if(row.at(-1)!==true)throw Error('Invalid tank drive flag');
+      input.tankDrive=true;
+    }
     return {matchId,round,hostEpoch,playerId,seq,controlEpoch,input};
   });
   return {kind:'input',matchId,round,hostEpoch,frames};
