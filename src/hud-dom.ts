@@ -1,3 +1,14 @@
+const formatter=new Intl.NumberFormat('ru-RU');
+let lastValue:number|undefined,lastText='';
+
+export function hudNumber(value:number){
+  if(value!==lastValue){
+    lastText=formatter.format(value);
+    lastValue=value;
+  }
+  return lastText;
+}
+
 /** Reassigning hidden, even to true twice, can invalidate :has() selectors. */
 export function setHidden(el:HTMLElement,hidden:boolean){
   if(el.hidden!==hidden)el.hidden=hidden;

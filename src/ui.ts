@@ -9,7 +9,7 @@ import { FORTRESS_SLOW_PERCENT,fortressBlast,fortressDamage,powerDuration,powerE
 import { openCareer } from './career-view';
 import { DistrictMap } from './district-map';
 import { ARENAS, DISTRICTS, arenaId, arrivalAt } from './arenas';
-import { EdgeMarkers, setHidden, setLabel, setText } from './hud-dom';
+import { EdgeMarkers, hudNumber, setHidden, setLabel, setText } from './hud-dom';
 import { PhoneHudClock, bonusLabel, nearbyModule, nextDelivery, phoneStatus, pickupCaption, rescueName } from './phone-hud';
 import { icon } from './ui-icons';
 import appIcon from './app-icon.svg?no-inline';
@@ -153,7 +153,7 @@ function batteryStatus(op:Operation){
 }
 
 export const formatTime = (seconds: number) => `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`;
-const number = (n: number) => Math.floor(n).toLocaleString('ru-RU');
+const number = (n: number) => hudNumber(Math.floor(n));
 import { responseHint,trialHint } from './encounters';
 import { ultimate } from './evolutions';
 import { WALL } from './wall';

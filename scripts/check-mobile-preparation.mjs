@@ -21,6 +21,7 @@ try{
     const {practiceCampaign}=await import('/src/qa-eclipse-scenario.ts');
     const {CAMPAIGN}=await import('/src/arenas.ts');
     const r=new GameRenderer(document.getElementById('arena')),web=r.renderer;
+    web.debug.onShaderError=()=>{throw Error('WebGL shader compilation failed');};
     r.setMobile(true);
     const check=(condition,message)=>{if(!condition)throw Error(message);};
     const {sim,driver}=practiceCampaign('assault',1);
@@ -66,10 +67,36 @@ try{
     const changed=preview.take(1,next.districtField,[],false,false,false,false);
     check(disposed===3&&!uploads.includes(changed.floor.material.map),'stale district resources');
     changed.dispose();
+
+    // Draw only the traces so the WebGL call count is independent of the map.
+    const {ShotTrails}=await import('/src/shot-trails.ts');
+    const trails=new ShotTrails();
+    const shots=[1,2,3].map(id=>({id,x:id,y:1,z:0,vx:0,vz:30,power:false}));
+    trails.update(shots,[],.016);
+    trails.update(shots.map(s=>({...s,z:1})),[],.016);
+    web.render(trails.root,r.camera);
+    check(web.info.render.calls===1&&web.info.render.triangles===6,'expected three traces in one draw');
+    check(web.getContext().getError()===0,'WebGL error drawing traces');
     return {districts:CAMPAIGN.length-1,disposed};
   });
+  await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/qa-interface.html?arena=0&case=clutter&help&build');
+  await page.locator('#crew-mates #net-team').waitFor();
+  await page.evaluate(async()=>{
+    const digits=document.getElementById('room-digits');
+    digits.textContent='test';
+    for(let i=0;i<4;i++)await new Promise(requestAnimationFrame);
+    if(digits.textContent!=='test')throw Error('hidden lobby repainted during combat');
+  });
+  assert.match(await page.locator('#crew-rescue').innerText(),/Рома/);
+  await page.locator('#pause').tap();
+  await page.locator('#net-roster #net-team').waitFor();
+  assert.equal(await page.locator('#room-digits').textContent(),'0001');
+  assert.match(await page.locator('#net-room-hint').innerText(),/10\s250 очков/);
+  await page.locator('#net-back').tap();
+  await page.locator('#crew-mates #net-team').waitFor();
+  assert.equal(await page.locator('#crew-mates .role-dial:visible').count(),3);
   assert.deepEqual(errors,[]);
-  console.log(engine.name(),'mobile shadows, campaign arrivals, cancellation and cover OK',result);
+  console.log(engine.name(),'mobile shadows, campaign arrivals, cancellation, cover, trails and squad menu OK',result);
 }finally{
   await browser?.close();
   await server.close();

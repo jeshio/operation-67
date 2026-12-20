@@ -57,7 +57,7 @@ import { buildTankModel,specializationModel, ventWarm, ventHot } from './tank-mo
 import { PROJECTILE, enemyModelScale } from './tank-shape';
 import { ShotTrails, type TrailShot } from './shot-trails';
 import { SupportView } from './support-view';
-import { batchRigid, ParticleBatches } from './render-batches';
+import { ArenaScene, batchRigid, ParticleBatches } from './render-batches';
 import { EclipseHazards } from './eclipse-hazards';
 import { EclipseShots } from './eclipse-shots';
 import type { Member } from './coop';
@@ -161,7 +161,7 @@ interface PickupNotice { sprite: THREE.Sprite; life: number; baseY: number; }
 interface Particle { mesh: THREE.Mesh; vx: number; vy: number; vz: number; life: number; max: number; size: number; mode: 'spark' | 'smoke' | 'fire' | 'ring' | 'debris'; }
 
 export class GameRenderer {
-  renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); camera: THREE.OrthographicCamera;
+  renderer: THREE.WebGLRenderer; scene = new ArenaScene(); camera: THREE.OrthographicCamera;
   private tanks = new Map<number, TankView>(); private bulletViews = new Map<number, THREE.Mesh>(); private portalViews = new Map<number, THREE.Group>();
   private supportView=new SupportView();private installFlash=new Map<number,number>();
   skillPreview?:{x:number;z:number};
@@ -197,11 +197,11 @@ export class GameRenderer {
   private steamMat = new THREE.MeshBasicMaterial({color:0xdafaff,transparent:true,opacity:.53,depthWrite:false,toneMapped:false});
   private smokeMat = new THREE.MeshBasicMaterial({ color: 0x50616a, transparent: true, opacity: 0.36, depthWrite: false });
   private fireMat = new THREE.MeshBasicMaterial({ color: 0xffd66e, transparent: true, opacity: 0.85, depthWrite: false });
-  private ringMat = new THREE.MeshBasicMaterial({ color: 0xffa951, transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false });
+  private ringMat = new THREE.MeshBasicMaterial({ color: 0xffa951, transparent: true, opacity: 0.65, side: THREE.DoubleSide, forceSinglePass:true, depthWrite: false });
   private clusterArea = new THREE.MeshBasicMaterial({color:0xffbd39,transparent:true,opacity:.11,depthWrite:false,toneMapped:false});
   private dangerEdge = new THREE.MeshBasicMaterial({color:0xff4731,transparent:true,opacity:.97,depthWrite:false,toneMapped:false});
   private warningMat = new THREE.MeshBasicMaterial({ color: 0xff4947, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false });
-  private zoneMat = new THREE.MeshBasicMaterial({ color: 0x55efd7, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false });
+  private zoneMat = new THREE.MeshBasicMaterial({ color: 0x55efd7, transparent: true, opacity: 0.2, side: THREE.DoubleSide, forceSinglePass:true, depthWrite: false });
   private zoneRingMat = new THREE.MeshBasicMaterial({ color: 0x57ffda, side: THREE.DoubleSide, toneMapped:false });
   private mineView?:MineView;
   private polarView?:PolarView;
@@ -581,6 +581,7 @@ export class GameRenderer {
   reset() {
     this.clearPreparation();
     this.quality.resetSamples();
+    this.updatePixelRatio();
     this.tankShadows?.clear();
     this.hudExclusions.length=0;
     this.fortressWaves.reset();this.roleEffects.reset();this.blindness?.reset();this.eclipseShots.reset();this.eclipseHazards.reset();
@@ -1154,7 +1155,9 @@ export class GameRenderer {
       if(this.idleTime<1/12)return;
       dt=Math.min(.1,this.idleTime);this.idleTime=0;
     }else this.idleTime=1;
-    if(this.mobile&&sim.phase==='playing'&&this.quality.sample(dt))this.applyQuality();
+    const mobileSquad=this.mobile&&sim.network&&!sim.pvp&&!sim.expedition?.eclipse;
+    this.scene.visibleOnly=mobileSquad&&sim.phase==='playing';
+    if(this.mobile&&sim.phase==='playing'&&this.quality.sample(dt,mobileSquad?devicePixelRatio:undefined))this.applyQuality();
     const moving = sim.phase !== 'paused' && sim.phase !== 'over'; const delta = moving ? dt : 0; this.clock += delta;
     for(const t of sim.allies??[])this.motion.sample(t,alpha,!moving);
     const playerPose=this.motion.sample(sim.player,alpha,!moving);
