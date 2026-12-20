@@ -200,7 +200,12 @@ export class GameUI {
           <div id="crew-streak">${icon('flame')}<b id="crew-count"></b></div>
           <div id="crew-mates" aria-label="Напарники"></div>
         </div>
-        <div class="top-right"><div id="run-stats" class="run-stats" hidden><div><span class="eyebrow">ВОЛНА</span><b id="wave">01</b></div><div><span class="eyebrow" id="score-label">ОЧКИ</span><b id="score">0</b></div><div class="streak-stat"><span class="eyebrow" id="streak-label">СЕРИЯ</span><b id="streak">0</b></div><span id="time" class="timer">00:00</span></div><button id="pause" class="icon-button" title="Пауза · Esc" aria-label="Пауза" hidden><span id="pause-text">Ⅱ</span>${icon('menu')}</button></div>
+        <div class="top-right"><div id="run-stats" class="run-stats" hidden><div><span class="eyebrow">ВОЛНА</span><b id="wave">01</b></div><div><span class="eyebrow" id="score-label">ОЧКИ</span><b id="score">0</b></div><div class="streak-stat"><span class="eyebrow" id="streak-label">СЕРИЯ</span><b id="streak">0</b></div><span id="time" class="timer">00:00</span></div>
+          <button id="battle-camera" class="icon-button" type="button" aria-keyshortcuts="C">
+            ${icon('camera')}<span aria-live="polite"></span><kbd>C</kbd><i aria-hidden="true"></i>
+          </button>
+          <button id="pause" class="icon-button" title="Пауза · Esc" aria-label="Пауза" hidden><span id="pause-text">Ⅱ</span>${icon('menu')}</button>
+        </div>
       </header>
       ${hangarMenu(emblem)}
       <div id="settings" class="settings-backdrop" hidden><section class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settings-title"><header><h2 id="settings-title">Настройки</h2><button id="settings-close" class="gear-button" aria-label="Закрыть настройки">${icon('close')}</button></header><form id="settings-profile" class="profile-field" novalidate><label for="settings-name">Имя в отряде</label><div class="name-edit"><input id="settings-name" maxlength="16" autocomplete="nickname" aria-describedby="settings-name-hint settings-name-error"><button class="text-button" type="submit">Сохранить</button></div><small id="settings-name-hint">Для следующего входа в комнату</small><small id="settings-name-error" class="field-error" role="status"></small></form><div class="settings-channels"><button id="sound"><span>Эффекты</span><i></i></button><button id="music"><span>Музыка</span><i></i></button><button id="narrator"><span>Диктор</span><i></i></button></div><button id="sound-check" class="secondary-button">Проверить звук</button>
@@ -414,9 +419,10 @@ export class GameUI {
     }
     const bossId=sim.race?stationBoss(sim.race,sim.localId,sim.player):null;
     const railBoss=bossId===null?undefined:sim.enemies.find(e=>e.id===bossId);
-    if(layout.portrait||layout.phoneLandscape){
+    if(layout.portrait||layout.phoneLandscape||renderer.cameraMode!=='classic'){
       const threats=[...(sim.race?sim.enemies.filter(e=>!e.raceBoss):sim.enemies).filter(e=>e.hp>0&&(e.kind!=='hail'||!op?.pole||op.pole.spotted?.at===op.tick)).map(e=>({...renderer.screen(e),id:e.id,boss:ENEMY_META[e.kind].tier!=='regular',attacking:e.state==='windup'||e.state==='execute'||this.shots.has(e.id)||sim.hazards.some(h=>h.source===e.id&&h.delay>0),portal:false})),...sim.portals.map(p=>({...renderer.screen(p),id:p.id,boss:ENEMY_META[p.kind].tier!=='regular',attacking:false,portal:true}))];
-      const bounds=targetingBounds(layout);
+      const bounds=layout.portrait||layout.phoneLandscape?targetingBounds(layout):
+        {...layout.free,left:26,right:layout.width-26};
       for(const marker of groupThreats(threats,origin,bounds)) {
         if(layout.phoneLandscape){
           // Keep side arrows on the edge above the sticks, bottom arrows between them.

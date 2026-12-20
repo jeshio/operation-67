@@ -1,5 +1,6 @@
 import { textureCanvas } from './texture-canvas';
 import * as THREE from 'three';
+import { viewWidth, type BattleCamera } from './camera';
 import { holidayStrength, HOLIDAY, type HolidayEvent } from './holiday';
 import { HolidayEffects } from './holiday-effects';
 import { raceBox, racePaint } from './race-scenery';
@@ -134,7 +135,7 @@ export class HolidayView {
     this.root.add(snow,this.santa.rig,this.trail,this.effects.root);
   }
 
-  update(event:HolidayEvent|undefined,time:number,delta:number,focus:Point,camera:THREE.OrthographicCamera,drivers:readonly Tank[],race:RaceState|undefined,mobile:boolean,reducedMotion:boolean,simplified=false){
+  update(event:HolidayEvent|undefined,time:number,delta:number,focus:Point,camera:BattleCamera,drivers:readonly Tank[],race:RaceState|undefined,mobile:boolean,reducedMotion:boolean,simplified=false){
     this.effects.update(event,time,race,drivers,mobile,reducedMotion);
     const storm=event?.effect==='blizzard'?holidayStrength(event,time):0;
     const count=Math.round(reducedMotion||simplified?175+90*storm:mobile?380+200*storm:530+(flakeCount-530)*storm);
@@ -142,7 +143,8 @@ export class HolidayView {
     this.snowTime+=dt;
     this.snowX+=dt*(.61+5.25*storm);
     this.snowY+=dt*(1+.66*storm);
-    const span=Math.max(47,camera.right-camera.left+15);
+    const width=viewWidth(camera,focus);
+    const span=Math.max(47,width+15);
     for(let i=0;i<count;i++){
       const flake=this.seeds[i];
       const v=i*3;
@@ -164,7 +166,7 @@ export class HolidayView {
     if(!fly)return;
     const progress=reducedMotion?.43:age/HOLIDAY.flyover;
     this.cameraRight.setFromMatrixColumn(camera.matrixWorld,0).setY(0).normalize();
-    const lateral=(progress-.5)*(camera.right-camera.left+16);
+    const lateral=(progress-.5)*(width+16);
     this.heading.copy(this.cameraRight).applyAxisAngle(up,-.18);
     this.santa.rig.position.set(focus.x+this.heading.x*lateral,5.1+Math.sin(progress*Math.PI)*1.8,focus.z+this.heading.z*lateral);
     this.santa.rig.rotation.set(0,Math.atan2(this.heading.x,this.heading.z),reducedMotion?0:Math.sin(progress*Math.PI*2)*.10);

@@ -31,6 +31,7 @@ const paths = {
   flame:'<path d="M12 22c-5 0-8-3-8-7 0-3 2-6 4-8l1 5q6-5 4-10c5 3 7 8 7 12q0 8-8 8Z"/>',
   bolt:'<path d="M13 2 4 14h7l-1 8 10-13h-8Z"/>',
   menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
+  camera:'<path d="M3 6.5h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-11a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/>',
   expand:'<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
   shrink:'<path d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/>',
   assault:'<path d="M7 14 12 6Q15 2 22 2Q22 9 18 12L10 17ZM8 12H3l4-5h5m0 9v5l5-4v-5M3 21l4-4M2 17l2-2m3 7 2-2"/><circle cx="16" cy="8" r="1.6"/>',

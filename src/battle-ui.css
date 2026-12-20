@@ -643,3 +643,30 @@ details[name=battle-info] summary::-webkit-details-marker,.yard-rules summary::-
   #battle-stack .boss-bar.siege>div{flex-wrap:wrap;row-gap:2px}
   #battle-stack .boss-bar.siege span{white-space:normal}
 }
+
+/* Battle camera. Keep both header buttons reachable while driving. */
+#battle-camera {
+  display:none;position:relative;flex:none;width:44px;height:44px;padding:0;
+  border-radius:11px;background:#102e3eef;color:#a7f8ed;touch-action:manipulation;
+  align-items:center;justify-content:center;gap:8px;font:700 13px/1 Arial;
+}
+body[data-controls=active]:not(.battle-menu-open,.launch-overview) #battle-camera {display:flex}
+#battle-camera:hover {background:#25495b}
+#battle-camera .ui-icon {width:21px;height:21px;margin-bottom:4px}
+#battle-camera i {
+  position:absolute;bottom:5px;width:6px;height:3px;border-radius:2px;background:#57777f;
+  box-shadow:-8px 0 #57777f,8px 0 #57777f;
+}
+#battle-camera[data-mode=classic] i {box-shadow:-8px 0 #a7f8ed,8px 0 #57777f}
+#battle-camera[data-mode=dynamic] i {background:#a7f8ed}
+#battle-camera[data-mode=chase] i {box-shadow:-8px 0 #57777f,8px 0 #a7f8ed}
+#battle-camera kbd,#battle-camera span {display:none}
+@media(min-width:1160px) {
+  body:not(.touch-mode) #battle-camera {width:154px;height:42px}
+  body:not(.touch-mode) #battle-camera .ui-icon {margin:0}
+  body:not(.touch-mode) #battle-camera i {display:none}
+  body:not(.touch-mode) #battle-camera span {display:block;color:#f0fffc}
+  body:not(.touch-mode) #battle-camera kbd {
+    display:block;border:1px solid #94cbce5e;border-radius:5px;padding:4px 6px;font:700 12px/1 Arial;
+  }
+}

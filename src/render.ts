@@ -91,7 +91,7 @@ import { SniperEffects } from './sniper-effects';
 import { AimSector } from './aim-sector';
 import * as THREE from 'three';
 import { fortressPhase, stowTurret } from './fortress-view';
-import { ArenaCamera, projectPoint, groundPoint, stickDirection } from './camera';
+import { ArenaCamera, cameraFrame, projectPoint, groundPoint, stickDirection, viewWidth, type BattleCamera, type CameraMode, type StickAxes } from './camera';
 import { calculateLayout, type ArenaLayout } from './view';
 import { SKINS } from './coop';
 import { MotionFrames,turn } from './motion';
@@ -168,7 +168,9 @@ interface PickupNotice { sprite: THREE.Sprite; life: number; baseY: number; }
 interface Particle { mesh: THREE.Mesh; vx: number; vy: number; vz: number; life: number; max: number; size: number; mode: 'spark' | 'smoke' | 'fire' | 'ring' | 'debris' | 'streak'; }
 
 export class GameRenderer {
-  renderer: THREE.WebGLRenderer; scene = new ArenaScene(); camera: THREE.OrthographicCamera;
+  renderer: THREE.WebGLRenderer; scene = new ArenaScene(); camera: BattleCamera;
+  cameraMode:CameraMode='classic';
+  holdBearing=false;
   private tanks = new Map<number, TankView>(); private bulletViews = new Map<number, THREE.Mesh>(); private portalViews = new Map<number, THREE.Group>();
   private supportView=new SupportView();private installFlash=new Map<number,number>();
   skillPreview?:{x:number;z:number};
@@ -596,7 +598,7 @@ export class GameRenderer {
     document.body.style.setProperty('--view-top',`${this.layout.free.top}px`);document.body.style.setProperty('--view-bottom',`${this.layout.free.bottom}px`);
   }
   screen(point: Point,height=.75) { return projectPoint(this.camera,this.layout,this.motion.point(point),height); }
-  stickDirection(stick: { x: number; y: number }) { return stickDirection(this.camera, this.layout, stick); }
+  stickDirection(stick: { x: number; y: number }, axes?:StickAxes) { return stickDirection(this.camera, this.layout, stick, axes); }
   captureMotion(sim: Simulation) { this.motion.capture([...(sim.allies??[sim.player,sim.lev]),...sim.enemies,...sim.bullets]); }
   movement(x: number, y: number): Point { const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0); const up = new THREE.Vector3(-right.z, 0, right.x); return { x: right.x * x - up.x * y, z: right.z * x - up.z * y }; }
   private repairTag?:{text:string;tag:THREE.Sprite;track:THREE.Sprite;fill:THREE.Sprite};
@@ -617,7 +619,7 @@ export class GameRenderer {
       this.repairTag={text:job.text,tag,track,fill};
     }
     const {tag,track,fill}=this.repairTag;
-    const pixel=(this.camera.right-this.camera.left)/this.layout.width/this.camera.zoom;
+    const pixel=viewWidth(this.camera,job.p,2.26)/this.layout.width/this.camera.zoom;
     const width=pixel*(this.mobile?116:136),height=width*.22;
     // Keep the line between the drone and its patient unobstructed.
     const m=this.camera.matrixWorld.elements,dx=job.q.x-job.p.x,dz=job.q.z-job.p.z;
@@ -1217,16 +1219,17 @@ export class GameRenderer {
       if(p.kind==='module'&&p.batchId&&p.batchId===sim.lootBatch?.id&&wreckActive(sim.expedition?.operation)){
         g.visible=false;continue;
       }
-      updatePickup(g,p,this.clock,(this.camera.right-this.camera.left)/this.layout.width,this.mobile,this.reducedMotion,sim.elapsed,this.layout.phoneLandscape);
+      updatePickup(g,p,this.clock,viewWidth(this.camera,p)/this.layout.width,this.mobile,this.reducedMotion,sim.elapsed,this.layout.phoneLandscape);
     }
     // On touch the crate itself is the legend. Skip all texture, projection and packing work.
     if(this.mobile||!sim.pickups.length)return;
-    const upp=(this.camera.right-this.camera.left)/this.layout.width, labels:LootLabel[]=[];
+    const labels:LootLabel[]=[];
     for(const p of sim.pickups){
       const g=this.pickupViews.get(p.id)!,tag=g.getObjectByName('pickup-label');if(!tag)continue;g.updateMatrixWorld(true);
       const q=tag.getWorldPosition(new THREE.Vector3()).project(this.camera);
       const x=(q.x+1)*this.layout.width/2,y=(1-q.y)*this.layout.height/2;
-      tag.visible=g.visible&&x>-50&&x<this.layout.width+50&&y>30&&y<this.layout.height-60;
+      const upp=viewWidth(this.camera,p,tag.position.y+g.position.y)/this.layout.width;
+      tag.visible=g.visible&&q.z>=-1&&q.z<=1&&x>-50&&x<this.layout.width+50&&y>30&&y<this.layout.height-60;
       if(tag.visible)labels.push({id:p.id,x,y,width:tag.scale.x/upp,height:tag.scale.y/upp,module:p.kind==='module'});
     }
     const own=this.screen(sim.player);
@@ -1237,14 +1240,15 @@ export class GameRenderer {
     for(const p of sim.pickups)if(p.kind==='module'){
       const root=this.pickupViews.get(p.id)!,body=root.getObjectByName('pickup-body')!;if(!root.visible)continue;
       const center=body.getWorldPosition(new THREE.Vector3()).project(this.camera),x=(center.x+1)*this.layout.width/2,y=(1-center.y)*this.layout.height/2;
-      const radius=1.4*body.scale.x/upp;reserved.push({left:x-radius,top:y-radius,width:radius*2,height:radius*2});
+      if(center.z< -1||center.z>1)continue;
+      const radius=1.4*body.scale.x*this.layout.width/viewWidth(this.camera,p);reserved.push({left:x-radius,top:y-radius,width:radius*2,height:radius*2});
     }
     const packed=placeLootLabels(labels,this.layout.width,labelTop,labelBottom,reserved);
     for(const p of sim.pickups){
       const g=this.pickupViews.get(p.id)!,tag=g.getObjectByName('pickup-label'),line=g.getObjectByName('pickup-leader');if(!tag||!line)continue;
       const rect=packed.get(p.id);tag.visible=!!rect;line.visible=!!rect&&g.visible;
       if(!rect)continue;
-      tag.scale.x=rect.width*upp;
+      tag.scale.x=rect.width*viewWidth(this.camera,p,tag.position.y+g.position.y)/this.layout.width;
       const ndc=tag.getWorldPosition(new THREE.Vector3()).project(this.camera);
       ndc.x=(rect.left+rect.width/2)/this.layout.width*2-1;ndc.y=1-(rect.top+rect.height/2)/this.layout.height*2;
       const world=ndc.unproject(this.camera);tag.position.copy(world.sub(g.position));
@@ -1300,7 +1304,7 @@ export class GameRenderer {
       ?Math.max(0,Math.min(1,echoTime+1,(COUNTDOWN-1-echoTime)/2)):0;
     const opening=night&&!this.reducedMotion&&intro<INTRO?Math.min(1,Math.max(0,(intro-5)/4)):0;
     const tactical=(sim.player.role??(sim.intercept??sim.race??sim.sector)?.roles[sim.player.id])==='artillery'&&sim.phase==='playing'&&sim.player.hp>0;
-    this.camera.zoom=(tactical&&!opening ? .9:1)-(this.layout.portrait ? 0.65 : .27)*opening-(this.layout.portrait ? 0.44 : .21)*wide;
+    let framingZoom=(tactical&&!opening ? .9:1)-(this.layout.portrait ? 0.65 : .27)*opening-(this.layout.portrait ? 0.44 : .21)*wide;
     let center=wide?{x:focus.x*(1-wide),z:focus.z*(1-wide)}:focus;
     const operation=sim.expedition?.operation;
     const arrival=operation?.production?sim.portals.find(p=>p.kind==='factory'):operation?.thunder||operation?.hurricane||operation?.pole?sim.portals.find(p=>p.kind==='hail'):operation&&excavatorWave(sim.wave)?sim.portals.find(p=>p.kind==='drill'):undefined;
@@ -1326,7 +1330,7 @@ export class GameRenderer {
       const shift=(lead-depth*look)*pan;
       center={x:focus.x-dx*look*pan-shift*.65,z:focus.z-dz*look*pan-shift*.76+3*(1-pan)};
       const zoom=this.layout.portrait ? .68 : this.layout.phoneLandscape ? .51 : .96;
-      this.camera.zoom*=zoom*(.68+.32*pan);
+      framingZoom*=zoom*(.68+.32*pan);
       const elapsed=orbitAge(operation);
       if(keep&&elapsed>=0){
         const pull=this.reducedMotion?1:transition(elapsed,20,167);
@@ -1339,11 +1343,11 @@ export class GameRenderer {
         const z=Math.sign(depth)*Math.max(Math.min(4,.25*Math.abs(depth)),(Math.abs(depth)-15)/2)-lead;
         center.x+=(keep.x+.76*x+.65*z-center.x)*pull;
         center.z+=(keep.z-.65*x+.76*z-center.z)*pull;
-        this.camera.zoom*=1-pull*(.12+high*.13);
+        framingZoom*=1-pull*(.12+high*.13);
         const {portrait,phoneLandscape,width,height}=this.layout,aspect=width/height;
         const half=portrait?12:phoneLandscape?Math.max(10.5*aspect,width/38):Math.max(29,20.5*aspect);
         const fit=Math.min(half/(Math.abs(side-x)+3),half/aspect/(.694*Math.abs(depth-z)+6));
-        this.camera.zoom+=Math.min(0,fit-this.camera.zoom)*pull;
+        framingZoom+=Math.min(0,fit-framingZoom)*pull;
         if(pair){
           const u=this.reducedMotion?1:transition(elapsed,ARRIVAL.ready,59);
           const [a,b]=sim.enemies;
@@ -1351,7 +1355,7 @@ export class GameRenderer {
           const k=Math.min(.45,7/Math.max(1,Math.hypot(mid.x-focus.x,mid.z-focus.z)));
           center.x+=(focus.x+(mid.x-focus.x)*k-1.3-center.x)*u;
           center.z+=(focus.z+(mid.z-focus.z)*k-1.52-center.z)*u;
-          this.camera.zoom+=(zoom-this.camera.zoom)*u;
+          framingZoom+=(zoom-framingZoom)*u;
         }
       }
     }else if(operation?.base&&!operation.fort&&(overview||(enteringPort||sim.breakTime>0)&&!this.reducedMotion)){
@@ -1367,7 +1371,7 @@ export class GameRenderer {
       const distance=Math.hypot(focus.x-x,focus.z-z);
       const pull=pan*Math.min(1,(portrait?21:phoneLandscape?24:33)/Math.max(1,distance));
       center={x:focus.x*(1-pull)+x*pull,z:focus.z*(1-pull)+z*pull};
-      this.camera.zoom*=1-(1-zoom)*pan;
+      framingZoom*=1-(1-zoom)*pan;
     }else if(operation&&(operation.production||operation.thunder||operation.pole||this.layout.portrait||this.layout.phoneLandscape)){
       const boss=arrival??sim.enemies.find(e=>principalKind(e.kind))??(finale?{...finale,kind:operation.production?'factory' as const:operation.thunder||operation.hurricane||operation.pole?'hail' as const:'drill' as const}:wreck?.lastEnemy);
       const radius=boss&&principalKind(boss.kind)?principalSize(boss.kind,sim.wave).radius:0;
@@ -1384,7 +1388,7 @@ export class GameRenderer {
         const look=Math.min(operation.foundry ? .45 : operation.pole ? .52 : operation.arsenal ? .47 : operation.thunder ? .49 : battery ? .45 : .32,(operation.foundry?17:operation.pole?12:operation.arsenal?10:operation.thunder?9:battery?7.4:3.5)/Math.max(1,Math.hypot(dx,dz)))*weight;
         center={x:focus.x+dx*look,z:focus.z+dz*look};
         const desktopBattery=(operation.boiler||operation.arsenal||operation.pole||operation.thunder)&&!this.layout.portrait&&!this.layout.phoneLandscape;
-        this.camera.zoom*=1-weight*(operation.foundry?Math.min(.44,.18+Math.hypot(dx,dz)*.008):desktopBattery ? .085 : battery?Math.min(.35,Math.hypot(dx,dz)*.014):.035*radius);
+        framingZoom*=1-weight*(operation.foundry?Math.min(.44,.18+Math.hypot(dx,dz)*.008):desktopBattery ? .085 : battery?Math.min(.35,Math.hypot(dx,dz)*.014):.035*radius);
       }
     }
     if(finale&&!operation?.production&&!operation?.thunder&&!operation?.pole&&!operation?.hurricane&&!this.reducedMotion&&!sim.remainingToSpawn&&!sim.enemies.length&&!sim.portals.length&&
@@ -1400,7 +1404,7 @@ export class GameRenderer {
       if(station){
         const approach=Math.min(1,(25-Math.abs(station.x-focus.x))/16);
         const weight=approach*approach*(3-2*approach);
-        this.camera.zoom*=1-weight*(this.layout.portrait ? 0.27 : 0.12);
+        framingZoom*=1-weight*(this.layout.portrait ? 0.27 : 0.12);
         // Look into the yard, limiting the shift to keep the local tank under control.
         const shift=(d:number)=>Math.max(-3,Math.min(3,d*.35))*weight;
         center={x:focus.x+shift(station.x+2-focus.x),z:focus.z+shift(-focus.z)};
@@ -1417,20 +1421,29 @@ export class GameRenderer {
     }
     if(this.remoteCamera){
       // Match the exact projection used by touch aiming and screen-space markers.
-      const {x,y,z,rotation,...projection}=this.remoteCamera;
-      Object.assign(this.camera,projection);
-      this.camera.position.set(x,y,z);
-      this.camera.quaternion.fromArray(rotation);
-      this.camera.updateProjectionMatrix();
-      this.camera.updateMatrixWorld(true);
+      this.camera=this.cameraRig.restore(this.remoteCamera,this.layout);
     }else{
-      this.cameraRig.update(center,sim.phase,delta,this.reducedMotion,sim.previousPhase,
-        sim.pvp||district!==undefined?sim.arenaBounds:undefined,district!==undefined);
+      const mode=sim.phase==='menu'||sim.phase==='intro'||sim.opening||overview?'classic':this.cameraMode;
+      if(mode==='classic'){
+        this.camera=this.cameraRig.camera;
+        this.camera.zoom=framingZoom;
+        this.cameraRig.update(center,sim.phase,delta,this.reducedMotion,sim.previousPhase,
+          sim.pvp||district!==undefined?sim.arenaBounds:undefined,district!==undefined);
+      }else{
+        let nearby=0;
+        if(mode==='dynamic')for(const enemy of sim.enemies){
+          if(enemy.hp>0)nearby+=clamp01((15-Math.hypot(enemy.x-focus.x,enemy.z-focus.z))/6);
+        }
+        const bearing='angle' in focus&&typeof focus.angle==='number'?focus.angle:sim.player.angle;
+        this.camera=this.cameraRig.perspective({
+          mode,player:focus,angle:bearing,zoom:framingZoom,pressure:clamp01(nearby/4),
+          obstacles:sim.obstacles,holdBearing:this.holdBearing&&!sim.focus,
+        },delta,this.reducedMotion);
+      }
       if(this.thread&&threaded){
-        const {position:{x,y,z},left,right,top,bottom,zoom}=this.camera;
         const {aiming,aimAllowed,skillAim,skillPreview,kit}=this;
         if(this.thread.submit(dt,{view:sim,members,layout:this.layout,ratio,reducedMotion:this.reducedMotion,
-          exclusions:this.hudExclusions,camera:{x,y,z,rotation:this.camera.quaternion.toArray(),left,right,top,bottom,zoom},
+          exclusions:this.hudExclusions,camera:cameraFrame(this.camera),
           controls:{aiming,aimAllowed,skillAim,skillPreview,kit}})){
           // Network poses are already interpolated. Project HUD markers
           // directly from them, without retaining the previous local draw.

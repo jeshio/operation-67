@@ -2,6 +2,7 @@ import type { Member } from './coop';
 import type { GameEvent, Point, Simulation } from './simulation';
 import type { ArenaLayout } from './view';
 import type { LabelRect } from './loot-labels';
+import type { CameraFrame } from './camera';
 
 export interface ArenaFrame {
   view:Simulation;
@@ -10,7 +11,7 @@ export interface ArenaFrame {
   exclusions:LabelRect[];
   ratio:number;
   reducedMotion:boolean;
-  camera:{x:number;y:number;z:number;rotation:number[];left:number;right:number;top:number;bottom:number;zoom:number};
+  camera:CameraFrame;
   controls:{aiming:boolean;aimAllowed:boolean;skillAim?:Point;skillPreview?:Point;kit:number};
 }
 export type ArenaMessage={type:'start';canvas:OffscreenCanvas}|

@@ -379,13 +379,15 @@ export class OnlineUI {
       paintName(label,text,p,s,compactCrew,own);
       const t=g.view.allies?.find(t=>t.id===p.id)??p.tank;
       const point=renderer.screen(t);
-      if(!playing||overlayOpen||p.tank.hp<=0||!inside(point,field)){
+      // In the chase view a plain self label would sit directly on the gun.
+      const redundant=own&&renderer.cameraMode==='chase'&&!charging&&label.childElementCount===1;
+      if(!playing||overlayOpen||redundant||p.tank.hp<=0||!inside(point,field)){
         setHidden(label,true);
         continue;
       }
       if(!compactCrew||!this.iconSizes.has(own))setHidden(label,false);
-      const rise=t.role==='guardian'&&(t.netPower??0)>0
-        ?Math.max(0,point.y-renderer.screen(t,4.55).y+5-(compactCrew?25:38)):0;
+      const top=t.role==='guardian'&&(t.netPower??0)>0?4.55:renderer.cameraMode==='classic'?0:1.9;
+      const rise=top?Math.max(0,point.y-renderer.screen(t,top).y+5-(compactCrew?25:38)):0;
       tags.push({...point,rise,id:p.id,label,width:0,height:0,self:own,status:compactCrew||own||label.childElementCount>1});
     }
     // Finish the visibility and text changes before measuring the squad in one layout pass.
