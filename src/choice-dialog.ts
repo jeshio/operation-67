@@ -134,7 +134,7 @@ export class ChoiceDialog {
     this.panel.close();
     this.reopen.hidden=false;
   }
-  hide(){this.triumph.dismiss();this.unlock.hidden=true;this.closeChoices();}
+  hide(){this.triumph.dismiss();if(!this.unlock.hidden)this.unlock.hidden=true;this.closeChoices();}
   private closeChoices(){
     if(!this.key)return;
     this.quick=undefined;

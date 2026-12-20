@@ -23,7 +23,13 @@ export class GuideView {
   }
   repeat() { this.lesson.repeat(); }
   reset() { this.lesson.restart(); this.ready = { dash: false, power: false }; this.hide(); }
-  private hide() { this.tip.hidden=this.card.hidden = this.finger.hidden = true; this.line.style.display = 'none'; document.querySelectorAll('.teaching').forEach(e => e.classList.remove('teaching')); this.last = undefined; }
+  private hide() {
+    if(!this.last&&this.line.style.display==='none')return;
+    this.tip.hidden=this.card.hidden=this.finger.hidden=true;
+    this.line.style.display='none';
+    document.querySelectorAll('.teaching').forEach(e=>e.classList.remove('teaching'));
+    this.last=undefined;
+  }
   handle(events: GameEvent[], sim: Simulation) { const touch=document.body.classList.contains('touch-mode');if(touch!==this.lesson.touch){this.lesson.touch=touch;this.reset();} this.lesson.confirm(events, sim.localId, sim.network); }
   update(sim: Simulation, dt: number, renderer: GameRenderer, active: boolean) {
     const touch = document.body.classList.contains('touch-mode');

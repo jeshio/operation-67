@@ -1,13 +1,14 @@
 import { canIntercept, seekersOf } from './hurricane-shape';
 import { interceptSeeker } from './hurricane';
 import { systemStrike } from './launch';
+import { PAIR } from './omega-shape';
 import { SIEGE } from './siege-shape';
 import { mineStrike } from './mine';
 import { workStrike } from './works';
 import { strikeArsenal } from './arsenal';
 import { chassis } from './foundry-shape';
 import { dockHull } from './arsenal-shape';
-import { obstacleClearance } from './tank-shape';
+import { enemyHitTime, obstacleClearance } from './tank-shape';
 import { shopHull } from './factory-shape';
 import { hitHinge } from './factory';
 import { SHOP,canDispatch,dispatch,type Delivery,type Airlift } from './workshop';
@@ -78,8 +79,12 @@ export function limitTarget(t:Point,p:Point){
   const f=Math.min(1,AIM_RANGE/Math.max(.001,dist(t,p)));
   return {x:t.x+(p.x-t.x)*f,z:t.z+(p.z-t.z)*f};
 }
+function siegeRadius(s:Simulation){
+  const siege=s.expedition?.operation?.siege;
+  return siege?.omega?.pair?PAIR.radius:siege?SIEGE.rim:0;
+}
 const enemies=(s:Simulation,p:Point,r:number)=>s.enemies.filter(e=>e.hp>0&&!isHidden(e)&&!echoWaiting(e)&&
-  dist(p,e)<=r+(e.kind==='citadel'&&s.expedition?.operation?.siege?SIEGE.rim:0));
+  dist(p,e)<=r+(e.kind==='citadel'?siegeRadius(s):0));
 export function skillRadius(t:Tank,wave:number){
   const k=t.kit!;
   const radius=t.role==='guardian'&&unlocked(k,wave,0)?5.5:t.role==='assault'?3:4;
@@ -99,7 +104,7 @@ function quickTarget(s:Simulation,t:Tank,from?:Point){
     let best:Point|undefined,score=-Infinity;
     for(const e of enemies(s,t,ASSAULT.range)){
       const d=dist(t,e);
-      if(d-(e.kind==='citadel'&&s.expedition?.operation?.siege?SIEGE.rim:0)>clearRange(s,t,cannonAngle(t,e)))continue;
+      if(d-(e.kind==='citadel'?siegeRadius(s):0)>clearRange(s,t,cannonAngle(t,e)))continue;
       const value=(ENEMY_META[e.kind].tier!=='regular'?30:0)+(s.markingScout(e.id)?12:0)-d;
       if(value>score){best=e;score=value;}
     }
@@ -128,6 +133,11 @@ function strike(s:Simulation,t:Tank,p:Point,r:number,value:number,shell?:'primar
   const guided=seekersOf(s.expedition?.operation);
   if(guided)for(let i=guided.length-1;i>=0;i--)if(canIntercept(guided[i],s.expedition!.operation!.tick)&&dist(guided[i],p)<=r)interceptSeeker(s,i,t.id);
   const targets=enemies(s,p,r);
+  // A precision shot at an outboard drone can land beyond the hull's splash radius.
+  if(primary&&op?.siege){
+    for(const boss of s.enemies)if(boss.kind==='citadel'&&boss.hp>0&&!targets.includes(boss)&&
+      enemyHitTime(p,p,boss,op)!==undefined)targets.push(boss);
+  }
   if(rig&&rig.hp>0&&!joint&&!targets.includes(rig)&&obstacleClearance(p.x,p.z,op?.foundry?chassis(rig):op?.boiler?shopHull(rig):dockHull(rig))<=r)targets.push(rig);
   let critical:typeof targets[number]|undefined,shattered=false;
   if(shell==='primary'&&t.role==='artillery'&&s.expedition&&!s.pvp){

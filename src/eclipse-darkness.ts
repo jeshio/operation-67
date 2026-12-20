@@ -11,19 +11,21 @@ import { enemyModelScale } from './tank-shape';
 
 const vertexShader=`
   uniform mat4 world, inverseProjection;
-  varying vec2 ground, screen;
+  varying vec2 screen;
+  varying vec3 plane;
   void main(){
     screen=position.xy;
     gl_Position=vec4(screen,0.,1.);
-    // The camera is orthographic. Intersect each corner ray with the plane
-    // of the turrets, then interpolate the result across the entire view.
-    vec3 p=(world*inverseProjection*gl_Position).xyz;
-    vec3 back=world[2].xyz;
-    ground=p.xz+back.xz*(.75-p.y)/back.y;
+    // Intersect the ray with turret height in homogeneous coordinates.
+    // Defer the divide until after interpolation for a perspective lens.
+    mat4 unproject=world*inverseProjection;
+    vec4 p=unproject*gl_Position, d=unproject[2];
+    plane=p.xzw*(.75*d.w-d.y)+d.xzw*(p.y-.75*p.w);
   }`;
 
 const fragmentShader=`
-  varying vec2 ground, screen;
+  varying vec2 screen;
+  varying vec3 plane;
   uniform vec4 beam, pools[${NET.players}], flashes[${NET.players}];
   uniform vec3 marks[${CONFIG.waves.maxActive}];
   uniform int crew, tagged;
@@ -32,6 +34,7 @@ const fragmentShader=`
     return 1.-smoothstep(r-blur,r+blur,length(delta));
   }
   void main(){
+    vec2 ground=plane.xy/max(.0001,plane.z);
     vec2 delta=ground-beam.xy;
     float along=dot(delta,beam.zw);
     float side=abs(dot(delta,vec2(-beam.w,beam.z)));
@@ -106,7 +109,7 @@ export class EclipseDarkness {
     this.litAt.clear();
   }
 
-  update(moment:Moment,camera:THREE.OrthographicCamera,focus:Point,friends:Tank[],enemies:Enemy[],
+  update(moment:Moment,camera:THREE.Camera,focus:Point,friends:Tank[],enemies:Enemy[],
          views:ReadonlyMap<number,View>,members:readonly Member[],elapsed:number,still:boolean){
     const u=this.u;
     u.world.value=camera.matrixWorld;u.inverseProjection.value=camera.projectionMatrixInverse;

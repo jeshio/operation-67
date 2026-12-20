@@ -1,13 +1,24 @@
-import type { Point } from './simulation';
+import type { Enemy, Point } from './simulation';
 import type { Operation } from './operation';
+import { duration, footPose, GRID, lostBanks, lostLegs, repairActive, repairPoint, venting, WALK, walkerHint, type Walker } from './walker-shape';
 import { TABLE } from './launch-table';
 import { stroke } from './launch-sequence';
 
 export const SIEGE={
+  health:1.5,repair:25,hull:{siege:.7,walk:.55,emergency:.35},
   entry:150,stop:.65,gun:245,shield:145,recharge:540,jam:84,drone:80,
-  rim:TABLE.radius+.29,gunArc:.235,shieldArc:.255,driveArc:.29,droneRadius:.96,
-  pivot:6.65,barrel:5.75,bore:.69,side:Math.PI/2,shellSpeed:36,guideUntil:.6,
+  rim:TABLE.radius+.29,gunArc:.235,shieldArc:.255,driveArc:.29,droneRadius:.96,flight:42,
+  pivot:6.65,barrel:5.75,bore:.69,side:Math.PI/2,traverse:1.31,slew:.092,shellSpeed:36,guideUntil:.6,
 };
+// A workshop drone pays out over five seconds. A strut drone has to
+// finish its entire weld first. Neither can undo a phase transition.
+export const SERVICE={period:60,pulses:5,gun:.25,hull:.05,kits:4};
+type Hull=Pick<Enemy,'hp'|'maxHp'>;
+export function hullRepair(e:Hull,leg:boolean){
+  const ceiling=e.maxHp*(leg?SIEGE.stop:1);
+  const amount=e.maxHp*SERVICE.hull/(leg?1:SERVICE.pulses);
+  return Math.max(0,Math.min(ceiling-e.hp,amount));
+}
 export const FAN={step:28,shift:Math.PI/8,spread:.273,count:3};
 export const BAY={first:278,period:500,open:46,spacing:39,roll:60,close:36};
 export const guardLimit=(n:number)=>Math.min(10,4+2*n);
@@ -34,7 +45,7 @@ export const actions={
 };
 export type Action=keyof typeof actions;
 export interface SiegeOrder {
-  kind:Action; gun:number; target:number; start:number; angle:number;
+  kind:Action; gun:number; support?:number; target:number; start:number; angle:number;
   from:number; turn:number; jam:number;
 }
 export interface Battery {
@@ -43,10 +54,13 @@ export interface Battery {
 }
 export interface Siege {
   source:number; units:Battery[]; hp:number; armor:number; yaw:number;
+  kits:number;
+  omega?:import('./orbit').Omega;
   next:number; sequence:number; done:number; driveHit:number;
+  full?:true; walk?:Walker;
   nextBay:number; bay?:Bay;
   order?:SiegeOrder;
-  drone?:{gun:number;hp:number;start:number};
+  drone?:{gun:number;hp:number;start:number;flight?:{from:number;start:number}};
   locks:{id:number;target:number;lead:number}[];
   tracks:(Point&{id:number;vx:number;vz:number})[];
 }
@@ -57,13 +71,35 @@ export const mount=(i:number)=>polar(i*SIEGE.side,SIEGE.pivot);
 export const gunCenter=(i:number)=>polar(i*SIEGE.side,TABLE.radius);
 export const shieldCenter=(i:number)=>polar((i+.5)*SIEGE.side,TABLE.radius);
 export const droneCenter=(i:number)=>polar(i*SIEGE.side+.35,12.25);
+export function gunDronePoint(d:NonNullable<Siege['drone']>,t:number){
+  if(!d.flight)return droneCenter(d.gun);
+  const {from,start}=d.flight,k=stroke(t,start,SIEGE.flight);
+  const a=from*SIEGE.side+.35+localAngle((d.gun-from)*SIEGE.side)*k;
+  return polar(a,12.25+1.55*Math.sin(k*Math.PI));
+}
+// The beam, the world label and the HUD share the active repair target.
+export function repairStatus(v:Siege,t:number,boss?:Hull){
+  if(v.done)return;
+  const w=v.walk,d=v.drone;
+  if(w&&repairActive(w,t)){
+    return {p:repairPoint(w),q:footPose(w,t,w.leg),leg:true,working:true,hull:v.kits>0&&!!boss&&hullRepair(boss,true)>0,gun:false,health:w.repair!/GRID.drone,
+      progress:(t-w.since-GRID.deploy)/(duration.fault-GRID.deploy),text:'Ремонт опоры'};
+  }
+  if(!d)return;
+  const u=v.units[d.gun],gun=!d.flight&&u.hp<v.hp;
+  const hull=!d.flight&&!!boss&&boss.hp<boss.maxHp;
+  const q=hull&&!gun?polar(d.gun*SIEGE.side+.25,9.8):gunCenter(d.gun);
+  return {p:gunDronePoint(d,t),q,leg:false,working:gun||hull,gun,hull,health:d.hp/SIEGE.drone,
+    progress:gun?u.hp/v.hp:hull?boss.hp/boss.maxHp:0,
+    text:gun?(hull?'Пушка и корпус':'Ремонт пушки'):hull?'Ремонт корпуса':'Ремонтный дрон'};
+}
 export function siegeDurability(crew:number){
   const scale=1+.46*(crew-1);
   return {hp:Math.round(SIEGE.gun*scale),armor:Math.round(SIEGE.shield*scale)};
 }
 export function siegeState(source:number,crew:number):Siege{
   const {hp,armor}=siegeDurability(crew);
-  return {source,hp,armor,yaw:Math.PI/4,next:SIEGE.entry,nextBay:BAY.first,sequence:0,driveHit:0,done:0,locks:[],tracks:[],
+  return {source,hp,armor,kits:SERVICE.kits,yaw:Math.PI/4,next:SIEGE.entry,nextBay:BAY.first,sequence:0,driveHit:0,done:0,locks:[],tracks:[],
     units:Array.from({length:4},(_,i)=>({hp,shield:armor,recharge:0,aim:i*SIEGE.side,fired:0,barrel:0,hit:0}))};
 }
 export function schedule(a:SiegeOrder,t:number){
@@ -101,11 +137,18 @@ export function firingPoint(a:SiegeOrder,angle:number,barrel:number){
   if(a.kind==='sweep')return {...polar(angle,10.97),barrel,y:6.81};
   return muzzle(a.gun,angle,barrel,a.kind==='burst');
 }
+// Both clocks are identical. Each battery keeps its own locked heading.
+export function supportingOrder(v:Siege,a:SiegeOrder){
+  const gun=a.support;
+  if(gun===undefined||!v.units[gun].hp)return;
+  return {...a,gun,angle:v.units[gun].aim};
+}
 export function siegeHint(op:Operation){
   const v=op.siege!,t=op.tick,a=v.order;
-  if(v.done)return '65% · ОСАДА ПРОЙДЕНА';
+  if(v.done)return v.full?'КОРПУС РАЗРУШЕН':'65% · ОСАДА ПРОЙДЕНА';
   if(t<SIEGE.entry)return 'ВЪЕЗД · БРОНЯ ЗАКРЫТА';
-  const garage=v.bay?'ВЫХОД ОХРАНЫ':v.drone?'СБЕЙ РЕМОНТНЫЙ ДРОН':'';
+  if(v.walk)return walkerHint(v.walk,t,v.units.some(u=>u.hp>0));
+  const garage=v.bay?'ВЫХОД ОХРАНЫ':v.drone&&v.units[v.drone.gun].hp<v.hp?'СБЕЙ РЕМОНТНЫЙ ДРОН':'';
   if(!a)return garage||'БЕЙ ПО ПУШКАМ ИЛИ В ЗАЗОРЫ';
   const {lock,fire,end,index}=firingWindow(a,t);
   if(t>=end)return garage||'ПЕРЕЗАРЯДКА · ОГОНЬ!';
@@ -114,6 +157,26 @@ export function siegeHint(op:Operation){
     if(t<lock)return schedule(a,t).paused?'ПРИВОД ЗАКЛИНИЛО · ×1,8':'БЕЙ ПО ЖЁЛТОМУ ПРИВОДУ';
     return 'ВЕЕР '+(index+1)+'/3 · В ПРОСВЕТ!';
   }
-  const title=a.kind==='burst'?'ПУЛЕМЁТ':index?'ДОСТРЕЛ':'ЗАЛП';
+  const title=(a.kind==='burst'?'ПУЛЕМЁТ':index?'ДОСТРЕЛ':'ЗАЛП')+(a.support!==undefined?' ×2':'');
   return title+' · '+(t<lock?'НАВЕДЕНИЕ':t<fire?'ВБОК!':'ОГОНЬ');
+}
+
+export function siegeStatus(v:Siege,t:number,job=repairStatus(v,t)){
+  const w=v.walk;
+  if(v.drone?.flight)return 'Дрон летит к пушке · Перехвати его';
+  if(job?.hull)return job.leg?'Дрон чинит опору · До +5% корпусу':job.gun?'Дрон чинит пушку и корпус · +1%/с':'Дрон чинит корпус · +1% в секунду';
+  if(job?.working)return job.leg?'Дрон чинит опору · Сбей его до подъёма':'Дрон чинит пушку · Сбей его';
+  const guns=v.units.filter(u=>u.hp>0).length;
+  if(!w)return 'Орудия '+guns+'/4 · '+(job?'Ремонтный дрон в резерве':v.full?'Осада':'Цель 65%');
+  const age=t-w.since;
+  if(v.done)return 'Первая жизнь завершена';
+  if(venting(v))return 'Орудия разбиты · Реактор открыт ×1,5';
+  if(w.grid.coils.some(r=>r.trip&&t-r.trip<102))return 'Отражение · Лазерный блок выгорел';
+  if(w.grid.coils.some(r=>r.until>t))return 'Катушка заряжена · Отойди от луча';
+  if(w.move==='stride'&&w.grid.legs[w.leg]&&age<WALK.stomp+WALK.shock)return 'Щит пробит · Берегись ударной волны';
+  if(w.move==='fault'&&!w.repair)return 'Опора сломана до конца боя';
+  if(lostBanks(w)<4&&(w.move==='rise'||w.move==='stride'&&age>=WALK.stomp||w.move==='reserve'))
+    return 'Наедь на фиолетовую катушку перед лазером';
+  if(lostLegs(w)<4&&(w.move==='low'&&age>=141||w.move==='high'&&age>=130))return 'Встань на жёлтую плиту до замаха';
+  return 'Пушки '+guns+'/4 · Опоры '+(4-lostLegs(w))+'/4 · Лазеры '+(4-lostBanks(w))+'/4';
 }

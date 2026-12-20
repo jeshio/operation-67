@@ -3,6 +3,86 @@ import type { GameEvent, Simulation } from './simulation';
 import { rescueFlight } from './workshop';
 import { MODULES } from './modules';
 import type { HolidayEffect } from './holiday';
+import type { ArenaLayout } from './view';
+
+/** Pace routine readouts at 15 Hz. Changes to health, dash availability,
+ * wave or an objective always refresh immediately, even between ticks. */
+export class PhoneHudClock {
+  urgent=false;
+  private remaining=0;
+  private hp=0;
+  private wave=0;
+  private charge=0;
+  private dash=false;
+  private objective?:string;
+
+  reset(){this.remaining=0;}
+
+  due(s:Simulation,dt:number){
+    const dash=s.dashTime>0||s.dashCooldown>0&&!s.player.extraDash;
+    this.remaining-=dt;
+    this.urgent=this.hp!==s.player.hp||this.wave!==s.wave||this.charge!==s.charge||
+       this.dash!==dash||this.objective!==s.capture?.status||dt<=0;
+    if(this.urgent){
+      this.hp=s.player.hp;this.wave=s.wave;this.charge=s.charge;
+      this.dash=dash;this.objective=s.capture?.status;
+      this.remaining=1/15;
+      return true;
+    }
+    if(this.remaining>1e-8)return false;
+    this.remaining=Math.max(0,this.remaining+1/15);
+    return true;
+  }
+}
+
+/** Split routine DOM work between frames. A missed update carries its time
+ * forward, so the lifetime of a notice doesn't depend on the display rate. */
+export class SquadHudSchedule {
+  private clock=new PhoneHudClock();
+  private layout?:ArenaLayout;
+  private elapsed=0;
+  private namesIn=0;
+  private skill=false;
+  private allies=new Map<number,number>();
+
+  advance(s:Simulation,dt:number,events:readonly GameEvent[],layout?:ArenaLayout,action=false){
+    const paced=layout&&s.network&&!s.pvp&&!s.expedition?.eclipse&&s.phase==='playing'&&
+      s.player.hp>0&&!s.breakTime&&!s.opening;
+    if(!paced){
+      this.layout=undefined;
+      this.clock.reset();
+      this.allies.clear();
+      const elapsed=this.elapsed+dt;
+      this.elapsed=0;
+      return {hud:true,online:true,elapsed};
+    }
+    this.elapsed+=dt;
+    this.namesIn-=dt;
+    const due=this.clock.due(s,dt);
+    const ready=!!s.player.kit&&s.player.kit.next<=s.elapsed;
+    const tanks=s.allies??[];
+    let changed=this.allies.size!==tanks.length;
+    if(changed)this.allies.clear();
+    for(const tank of tanks){
+      if(this.allies.get(tank.id)!==tank.hp){changed=true;this.allies.set(tank.id,tank.hp);}
+    }
+    // Both the feed and the HUD consume discrete events. Never defer them.
+    const urgent=action||this.clock.urgent||changed||this.layout!==layout||this.skill!==ready||
+      events.some(e=>e.type!=='shot'&&e.type!=='scenery'&&e.type!=='hit'&&e.type!=='explode');
+    this.skill=ready;
+    this.layout=layout;
+    // Below 20 FPS both timers can expire on every frame. Alternate the
+    // routine work there, keeping touch feedback and urgent updates live.
+    const slow=dt>=1/20;
+    const hud=urgent||(slow?this.elapsed>dt:due);
+    const namesDue=this.namesIn<=1e-8&&(!hud||this.namesIn<=-dt+1e-8||dt>=1/30);
+    const online=urgent||(slow?!hud:namesDue);
+    if(online)this.namesIn=urgent?1/20:Math.max(0,this.namesIn+1/20);
+    const elapsed=this.elapsed;
+    if(hud)this.elapsed=0;
+    return {hud,online,elapsed};
+  }
+}
 
 export const bonusLabel:Record<HolidayEffect,string>={
   rapid:'×2',repair:'Щит',blizzard:'−25%',tailwind:'+30%',express:'+65%',

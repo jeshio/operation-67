@@ -7,7 +7,8 @@ import {POINTS} from '../src/config';
 import {HostSimulation} from '../src/net/host';
 import {validCheckpoint,validSnapshot} from '../src/net/validation';
 import {MobileQuality} from '../src/mobile-quality';
-import {batchRigid,ParticleBatches} from '../src/render-batches';
+import {TankShadows} from '../src/tank-shadows';
+import {ArenaScene,batchRigid,ParticleBatches} from '../src/render-batches';
 import type {Commit} from '../src/protocol';
 
 test('fixed start keeps spawn and objective paths clear and survives a host switch with destroyed crates',()=>{
@@ -90,17 +91,134 @@ test('invalid saved kit cannot bypass level locks, blocked storage keeps the car
   const memory=new Career({getItem(){throw Error();},setItem(){throw Error();}},'slot');
   assert(memory.equip(1));assert.equal(memory.equipped,1);
 });
-test('mobile quality ignores isolated stalls, scales down under sustained load and restores slowly',()=>{
+function play(quality:MobileQuality,fps:number,seconds:number,squadDpr?:number){
+  const transitions:number[]=[];
+  for(let i=0;i<fps*seconds;i++)if(quality.sample(1/fps,squadDpr))transitions.push(quality.level);
+  return transitions;
+}
+test('squad restores sharpness on CPU-limited phones and keeps cheaper shadows and particles',()=>{
+  for(const fps of [24,30]){
+    const q=new MobileQuality();
+    play(q,fps,2,2);assert(q.simplified);assert.equal(q.scale,1.25);
+    play(q,fps,2,2);assert.equal(q.scale,1);
+    play(q,fps,2,2);assert.equal(q.scale,1.25);
+    assert.equal(q.particles,fps===24?48:64);
+    assert.deepEqual(play(q,fps,20,2),[]);
+    play(q,18,2,2);assert.equal(q.scale,1,'a sustained new slowdown bypasses the retry delay');
+  }
+});
+test('squad measures each resolution step and rolls back only the unhelpful one',()=>{
+  for(const final of [25,30]){
+    const q=new MobileQuality();
+    play(q,20,4,2);play(q,24,2,2);assert.equal(q.scale,1);
+    play(q,24,2,2);assert.equal(q.scale,.85);
+    play(q,final,2,2);assert.equal(q.scale,final===25?1:.85);
+    play(q,50,8,2);assert.equal(q.scale,1.25);
+  }
+});
+test('squad rechecks sharpness under a 30 FPS cap and backs off after a costly upgrade',()=>{
+  for(const sharp of [24,30]){
+    const q=new MobileQuality();
+    play(q,24,4,2);play(q,30,31,2);assert.equal(q.scale,1);
+    play(q,30,1,2);assert.equal(q.scale,1.25);
+    play(q,sharp,2,2);assert.equal(q.scale,sharp===30?1.25:1);
+    for(let i=0;i<20;i++){
+      play(q,30,1,2);
+      assert.equal(q.scale,sharp===30?1.25:1);
+    }
+  }
+});
+test('squad skips identical pixel ratios and cancels a trial on reset or mode change',()=>{
+  const q=new MobileQuality();
+  play(q,23,6,1);assert.equal(q.scale,.85);
+  play(q,23,2,1);assert.equal(Math.min(1,q.scale),1);
+  q.resetSamples();
+  play(q,23,2,2);assert.equal(q.scale,1);
+  q.resetSamples();
+  assert.equal(q.scale,1.25);assert.equal(q.particles,48);
+  assert.equal(q.sample(1/60,2),false);
+  assert(q.sample(1/60));assert.equal(q.scale,.85);
+});
+test('mobile quality sheds shadows before pixels and keeps a clear image at 30 FPS',()=>{
   const quality=new MobileQuality();
-  quality.sample(.09);
-  for(let i=0;i<120;i++)quality.sample(1/60);
+  for(const dt of [0,-1,NaN,Infinity,.2,.09])assert.equal(quality.sample(dt),false);
+  assert.deepEqual(play(quality,60,3),[]);
+  assert.equal(quality.simplified,false);
+  assert.deepEqual(play(quality,40,5),[1]);
+  assert.equal(quality.scale,1.25);assert.equal(quality.particles,96);
+  assert.equal(quality.simplified,true);
+  assert.deepEqual(play(quality,30,30),[2]);
+  assert.equal(quality.scale,1);assert.equal(quality.particles,64);
+  assert.deepEqual(play(quality,50,4),[1]);
   assert.equal(quality.scale,1.25);
-  for(let i=0;i<145;i++)quality.sample(1/30);
-  assert.equal(quality.scale,.85);assert.equal(quality.particles,64);
-  for(let i=0;i<350;i++)quality.sample(1/60);
-  assert.equal(quality.scale,.85);
-  for(let i=0;i<700;i++)quality.sample(1/60);
+  assert.deepEqual(play(quality,60,9),[]);
+  assert.deepEqual(play(quality,60,1),[0]);
+  assert.equal(quality.simplified,false);
+});
+test('emergency resolution recovers even with a 30 FPS cap and resists repeated failed upgrades',()=>{
+  const quality=new MobileQuality();
+  assert.deepEqual(play(quality,24,6),[1,2,3]);
+  assert.equal(quality.scale,.85);assert.equal(quality.particles,48);
+  assert.deepEqual(play(quality,30,3),[]);
+  assert.deepEqual(play(quality,30,1),[2]);
+  assert.equal(quality.scale,1);
+  assert.deepEqual(play(quality,25,2),[3]);
+  assert.deepEqual(play(quality,30,29),[]);
+  assert.deepEqual(play(quality,30,1),[2]);
+  assert.deepEqual(play(quality,50,4),[1]);
   assert.equal(quality.scale,1.25);
+});
+test('mobile quality ignores isolated stalls and resets partial samples between battles',()=>{
+  const quality=new MobileQuality();
+  play(quality,25,1);
+  quality.resetSamples();
+  for(let i=0;i<5;i++){
+    assert.deepEqual(play(quality,25,1),[]);
+    assert.deepEqual(play(quality,60,1),[]);
+  }
+  assert.equal(quality.level,0);
+});
+test('arena skips hidden branches, refreshes reappearing poses and respects custom and manual matrices',()=>{
+  const scene=new ArenaScene(),branch=new THREE.Group(),child=new THREE.Object3D();
+  scene.add(branch);branch.add(child);
+  scene.position.x=10;branch.position.x=2;child.position.x=3;
+  branch.visible=false;
+  scene.updateMatrixWorld();
+  assert.equal(child.matrixWorld.elements[12],15);
+  scene.visibleOnly=true;
+  branch.position.x=6;child.position.x=-2;
+  scene.updateMatrixWorld();
+  assert.equal(branch.matrix.elements[12],2);assert.equal(child.matrix.elements[12],3);
+  branch.visible=true;
+  scene.updateMatrixWorld();
+  assert.equal(child.matrixWorld.elements[12],14);
+  assert.equal(child.matrix.elements[12],-2);
+  const camera=new THREE.PerspectiveCamera();
+  child.add(camera);
+  child.matrixAutoUpdate=false;child.matrix.makeTranslation(4,0,0);
+  scene.updateMatrixWorld();
+  assert.equal(camera.matrixWorldInverse.elements[12],-20);
+  child.matrixWorldAutoUpdate=false;child.matrixWorld.makeTranslation(30,0,0);
+  scene.updateMatrixWorld();
+  assert.equal(camera.matrixWorldInverse.elements[12],-30);
+  branch.visible=false;branch.position.x=7;
+  scene.updateMatrixWorld(true);
+  assert.equal(branch.matrixWorld.elements[12],17);
+});
+test('tank shadows reuse a bounded batch and clear stale vehicles between frames',()=>{
+  const shadows=new TankShadows(),mesh=shadows.mesh,buffer=mesh.instanceMatrix;
+  assert.equal(mesh.visible,false);
+  shadows.add({x:2,z:3},0,1);shadows.flush();
+  assert.equal(mesh.count,1);assert.equal(mesh.visible,true);
+  assert.equal(mesh.material.depthWrite,false);assert(mesh.renderOrder<0);
+  const m=new THREE.Matrix4();mesh.getMatrixAt(0,m);
+  assert(Math.abs(m.elements[12]-2.26)<.001&&Math.abs(m.elements[14]-2.84)<.001);
+  shadows.clear();
+  for(let i=0;i<buffer.count+2;i++)shadows.add({x:i,z:0},1,2);
+  shadows.flush();
+  assert.equal(mesh.count,buffer.count);assert.equal(mesh.instanceMatrix,buffer);
+  shadows.clear();shadows.flush();
+  assert.equal(mesh.count,0);assert.equal(mesh.visible,false);
 });
 test('rigid batches preserve local poses and moving subtrees, particle buffers reuse their peak',()=>{
   const group=new THREE.Group(),arm=new THREE.Group(),base=new THREE.Group();

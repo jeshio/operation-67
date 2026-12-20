@@ -2,9 +2,9 @@ import { rolesThrough } from '../../src/roles';
 import { BattleCoordinator } from '../../server/coordinator';
 import { NetworkGame, type HostPort } from '../../src/network';
 import { HostRunner } from '../../src/net/host-worker';
-import { pack, unpack } from '../../src/net/codec';
+import { pack } from '../../src/net/codec';
+import { readCheckpoint } from '../../src/net/snapshot-stream';
 import { emptyInput, type Input } from '../../src/simulation';
-import type { BattleCheckpoint } from '../../src/protocol';
 
 /** Real coordinator, binary packets, host engine and client prediction on a controllable network clock. */
 export async function multiplayer({lag=0,fps=60,count=2,clearedWave=55}={}) {
@@ -29,7 +29,7 @@ export async function multiplayer({lag=0,fps=60,count=2,clearedWave=55}={}) {
       if(type==='hello'){this.receive('joined',{id:this.id,info:coordinator.info});return;}
       if(type==='ready')coordinator.ready(this.id,data.nonce);
       if(type==='lease-request')coordinator.renew(this.id,data);
-      if(type==='checkpoint'||type==='host-stopped')coordinator.checkpoint(this.id,unpack<BattleCheckpoint>(data),type==='host-stopped');
+      if(type==='checkpoint'||type==='host-stopped')coordinator.checkpoint(this.id,readCheckpoint(data),type==='host-stopped');
       if(type==='health')coordinator.health(this.id,data);
       if(type==='start')coordinator.start(this.id);
       if(type==='squad-role')coordinator.selectRole(this.id,data);

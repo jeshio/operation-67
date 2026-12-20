@@ -1,10 +1,11 @@
+import { textureCanvas, type TextureContext } from './texture-canvas';
 import * as THREE from 'three';
 import {DISTRICTS,FIELDS,PAD_RADIUS,lightCount,lightRadius,polarField,launchField,type ArenaId} from './arenas';
 import { paintTable, serviceTrack } from './launch-yard';
 import { TABLE } from './launch-table';
 import type { Obstacle } from './config';
 
-type Ctx=CanvasRenderingContext2D;
+type Ctx=TextureContext;
 type Random=()=>number;
 const palette=[
   ['#507f9b','#a1d5e0','#4787ac'],['#182b4b','#62799b','#2d435f'],['#90806d','#d5c2a8','#8e7c66'],
@@ -206,7 +207,7 @@ function yard(c:Ctx,id:ArenaId,rand:Random,dark:boolean,walls:readonly Obstacle[
 const plane=new THREE.PlaneGeometry(1,1);
 export function ground(id:ArenaId,outer:boolean,dark:boolean,rand:Random,walls:readonly Obstacle[],field=FIELDS[id]){
   const w=outer?144:field.halfWidth*2,h=outer?144:field.halfDepth*2;
-  const canvas=document.createElement('canvas');
+  const canvas=textureCanvas();
   canvas.width=outer?768:field===launchField?2048:1024;canvas.height=Math.round(canvas.width*h/w);
   const c=canvas.getContext('2d')!;
   c.translate(canvas.width/2,canvas.height/2);c.scale(canvas.width/w,canvas.height/h);

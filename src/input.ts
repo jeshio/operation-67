@@ -3,6 +3,7 @@ import { aimsAtGround } from './evolutions';
 import type { Input, Point, Tank } from './simulation';
 import type { GameRenderer } from './render';
 import { SkillGesture, TouchState, type TouchAction } from './touch-state';
+import { cameraModes, stickAxes, type StickAxes } from './camera';
 
 const gameKeys = ['KeyE','KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight'];
 export class Controls {
@@ -15,10 +16,39 @@ export class Controls {
   private captures = new Map<number, HTMLElement>();
   private tapTimers = new Map<HTMLElement, number>();
   private aimDirection?: Point;
+  private chaseAxes?:StickAxes;
+  private chaseAim?:Point;
+  private pointerMoved=false;
   private surfaces: HTMLElement[];
   touchMode = false;
   constructor(canvas: HTMLCanvasElement, private renderer: GameRenderer, private active: () => boolean, pause: () => void, private modeChanged: () => void, private onActionPress?: () => void) {
     this.surfaces = [...document.querySelectorAll<HTMLElement>('[data-touch-action]')];
+    const camera=document.getElementById('battle-camera');
+    const paintCamera=()=>{
+      if(!camera)return;
+      const mode=renderer.cameraMode;
+      const title={classic:'Классика',dynamic:'Динамика',chase:'За танком'}[mode];
+      camera.dataset.mode=mode;
+      camera.querySelector('span')!.textContent=title;
+      camera.title='Сменить камеру · C';
+      camera.setAttribute('aria-label',title+'. Сменить камеру');
+    };
+    const cycleCamera=()=>{
+      if(!this.active()||document.body.dataset.controls!=='active'||document.body.classList.contains('launch-overview'))return;
+      renderer.cameraMode=cameraModes[(cameraModes.indexOf(renderer.cameraMode)+1)%cameraModes.length];
+      this.chaseAim=this.chaseAxes=undefined;
+      this.pointerMoved=false;
+      paintCamera();
+    };
+    paintCamera();
+    camera?.addEventListener('click',cycleCamera);
+    // A second finger on the button won't synthesize a click while driving.
+    camera?.addEventListener('pointerdown',e=>{
+      if(e.pointerType==='touch'&&!e.isPrimary){
+        e.preventDefault();
+        cycleCamera();
+      }
+    });
     const skill=document.getElementById('touch-skill');
     skill?.addEventListener('pointerdown',e=>{
       if(!this.active()||e.button!==0||this.gesture||skill.getAttribute('aria-disabled')==='true')return;
@@ -32,6 +62,10 @@ export class Controls {
     window.addEventListener('keydown', e => {
       if(e.target instanceof Element&&e.target.closest('dialog[open]'))return;
       if (e.code === 'Escape') { e.preventDefault(); if (!e.repeat) pause(); return; }
+      if(e.code==='KeyC'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.repeat){
+        if(!(e.target instanceof Element&&e.target.closest('input,textarea,[contenteditable]')))cycleCamera();
+        return;
+      }
       if (!this.active() || !gameKeys.includes(e.code)) return;
       this.setTouchMode(false); e.preventDefault(); this.keys.add(e.code);
       if(e.code==='KeyE'&&!e.repeat)this.skill=true;
@@ -49,7 +83,13 @@ export class Controls {
       if (e.pointerType === 'touch' || this.touch.action(e.pointerId)) { this.moveTouch(e); return; }
       // With one button held, further presses and releases arrive as pointermove.
       if (e.pointerId === this.mouseId && e.buttons !== this.mouseButtons && this.active()) this.updateButtons(e.buttons);
-      if (!this.touchMode) { if(this.active()&&e.target===canvas&&(Math.abs(e.clientX-this.pointer.x)+Math.abs(e.clientY-this.pointer.y)>.3))this.mouseAimUntil=performance.now()+250;this.pointer.x = e.clientX; this.pointer.y = e.clientY; }
+      if (!this.touchMode) {
+        if(this.active()&&e.target===canvas&&(Math.abs(e.clientX-this.pointer.x)+Math.abs(e.clientY-this.pointer.y)>.3)){
+          this.mouseAimUntil=performance.now()+250;
+          this.pointerMoved=true;
+        }
+        this.pointer.x=e.clientX;this.pointer.y=e.clientY;
+      }
     });
     canvas.addEventListener('pointerdown', e => {
       if ((e.button !== 0 && e.button !== 2) || !this.active()) return;
@@ -57,7 +97,9 @@ export class Controls {
         e.preventDefault();
         return;
       }
-      this.setTouchMode(false); this.pointer = { x: e.clientX, y: e.clientY };
+      this.setTouchMode(false);
+      if(!this.chaseAim||this.pointer.x!==e.clientX||this.pointer.y!==e.clientY)this.pointerMoved=true;
+      this.pointer = { x: e.clientX, y: e.clientY };
       this.mouseId = e.pointerId;
       this.updateButtons(e.buttons);
       this.capture(canvas, e.pointerId);
@@ -149,6 +191,8 @@ export class Controls {
     }
   }
   clear() {
+    this.chaseAxes=this.chaseAim=undefined;
+    this.pointerMoved=this.renderer.holdBearing=false;
     this.gesture=this.released=this.renderer.skillPreview=undefined;
     document.getElementById('touch-skill')?.classList.remove('casting','cancel-cast');
     this.skill=false;this.keys.clear(); this.mouseAimUntil=0; this.mouseButtons=0; this.power = this.dash = false; this.mouseId = null; this.touch.clear(); this.aimDirection = undefined;
@@ -171,6 +215,8 @@ export class Controls {
     return this.renderer.aim(edge.x,edge.y);
   }
   read(player:Tank): Input {
+    const chase=this.renderer.cameraMode==='chase';
+    this.renderer.holdBearing=chase&&!this.touchMode&&performance.now()<this.mouseAimUntil;
     if(this.gesture&&(!this.active()||this.captures.get(this.gesture.pointer)?.getAttribute('aria-disabled')==='true')){
       const pointer=this.gesture.pointer;
       this.gesture=undefined;
@@ -186,13 +232,30 @@ export class Controls {
       const { move, lastAim } = this.touch;
       const aiming = this.touch.aiming;
       const fire = aiming || (!!player.kit && this.touch.continuingFire());
-      if (aiming || edges.firePressed) this.aimDirection = this.renderer.stickDirection(lastAim);
+      // Keep one world basis for a continuous gesture as the turret camera turns.
+      if(!chase||!aiming||edges.firePressed)this.chaseAxes=undefined;
+      if (aiming || edges.firePressed) {
+        if(chase)this.chaseAxes??=stickAxes(this.renderer.camera);
+        this.aimDirection=this.renderer.stickDirection(lastAim,this.chaseAxes);
+      }
       const reach=Math.max(.12,Math.hypot(lastAim.x,lastAim.y))*.85;
       const direction=this.aimDirection?{x:this.aimDirection.x*reach,z:this.aimDirection.z*reach}:{x:Math.sin(player.angle)*6,z:Math.cos(player.angle)*6};
       return { ...this.renderer.movement(move.x, -move.y), aim: { x: player.x + direction.x, z: player.z + direction.z }, fire, firePressed: edges.firePressed, power, dash, skill, ...(cast?{skillAim:this.target(cast,player)??'auto'}:{}) };
     }
     const x = Number(this.keys.has('KeyD') || this.keys.has('ArrowRight')) - Number(this.keys.has('KeyA') || this.keys.has('ArrowLeft'));
     const y = Number(this.keys.has('KeyW') || this.keys.has('ArrowUp')) - Number(this.keys.has('KeyS') || this.keys.has('ArrowDown'));
-    return { ...this.renderer.movement(x, y), aim: this.renderer.aim(this.pointer.x, this.pointer.y), fire: this.firing, power, dash, skill };
+    // Reproject only on real mouse input. Following a stationary off-centre
+    // cursor every frame would feed the camera's own rotation into the gun.
+    let aim:Point;
+    if(chase){
+      if(this.pointerMoved){
+        const point=this.renderer.aim(this.pointer.x,this.pointer.y);
+        this.chaseAim={x:point.x-player.x,z:point.z-player.z};
+      }
+      const dir=this.chaseAim??{x:Math.sin(player.angle)*12,z:Math.cos(player.angle)*12};
+      aim={x:player.x+dir.x,z:player.z+dir.z};
+    }else aim=this.renderer.aim(this.pointer.x,this.pointer.y);
+    this.pointerMoved=false;
+    return { ...this.renderer.movement(x, y), aim, fire: this.firing, power, dash, skill };
   }
 }

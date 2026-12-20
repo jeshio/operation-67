@@ -14,8 +14,13 @@ import { SUPPORT } from '../squad-support';
 import { FIELDS, isArena, launchField, onField, onLand, withinOutline, type ArenaId } from '../arenas';
 import { campaignPlan, mission } from '../campaign';
 import { BASE, systems } from '../launch-shape';
-import { plinthId, tableObstacles } from '../launch-table';
-import { actions, BAY, bayClose, guardBatch, guardLimit, guardTypes, localAngle, schedule, siegeDurability, SIEGE, type Bay, type SiegeOrder } from '../siege-shape';
+import { bearing, centerAt, duration, generators, GRID, moveDuration, WALK, type Walker } from '../walker-shape';
+import { obstacleClearance } from '../tank-shape';
+import { plinthId, tableObstacles, TABLE } from '../launch-table';
+import { actions, BAY, bayClose, guardBatch, guardLimit, guardTypes, localAngle, schedule, SERVICE, siegeDurability, SIEGE, type Bay, type SiegeOrder } from '../siege-shape';
+import { bossScale } from '../waves';
+import { PAIR, pairDuration, type PairMove } from '../omega-shape';
+import { ORBIT as ARRIVAL, omegaHealth, citadelScale } from '../orbit';
 import { CORE, pattern, spans, warnings, azimuth, type Strike } from '../citadel-shape';
 import { POLE, ORBIT, FLARE, flareShots, flareDelay, lockTime, hunterMode, orderAt, poleTiming, warheads, hasPack, minimumFire, packSize, packStep, type PoleOrder } from '../pole-shape';
 import { POLAR, lightStage, receiver } from '../polar-shape';
@@ -548,20 +553,128 @@ function validBase(v:Data,op:Data,round:number){
    &&[1,-1].includes(f.direction)&&finite(f.angle)&&Math.abs(f.angle)<=1.51*Math.PI
    &&op.settled===!!v.expedition.won&&(!op.settled||!v.enemies.length&&!v.portals.length);
 }
+function validGrid(w:Data,v:Data,t:number,critical:boolean){
+ const g=w.grid;
+ const stamp=(n:number)=>integer(n)&&n>=0&&n<=t&&(!n||n>=SIEGE.entry+duration.rise);
+ const four=(v:unknown,check:(q:any)=>boolean)=>Array.isArray(v)&&v.length===4&&v.every(check);
+ if(!obj(g)||!four(g.legs,stamp)||!four(g.cuts,stamp)||
+    !four(g.coils,r=>obj(r)&&stamp(r.trip)&&integer(r.bank)&&integer(r.until)&&r.until>=0&&
+      (r.trip?r.bank>=0&&r.bank<4&&!r.until:r.bank===-1&&(!r.until||!critical&&r.until>t&&r.until<=t+GRID.charge))))return false;
+ const burned=g.coils.filter((r:Data)=>r.trip);
+ const unique=(xs:number[])=>new Set(xs).size===xs.length;
+ if(!unique(burned.map((r:Data)=>r.bank))||!unique(g.cuts.filter(Boolean))||!unique(g.legs.filter(Boolean)))return false;
+ for(const [i,at] of g.cuts.entries())if(at){
+   if(at<SIEGE.entry+duration.rise+WALK.stomp||!g.legs.includes(at)||v.units[i].shield||v.units[i].recharge)return false;
+   if(at>w.since&&(w.move!=='stride'||w.halt!==at||g.legs[w.leg]!==at))return false;
+ }
+ if(w.move==='rise'&&(g.cuts.some(Boolean)||g.legs.some(Boolean)||burned.length))return false;
+ const lost=v.units.filter((u:Data)=>!u.hp).length;
+ if(!integer(w.spacing)||w.spacing>16||w.spacing<16-(w.move==='barrage'?Math.min(3,lost):0))return false;
+ const leg=g.legs[w.leg];
+ if(w.move==='fault'){
+   if(!time(w.repair)||w.repair>GRID.drone||!!w.repair===!!leg||
+      leg&&leg<w.since+GRID.deploy||t-w.since<GRID.deploy&&w.repair!==GRID.drone)return false;
+ }else if(w.repair!==undefined)return false;
+ if(w.move==='stride'&&leg&&(leg!==w.since+WALK.stomp||!g.cuts.includes(leg)))return false;
+ return w.move!=='reserve'||!!leg;
+}
+function validWalk(world:Data,op:Data,boss:Data){
+ const v=op.siege,w=v.walk,critical=op.phase===3,t=v.done||op.tick;
+ if(v.full!==true||v.bay!==undefined||v.order!==undefined||v.drone!==undefined||v.locks.length||
+    !obj(w)||typeof w.move!=='string'||!Object.hasOwn(duration,w.move)||!integer(w.since)||
+    !integer(w.leg)||w.leg<0||w.leg>3)return false;
+ const move=(w as Walker).move,change=move==='rise'||move==='shed',age=t-w.since;
+ if(!validGrid(w,v,t,critical)||w.since<SIEGE.entry||age>=moveDuration(w as Walker)||age<0&&(!change||w.since!==SIEGE.entry)||
+    !integer(w.cycle)||w.cycle<0||change!==(w.cycle===0)||
+    !critical&&SERVICE.kits-v.kits>Math.floor(w.cycle/2)||
+    w.cycle>0&&w.since<SIEGE.entry+(critical?duration.shed:duration.rise)+(w.cycle-1)*duration.barrage||
+    (change?w.target!==0:!playerId(w.target))||
+    !finite(w.angle)||Math.abs(w.angle)>Math.PI||!time(w.stress)||w.stress>1||
+    !list(w.hit,playerId,world.peak)||w.hit.length!==new Set(w.hit).size||
+    !list(w.gaps,a=>finite(a)&&Math.abs(a)<=Math.PI,world.peak+w.grid.cuts.filter(Boolean).length)||
+    !!w.gaps.length!==(move==='out'||move==='back'))return false;
+ if(move==='barrage'?!list(w.lastGaps,a=>finite(a)&&Math.abs(a)<=Math.PI,world.peak)||
+    !w.lastGaps.length:w.lastGaps!==undefined)return false;
+ const sequence=critical?['out','barrage','back','barrage']:['stride','low','stride','high'];
+ if(change?move!==(critical?'shed':'rise'):sequence[(w.cycle-1)%4]!==(move==='fault'||move==='reserve'?'stride':move))return false;
+ if(!point(w.origin)||!point(w.goal)||!point(w.stamp)||
+    !onField(launchField,w.origin.x,w.origin.z,16)||!onField(launchField,w.goal.x,w.goal.z,16)||
+    !onField(launchField,w.stamp.x,w.stamp.z,2)||move==='rise'&&(w.origin.x||w.origin.z))return false;
+ if(w.gaps.length){
+   if(!list(w.entryRadii,d=>finite(d)&&d>=TABLE.radius&&d<=WALK.range,world.peak)||
+      !w.entryRadii.length||w.entryRadii.length>w.gaps.length)return false;
+   const extra=w.gaps.slice(w.entryRadii.length);
+   if(extra.length>w.grid.cuts.filter(Boolean).length||new Set(extra).size!==extra.length||extra.some((a:number)=>!generators.some((g,i)=>
+     w.grid.cuts[i]&&Math.abs(a-bearing(w.origin,g))<1e-6)))return false;
+ }else if(w.entryRadii!==undefined)return false;
+ if(move==='stride'&&w.grid.legs[w.leg]){
+   const pad=generators[w.grid.cuts.indexOf(w.grid.legs[w.leg])];
+   if(Math.hypot(pad.x-w.stamp.x,pad.z-w.stamp.z)>GRID.plate)return false;
+ }
+ const d=Math.hypot(w.goal.x-w.origin.x,w.goal.z-w.origin.z);
+ const r=Math.hypot(w.stamp.x-w.origin.x,w.stamp.z-w.origin.z);
+ if(move==='stride'||move==='fault'){
+   if(d>WALK.travel+1e-6||r<12.99||r>21.51||
+      Math.abs(localAngle(Math.atan2(w.stamp.x-w.origin.x,w.stamp.z-w.origin.z)-w.angle))>1e-6)return false;
+ }else if(d||r||w.stress)return false;
+ if(move==='fault'?w.stress!==1||!integer(w.broken)||w.broken<0||w.broken>=WALK.stomp:
+    w.broken!==undefined||w.stress===1)return false;
+ if(w.halt!==undefined&&(move!=='stride'||!integer(w.halt)||w.halt>t||w.halt<w.since+WALK.stomp||
+    w.halt>=w.since+WALK.stomp+66))return false;
+ if(!optional(w.landing,b=>move==='shed'&&obj(b)&&time(b.height)&&b.height<=WALK.lift&&
+    list(b.feet,p=>point(p)&&time(p.y)&&p.y<=4.16&&onField(launchField,p.x,p.z,1)&&
+      Math.hypot(p.x-boss.x,p.z-boss.z)<=24.01,4)&&b.feet.length===4))return false;
+ if(w.hit.length&&(move==='stride'?age<WALK.stomp:move==='low'?age<64:move==='high'?age<61:
+     move==='out'||move==='back'?age<WALK.pulse:move==='barrage'?age<113:true))return false;
+ const p=centerAt(w as Walker,t);
+ if(boss.x!==p.x||boss.z!==p.z||world.obstacles.some((o:Data)=>o.id<plinthId&&o.kind==='cover'&&
+     obstacleClearance(p.x,p.z,o as Parameters<typeof obstacleClearance>[2])<TABLE.radius))return false;
+ if(critical){
+   if(boss.hp>boss.maxHp*WALK.critical+1e-6||v.units.some((u:Data)=>u.shield||u.recharge))return false;
+ }else if(boss.hp>boss.maxHp*SIEGE.stop+1e-6||boss.hp<boss.maxHp*WALK.critical-1e-6)return false;
+ return v.done?critical&&boss.hp===0&&!world.hazards.length&&world.enemies.length===(v.omega?.pair?2:1):boss.hp>0;
+}
+function validPair(world:Data,op:Data){
+ const v=op.siege,omega=v.omega,q=omega.pair,first=v.done+ARRIVAL.ready+1,t=op.tick;
+ const hull=CONFIG.enemy.citadel.hp*bossScale(67).hp*SIEGE.health*citadelScale(omega.crew,world.expedition.pressure);
+ const [a,b]=world.enemies;
+ const spot=(p:Data)=>point(p)&&onField(launchField,p.x,p.z,PAIR.radius-.001);
+ if(!obj(q)||!v.full||omega.crew>2||t<first||world.enemies.length!==2||a.id!==v.source||!obj(b)||
+    !integer(b.id)||b.id<=a.id||omega.maxHp!==Math.round(hull*ARRIVAL.health)||
+    ![a,b].every(e=>e.kind==='citadel'&&spot(e)&&time(e.hp)&&e.hp<=e.maxHp&&nums(e,'angle bodyAngle'))||
+    a.maxHp!==Math.ceil(omega.maxHp/2)||b.maxHp!==Math.floor(omega.maxHp/2)||omega.hp!==a.hp+b.hp||
+    !integer(q.finished)||q.finished<0||q.finished>t||!!q.finished!==(omega.hp===0)||
+    typeof q.move!=='string'||!Object.hasOwn(pairDuration,q.move)||!integer(q.since)||q.since<first||q.since>t||
+    !q.finished&&t-q.since>=pairDuration[q.move as PairMove]||
+    !integer(q.cycle)||q.cycle<0||q.cycle>t-first||!playerId(q.target)||!spot(q.center)||
+    !finite(q.axis)||Math.abs(q.axis)>Math.PI||!list(q.from,spot,2)||q.from.length!==2||
+    !list(q.hit,playerId,world.peak)||new Set(q.hit).size!==q.hit.length||
+    !list(q.lost,n=>integer(n)&&(!n||n>=first&&n<=t),2)||q.lost.length!==2||
+    !!q.lost[0]!==!a.hp||!!q.lost[1]!==!b.hp||
+    !list(q.panels,n=>time(n)&&n<=(q.move==='chase'?PAIR.guard:q.move==='vise'?PAIR.wall:0),2)||
+    q.panels.length!==2||q.move!=='vise'&&q.panels[1]!==0)return false;
+ if(q.finished)return q.move==='stun'&&q.since===q.finished&&!world.bullets.length;
+ if(q.move==='deploy')return !q.cycle&&q.since===first&&omega.hp===omega.maxHp;
+ if(!q.cycle)return false;
+ if(!a.hp||!b.hp)return q.move==='stun'||q.move==='chase'||q.move===(a.hp?'slam':'transfer');
+ return true;
+}
 function validSiege(world:Data,op:Data){
  const v=op.siege,t=op.tick;
  if(v===undefined)return world.wave!==67||!world.obstacles.some((o:Data)=>o?.id===plinthId);
  // The separate rehearsal is never a valid battle in a release client.
- if(import.meta.env?.PROD||world.wave!==67||!obj(v)||op.phase!==1||op.issued||op.settled||op.pending||
-    op.attack!==undefined||!crewSize(world.peak)||!matchesLayout(world.obstacles,tableObstacles()))return false;
+ if(import.meta.env?.PROD||world.wave!==67||!obj(v)||op.issued||op.settled||op.pending||
+    op.attack!==undefined||!crewSize(world.peak)||v.full!==undefined&&v.full!==true)return false;
  const boss=world.enemies.find((e:Data)=>e.kind==='citadel'),down=op.base.down;
  const {hp,armor}=siegeDurability(world.peak);
  const tick=(x:number,max=t)=>integer(x)&&x>=0&&x<=max;
  const gun=(x:number)=>tick(x,3);
  const radians=(x:number)=>finite(x)&&Math.abs(x)<=Math.PI*2+.1;
- if(!boss||!integer(v.source)||v.source<=0||boss.id!==v.source||boss.x!==0||boss.z!==0||
-    !nums(boss,'hp maxHp')||boss.maxHp<=0||boss.hp>boss.maxHp||boss.hp<boss.maxHp*SIEGE.stop-1e-6||
-    v.hp!==hp||v.armor!==armor||!radians(v.yaw)||Math.abs(v.yaw)>Math.PI||
+ if(!boss||!integer(v.source)||v.source<=0||boss.id!==v.source||!point(boss)||
+    !nums(boss,'hp maxHp')||boss.maxHp<=0||boss.hp>boss.maxHp||boss.hp<0||
+    v.hp!==hp||v.armor!==armor||!integer(v.kits)||v.kits<0||v.kits>SERVICE.kits||
+    op.phase===3&&v.kits!==0||op.phase===1&&(down&4)&&v.kits!==SERVICE.kits||
+    !radians(v.yaw)||Math.abs(v.yaw)>Math.PI||
     !tick(v.sequence)||!tick(v.next,t+SIEGE.entry)||!tick(v.driveHit)||!tick(v.done)||
     !list(v.units,u=>obj(u)&&time(u.hp)&&u.hp<=hp&&time(u.shield)&&u.shield<=armor&&
       tick(u.recharge,t+SIEGE.recharge)&&(!u.recharge||!u.shield&&!(down&2))&&radians(u.aim)&&
@@ -572,9 +685,24 @@ function validSiege(world:Data,op:Data){
     !list(v.locks,q=>obj(q)&&integer(q.id)&&playerId(q.target)&&[.12,SIEGE.guideUntil,1.31].includes(q.lead)&&
       world.hazards.some((h:Data)=>obj(h)&&h.id===q.id&&h.source===v.source&&h.artillery?.style==='rocket'),down&1?0:5)||
     new Set(v.locks.map((q:Data)=>q.id)).size!==v.locks.length)return false;
+ const pair=v.omega?.pair;
  if(!tick(v.nextBay,t+BAY.period)||v.nextBay<BAY.first||world.portals.length||
-    world.enemies.length>1+guardLimit(world.peak)||world.enemies.some((e:Data)=>e!==boss&&!guardTypes.includes(e.kind))||
-    down&4&&(world.enemies.length!==1||v.bay!==undefined||v.nextBay!==BAY.first))return false;
+    world.enemies.length>1+guardLimit(world.peak)||!pair&&world.enemies.some((e:Data)=>e!==boss&&!guardTypes.includes(e.kind))||
+    down&4&&(world.enemies.length!==(pair?2:1)||v.bay!==undefined||v.nextBay!==BAY.first))return false;
+ const layout=tableObstacles().filter(o=>!pair||o.id<plinthId);
+ if(op.phase!==1)for(const o of layout)if(o.id>=plinthId){o.x=boss.x;o.z=boss.z;}
+ if(!matchesLayout(world.obstacles,layout))return false;
+ const age=t-v.done,omega=v.omega;
+ if(v.done&&op.phase===3&&age>=ARRIVAL.split){
+   if(!obj(omega)||!crewSize(omega.crew)||omega.crew>world.peak||
+      (age>ARRIVAL.ready&&omega.crew<=2?!validPair(world,op):
+       pair!==undefined||omega.maxHp!==omegaHealth(boss.maxHp,world.peak,omega.crew,world.expedition.pressure)||
+       omega.hp!==(age<ARRIVAL.ignite?0:omega.maxHp)))return false;
+ }else if(omega!==undefined)return false;
+ if(op.phase!==1)return validWalk(world,op,pair?{...v.walk?.origin,hp:0,maxHp:boss.maxHp}:boss);
+ if(v.walk!==undefined||v.full&&v.done||boss.x!==0||boss.z!==0||boss.hp<boss.maxHp*SIEGE.stop-1e-6)return false;
+ const launches=Math.max(0,1+Math.floor((t-BAY.first-BAY.open)/BAY.period));
+ if(SERVICE.kits-v.kits>launches)return false;
  const b=v.bay;
  if(b!==undefined){
    if(!obj(b)||v.done||!tick(b.start)||b.start<BAY.first||v.nextBay!==b.start+BAY.period||
@@ -584,8 +712,11 @@ function validSiege(world:Data,op:Data){
    if(b.ids.length!==Math.min(released,b.size)||b.ids.some((id:number,i:number)=>
       world.enemies.some((e:Data)=>e.id===id&&e.kind!==guardTypes[i])))return false;
  }
- if(!optional(v.drone,d=>!(down&4)&&obj(d)&&gun(d.gun)&&v.units[d.gun].hp>0&&
-    time(d.hp)&&d.hp>0&&d.hp<=SIEGE.drone&&tick(d.start)&&t-d.start<315))return false;
+ if(!optional(v.drone,d=>!(down&4)&&v.kits<SERVICE.kits&&obj(d)&&gun(d.gun)&&v.units[d.gun].hp>0&&
+    time(d.hp)&&d.hp>0&&d.hp<=SIEGE.drone&&tick(d.start)&&d.start===v.nextBay-BAY.period+BAY.open&&
+    t-d.start<=SERVICE.period*SERVICE.pulses&&
+    optional(d.flight,f=>obj(f)&&gun(f.from)&&f.from!==d.gun&&tick(f.start)&&
+      f.start>d.start&&t-f.start<SIEGE.flight)))return false;
  const a=v.order;
  if(v.done)return v.done>=SIEGE.entry&&Math.abs(boss.hp-boss.maxHp*SIEGE.stop)<1e-6&&
    !v.locks.length&&!v.drone&&a===undefined&&!world.portals.length&&!world.hazards.length&&world.enemies.length===1;
@@ -594,6 +725,11 @@ function validSiege(world:Data,op:Data){
     !tick(a.start)||a.start<SIEGE.entry||!tick(a.jam)||!radians(a.angle)||a.from!==v.yaw||!finite(a.turn)||
     Math.abs(a.turn)>Math.PI*4||v.locks.length&&a.kind!=='rockets')return false;
  const order=a as SiegeOrder;
+ if(a.support!==undefined){
+   if((a.kind!=='salvo'&&a.kind!=='burst')||!gun(a.support)||Math.abs(a.support-a.gun)%2!==1||
+      !v.units[a.gun].hp||!v.units[a.support].hp||
+      Math.abs(localAngle(v.units[a.support].aim-a.support*SIEGE.side))>SIEGE.traverse+1e-6)return false;
+ }
  if(a.kind==='sweep'){
    if(Math.abs(localAngle(a.from+a.turn-a.angle))>1e-6||
       a.jam&&(a.jam<a.start+14||a.jam>=a.start+actions.sweep.aim||v.driveHit<a.jam))return false;
@@ -866,7 +1002,7 @@ function validOperation(v:Data,players:Data[],round:number){
    ||new Set(op.objects.map((o:Data)=>o.id)).size!==op.objects.length||!validBase(v,op,round)||!validWorks(v,op)||!validMine(v,op,players)||!validPolar(v,op,players)||!validPole(v,op,players)||!validVise(op,v)||!validHurricane(v,op,players)||!validThunder(v,op,players)||!validBoiler(v,op)||!validArsenal(v,op,players)||!validFoundry(v,op,players))return false;
  if(!validSiege(v,op))return false;
  const principals=[...v.enemies,...v.portals].filter(e=>ENEMY_META[e.kind as EnemyKind].tier!=='regular');
- if(principals.length>1||principals.some(e=>e.kind!==row.boss)||op.issued&&(!row.boss||principals.length)
+ if(principals.length>(v.wave===67&&op.siege?.omega?.pair?2:1)||principals.some(e=>e.kind!==row.boss)||op.issued&&(!row.boss||principals.length)
    ||op.pending&&!principals.length||op.settled&&principals.length)return false;
  if((v.wave===15||v.wave===30||v.wave===40||v.wave===60||v.wave===10||v.wave===25||v.wave===50)&&op.issued){
    const w=op.wreck;
@@ -1209,6 +1345,7 @@ function world(v:unknown,players:unknown,context:BattleContext):boolean {
 }
 const events=(v:unknown)=>list(v,e=>point(e)&&typeof e.type==='string'&&optional(e.eventId,integer)&&optional(e.muzzles,m=>list(m,x=>point(x)&&nums(x,'y bulletId vx vz'),2))
  &&optional(e.armorSide,side=>e.type==='hit'&&(side==='front'||side==='rear'||side==='left'||side==='right'))
+ &&optional(e.siegeHit,hit=>e.type==='hit'&&(hit==='plate'||hit==='breach'))
  &&optional(e.artillery,artilleryKind)&&optional(e.y,finite)&&optional(e.blastRadius,n=>time(n)&&n<=16)&&optional(e.impacts,p=>list(p,point,4))
  &&(e.type==='holiday'?isHolidayEffect(e.holiday):e.holiday===undefined)
  &&(e.type!=='launch'||artilleryKind(e.artillery)&&artilleryOrigin(e)),NET.maxEvents);

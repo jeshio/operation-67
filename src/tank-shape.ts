@@ -1,5 +1,7 @@
+import { PAIR, connector, pairWalls } from './omega-shape';
 import { azimuth, port } from './citadel-shape';
-import { droneCenter, SIEGE } from './siege-shape';
+import { cylinder, GRID, loaded, repairActive, repairPoint, WALK } from './walker-shape';
+import { gunDronePoint, SIEGE } from './siege-shape';
 import { boiler, hot } from './works-shape';
 import { BASTION, chassis, furnace, socket, barrel, mounted } from './foundry-shape';
 import { dockHull, fixtures } from './arsenal-shape';
@@ -138,12 +140,29 @@ export function viseContact(from:Point,to:Point,g:Stroke,t:number,v:Vise){
 export function panelHit(from:Point,to:Point,g:Stroke,t:number,v:Vise|undefined){
   return v&&viseContact(from,to,g,t,v)?.time;
 }
-export function enemyHitTime(from: Point, to: Point, e: Pick<Enemy,'x'|'z'|'bodyAngle'|'angle'|'kind'>, op?:Operation): number | undefined {
+export function enemyHitTime(from: Point, to: Point, e: Pick<Enemy,'x'|'z'|'bodyAngle'|'angle'|'kind'>&{id?:number}, op?:Operation): number | undefined {
   if(op?.fort&&e.kind==='citadel'){
     if(op.siege){
+      const q=op.siege.omega?.pair;
+      if(q){
+        if(q.move==='deploy')return;
+        const beta=e.id!==op.siege.source;
+        const node=connector(q,e,beta,op.tick-q.since);
+        let first=segmentCircle(from,to,e,PAIR.radius+PROJECTILE.radius);
+        if(node)first=Math.min(first??Infinity,segmentCircle(from,to,node,PAIR.node+PROJECTILE.radius)??Infinity);
+        if(beta)for(const w of pairWalls(q,op.tick,e))
+          first=Math.min(first??Infinity,obstacleHitTime(from,to,w,PROJECTILE.radius)??Infinity);
+        return first===Infinity?undefined:first;
+      }
       const hull=segmentCircle(from,to,e,SIEGE.rim);
+      const w=op.siege.walk;
+      if(w&&(loaded(w,op.tick)||repairActive(w,op.tick))){
+        const repair=w.move==='fault';
+        const ram=segmentCircle(from,to,repair?repairPoint(w):cylinder(w),(repair?GRID.droneRadius:WALK.ram)+PROJECTILE.radius);
+        if(ram!==undefined)return Math.min(ram,hull??1);
+      }
       const d=op.siege.drone;
-      const drone=d&&segmentCircle(from,to,droneCenter(d.gun),SIEGE.droneRadius+PROJECTILE.radius);
+      const drone=d&&segmentCircle(from,to,gunDronePoint(d,op.tick),SIEGE.droneRadius+PROJECTILE.radius);
       return drone===undefined?hull:hull===undefined?drone:Math.min(drone,hull);
     }
     let best=segmentCircle(from,to,e,sizes.citadel.radius+PROJECTILE.radius);

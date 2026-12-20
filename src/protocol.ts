@@ -27,10 +27,19 @@ export interface BattleCheckpoint extends Envelope {
 }
 export interface HostAssignment extends Envelope {yard?:YardSetup;battleMode?:BattleMode;host:number; checkpoint:BattleCheckpoint|null; players:Participant[]; nonce:string;}
 export interface LinkStats {peerId:number; directRtt:number|null; relayRtt:number|null; loss:number; route:'relay'|'direct';}
-export interface HealthReport {foreground:boolean; stepP95:number|null; serverRtt:number|null; frameP95Ms?:number|null; fps?:number|null; links:LinkStats[];}
+export interface HealthReport {
+  foreground:boolean; stepP95:number|null; serverRtt:number|null; frameP95Ms?:number|null; fps?:number|null; links:LinkStats[];
+  capacityBps?:number|null; queuePeakBytes?:number; frameBps?:number; checkpointBps?:number;
+}
 export interface Commit extends Envelope {clearedBy?:number[]; victors?:number[]; tick:number; race?:{category:number;winners:number[];time:import('./race').RaceRecord}; sector?:Record<number,import('./storage').SectorRecord>; yard?:Record<number,import('./storage').YardRecord>; eclipse?:{ticks:number;size:number}; state:Pick<BattleState,'score'|'wave'|'elapsed'|'phase'>; names:string[];}
 export interface GameError {code:'VERSION'|'FULL'|'NOT_FOUND'|'INVALID'|'BUSY'|'CLOSED'|'SESSION_REPLACED'|'RECOVERY_TIMEOUT'; message:string;}
-export type GamePacket = InputBatch | WorldSnapshot | {kind:'ping'|'pong'; id:number; at:number} | {kind:'route-request'|'route-ready';id:number};
+export interface SnapshotDelta extends Envelope {
+  kind:'delta'; tick:number; baseTick:number; size:number; patch:Uint8Array;
+}
+export interface StateBlock extends Envelope {
+  kind:'keyframe'|'checkpoint'; tick:number; size:number; patch:Uint8Array;
+}
+export type GamePacket = InputBatch | WorldSnapshot | SnapshotDelta | (StateBlock & {kind:'keyframe'}) | {kind:'ping'|'pong'; id:number; at:number} | {kind:'route-request'|'route-ready';id:number};
 function validAim(p:Input['aim']){
   return [p?.x,p?.z].every(n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<=NET.aimLimit);
 }

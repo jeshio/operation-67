@@ -15,8 +15,9 @@ import { Controls } from './input';
 import { CONFIG } from './config';
 import { tankStats } from './modules';
 import { NET } from './net/config';
+import { ORBIT, orbitAge } from './orbit';
 import { GameProfile } from './profile';
-import { practiceCampaign, practiceBattle, practiceDistrict, practiceLoadout, practiceStarts } from './qa-eclipse-scenario';
+import { practiceCampaign, practiceBattle, practiceDistrict, practiceLoadout, practiceStarts, type Rehearsal } from './qa-eclipse-scenario';
 import { BattleRecords } from './records';
 import { GameRenderer } from './render';
 import { bindRoles, paintRole, rolePicker } from './role-picker';
@@ -27,11 +28,11 @@ import { GameStorage } from './storage';
 import { GameUI } from './ui';
 import { guardGameGestures, measureViewport } from './viewport';
 
-type Start=keyof typeof practiceStarts|'day'|'campaign'|'table'|'quiet'|'siege';
+type Start=keyof typeof practiceStarts|'day'|'campaign'|'table'|'quiet'|Rehearsal;
 let overview=false;
 type Battle=ReturnType<typeof practiceBattle|typeof practiceDistrict>;
 const app=document.querySelector<HTMLElement>('#app')!;
-const renderer=new GameRenderer(document.querySelector('#arena')!);
+const renderer=new GameRenderer(document.querySelector<HTMLElement>('#arena')!);
 // No room, network identity, persistent profile, career or leaderboard.
 const storage=new GameStorage(null),profile=new GameProfile(null);
 const audio=new GameAudio(storage),records=new BattleRecords(storage);
@@ -54,7 +55,31 @@ dialog.innerHTML=`
   <label id="practice-disabled" hidden>Вне строя
     <select aria-label="Системы вне строя">${Array.from({length:8},(_,mask)=>'<option value="'+mask+'">'+(['Радар','Генератор','Цех'].filter((_,i)=>mask&(1<<i)).join(' + ')||'Все работают')+'</option>').join('')}</select>
   </label>
-  <button data-start="siege" hidden>Осада Цитадели<small>100–65% · Сбивай пушки и бей по жёлтому приводу</small></button>
+  <button data-start="ground" hidden>Цитадель · первая жизнь<small>От осады до боя с Альфой и Бетой</small></button>
+  <div id="practice-fort" class="practice-jumps" hidden>
+    <button data-start="siege">Осада<small>100–65%</small></button>
+    <button data-start="walk">Ходьба<small>65–0%</small></button>
+    <button data-start="emergency">Авария<small>30–0%</small></button>
+  </div>
+  <div id="practice-orbit" class="practice-jumps" hidden>
+    <button data-start="orbit">Прибытие с орбиты<small>Сразу к переходу · 14 с</small></button>
+    <select aria-label="Состав в сцене прибытия">
+      <option value="1">Соло</option><option value="2">2 танка</option>
+      <option value="3">3 танка</option><option value="4">4 танка</option>
+    </select>
+    <button data-start="pair">Альфа и Бета<small>Сразу в бой · соло · полная броня</small></button>
+  </div>
+  <details id="practice-tactics" hidden>
+    <summary>Как вывести из строя системы Цитадели</summary>
+    <p><b>Альфа и Бета.</b> Сначала Бета притягивает танки в синем секторе. После отключения поля жди два залпа. Как только загорятся линии прицела, меняй направление и уходи вбок.</p>
+    <p><b>Возврат рывка всему отряду.</b> Прострели золотой разъём во время связи или передачи энергии. В «Ножницах» всем нужно уйти из-под удара. На время сбоя урон по обеим машинам удваивается. В «Тисках» первый пролом жёлтой секции тоже возвращает рывок.</p>
+    <p><b>Броня.</b> Холодные искры означают, что броня гасит удар. Бей в золотые секции и по открытому приводу. Когда засветится весь обод, стреляй в корпус.</p>
+    <p><b>Передышка.</b> На переходах при 65% и 30% у Цитадели каждый уцелевший танк восстанавливает до 25 ед. брони.</p>
+    <p><b>✚ Дрон цеха.</b> Пока горит зелёный луч, дрон каждую секунду возвращает Цитадели до 1% здоровья и чинит пушку. Сбей его до пятого импульса. У цеха четыре дрона.</p>
+    <p><b>Цилиндр.</b> Бей по нему до удара ноги. Когда Цитадель просядет, корпус получит двойной урон. Сбей дрон до заполнения шкалы, чтобы сломать опору навсегда и сорвать лечение корпуса до 5%.</p>
+    <p><b>Жёлтая плита.</b> Встань на неё до замаха и уходи, как только появится круг. Удар сломает ногу и щит. Берегись разрядов на плите.</p>
+    <p><b>Фиолетовая катушка.</b> Проедь по ней перед лазером и отойди. Если луч попадёт в заряженную катушку, один блок лазеров сгорит.</p>
+  </details>
   <button data-start="table" hidden><span>Осмотр Цитадели</span><small>Новая площадка · без обстрела</small></button>
   <button data-start="quiet" hidden>Пробуждение без охраны<small>Общий план · пульты и диверсия работают</small></button>
   <button data-start="campaign">Отряд · по номеру волны<small>Без модулей · все 67 волн</small></button>
@@ -73,12 +98,15 @@ const preset=new URLSearchParams(location.search).get('wave');
 if(preset&&campaign.some(row=>String(row.wave)===preset))pickerWave.value=preset;
 const table=dialog.querySelector<HTMLButtonElement>('[data-start=table]')!;
 const quiet=dialog.querySelector<HTMLButtonElement>('[data-start=quiet]')!;
-const siege=dialog.querySelector<HTMLButtonElement>('[data-start=siege]')!;
+const ground=dialog.querySelector<HTMLButtonElement>('[data-start=ground]')!;
+const fort=dialog.querySelector<HTMLElement>('#practice-fort')!;
+const orbit=dialog.querySelector<HTMLElement>('#practice-orbit')!;
+const tactics=dialog.querySelector<HTMLElement>('#practice-tactics')!;
 const showDefense=()=>{
   const wave=Number(pickerWave.value);
   disabledSystems.hidden=wave<66;
   quiet.hidden=wave<61||wave>66;
-  siege.hidden=wave!==67;
+  ground.hidden=fort.hidden=orbit.hidden=tactics.hidden=wave!==67;
   table.hidden=wave<61;
   table.querySelector('span')!.textContent=wave===67?'Осмотр Цитадели':'Подступы к Цитадели';
   table.querySelector('small')!.textContent=wave===67?'Новая площадка · без обстрела':'Бой до 66-й волны · затем осмотр площадки';
@@ -119,7 +147,9 @@ function showMenu(){
   if(!battle||dialog.open)return;
   const {sim,run,offset}=battle;
   const result=sim.expedition?.operation?.siege;
-  const cleared=!!result?.done;
+  const age=orbitAge(sim.expedition?.operation);
+  const pair=result?.omega?.pair;
+  const cleared=!!result?.done&&(!result.full||!!pair?.finished||age>=ORBIT.ready&&(result.omega?.crew??0)>2)&&sim.targetPlayers().length>0;
   const done=sim.phase==='over'||cleared;
   if(!done)sim.pause();
   if(sim.districtField===launchField){
@@ -132,11 +162,12 @@ function showMenu(){
   document.body.dataset.controls='inactive';
   eclipse.update(undefined,-1,false);
   resume.hidden=done;
-  const duration=clockText(result?.done?result.done/NET.tickRate:run?seconds(run)-Math.max(0,offset):sim.elapsed);
-  dialog.querySelector('h1')!.textContent=cleared?'Осада пройдена · 65%':done?'Итоги тренировки':'Пауза';
-  const score=result?'Орудия сбиты '+result.units.filter(u=>!u.hp).length+'/4 · Броня '+Math.ceil(Math.max(0,battle.driver.tank.hp)) :
+  const duration=clockText(pair?((pair.finished||sim.expedition!.operation!.tick)-result!.done-ORBIT.ready-1)/NET.tickRate:
+    result?.done?result.done/NET.tickRate:run?seconds(run)-Math.max(0,offset):sim.elapsed);
+  dialog.querySelector('h1')!.textContent=cleared?pair?'Альфа и Бета уничтожены':result.full?'Цитадель Ω на связи':'Осада пройдена · 65%':done?'Итоги тренировки':'Пауза';
+  const score=pair?'Прочность Ω '+Math.ceil(100*result!.omega!.hp/result!.omega!.maxHp)+'% · Броня '+Math.ceil(Math.max(0,battle.driver.tank.hp)):result?'Орудия сбиты '+result.units.filter(u=>!u.hp).length+'/4 · Броня '+Math.ceil(Math.max(0,battle.driver.tank.hp)) :
     run?'Уничтожено '+run.kills+' · Боссов '+run.bosses:'Волна '+sim.wave+' · Уничтожено '+battle.driver.kills;
-  dialog.querySelector('p')!.textContent=duration+' в бою · '+score;
+  dialog.querySelector('p')!.textContent=cleared&&result.full&&!pair?'Конец просмотра · Гамма и Дельта появятся на следующем этапе':duration+(pair?' против Ω · ':' в бою · ')+score;
   dialog.showModal();
 }
 function play(){
@@ -151,8 +182,9 @@ function start(mode:Start){
   const selection=(w:number):Side=>dialog.querySelector<HTMLSelectElement>('#practice-'+w)?.value==='1'?1:0;
   const build={spec:selection(10),mods:{15:selection(15),30:selection(30),50:selection(50)}};
   overview=mode==='quiet';
-  battle=mode==='campaign'||mode==='table'||mode==='quiet'||mode==='siege'?
-    practiceCampaign(role,wave,build,Number(disabledSystems.querySelector('select')!.value),mode==='quiet'||mode==='siege'?mode:mode==='table')
+  const rehearsal=mode==='siege'||mode==='ground'||mode==='walk'||mode==='emergency'||mode==='orbit'||mode==='pair'||mode==='quiet';
+  battle=mode==='campaign'||mode==='table'||rehearsal?
+    practiceCampaign(role,wave,build,Number(disabledSystems.querySelector('select')!.value),rehearsal?mode:mode==='table',Number(orbit.querySelector('select')!.value))
     :mode==='day'?practiceDistrict(role,arena,wave,build):practiceBattle(role,mode,arena,build);
   renderer.reset();ui.reset();audio.reset();
   play();
@@ -216,7 +248,7 @@ renderer.renderer.setAnimationLoop(now=>{
     renderer.handle(events,sim);
     audio.handle(events,sim);audio.update(sim);
     ui.handle(events,sim);
-    renderer.render(sim,delta,accumulator/dt,[driver],overview);
+    renderer.render(sim,delta,accumulator/dt,sim.members.size>1?[...sim.members.values()]:[driver],overview);
     ui.update(sim,delta,renderer);
     const state=sim.state();
     choices.update(state,driver,!!sim.expedition?.operation);
@@ -225,5 +257,7 @@ renderer.renderer.setAnimationLoop(now=>{
     ui.arrange(sim,renderer);
   });
   const op=sim.expedition?.operation;
-  if(sim.phase==='over'||op?.siege?.done&&op.tick-op.siege.done>105)showMenu();
+  const v=op?.siege;
+  const end=v?.full?(v.omega&&v.omega.crew>2?v.done+ORBIT.ready:v.omega?.pair?.finished):v?.done;
+  if(sim.phase==='over'||op&&end&&op.tick>end+105)showMenu();
 });

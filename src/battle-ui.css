@@ -163,6 +163,7 @@
 #app{overflow:clip}
 @media(max-height:550px){.touch-mode .upgrade-copy b:before{content:'✓ ';color:var(--module-color)}}
 
+#battle-stack .boss-bar.siege.ground i::after{inset:0 35% 0 30%;border-left:2px solid #fff8cb;background:none}
 .intercept-mode.network-mode .brand b:after{content:'ОПЕРАЦИЯ 67 · ПЕРЕХВАТ'}
 .pvp-mode:not(.race-mode) #power-panel,.pvp-mode:not(.race-mode) #touch-power,.pvp-mode .streak-stat,.pvp-mode .run-stats>div:first-child{display:none!important}
 .pvp-mode #time{display:block;padding-left:8px;font-size:13px;font-weight:700;white-space:nowrap}
@@ -627,10 +628,45 @@ details[name=battle-info] summary::-webkit-details-marker,.yard-rules summary::-
 #battle-stack .boss-bar.citadel i::after{content:"";position:absolute;inset:0 33.333%;border-inline:2px solid #281622}
 #battle-stack .boss-bar.siege i::after{inset:0 35% 0 0;border:0;border-right:2px solid #fff8cb;background:#19152996}
 #battle-stack .boss-bar.siege small{display:block;text-align:center;font-size:11px;color:#ffe1ac;line-height:1.25;margin-top:3px}
+#battle-stack .boss-bar.siege.omega{background:linear-gradient(105deg,#18142df5,#312148eb);border-color:#bca0ff88}
+#battle-stack .boss-bar.siege.omega i::after{display:none}
+#battle-stack .boss-bar.siege.omega b{color:#f3e9ff;text-transform:uppercase}
+#battle-stack .boss-bar.siege.omega b:only-child{margin:auto}
+#battle-stack .boss-bar.siege.omega small{color:#c0ebff}
+#battle-stack .boss-bar.siege.omega em{background:linear-gradient(90deg,#7a59ff,#c692ff 70%,#86faff);box-shadow:0 0 7px #af79ff}
+#battle-stack .boss-bar.siege.mending small,#battle-stack .boss-bar.siege.mending b{color:#a1ffd2}
+#battle-stack .boss-bar.siege.mending em{background:linear-gradient(90deg,#ff8069 calc(100% - 20px),#56efac);box-shadow:inset -3px 0 #caffeb}
 @media (orientation:landscape) {
   #battle-stack:has(#boss-bars:not([hidden]) .siege):not(:has(#net-team:not([hidden]))){
     left:var(--safe-left,16px);width:min(405px,39vw);transform:none;display:flex;margin:0;
   }
   #battle-stack .boss-bar.siege>div{flex-wrap:wrap;row-gap:2px}
   #battle-stack .boss-bar.siege span{white-space:normal}
+}
+
+/* Battle camera. Keep both header buttons reachable while driving. */
+#battle-camera {
+  display:none;position:relative;flex:none;width:44px;height:44px;padding:0;
+  border-radius:11px;background:#102e3eef;color:#a7f8ed;touch-action:manipulation;
+  align-items:center;justify-content:center;gap:8px;font:700 13px/1 Arial;
+}
+body[data-controls=active]:not(.battle-menu-open,.launch-overview) #battle-camera {display:flex}
+#battle-camera:hover {background:#25495b}
+#battle-camera .ui-icon {width:21px;height:21px;margin-bottom:4px}
+#battle-camera i {
+  position:absolute;bottom:5px;width:6px;height:3px;border-radius:2px;background:#57777f;
+  box-shadow:-8px 0 #57777f,8px 0 #57777f;
+}
+#battle-camera[data-mode=classic] i {box-shadow:-8px 0 #a7f8ed,8px 0 #57777f}
+#battle-camera[data-mode=dynamic] i {background:#a7f8ed}
+#battle-camera[data-mode=chase] i {box-shadow:-8px 0 #57777f,8px 0 #a7f8ed}
+#battle-camera kbd,#battle-camera span {display:none}
+@media(min-width:1160px) {
+  body:not(.touch-mode) #battle-camera {width:154px;height:42px}
+  body:not(.touch-mode) #battle-camera .ui-icon {margin:0}
+  body:not(.touch-mode) #battle-camera i {display:none}
+  body:not(.touch-mode) #battle-camera span {display:block;color:#f0fffc}
+  body:not(.touch-mode) #battle-camera kbd {
+    display:block;border:1px solid #94cbce5e;border-radius:5px;padding:4px 6px;font:700 12px/1 Arial;
+  }
 }

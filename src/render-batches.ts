@@ -2,6 +2,30 @@ import * as THREE from 'three';
 
 const enamel = new THREE.MeshStandardMaterial({roughness:.84});
 
+// WebGLRenderer skips invisible branches when drawing. Skip their transforms
+// too, recomputing the complete visible branch on its first frame back.
+function updateVisible(node:THREE.Object3D){
+  if(!node.visible)return;
+  if(node.updateMatrixWorld!==THREE.Object3D.prototype.updateMatrixWorld){
+    // Skinned meshes, cameras and custom objects have additional work here.
+    node.updateMatrixWorld(true);
+    return;
+  }
+  node.updateWorldMatrix(false,false);
+  node.matrixWorldNeedsUpdate=false;
+  for(const child of node.children)updateVisible(child);
+}
+
+export class ArenaScene extends THREE.Scene {
+  visibleOnly=false;
+  override updateMatrixWorld(force?:boolean){
+    if(!this.visibleOnly||force)return super.updateMatrixWorld(force);
+    this.updateWorldMatrix(false,false);
+    this.matrixWorldNeedsUpdate=false;
+    for(const child of this.children)updateVisible(child);
+  }
+}
+
 /** Bake local transforms only inside a single rigid assembly. Keep animated parts independent. */
 export function batchRigid(root:THREE.Group, exclude:ReadonlySet<THREE.Object3D|undefined>=new Set(), deep=false){
   const groups=new Map<string,THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>[]>();

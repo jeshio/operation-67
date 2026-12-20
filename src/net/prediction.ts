@@ -8,17 +8,38 @@ export class ClientPrediction {
   private sim=new CoopSimulation();private pending:{frame:InputFrame;at:number}[]=[];
   private ghosts=new Map<string,{bullet:Bullet;at:number;seq:number}>();
   private heard=new Set<string>();private id=0;
+  private sharedWorld=false;
   member?:Member;events:GameEvent[]=[];
   reset(){this.sim=new CoopSimulation();this.pending=[];this.ghosts.clear();this.heard.clear();this.events=[];this.member=undefined;}
   reconcile(state:BattleState,id:number,ack:number,now:number){
-    this.id=id;const data=structuredClone(state);
-    const obstacles=data.race&&!data.obstacles.length?raceSnapshotCover(data.race,data.elapsed):data.obstacles;
-    Object.assign(this.sim,{life:data.life,intercept:data.intercept,sector:data.sector,race:data.race,holiday:data.holiday,expedition:data.expedition,peak:data.peak,breakTime:data.breakTime,phase:data.phase,wave:data.wave,elapsed:data.elapsed,obstacles,enemies:data.enemies,bullets:[],hazards:data.hazards});
-    this.sim.members=new Map(data.players.map(p=>[p.id,p]));this.member=this.sim.members.get(id);
+    this.id=id;
+    // Movement and primary fire only read the other tanks and terrain. The
+    // driver's kit, world clock and operation tick are always private copies.
+    const {peak,breakTime,phase,wave,elapsed}=state;
+    const local=structuredClone({life:state.life,expedition:state.expedition,holiday:state.holiday,
+      intercept:state.intercept,sector:state.sector,race:state.race,own:state.players.find(p=>p.id===id)});
+    const {own,...world}=local;
+    const obstacles=world.race&&!state.obstacles.length?raceSnapshotCover(world.race,elapsed):state.obstacles;
+    Object.assign(this.sim,world,{peak,breakTime,phase,wave,elapsed,obstacles,enemies:state.enemies,bullets:[],hazards:state.hazards});
+    this.sim.members=new Map(state.players.map(p=>[p.id,p]));
+    this.member=own;
+    if(own)this.sim.members.set(id,own);
+    this.sharedWorld=true;
+    if(this.sim.pvp||world.expedition?.eclipse)this.copyWorld();
     for(const b of state.bullets)if(b.predictionId)this.ghosts.delete(b.predictionId);
     for(const [key,g] of this.ghosts)if(g.seq<=ack||now-g.at>NET.predictionMs)this.ghosts.delete(key);
     this.pending=this.pending.filter(p=>p.frame.seq>ack&&now-p.at<=NET.predictionMs);
     for(const p of this.pending)this.advance(p.frame,p.at,true);
+  }
+  private copyWorld(){
+    const {members,enemies,obstacles,hazards}=this.sim;
+    const others=[...members.values()].filter(p=>p.id!==this.id);
+    const copy=structuredClone({others,enemies,obstacles,hazards});
+    for(const player of copy.others)members.set(player.id,player);
+    this.sim.enemies=copy.enemies;
+    this.sim.obstacles=copy.obstacles;
+    this.sim.hazards=copy.hazards;
+    this.sharedWorld=false;
   }
   step(frame:InputFrame,now:number){
     this.pending.push({frame,at:now});this.pending=this.pending.filter(p=>now-p.at<=NET.predictionMs).slice(-NET.queueFrames);
@@ -26,6 +47,9 @@ export class ClientPrediction {
   }
   private advance(frame:InputFrame,now:number,replay:boolean){
     const m=this.member;if(!m||m.tank.hp<=0||this.sim.phase!=='playing'||this.sim.opening)return;
+    // Ramming and guardian repulses can push or damage other entities,
+    // including while replaying an unacknowledged dash.
+    if(this.sharedWorld&&(frame.input.dash||frame.input.power||m.dashTime>0))this.copyWorld();
     this.sim.bullets=[];this.sim.events=[];
     if(this.sim.life&&!this.sim.breakTime)this.sim.life.age+=1/NET.tickRate;
     this.sim.inPlayer(m,()=>this.sim.updateControlled(1/NET.tickRate,frame.input,true));

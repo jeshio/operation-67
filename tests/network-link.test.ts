@@ -2,9 +2,45 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { multiplayer } from './helpers/multiplayer';
 import { emptyInput } from '../src/simulation';
+import { unpackGame } from '../src/net/input-codec';
+import { InterpolationClock } from '../src/net/interpolation';
 import { BattleRecords } from '../src/records';
 import { GameStorage } from '../src/storage';
 const driving=()=>({...emptyInput(),x:.8,fire:true,aim:{x:0,z:-10}});
+test('urgent actions flush immediately and only once on the reliable relay',async()=>{
+ const f=await multiplayer();
+ try{
+  await f.start();
+  const guest=f.clients.find(g=>g.id!==f.coordinator.info.host)!;
+  const link=f.links.find(l=>l.id===guest.id)!;
+  guest.releaseInput();
+  for(const action of [{fire:true},{firePressed:true},{power:true},{dash:true},{skill:true,skillAim:'auto' as const}]){
+    link.sent=[];guest.step({...emptyInput(),...action});
+    const packets=link.sent.filter(m=>m.type==='relay');
+    assert.equal(packets.length,1);
+    const packet=unpackGame(packets[0].data.bytes);
+    assert(packet.kind==='input');assert.equal(packet.frames.length,1);
+    assert.equal(packet.frames[0].seq,guest.diagnostics().sequence);
+  }
+  link.sent=[];guest.step(emptyInput());assert.equal(link.sent.length,0);
+ }finally{f.cleanup();}
+});
+test('interpolation shortens on a steady link, absorbs jitter and never rewinds',()=>{
+ const clock=new InterpolationClock();
+ let at=0,previous=-Infinity;
+ const deliver=(ms:number)=>{
+  at+=ms;clock.arrive(at);
+  const target=clock.target(at);assert(target>=previous);previous=target;
+ };
+ for(let i=0;i<50;i++)deliver(50);
+ assert.equal(clock.delayMs,60);
+ for(let i=0;i<40;i++)deliver(i%4===0?175:5);
+ assert.equal(clock.delayMs,150);
+ for(let i=0;i<100;i++)deliver(50);
+ assert.equal(clock.delayMs,60);
+ deliver(1000);assert.equal(clock.delayMs,100);
+ clock.reset();assert.equal(clock.target(250),150);
+});
 for(const fps of [30,60,120])test(`${fps} fps, 120 ms each way: two drivers, five rounds and acknowledged input`,async()=>{
  const f=await multiplayer({lag:120,fps});try{
   for(let round=0;round<5;round++){

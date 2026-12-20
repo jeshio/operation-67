@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { miniature, circle, corners, type Miniature } from './miniature';
+import { at, centerAt, chassisHeight, footPose, pulseLight } from './walker-shape';
+import { stroke } from './launch-sequence';
 import { TABLE } from './launch-table';
+import { ORBIT } from './orbit';
 import type { LaunchPose } from './launch-sequence';
 import type { Siege } from './siege-shape';
 import type { Point } from './simulation';
@@ -15,7 +18,7 @@ const crownLift=11.8;
 
 // All layers share the same cutaway in view space. Keep the ground and
 // hull behind the driver opaque, even at the foot of the plinth.
-function cutaway(material:THREE.Material,driver:THREE.Vector3){
+export function cutaway(material:THREE.Material,driver:THREE.Vector3){
   material.transparent=true;
   material.depthWrite=true;
   material.onBeforeCompile=shader=>{
@@ -36,24 +39,28 @@ const haloPlane=new THREE.PlaneGeometry(2,2);
 function reactorLight(driver:THREE.Vector3){
   const halo=new THREE.Mesh(haloPlane,new THREE.ShaderMaterial({
     transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false,
-    uniforms:{pilot:{value:driver}},
+    uniforms:{pilot:{value:driver},surge:{value:0}},
     vertexShader:`varying vec2 p;
       varying vec2 offset;
       uniform vec3 pilot;
       void main(){
         p=position.xy;
         vec4 q=modelViewMatrix*vec4(0.,0.,0.,1.);
-        q.xy+=p*4.8;
+        q.xy+=p*4.8*length(modelViewMatrix[0].xyz);
         offset=q.xy-(viewMatrix*vec4(pilot,1.)).xy;
         gl_Position=projectionMatrix*q;
       }`,
     fragmentShader:`varying vec2 p;
       varying vec2 offset;
+      uniform float surge;
       void main(){
         float d=length(p);
         float glow=1.-smoothstep(.02,1.,d);
         float flare=exp(-42.*abs(p.y))*glow;
-        gl_FragColor=vec4(1.,.32,.065,(.57*glow*glow+.43*flare)*smoothstep(1.35,4.,length(offset)));
+        vec3 tint=surge<0.?vec3(.84,.32,1.):vec3(1.,.32,.065);
+        tint=mix(tint,vec3(1.),abs(surge)*glow);
+        float alpha=(.57*glow*glow+.43*flare)*(1.+1.6*abs(surge));
+        gl_FragColor=vec4(tint,alpha*smoothstep(1.35,4.,length(offset)));
       }`,
   }));
   halo.renderOrder=2;
@@ -305,7 +312,8 @@ export function launchFort(distant=false){
   });
   const legs=Array.from({length:4},(_,i)=>{
     const arm=pivot(root,(i+.5)*quarter);
-    part(arm,'foot',m=>{
+    const pad=pivot(root,(i+.5)*quarter);
+    const foot=part(pad,'foot',m=>{
       m.block(tar,0,1.05,8.48,4.38,.76,3.4,.56,.21);
       m.block(steel,0,1.59,8.65,3.8,.59,3.12,.47,.14);
       m.block(brass,0,1.91,9.67,3.32,.14,.48,.09);
@@ -314,7 +322,7 @@ export function launchFort(distant=false){
         m.drum(edge,s*1.42,3.25,8.7,.26,1.13);
       }
     });
-    const hinge=pivot(arm,0);hinge.position.set(0,3.23,8.49);
+    const hinge=pivot(pad,0);hinge.position.set(0,3.23,8.49);
     part(hinge,'knee',m=>{
       m.block(gunmetal,0,.04,-.89,3.55,1.44,3.12,.48,.18);
       m.drum(tar,0,0,.53,.95,3.92,'x',12);
@@ -342,7 +350,19 @@ export function launchFort(distant=false){
       for(const s of [-1,1])m.block(ice,s*1.4,1.47,10.19,.54,.21,.05);
       m.block(0xff9033,0,4.91,7.39,2.49,.11,.07);
     },true);
-    return hinge;
+    const strut=distant?undefined:part(root,'hydraulics',m=>{
+      m.block(tar,0,0,.46,1.64,1.43,.92,.09,.12);
+      m.block(steel,0,.43,.3,2.2,1.22,.6,.11,.12);
+      m.block(ceramic,0,1.09,.3,1.53,.26,.52,.08,.06);
+      for(const side of [-1,1]){
+        m.drum(tar,side*1.22,.16,.25,.44,.5,'z',10);
+        m.drum(brass,side*1.22,.16,.49,.47,.12,'z',10);
+        m.drum(edge,side*1.22,.16,.74,.31,.5,'z',10);
+        m.drum(gunmetal,side*1.22,.16,.94,.39,.13,'z',10);
+        for(let j=0;j<4;j++)m.block(brass,side*.37,1.23,.13+j*.08,.52,.08,.038);
+      }
+    });
+    return {pad,foot,hinge,strut};
   });
   // Keep the dish visible from the approach with the shutters fully open.
   const bracket=pivot(tier,-quarter/2);
@@ -428,10 +448,20 @@ export function launchFort(distant=false){
   });
   function update(pose:LaunchPose,tank?:Point,siege?:Siege,tick=0){
     const {t,down,energized,turn,lift,alert,deploy,still}=pose;
+    const walk=siege?.walk,age=walk?tick-walk.since:0;
+    const ruin=siege?.full&&siege.done?tick-siege.done:-1;
+    const collapse=stroke(ruin,16,89),salvage=stroke(ruin,ORBIT.dock+14,104);
+    const height=walk?chassisHeight(walk,tick,siege?.done):0;
+    const center=walk?centerAt(walk,tick):{x:0,z:0};
+    if(!distant)assembly.position.set(center.x,height,center.z);
+    const shed=walk?.move==='shed'?stroke(age,7,58):walk&&['out','back','barrage'].includes(walk.move)?1:0;
     if(tank)driver.set(tank.x,.78,tank.z);
-    lit.color.setScalar(.018+.982*energized);
-    beacon.color.setScalar(.7+.3*Math.cos(t*4));
-    tier.position.y=lift*2.85;tier.rotation.y=turn*Math.PI*2;
+    const powerDown=1-.97*stroke(ruin,0,35);
+    lit.color.setScalar((.018+.982*energized)*powerDown);
+    beacon.color.setScalar((.7+.3*Math.cos(t*4))*powerDown);
+    armor.color.setScalar(1-.58*collapse);
+    tier.position.y=lift*2.85-17.5*collapse;tier.rotation.y=turn*Math.PI*2;
+    rotor.position.y=-4*collapse;
     for(const {side,leaf} of leaves)leaf.position.x=side*(.49+Math.max(deploy,pose.plates)*1.32);
     if(pose.test>=0&&tank&&!still){
       const a=tier.rotation.y-quarter/2;
@@ -439,7 +469,7 @@ export function launchFort(distant=false){
       dish.rotation.y=Math.atan2(dx,dz)-tier.rotation.y;
     }else dish.rotation.y=pose.radar?pose.scan:0;
     dish.rotation.z=pose.fall*1.67;
-    power.visible=pose.online&&!(down&2);
+    power.visible=pose.online&&!(down&2)&&ruin<0;
     weld.visible=!!(down&4);
     weld.scale.setScalar(weld.visible?1:0);
     door.rotation.z=pose.jam*.32;
@@ -463,16 +493,59 @@ export function launchFort(distant=false){
     for(const {bridge,lock,side} of bridges){
       const release=Math.max(0,Math.min(1,alert*2+(side<0?0:-1)));
       lock.rotation.x=-1.48*release;
+      lock.visible=!walk||walk.move==='rise'&&age<(side<0?12:36);
       bridge.position.set(0,.79,11.53-2.05*deploy);
       bridge.visible=deploy<1;
       bridge.scale.z=bridge.visible?1-deploy*.96:0;
     }
     if(!distant){
+      let pitch=0,roll=0;
+      if(walk)walk.grid.legs.forEach((broken,i)=>{
+        if(!broken)return;
+        const a=(i+.5)*quarter;
+        const limp=walk.move==='stride'&&!still?Math.sin(age*.063)*.022:0;
+        const k=stroke(tick,broken,40)*(.063+limp);
+        pitch+=Math.cos(a)*k;roll-=Math.sin(a)*k;
+      });
+      tier.rotation.order='XYZ';tier.rotation.x=pitch;tier.rotation.z=roll+(still?0:.24*collapse);
       rotor.rotation.y=t*.075;crown.rotation.y=-t*.11;
-      core.scale.setScalar(.97+.055*Math.sin(t*2.65));
-      if(halo)halo.position.y=tier.position.y+crownLift+8.74+.14*Math.sin(t*2.65);
-      petals.forEach((leaf,i)=>leaf.rotation.x=.37+.23*Math.sin(t*2*Math.PI/TABLE.ventPeriod+(i%2)*.48));
-      legs.forEach((leg,i)=>leg.rotation.x=.13+.032*Math.sin(t*1.3+i));
+      const charge=walk&&!siege?.done&&!still?pulseLight(walk,tick):0;
+      core.scale.set(1+.52*shed,1+2.15*shed,1+.52*shed).multiplyScalar(.97+.055*Math.sin(t*(2.65+5*shed))+.21*charge);
+      if(halo){
+        halo.visible=ruin<20;
+        halo.material.uniforms.surge.value=walk?.move==='back'?-charge:charge;
+        halo.position.y=tier.position.y+crownLift+8.74+1.75*shed+.14*Math.sin(t*2.65);
+        halo.scale.setScalar(1+charge*1.35);
+      }
+      petals.forEach((leaf,i)=>{
+        leaf.rotation.x=.37+.23*Math.sin(t*2*Math.PI/TABLE.ventPeriod+(i%2)*.48)+shed*5.7;
+        leaf.position.set(0,6.24+6*Math.sin(Math.PI*shed)-shed*17,2.69+12*shed);
+        leaf.visible=shed<1;
+      });
+      legs.forEach(({pad,foot,hinge,strut},i)=>{
+        const a=(i+.5)*quarter;
+        const broken=walk?.grid.legs[i],bend=broken?stroke(tick,broken,42):0;
+        hinge.rotation.z=(i%2?1:-1)*.41*bend;
+        foot.rotation.z=(i%2?1:-1)*.22*bend;
+        hinge.rotation.x=.13+.032*Math.sin(t*1.3+i);
+        if(!strut)return;
+        if(!walk){
+          strut.visible=false;strut.position.set(0,3,0);strut.scale.z=1;strut.rotation.set(0,0,0);
+          pad.position.set(0,0,0);pad.rotation.y=a;foot.position.y=0;return;
+        }
+        const p=footPose(walk,tick,i),q=at(center,a,8.15);
+        const yaw=Math.atan2(p.x-center.x,p.z-center.z);
+        pad.rotation.y=yaw;
+        const deploy=walk.move==='rise'?stroke(age,12+i*12,56):1;
+        pad.position.set(p.x-center.x-Math.sin(yaw)*8.5,p.y-height,p.z-center.z-Math.cos(yaw)*8.5);
+        foot.position.y=-.67*deploy;
+        hinge.rotation.x+=.13*p.y+.68*bend;
+        const dx=p.x-q.x,dz=p.z-q.z,dy=p.y+3.23-height-3.12;
+        strut.position.set(q.x-center.x,3.12,q.z-center.z);
+        strut.rotation.set(-Math.atan2(dy,Math.hypot(dx,dz)),Math.atan2(dx,dz),0,'YXZ');
+        strut.scale.z=Math.hypot(dx,dy,dz);
+        strut.visible=deploy>0;
+      });
     }
     turrets.forEach(({turret,gun,lamps,wreck},i)=>{
       const aim=[.33,-1.09,-.77,1.09][i];
@@ -481,9 +554,11 @@ export function launchFort(distant=false){
       const recoil=still||age>12?0:(1-age/12)**2;
       const fall=lost?(still?1:Math.min(1,(tick-unit.hit)/24)):0;
       turret.rotation.y=aim*alert*(1-deploy)+deploy*(unit?unit.aim-i*quarter:.23*Math.sin(t*.35+i*1.8));
-      turret.rotation.z=.23*fall;
-      turret.position.y=3.7-fall*.56;
-      gun.rotation.x=unit?-.1*(1-deploy)+.28*fall:-.29*(1-alert)-.1*alert-deploy*.057*Math.cos(t*.84+i);
+      turret.rotation.z=.23*fall+(i%2?1:-1)*(.23*collapse+salvage);
+      turret.position.y=3.7-fall*.56-.72*collapse+3.2*salvage+(still?0:2.4*Math.sin(Math.PI*salvage));
+      turret.position.z=6.65*(1-salvage);
+      turret.visible=salvage<1;
+      gun.rotation.x=unit?-.1*(1-deploy)+.28*fall+.32*collapse:-.29*(1-alert)-.1*alert-deploy*.057*Math.cos(t*.84+i);
       gun.position.z=1.44+.71*deploy-.68*recoil;
       gun.scale.z=1-.52*fall;
       if(wreck)wreck.visible=lost;

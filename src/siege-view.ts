@@ -4,9 +4,12 @@ import type { Point, Simulation } from './simulation';
 import { coverHitTime } from './tank-shape';
 import { plinthId } from './launch-table';
 import { StreetMeshes } from './street-models';
+import { CitadelRays } from './citadel-rays';
+import { WalkerView } from './walker-view';
+import { centerAt, chassisHeight, overheat, venting } from './walker-shape';
 import { miniature } from './miniature';
-import { BAY, bayRelease, droneCenter, FAN, fanPorts, fanShift, firingPoint, firingWindow, gateLift, gunCenter, mechanism, mount, muzzle, polar, schedule,
-  SIEGE, type Siege, type SiegeOrder } from './siege-shape';
+import { BAY, bayRelease, repairStatus, FAN, fanPorts, fanShift, firingPoint, firingWindow, gateLift, gunCenter, mechanism, mount, muzzle, polar, schedule,
+  SIEGE, supportingOrder, type Siege, type SiegeOrder } from './siege-shape';
 
 const cyan=0x67f5ff, hot=0xff4619, gold=0xffbc27, white=0xfff8bf, ink=0x141f35;
 const stripe=new THREE.BoxGeometry();
@@ -41,21 +44,23 @@ function fanMounts(armor:THREE.Material){
 // The ground traces must stay readable across the far side of the keep.
 // Only the thin stripe and its direction markers draw over the silhouette.
 export class SiegeView extends StreetMeshes {
-  private marks=new THREE.InstancedMesh(stripe,warning,320);
+  private marks=new THREE.InstancedMesh(stripe,warning,512);
   private obj=new THREE.Object3D();
   private tint=new THREE.Color();
   private mounts:THREE.InstancedMesh;
+  private rays=new CitadelRays();
+  private walker=new WalkerView((c,p,a,w,d)=>this.mark(c,{x:p.x-this.root.position.x,z:p.z-this.root.position.z},a,w,d),this.rays);
   constructor(armor:THREE.Material){
     super();
     this.mounts=fanMounts(armor);
-    this.root.add(this.mounts);
+    this.root.add(this.mounts,this.walker.root,this.rays.mesh);
     this.marks.renderOrder=6;this.marks.frustumCulled=false;
     this.root.add(this.marks);
   }
-  private mark(color:number,p:Point,angle:number,w:number,d:number){
+  private mark(color:number,p:Point,angle:number,w:number,d:number,height=.18){
     const m=this.marks,o=this.obj;
     if(m.count>=m.instanceMatrix.count)return;
-    o.position.set(p.x,.18,p.z);o.scale.set(w,.04,d);o.rotation.y=angle;
+    o.position.set(p.x,height-this.root.position.y,p.z);o.scale.set(w,.04,d);o.rotation.y=angle;
     o.updateMatrix();m.setMatrixAt(m.count,o.matrix);m.setColorAt(m.count++,this.tint.setHex(color));
   }
   private arc(angle:number,r:number,span:number,color:number,thick:number,n=10){
@@ -82,9 +87,9 @@ export class SiegeView extends StreetMeshes {
         const f=coverHitTime(p,far,o,.12);
         if(f!==undefined)reach=Math.min(reach,55*f);
       }
-      this.mark(c,at(reach/2),angle,fixed?.21:.09,reach);
-      if(fixed)this.put('holo',0xff6a30,p.x+x*reach/2,.11,p.z+z*reach/2,burst?1.1:.81,.025,reach,angle);
+      this.mark(c,at(reach/2),angle,fixed ? .19 : .09,reach);
       const advance=still?0:Math.min(1,Math.max(0,(t-lock)/(fire-lock)));
+      this.rays.trace(p,at(reach),burst?1.27:.91,c,fixed ? .64+.29*advance : .35);
       for(let r=1+advance*2;r<reach;r+=5){
         const q=at(r);
         for(const side of [-1,1])this.mark(fixed?white:c,
@@ -122,6 +127,20 @@ export class SiegeView extends StreetMeshes {
   private panel(v:Siege,i:number,t:number,still:boolean){
     const u=v.units[i],angle=(i+.5)*SIEGE.side;
     const charge=u.shield?u.shield/v.armor:0;
+    if(v.walk?.grid.cuts[i]&&!v.done){
+      // The breach travels with the hull, independently of the scorched
+      // pressure plate. Show its exact shooting arc even on the far side.
+      this.arc(angle,10.85,SIEGE.shieldArc,gold,.23,7);
+      for(let j=-3;j<=3;j++){
+        const a=angle+j*SIEGE.shieldArc/3.5,p=polar(a,10.56);
+        const glow=still?1:.89+.11*Math.cos(t*.14+j);
+        this.put('box',ink,p.x,1.22,p.z,.73,1.57,.28,a);
+        const q=polar(a,10.74);
+        this.put('lit',gold,q.x,1.22,q.z,.38,glow*1.23,.14,a,0,-.31);
+        this.put('lit',white,q.x,1.22,q.z,.12,glow,.15,a,0,-.31);
+      }
+      return;
+    }
     if(!charge){
       if(u.recharge&&u.recharge-t<105)this.arc(angle,10.71,SIEGE.shieldArc,cyan,.14);
       return;
@@ -139,7 +158,7 @@ export class SiegeView extends StreetMeshes {
   }
   private gun(v:Siege,i:number,t:number,still:boolean){
     const u=v.units[i],a=i*SIEGE.side,p=mount(i);
-    const firing=v.order?.gun===i&&(v.order.kind==='salvo'||v.order.kind==='burst')&&t<schedule(v.order,t).end;
+    const firing=v.order&&(v.order.gun===i||v.order.support===i)&&(v.order.kind==='salvo'||v.order.kind==='burst')&&t<schedule(v.order,t).end;
     const tint=u.hit&&t-u.hit<9?white:firing?hot:gold;
     const axis=gunCenter(i);
     if(u.hp){
@@ -177,15 +196,65 @@ export class SiegeView extends StreetMeshes {
       }
     }
   }
+  private mechanic(job:ReturnType<typeof repairStatus>,t:number,still:boolean){
+    if(!job)return;
+    const o=this.root.position;
+    const x=job.p.x-o.x,z=job.p.z-o.z,dx=job.q.x-job.p.x,dz=job.q.z-job.p.z;
+    const yaw=Math.atan2(dx,dz),d=Math.hypot(dx,dz),pulse=still?0:Math.sin(t*.16);
+    const y=2.26+.13*pulse-o.y,green=job.working?0x36ff99:0x8bcdbc;
+    this.put('ring',green,x,.16-o.y,z,1.22,1,1.22);
+    this.put('box',ink,x,y,z,1.6,.83,1.48,yaw);
+    this.put('box',0xeaf8f9,x,y+.27,z,1.49,.43,1.27,yaw);
+    this.put('box',0x052e29,x,y+.51,z,1.19,.16,1.19,yaw);
+    for(const a of [0,Math.PI/2])this.put('lit',green,x,y+.64,z,.31,.11,1.08,yaw+a);
+    for(const sign of [-1,1]){
+      const px=x+sign*1.03*Math.cos(yaw),pz=z-sign*1.03*Math.sin(yaw);
+      this.put('pad',ink,px,y,pz,.39,.64,.39);
+      this.put('pad',green,px,y-.3,pz,.33,.19,.33);
+      this.put('lit',0xd7ffff,px,y+.34,pz,.2,.06,1.03,still?yaw:yaw+t*.59*sign);
+      this.put('dome',green,px,y-.89,pz,.27,.55,.27);
+    }
+    for(let j=0;j<16*job.health;j++){
+      const a=j*Math.PI/8,q=polar(a,1.32);
+      this.mark(green,{x:x+q.x,z:z+q.z},a,.41,.13);
+    }
+    if(!job.working)return;
+    const dy=(job.leg?3.55:3.94)-o.y-y;
+    const angle=-Math.atan2(dy,d);
+    this.rays.shaft(job.p,y+o.y,job.q,y+o.y+dy,.54,green);
+    this.rays.flare(job.q,y+o.y+dy,1.56,green,.83);
+    for(let j=0;j<3;j++){
+      const f=((still?0:t/36)+j/3)%1;
+      this.put('lit',0xd7ffec,x+dx*f,y+dy*f,z+dz*f,.41,.4,.41,yaw,angle,.79);
+    }
+    this.put('dome',green,x+dx,y+dy-.4,z+dz,1.25,1.68,1.25);
+    // Show the receiving end even when an upper deck hides the joint.
+    const lift=still?0:(t%51)/51;
+    const q={x:x+dx,z:z+dz},h=y+dy+o.y+.48+lift*1.6;
+    const axes=[Math.PI/4,3*Math.PI/4];
+    for(const a of axes)this.mark(0x053a28,q,a,.66,2.06,h);
+    for(const a of axes)this.mark(green,q,a,.38,1.78,h+.02);
+  }
   update(s:Simulation,op:Operation,still:boolean){
     this.begin();this.marks.count=0;this.mounts.count=0;
-    const v=op.siege!,t=op.tick,a=v.order;
+    const v=op.siege!,t=op.tick,a=v.order,w=v.walk;
+    this.rays.begin(t,still);
+    this.walker.root.visible=!!w&&!v.done;
+    if(w){
+      const p=centerAt(w,t);
+      this.root.position.set(p.x,chassisHeight(w,t,v.done),p.z);
+      if(!v.done)this.walker.update(s,v,t,still);
+    }else this.root.position.set(0,0,0);
+    const open=w&&(w.move==='fault'||overheat(w,t)||venting(v));
     for(let i=0;i<4;i++){
-      this.panel(v,i,t,still);this.gun(v,i,t,still);
+      if(!open)this.panel(v,i,t,still);
+      this.gun(v,i,t,still);
     }
     this.garage(v,t,still,!!(op.base!.down&4));
     if(a){
       if(a.kind==='sweep'||v.units[a.gun].hp)this.paintLane(s,a,t,still);
+      const other=supportingOrder(v,a);
+      if(other)this.paintLane(s,other,t,still);
       if(a.kind==='sweep'){
         const drive=mechanism(v,t),c=schedule(a,t).paused?white:0xffea27;
         const {fire,lock}=schedule(a,t);
@@ -236,19 +305,8 @@ export class SiegeView extends StreetMeshes {
         }
       }
     }
-    if(v.drone){
-      const p=droneCenter(v.drone.gun),q=gunCenter(v.drone.gun),a=(still?0:t*.08);
-      const y=2.1+.16*Math.cos(a);
-      this.put('ring',0x55ffb6,p.x,.16,p.z,1,1,1);
-      this.put('box',ink,p.x,y,p.z,1.3,.72,1.16,a);
-      for(const side of [-1,1]){
-        this.put('box',0xdbede8,p.x+side*.76,y,p.z,.44,.51,1.24);
-        this.put('lit',0x53ffc4,p.x+side*.76,y-.32,p.z,.23,.18,.89);
-      }
-      for(const rot of [0,Math.PI/2])this.put('lit',0x56ffba,p.x,y+.39,p.z,.22,.08,.91,rot);
-      const d=Math.hypot(q.x-p.x,q.z-p.z);
-      this.put('lit',0x53ffbc,(q.x+p.x)/2,y,(q.z+p.z)/2,.1,.08,d,Math.atan2(q.x-p.x,q.z-p.z));
-    }
+    this.mechanic(repairStatus(v,t,s.enemies.find(e=>e.id===v.source)),t,still);
+    this.rays.end(this.root.position);
     this.mounts.visible=this.mounts.count>0;
     if(this.mounts.visible)this.mounts.instanceMatrix.needsUpdate=true;
     this.marks.instanceMatrix.needsUpdate=true;
@@ -256,6 +314,7 @@ export class SiegeView extends StreetMeshes {
     this.end();
   }
   dispose(){
+    this.walker.dispose();this.rays.dispose();
     this.root.traverse(o=>{if(o instanceof THREE.InstancedMesh)o.dispose();});
   }
 }

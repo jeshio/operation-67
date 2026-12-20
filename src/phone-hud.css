@@ -49,6 +49,18 @@ body.crew-hud.network-mode #pause{width:44px;min-width:44px;padding:0}
 #crew-mates #net-team>div:after{height:3px}
 #crew-mates .inactive svg{opacity:.42}
 #crew-mates #net-team>.inactive:after{background:#ff826d}
+@media(max-width:390px) {
+  .crew-hud .topbar .top-right {gap:3px}
+  .crew-hud #crew-strip {gap:3px;padding:0 3px;font-size:15px}
+  .crew-hud #crew-stage,.crew-hud #crew-mates #net-team {padding-left:4px}
+  .crew-hud #crew-mates #net-team {gap:3px}
+  .crew-hud #crew-streak {padding:0 2px}
+}
+@media(max-width:350px) {
+  .crew-hud #crew-strip:has(#net-team:not([hidden])) #crew-health .ui-icon {display:none}
+  .crew-hud #crew-label {font-size:8px;letter-spacing:0}
+  .crew-hud #crew-streak {gap:1px;padding:0}
+}
 .crew-hud #net-names .net-name{
   justify-content:center;padding:0;width:19px;height:19px;border-radius:50%;
   border:1px solid #ffffff85;background:#123342ef;color:var(--role);

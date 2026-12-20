@@ -2,11 +2,127 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sprite } from 'three';
 import { Simulation, type Pickup } from '../src/simulation.ts';
-import { nearbyModule, phoneStatus, pickupCaption, rescueName } from '../src/phone-hud.ts';
+import { PhoneHudClock, SquadHudSchedule, nearbyModule, phoneStatus, pickupCaption, rescueName } from '../src/phone-hud.ts';
 import { makePickup, updatePickup } from '../src/pickup-view.ts';
-import { placeNames } from '../src/view.ts';
+import { calculateLayout, placeNames } from '../src/view.ts';
+import { EdgeMarkers, setLabel, setText } from '../src/hud-dom.ts';
 
 const idle={boss:false,warning:false,upgrade:false,lastStand:false,hint:''};
+
+test('squad DOM passes stagger at 15 and 20 Hz and carry the full elapsed time',()=>{
+  const layout=calculateLayout(360,800,true);
+  for(const fps of [24,30,40,60,90,120]){
+    const sim=new Simulation(),schedule=new SquadHudSchedule();
+    sim.start(false);sim.network=true;
+    schedule.advance(sim,0,[],layout);
+    let elapsed=0,hud=0,names=0,both=0;
+    for(let i=0;i<fps*2;i++){
+      const pass=schedule.advance(sim,1/fps,[],layout);
+      if(pass.hud){elapsed+=pass.elapsed;hud++;}
+      if(pass.online)names++;
+      if(pass.hud&&pass.online)both++;
+    }
+    assert.equal(hud,30);
+    assert(Math.abs(elapsed-2)<1e-6);
+    assert(names===39||names===40);
+    if(fps>=60)assert.equal(both,0);
+  }
+});
+
+test('squad HUD alternates work below 20 FPS but flushes damage on the same frame',()=>{
+  const sim=new Simulation(),schedule=new SquadHudSchedule(),layout=calculateLayout(360,800,true);
+  sim.start(false);sim.network=true;
+  schedule.advance(sim,0,[],layout);
+  for(let i=0;i<6;i++){
+    const pass=schedule.advance(sim,.08,[],layout);
+    assert.equal(pass.hud,i%2===1);
+    assert.equal(pass.online,!pass.hud);
+    if(pass.hud)assert.equal(pass.elapsed,.16);
+  }
+  sim.player.hp--;
+  const hit=schedule.advance(sim,.08,[],layout);
+  assert(hit.hud&&hit.online);
+});
+
+test('squad HUD flushes actions, teammate damage, feed events, layout and menu changes immediately',()=>{
+  const sim=new Simulation(),schedule=new SquadHudSchedule();
+  sim.start(false);sim.network=true;
+  sim.allies=[sim.player,{...sim.player,id:-2}];
+  let layout=calculateLayout(360,800,true);
+  const tick=()=>schedule.advance(sim,.002,[],layout);
+  assert(tick().online);
+  assert(!tick().hud);
+  sim.allies[1].hp--;assert(tick().online);
+  sim.player.hp--;assert(tick().hud);
+  assert(schedule.advance(sim,.002,[{type:'upgrade',x:0,z:0}],layout).online);
+  assert(schedule.advance(sim,.002,[],layout,true).hud);
+  layout=calculateLayout(800,360,true);
+  assert(tick().hud);
+  assert(!tick().hud);
+  const menu=schedule.advance(sim,.002,[]);
+  assert(menu.hud&&menu.online&&menu.elapsed===.004);
+  assert(tick().online);
+  sim.phase='over';assert(tick().hud&&tick().online);
+});
+
+test('phone readouts keep a 15 Hz cadence across frame rates and never miss state changes',()=>{
+  for(const fps of [24,30,45,60,90,120]){
+    const sim=new Simulation(),clock=new PhoneHudClock();
+    sim.start(false);
+    assert.ok(clock.due(sim,1/fps));
+    let updates=0;
+    for(let i=0;i<fps*2;i++)if(clock.due(sim,1/fps))updates++;
+    assert.equal(updates,30);
+    assert.equal(clock.due(sim,.001),false);
+    sim.player.hp--;assert.ok(clock.due(sim,.001));
+    sim.charge++;assert.ok(clock.due(sim,.001));
+    sim.dashCooldown=4;assert.ok(clock.due(sim,.001));
+    sim.dashCooldown=3.9;assert.equal(clock.due(sim,.001),false);
+    sim.dashCooldown=0;assert.ok(clock.due(sim,.001));
+    sim.capture={x:0,z:0,name:'A',progress:0,hold:0,duration:5,status:'away'};
+    assert.ok(clock.due(sim,.001));
+    sim.capture.status='contested';assert.ok(clock.due(sim,.001));
+    sim.wave++;assert.ok(clock.due(sim,.001));
+    clock.reset();assert.ok(clock.due(sim,.001));
+  }
+});
+
+test('moving edge arrows stay visible until their threat disappears, then can be reused',()=>{
+  const arrows=new EdgeMarkers();
+  const writes:boolean[]=[];
+  const element=()=>({
+    style:{},
+    get hidden(){return this.off;},
+    set hidden(value:boolean){this.off=value;writes.push(value);},
+    off:true,
+  }) as unknown as HTMLElement;
+  const enemy=element(),missile=element();
+  arrows.place(enemy,{x:7,y:15});arrows.finish();
+  arrows.place(enemy,{x:8,y:11});arrows.place(missile,{x:40,y:5});arrows.finish();
+  assert.deepEqual(writes,[false,false]);
+  assert.deepEqual(enemy.style,{left:'8px',top:'11px'});
+  arrows.place(missile,{x:41,y:4});arrows.finish();
+  assert(enemy.hidden&&!missile.hidden);
+  arrows.finish();arrows.finish();
+  assert(missile.hidden);
+  arrows.place(enemy,{x:12,y:6});arrows.finish();
+  assert.deepEqual(writes,[false,false,true,true,false]);
+});
+
+test('unchanged marker text and accessible touch labels leave the DOM untouched',()=>{
+  let text='',label='',writes=0;
+  const el={
+    get textContent(){return text;},
+    set textContent(value:string){writes++;text=value;},
+    getAttribute:()=>label,
+    setAttribute(name:string,value:string){assert.equal(name,'aria-label');writes++;label=value;},
+  } as unknown as HTMLElement;
+  for(let i=0;i<60;i++){setText(el,'2');setLabel(el,'Рывок');}
+  assert.equal(writes,2);
+  setText(el,'');setLabel(el,'Рывок недоступен');
+  assert.equal(writes,4);
+  assert.equal(text,'');assert.equal(label,'Рывок недоступен');
+});
 
 test('phone co-op prioritizes danger, nearest rescue, objective and then lower priority notices',()=>{
   const s=new Simulation();

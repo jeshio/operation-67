@@ -3,6 +3,74 @@ import assert from 'node:assert/strict';
 import { RouteMesh } from '../src/net/mesh';
 import { Assembler,unpack } from '../src/net/codec';
 import type { GamePacket } from '../src/protocol';
+import { NET } from '../src/net/config';
+test('standby probes slow down between guests and speed up again on host change',()=>{
+ const original=globalThis.RTCPeerConnection;let now=10000;
+ globalThis.RTCPeerConnection=class {connectionState='connected';close(){}} as any;
+ const relay=[0,0,0],direct=[0,0,0];
+ const mesh=new RouteMesh(-3,()=>{},id=>{relay[-id]++;return true;},()=>{},()=>now);
+ try{
+  const players=[-1,-2].map(id=>({id,name:'test',skin:0,present:true,foreground:true,connected:true}));
+  mesh.setPeers(players,-1);
+  for(const [id,l] of (mesh as any).links){
+   l.fast={readyState:'open',bufferedAmount:0,send(){direct[-id]++;}};
+  }
+  const sample=()=>{for(let i=0;i<120;i++){mesh.tick();now+=50;}};
+  sample();assert(direct[1]>direct[2]);assert(relay[1]>relay[2]);
+  direct.fill(0);relay.fill(0);mesh.setPeers(players,-2);sample();
+  assert(direct[2]>direct[1]);assert(relay[2]>relay[1]);
+ }finally{mesh.close();globalThis.RTCPeerConnection=original;}
+});
+test('equal RTT prefers direct, uplink budget and congestion limit fan-out, degraded links revert',async()=>{
+ const original=globalThis.RTCPeerConnection;let now=10000,capacity=1_000_000;
+ class Peer {
+  connectionState='connected';
+  close(){this.connectionState='closed';}
+  async getStats(){return [{type:'candidate-pair',state:'succeeded',nominated:true,availableOutgoingBitrate:capacity}];}
+ }
+ globalThis.RTCPeerConnection=Peer as any;
+ const mesh=new RouteMesh(-4,()=>{},()=>true,()=>{},()=>now);
+ try{
+  const ids=[-1,-2,-3];
+  mesh.setPeers(ids.map(id=>({id,connected:true,present:true,foreground:true,name:'test',skin:0})));
+  const links=(mesh as any).links;
+  const ready=(id:number)=>{
+   const request=links.get(id).routeRequest;
+   if(request)(mesh as any).packet(id,{kind:'route-ready',id:request.id},'direct');
+  };
+  for(const l of links.values()){
+   l.fast={readyState:'open',bufferedAmount:0,send(){}};
+   l.reliable={readyState:'open',bufferedAmount:0,send(){}};
+  }
+  const advance=async(ms:number,direct=100)=>{
+   for(let i=0;i<ms;i+=100){
+    now+=100;
+    for(const l of links.values()){
+     l.lastAck=now;l.pending.clear();
+     l.direct=Array(6).fill({at:now,rtt:direct});l.relay=Array(4).fill({at:now,rtt:100});
+    }
+    mesh.tick();await Promise.resolve();ids.forEach(ready);
+   }
+  };
+  mesh.updateLoad(ids,400000,100000,0);
+  await advance(7000);
+  assert.equal(mesh.capacityBps(),capacity);
+  assert(!ids.some(id=>mesh.isDirect(id)),'one relay upload fits but two copies would overload');
+  capacity=4_000_000;await advance(8500);
+  assert.equal(ids.filter(id=>mesh.isDirect(id)).length,1,'do not activate three streams simultaneously');
+  await advance(1500);assert.equal(ids.filter(id=>mesh.isDirect(id)).length,2);
+  await advance(1500);assert(ids.every(id=>mesh.isDirect(id)),'other links retain their stable observations');
+  const channels:string[]=[];
+  links.get(-1).reliable.send=()=>channels.push('control');
+  links.get(-1).fast.send=()=>channels.push('frames');
+  assert(mesh.sendSnapshot(-1,new Uint8Array(350),true));
+  assert(mesh.sendSnapshot(-1,new Uint8Array(50),false));
+  assert.deepEqual(channels,['control','frames']);
+  links.get(-2).fast.bufferedAmount=NET.snapshotQueueBytes+1;
+  assert.equal(mesh.sendSnapshot(-2,new Uint8Array(500)),false);assert(!mesh.isDirect(-2));
+  await advance(2000,185);assert(!ids.some(id=>mesh.isDirect(id)));
+ }finally{mesh.close();globalThis.RTCPeerConnection=original;}
+});
 test('direct route requires stable improvement and handshake; one-way pings cannot extend it',()=>{
  const original=globalThis.RTCPeerConnection;let now=10000;
  class Peer {connectionState='connected';close(){this.connectionState='closed';}}

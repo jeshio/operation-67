@@ -26,22 +26,46 @@ test('only nearby cover gets a contact dot; no laser behind cover intersecting t
  v.update(p,[],true,false,.1,false,false);assert(!v.root.visible,'old aim never resumes after death/menu');
 });
 const shot=(id=1,x=0,z=2):TrailShot=>({id,x,z,y:1.13,vx:0,vz:30,power:false});
+function pose(batch:THREE.InstancedMesh,index=0){
+  const matrix=new THREE.Matrix4();
+  batch.getMatrixAt(index,matrix);
+  return {position:new THREE.Vector3().setFromMatrixPosition(matrix),size:new THREE.Vector3().setFromMatrixScale(matrix)};
+}
 test('trails begin empty, grow behind their own shot, stop at cover and fade without following the tank',()=>{
- const t=new ShotTrails();t.update([shot()],[],.016);const mesh=t.root.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;assert(!mesh.visible);
- t.update([shot(1,0,3)],[],.016);assert(mesh.visible);assert.equal(mesh.position.z,2);assert.equal(mesh.scale.z,1);assert.equal(mesh.position.y,1.13);
- t.update([shot(1,0,4)],[],.016);assert.equal(mesh.scale.z,1.4);const end=mesh.position.clone();
- t.update([],[],.05);assert(mesh.position.equals(end));assert(mesh.material.uniforms.strength.value<.52);assert(mesh.visible);
- t.update([],[],.08);assert.equal(t.stats().active,0);assert(!mesh.visible);
- const wall:Obstacle={id:1,x:0,z:2.4,w:10,d:.2,kind:'cover',hp:Infinity};
- t.update([shot(2,0,2.8)],[],.016);t.update([shot(2,0,3.5)],[wall],.016);assert(mesh.position.z>2.5);
+  const t=new ShotTrails(),batch=t.root.children[0] as THREE.InstancedMesh;
+  t.update([shot()],[],.016);assert(!batch.visible);
+  t.update([shot(1,0,3)],[],.016);
+  assert(batch.visible);assert.equal(batch.count,1);
+  assert.equal(pose(batch).position.z,2);assert.equal(pose(batch).size.z,1);assert(Math.abs(pose(batch).position.y-1.13)<1e-6);
+  t.update([shot(1,0,4)],[],.016);assert(Math.abs(pose(batch).size.z-1.4)<1e-6);const end=pose(batch).position;
+  t.update([],[],.05);assert(pose(batch).position.equals(end));assert(batch.geometry.getAttribute('ink').getW(0)<.52);assert(batch.visible);
+  t.update([],[],.08);assert.equal(t.stats().active,0);assert(!batch.visible);
+  const wall:Obstacle={id:1,x:0,z:2.4,w:10,d:.2,kind:'cover',hp:Infinity};
+  t.update([shot(2,0,2.8)],[],.016);t.update([shot(2,0,3.5)],[wall],.016);assert(pose(batch).position.z>2.5);
+});
+test('one single-pass batch keeps independent directions, colours and fade strengths as slots compact',()=>{
+  const t=new ShotTrails(),batch=t.root.children[0] as THREE.InstancedMesh;
+  const heavy={...shot(2),vx:-30,vz:0,heavy:true,tint:0xff0000};
+  t.update([shot(),heavy],[],.016);
+  t.update([shot(1,0,3),{...heavy,x:-2}],[],.016);
+  assert.equal(t.root.children.length,1);assert(batch.isInstancedMesh);
+  assert.equal((batch.material as THREE.ShaderMaterial).forceSinglePass,true);
+  assert.equal(batch.count,2);
+  const ink=batch.geometry.getAttribute('ink');
+  assert.equal(ink.getY(1),0);assert(ink.getY(0)>0);
+  assert.equal(pose(batch,1).position.x,0);assert.equal(pose(batch,1).size.z,2);
+  t.update([{...heavy,x:-3}],[],.08);assert(ink.getW(0)<ink.getW(1));
+  t.update([{...heavy,x:-4}],[],.08);assert.equal(batch.count,1);assert.equal(ink.getY(0),0);
+  assert(Math.abs(pose(batch).position.x+1.55)<1e-6);
 });
 test('trail pool stays bounded through bursts, five resets and reduced motion',()=>{
- const t=new ShotTrails();
- for(let run=0;run<5;run++){
-  t.update(Array.from({length:160},(_,id)=>shot(id)),[],.016);assert.equal(t.stats().allocated,32);
-  t.update(Array.from({length:160},(_,id)=>shot(id,0,4)),[],.016,true);
-  for(const m of t.root.children)assert((m as THREE.Mesh).scale.z<=.65);
-  t.update([],[],0,true);assert.equal(t.stats().active,0);
-  t.reset();assert.equal(t.stats().allocated,32);assert(t.root.children.every(m=>!m.visible));
- }
+  const t=new ShotTrails(),batch=t.root.children[0] as THREE.InstancedMesh;
+  for(let run=0;run<5;run++){
+    t.update(Array.from({length:160},(_,id)=>shot(id)),[],.016);assert.equal(t.stats().allocated,32);
+    t.update(Array.from({length:160},(_,id)=>shot(id,0,4)),[],.016,true);
+    assert.equal(batch.count,32);
+    for(let i=0;i<batch.count;i++)assert(pose(batch,i).size.z<=.65);
+    t.update([],[],0,true);assert.equal(t.stats().active,0);assert(!batch.visible);
+    t.reset();assert.equal(t.stats().allocated,32);assert.equal(batch.count,0);assert(!batch.visible);
+  }
 });

@@ -1,4 +1,8 @@
 import { MineView } from './mine-view';
+import { repairStatus } from './siege-shape';
+import { ORBIT as ARRIVAL, orbitAge } from './orbit';
+import { stroke as transition } from './launch-sequence';
+import { chassisHeight, pulseLight, pulsePass, safeGap } from './walker-shape';
 import { PolarView } from './polar-view';
 import { FoundryView } from './foundry-view';
 import { buildFoundry } from './foundry-model';
@@ -57,13 +61,15 @@ import { buildTankModel,specializationModel, ventWarm, ventHot } from './tank-mo
 import { PROJECTILE, enemyModelScale } from './tank-shape';
 import { ShotTrails, type TrailShot } from './shot-trails';
 import { SupportView } from './support-view';
-import { batchRigid, ParticleBatches } from './render-batches';
+import { textureCanvas } from './texture-canvas';
+import type { ArenaFrame, ArenaMessage, ArenaThread } from './arena-thread';
+import { ArenaScene, batchRigid, ParticleBatches } from './render-batches';
 import { EclipseHazards } from './eclipse-hazards';
 import { EclipseShots } from './eclipse-shots';
 import type { Member } from './coop';
 import { EclipseDarkness } from './eclipse-darkness';
 import { EclipseWorld } from './eclipse-world';
-import { COUNTDOWN, darkness, INTRO, MIRRORS, seconds, SHADES } from './eclipse';
+import { COUNTDOWN, darkness, INTRO, isHidden, MIRRORS, seconds, SHADES } from './eclipse';
 import { shadeModel } from './shade-model';
 import { ELITES } from './expedition';
 
@@ -71,8 +77,9 @@ import { StreetView } from './street-view';
 import { aimArea } from './skill-view';
 import { canShift } from './tempest';
 import { BlastMarks } from './blast-marks';
-import { NorthWorld } from './north-world';
+import { DistrictPreview, type NorthWorld } from './north-world';
 import { MobileQuality } from './mobile-quality';
+import { TankShadows } from './tank-shadows';
 import { TankCondition } from './tank-condition';
 import { MODULES } from './modules';
 import { placeLootLabels, type LabelRect, type LootLabel } from './loot-labels';
@@ -84,7 +91,7 @@ import { SniperEffects } from './sniper-effects';
 import { AimSector } from './aim-sector';
 import * as THREE from 'three';
 import { fortressPhase, stowTurret } from './fortress-view';
-import { ArenaCamera, projectPoint, groundPoint, stickDirection } from './camera';
+import { ArenaCamera, cameraFrame, projectPoint, groundPoint, stickDirection, viewWidth, type BattleCamera, type CameraMode, type StickAxes } from './camera';
 import { calculateLayout, type ArenaLayout } from './view';
 import { SKINS } from './coop';
 import { MotionFrames,turn } from './motion';
@@ -130,6 +137,7 @@ const stationPaint = {
   beacon: new THREE.MeshBasicMaterial({ color: 0xff6253, toneMapped:false }),
 };
 const sunTint = new THREE.Color(0xffedd3);
+const burstTint=new THREE.Color(0xff7436),returnTint=new THREE.Color(0xb974ff);
 const raceSunTints = [0xc1dbff,0xbad7ff,0xb0deff,0xcacff8].map(color=>new THREE.Color(color));
 const raceSky = new THREE.Color(0x243b52);
 
@@ -140,7 +148,7 @@ function cylinder(r: number, h: number, material: THREE.Material, x = 0, y = 0, 
   const m = new THREE.Mesh(cylinderGeometry, material); m.scale.set(r, h, r); m.position.set(x, y, z); m.castShadow = true; return m;
 }
 function label(text: string, color = '#f0f8ef', bg = '#152735', width = 3.2, height = 0.75) {
-  const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 128;
+  const canvas = textureCanvas(); canvas.width = 512; canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(3, 3, 506, 122, 20); ctx.fill();
   ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.globalAlpha = 0.5; ctx.stroke(); ctx.globalAlpha = 1;
@@ -150,17 +158,19 @@ function label(text: string, color = '#f0f8ef', bg = '#152735', width = 3.2, hei
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, transparent: true })); sprite.scale.set(width, height, 1); sprite.renderOrder = 5; return sprite;
 }
 function decal(text: string, w: number, d: number, color = '#728e96') {
-  const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 128;
+  const canvas = textureCanvas(); canvas.width = 512; canvas.height = 128;
   const ctx = canvas.getContext('2d')!; ctx.fillStyle = color; ctx.font = '900 95px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, 256, 67, 480);
   const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false })); mesh.rotation.x = -Math.PI / 2; mesh.position.y = 0.018; return mesh;
 }
 interface TankView { machine?:ReturnType<typeof buildMachine>; lastEnemy?:Enemy; retired?:number; form?:number; animateShade?:ReturnType<typeof shadeModel>;kind:EnemyKind; kit:number; vents?:THREE.Mesh; condition:TankCondition; root: THREE.Group; body: THREE.Group; turret: THREE.Group; gun: THREE.Group; powerGuns: THREE.Group; shield: THREE.Mesh; health: THREE.Mesh; warning: THREE.Mesh; label?: THREE.Sprite; appearance?:string; }
 interface PickupNotice { sprite: THREE.Sprite; life: number; baseY: number; }
-interface Particle { mesh: THREE.Mesh; vx: number; vy: number; vz: number; life: number; max: number; size: number; mode: 'spark' | 'smoke' | 'fire' | 'ring' | 'debris'; }
+interface Particle { mesh: THREE.Mesh; vx: number; vy: number; vz: number; life: number; max: number; size: number; mode: 'spark' | 'smoke' | 'fire' | 'ring' | 'debris' | 'streak'; }
 
 export class GameRenderer {
-  renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); camera: THREE.OrthographicCamera;
+  renderer: THREE.WebGLRenderer; scene = new ArenaScene(); camera: BattleCamera;
+  cameraMode:CameraMode='classic';
+  holdBearing=false;
   private tanks = new Map<number, TankView>(); private bulletViews = new Map<number, THREE.Mesh>(); private portalViews = new Map<number, THREE.Group>();
   private supportView=new SupportView();private installFlash=new Map<number,number>();
   skillPreview?:{x:number;z:number};
@@ -196,11 +206,11 @@ export class GameRenderer {
   private steamMat = new THREE.MeshBasicMaterial({color:0xdafaff,transparent:true,opacity:.53,depthWrite:false,toneMapped:false});
   private smokeMat = new THREE.MeshBasicMaterial({ color: 0x50616a, transparent: true, opacity: 0.36, depthWrite: false });
   private fireMat = new THREE.MeshBasicMaterial({ color: 0xffd66e, transparent: true, opacity: 0.85, depthWrite: false });
-  private ringMat = new THREE.MeshBasicMaterial({ color: 0xffa951, transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false });
+  private ringMat = new THREE.MeshBasicMaterial({ color: 0xffa951, transparent: true, opacity: 0.65, side: THREE.DoubleSide, forceSinglePass:true, depthWrite: false });
   private clusterArea = new THREE.MeshBasicMaterial({color:0xffbd39,transparent:true,opacity:.11,depthWrite:false,toneMapped:false});
   private dangerEdge = new THREE.MeshBasicMaterial({color:0xff4731,transparent:true,opacity:.97,depthWrite:false,toneMapped:false});
   private warningMat = new THREE.MeshBasicMaterial({ color: 0xff4947, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false });
-  private zoneMat = new THREE.MeshBasicMaterial({ color: 0x55efd7, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false });
+  private zoneMat = new THREE.MeshBasicMaterial({ color: 0x55efd7, transparent: true, opacity: 0.2, side: THREE.DoubleSide, forceSinglePass:true, depthWrite: false });
   private zoneRingMat = new THREE.MeshBasicMaterial({ color: 0x57ffda, side: THREE.DoubleSide, toneMapped:false });
   private mineView?:MineView;
   private polarView?:PolarView;
@@ -219,13 +229,17 @@ export class GameRenderer {
   private flag?: THREE.Mesh; private flagCloth = this.makeFlagMaterial(); private pickupNotices: PickupNotice[] = [];
   private zone?: THREE.Group; private zoneName = ''; private shake = 0;
   private delayedBlasts: { at: Point; delay: number }[] = [];
-  private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private reducedMotion = typeof window!=='undefined'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   private damagePulse=new DamagePulse();
   get damageOpacity(){return this.damagePulse.edge * (this.reducedMotion ? 0.5 : 1);}
-  private mobile = window.matchMedia('(pointer: coarse)').matches;
+  private mobile = typeof window==='undefined'||window.matchMedia('(pointer: coarse)').matches;
   private marks=new BlastMarks();
   private streets=new StreetView();
   private north?:NorthWorld;
+  private districtPreview=new DistrictPreview();
+  private shaderQueue:THREE.Mesh[]=[];
+  private pendingPrograms:THREE.WebGLProgram[]=[];
+  private shaderScene?:'lobby'|'battle';
   private activeDistrict?:NorthWorld['id'];
   private hangarBuilding=depot();
   private floodlights:THREE.Mesh[]=[];
@@ -238,23 +252,37 @@ export class GameRenderer {
   private sky=new THREE.HemisphereLight(0xccefff,0x678493,2.4);
   private festive=new THREE.Group();
   private quality=new MobileQuality();
+  private tankShadows?:TankShadows;
+  private get simplified(){return this.mobile&&this.quality.simplified;}
   private previewTime=1;
   private idleTime=1;
   private effects=new ParticleBatches(this.scene,C.limits.particles);
   private sunlight!: THREE.DirectionalLight;
   private cameraRig!: ArenaCamera;
   private motion = new MotionFrames();
-  private insetProbe: HTMLDivElement;
+  private insetProbe?: HTMLDivElement;
+  private host?:HTMLElement;
+  private remoteRatio=1;
+  private remoteCamera?:ArenaFrame['camera'];
+  thread?:ArenaThread;
   layout: ArenaLayout = calculateLayout(1,1,false);
   readonly hudExclusions:LabelRect[]=[];
-  constructor(private host: HTMLElement) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.mobile ? 1.25 : 1.75)); this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  constructor(target:HTMLElement|OffscreenCanvas) {
+    const canvas='append' in target?undefined:target;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+    if('append' in target)this.host=target;
+    else this.quality.level=1;
+    this.updatePixelRatio();
+    this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 1.15;
-    this.renderer.domElement.setAttribute('aria-label', 'Снежная танковая арена. Управление: два стика или WASD, мышь и пробел.');
-    host.append(this.renderer.domElement);this.scene.add(this.supportView.root,this.streets.root);
-    this.insetProbe=document.createElement('div'); this.insetProbe.setAttribute('aria-hidden','true');
-    this.insetProbe.style.cssText='position:absolute;visibility:hidden;pointer-events:none;padding:var(--safe-top,8px) var(--safe-right,16px) var(--safe-bottom,14px) var(--safe-left,16px)';host.append(this.insetProbe);
+    if(this.host){
+      this.renderer.domElement.setAttribute('aria-label', 'Снежная танковая арена. Управление: два стика или WASD, мышь и пробел.');
+      this.host.append(this.renderer.domElement);
+      this.insetProbe=document.createElement('div'); this.insetProbe.setAttribute('aria-hidden','true');
+      this.insetProbe.style.cssText='position:absolute;visibility:hidden;pointer-events:none;padding:var(--safe-top,8px) var(--safe-right,16px) var(--safe-bottom,14px) var(--safe-left,16px)';
+      this.host.append(this.insetProbe);
+    }
+    this.scene.add(this.supportView.root,this.streets.root);
     this.camera = new THREE.OrthographicCamera(-35, 35, 20, -20, 0.1, 180); this.camera.position.set(29, 43, 34); this.camera.lookAt(0, 0, 0); this.cameraRig = new ArenaCamera(this.camera);
     this.scene.add(this.sky);
     const light = new THREE.DirectionalLight(0xffedd3, 3.1); light.position.set(-15, 28, 9); light.castShadow = true;
@@ -279,6 +307,7 @@ export class GameRenderer {
     buildHolidayScenery(this.sectorWorld,'sector');
     this.holidayView=new HolidayView();
     this.scene.add(this.holidayView.root);
+    if(!this.host)this.applyQuality();
     this.resize();
   }
   clearTracks() { this.trackMesh.count=0;this.trackIndex=0; }
@@ -444,7 +473,9 @@ export class GameRenderer {
     this.scene.add(root); const view = { machine,form,animateShade,kind,kit,vents,condition:new TankCondition(root,chassis,turret), root, body, turret, gun, powerGuns, shield, health, warning, label: tag,appearance:`${info?.skin}:${info?.displayName}:${info?.role??''}:${info?.modules?.join(',')??''}` }; if(register)this.tanks.set(id, view); return view;
   }
   hangar(skin:number,rect?:DOMRect,role?:Role){
+    const changed=!!rect!==!!this.previewRect;
     this.previewRect=rect;
+    if(changed)this.updatePixelRatio();
     if(!rect || skin===this.previewSkin&&this.kit===this.previewKit&&role===this.previewRole)return;
     this.previewRole=role;
     this.previewKit=this.kit;
@@ -456,14 +487,87 @@ export class GameRenderer {
     this.previewSkin=skin;this.previewTime=1;
   }
   setMobile(enabled: boolean) {
-    if (this.mobile === enabled) return;
+    if(!enabled)this.thread?.stop();
     this.mobile = enabled;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, enabled ? this.quality.scale : 1.75));
-    const size=enabled?(this.quality.level===2?512:1024):2048;
-    this.sunlight.shadow.mapSize.set(size,size);
-    this.sunlight.shadow.map?.dispose(); this.sunlight.shadow.map = null;
-    while (this.particles.length > (enabled ? this.quality.particles : C.limits.particles)) { const p = this.particles.pop()!; this.scene.remove(p.mesh); this.particlePool.push(p.mesh); }
+    if(!enabled)this.clearPreparation();
+    this.quality.resetSamples();
+    this.applyQuality();
     this.resize();
+  }
+  private updatePixelRatio(){
+    const cap=this.mobile?(this.previewRect?1.25:this.quality.scale):1.75;
+    const ratio=Math.min(this.host?devicePixelRatio:this.remoteRatio,cap);
+    if(this.renderer.getPixelRatio()!==ratio)this.renderer.setPixelRatio(ratio);
+  }
+  private applyQuality(){
+    this.updatePixelRatio();
+    // Only the arena light changes. The hangar has its own light and shadow map.
+    this.sunlight.castShadow=!this.simplified;
+    const shadow=this.sunlight.shadow,size=this.mobile?1024:2048;
+    if(this.simplified||shadow.mapSize.x!==size){
+      shadow.map?.dispose();shadow.map=null;
+      shadow.mapSize.set(size,size);
+    }
+    if(this.simplified)this.contactShadows();
+    this.tankShadows?.clear();
+    const limit=this.mobile?this.quality.particles:C.limits.particles;
+    while(this.particles.length>limit)this.particlePool.push(this.particles.pop()!.mesh);
+  }
+  private contactShadows(){
+    if(!this.tankShadows){
+      this.tankShadows=new TankShadows();
+      this.scene.add(this.tankShadows.mesh);
+    }
+    return this.tankShadows;
+  }
+  private clearPreparation(){
+    this.districtPreview.clear();
+    this.shaderQueue.length=0;
+    this.pendingPrograms.length=0;
+    this.shaderScene=undefined;
+  }
+  // Pre-link one shadowless variant per frame. The lobby already contains
+  // tanks and scenery. The first battle adds the district floor and props.
+  private prepareShaders(stage:'lobby'|'battle'){
+    if(this.shaderScene!==stage){
+      this.shaderScene=stage;
+      const meshes=new Map<string,THREE.Mesh>();
+      this.scene.traverseVisible(o=>{
+        if(!(o instanceof THREE.Mesh)||o.children.length)return;
+        const m=o.material;
+        if(!(m instanceof THREE.MeshStandardMaterial)||m.transparent)return;
+        const instance=o instanceof THREE.InstancedMesh?(o.instanceColor?'color':'plain'):'single';
+        meshes.set([instance,m.side,m.vertexColors,!!m.map,m.alphaTest].join('/'),o);
+      });
+      this.shaderQueue=[this.contactShadows().mesh,...meshes.values()];
+    }
+    const mesh=this.shaderQueue.pop();
+    if(!mesh){
+      // Three defers looking up uniforms/attributes until the first draw.
+      // Resolve at most one linked program per frame, never a disposed one.
+      const program=this.pendingPrograms[0];
+      if(!program)return;
+      if(this.renderer.info.programs?.includes(program)){
+        const gl=this.renderer.getContext(),ext=gl.getExtension('KHR_parallel_shader_compile');
+        if(ext&&!gl.getProgramParameter(program.program,ext.COMPLETION_STATUS_KHR))return;
+        program.getUniforms();
+      }
+      this.pendingPrograms.shift();
+      return;
+    }
+    // A roster or loadout change can retire a tank between queued frames.
+    let root:THREE.Object3D=mesh;
+    while(root.parent)root=root.parent;
+    if(root!==this.scene)return;
+    const shadow=this.sunlight.castShadow;
+    try{
+      this.sunlight.castShadow=false;
+      const programs=this.renderer.info.programs,before=programs?.length??0;
+      this.renderer.compile(mesh,this.camera,this.scene);
+      if(programs)this.pendingPrograms.push(...programs.slice(before));
+    }finally{
+      this.sunlight.castShadow=shadow;
+    }
   }
   aimDirection(player: Point, screenDirection: { x: number; y: number }): Point {
     const center = projectPoint(this.camera,this.layout,player), rect = this.renderer.domElement.getBoundingClientRect();
@@ -472,6 +576,7 @@ export class GameRenderer {
     return { x: x / length, z: z / length };
   }
   resize() {
+    if(!this.host||!this.insetProbe)return;
     const w = this.host.clientWidth, h = this.host.clientHeight, style=getComputedStyle(this.insetProbe);
     const layout=calculateLayout(w,h,this.mobile,{top:parseFloat(style.paddingTop)||8,right:parseFloat(style.paddingRight)||16,bottom:parseFloat(style.paddingBottom)||14,left:parseFloat(style.paddingLeft)||16});
 
@@ -493,10 +598,48 @@ export class GameRenderer {
     document.body.style.setProperty('--view-top',`${this.layout.free.top}px`);document.body.style.setProperty('--view-bottom',`${this.layout.free.bottom}px`);
   }
   screen(point: Point,height=.75) { return projectPoint(this.camera,this.layout,this.motion.point(point),height); }
-  stickDirection(stick: { x: number; y: number }) { return stickDirection(this.camera, this.layout, stick); }
+  stickDirection(stick: { x: number; y: number }, axes?:StickAxes) { return stickDirection(this.camera, this.layout, stick, axes); }
   captureMotion(sim: Simulation) { this.motion.capture([...(sim.allies??[sim.player,sim.lev]),...sim.enemies,...sim.bullets]); }
   movement(x: number, y: number): Point { const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0); const up = new THREE.Vector3(-right.z, 0, right.x); return { x: right.x * x - up.x * y, z: right.z * x - up.z * y }; }
+  private repairTag?:{text:string;tag:THREE.Sprite;track:THREE.Sprite;fill:THREE.Sprite};
+  private updateRepairTag(job?:ReturnType<typeof repairStatus>){
+    if(this.repairTag&&this.repairTag.text!==job?.text){
+      for(const sprite of [this.repairTag.tag,this.repairTag.track,this.repairTag.fill]){
+        sprite.removeFromParent();sprite.material.map?.dispose();sprite.material.dispose();
+      }
+      this.repairTag=undefined;
+    }
+    if(!job)return;
+    if(!this.repairTag){
+      const tag=label('✚ '+job.text.toUpperCase(),'#a5ffd3','#08372c');
+      const strip=(color:number)=>new THREE.Sprite(new THREE.SpriteMaterial({color,depthTest:false,depthWrite:false}));
+      const track=strip(0x06291f),fill=strip(0x43ffa4);
+      tag.renderOrder=8;track.renderOrder=9;fill.renderOrder=10;
+      this.scene.add(tag,track,fill);
+      this.repairTag={text:job.text,tag,track,fill};
+    }
+    const {tag,track,fill}=this.repairTag;
+    const pixel=viewWidth(this.camera,job.p,2.26)/this.layout.width/this.camera.zoom;
+    const width=pixel*(this.mobile?116:136),height=width*.22;
+    // Keep the line between the drone and its patient unobstructed.
+    const m=this.camera.matrixWorld.elements,dx=job.q.x-job.p.x,dz=job.q.z-job.p.z;
+    const above=job.working&&dx*m[4]+dz*m[6]>0;
+    tag.position.set(0,above?-height-2.4:height*.92+1.35,0).applyQuaternion(this.camera.quaternion);
+    tag.position.x+=job.p.x;tag.position.y+=2.26;tag.position.z+=job.p.z;
+    tag.scale.set(width,height,1);
+    track.visible=fill.visible=job.working;
+    track.position.set(0,-height*.57,0).applyQuaternion(this.camera.quaternion).add(tag.position);
+    track.scale.set(width,height*.22,1);
+    fill.position.set(width*(job.progress-1)/2,0,0).applyQuaternion(this.camera.quaternion).add(track.position);
+    fill.scale.set(width*job.progress,height*.14,1);
+  }
   reset() {
+    this.thread?.stop();
+    this.clearPreparation();
+    this.updateRepairTag();
+    this.quality.resetSamples();
+    this.updatePixelRatio();
+    this.tankShadows?.clear();
     this.hudExclusions.length=0;
     this.fortressWaves.reset();this.roleEffects.reset();this.blindness?.reset();this.eclipseShots.reset();this.eclipseHazards.reset();
     this.damagePulse.reset();
@@ -526,7 +669,7 @@ export class GameRenderer {
   }
   private disposeGroup(g: THREE.Object3D) { for(const m of g.userData.ownedMaterials??[])m.dispose();g.traverse(o => { if(o instanceof THREE.InstancedMesh)o.dispose(); if (o instanceof THREE.Sprite) { o.material.map?.dispose(); o.material.dispose(); } }); g.removeFromParent(); }
   private makeFlagMaterial() {
-    const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 160;
+    const canvas = textureCanvas(); canvas.width = 256; canvas.height = 160;
     const ctx = canvas.getContext('2d')!; ctx.fillStyle = '#188fc0'; ctx.fillRect(0, 0, 256, 160); ctx.fillStyle = '#ffbd58'; ctx.fillRect(0, 0, 25, 160);
     ctx.fillStyle = '#fffbe8'; ctx.font = '900 110px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('67', 144, 88);
     const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
@@ -547,19 +690,52 @@ export class GameRenderer {
     const mesh = this.particlePool.pop() ?? new THREE.Mesh();
     mesh.geometry = mode === 'ring' ? ringGeometry : mode === 'debris' ? boxGeometry : sphereGeometry;
     mesh.material = blue ? materials.glass : mode === 'smoke' ? this.smokeMat : mode === 'fire' ? this.fireMat : mode === 'ring' ? this.ringMat : mode === 'debris' ? materials.metal : this.particleMat;
-    mesh.rotation.set(mode === 'ring' ? -Math.PI / 2 : 0, 0, 0); mesh.scale.setScalar(size); mesh.position.set(at.x, at.y ?? (mode === 'ring' ? 0.08 : 0.8), at.z);
+    mesh.rotation.set(mode === 'ring' ? -Math.PI / 2 : 0, 0, 0, 'XYZ'); mesh.scale.setScalar(size); mesh.position.set(at.x, at.y ?? (mode === 'ring' ? 0.08 : 0.8), at.z);
     const airborne = mode === 'spark' || mode === 'debris';
     const particle={ mesh, mode, size, life, max: life, vx: airborne ? (Math.random() - 0.5) * 9 : 0, vz: airborne ? (Math.random() - 0.5) * 9 : 0, vy: airborne ? 3 + Math.random() * 6 : mode === 'smoke' ? 1.8 : 0 };
     this.particles.push(particle);
     return particle;
   }
+  private siegeImpact(e:GameEvent,sim:Simulation){
+    const op=sim.expedition!.operation!,w=op.siege!.walk;
+    const boss=sim.enemies.find(q=>q.id===e.target);
+    if(!boss)return;
+    const breach=e.siegeHit==='breach',a=Math.atan2(e.x-boss.x,e.z-boss.z);
+    const nx=Math.sin(a),nz=Math.cos(a),lift=w?chassisHeight(w,op.tick):0;
+    const at={x:e.x+nx*.24,z:e.z+nz*.24,y:1.18+lift*.75};
+    // Cold glancing streaks skim the skirt. A breach flashes behind the
+    // rim and vents through the opening, without covering the next warning.
+    const core=this.particle(at,'fire',breach ? .83 : .31,breach ? .2 : .095);
+    if(!breach)core.mesh.material=this.steamMat;
+    if(this.reducedMotion)return;
+    if(breach){
+      const vent=this.particle({x:e.x-nx*.42,z:e.z-nz*.42,y:at.y+.6},'fire',.62,.28);
+      vent.vy=4;
+      const smoke=this.particle(at,'smoke',.51,.46);
+      smoke.vx=nx*1.7;smoke.vz=nz*1.7;smoke.vy=3.5;
+    }
+    const side=Math.random()<.5?-1:1;
+    const count=this.mobile||this.simplified?3:6;
+    for(let i=0;i<count;i++){
+      const yaw=a+(breach?(Math.random()-.5)*1.9:side*(1.08+.43*Math.random()));
+      const speed=(breach?5:10)+Math.random()*6,up=1.6+Math.random()*(breach?7:3);
+      const spark=this.particle(at,'streak',breach ? .075 : .054,.1+Math.random()*.14);
+      spark.vx=Math.sin(yaw)*speed;spark.vz=Math.cos(yaw)*speed;spark.vy=up;
+      spark.mesh.material=breach||i%2?this.fireMat:this.steamMat;
+      spark.mesh.rotation.set(-Math.atan2(up,speed),yaw,0,'YXZ');
+    }
+    for(let i=0;i<(breach?2:1);i++){
+      const chip=this.particle(at,'debris',.1+Math.random()*.09,.44);
+      chip.vx+=nx*4;chip.vz+=nz*4;
+    }
+  }
   private blast(at: Point & {y?:number}, scale: number,quick=false) {
     if((at.y??0)<1.4)this.marks.add(at,scale);
     this.particle(at, 'fire', scale * 0.8, 0.3);
     if(!quick)this.particle({x:at.x,z:at.z}, 'ring', scale, 0.65);
-    for (let i = 0; i < (this.reducedMotion?0:this.mobile?4:7); i++) this.particle(at, 'debris', scale * (0.08 + Math.random() * 0.16), 0.8 + Math.random() * 0.5);
+    for (let i = 0; i < (this.reducedMotion?0:this.simplified?2:this.mobile?4:7); i++) this.particle(at, 'debris', scale * (0.08 + Math.random() * 0.16), 0.8 + Math.random() * 0.5);
     // Keep the shot and the exposed plate visible through impact debris.
-    for (let i = 0; i < (this.reducedMotion?1:quick?2:this.mobile?3:5); i++)
+    for (let i = 0; i < (this.reducedMotion?1:quick||this.simplified?2:this.mobile?3:5); i++)
       this.particle({ x: at.x + (Math.random() - 0.5) * scale, y:at.y, z: at.z + (Math.random() - 0.5) * scale },
         'smoke',scale*(quick ? 0.24 : 0.4),quick ? 0.32+Math.random()*0.16 : 1+Math.random());
   }
@@ -567,7 +743,7 @@ export class GameRenderer {
     this.marks.impact(p,scale);
     this.blast(p,scale*.86,!thunder||this.reducedMotion);
     if(this.reducedMotion)return;
-    const count=this.mobile?6:12;
+    const count=this.simplified?3:this.mobile?6:12;
     for(let i=0;i<count;i++){
       const a=i*Math.PI*2/count+Math.random()*.23,dx=Math.sin(a),dz=Math.cos(a);
       const dirt=this.particle({x:p.x+dx*.44,z:p.z+dz*.44,y:.18},'debris',.12+.12*Math.random(),.95);
@@ -595,6 +771,13 @@ export class GameRenderer {
     }
   }
   handle(events: GameEvent[], sim?:Simulation) {
+    if(this.thread&&events.length){
+      this.thread.capture(events);
+      if(this.thread.active){
+        for(const e of events)if(armorHit(e))this.damagePulse.strike(hitFeedback(e,sim?.player.hp,sim?.player.maxHp).opacity);
+        return;
+      }
+    }
     this.streets.handle(events);
     const night=sim?.expedition?.eclipse;
     if(night&&events.length&&!this.reducedMotion)this.eclipseShots.handle(events,this.clock);
@@ -680,10 +863,28 @@ export class GameRenderer {
           this.delayedBlasts.push({at:relative(e,angle,dx,delay<1?2.36:-1.45),delay});
         continue;
       }
+      if(e.type==='scenery'&&e.owner==='citadel'&&e.weapon?.startsWith('omega-')){
+        const slam=e.weapon==='omega-impact',arc=e.weapon==='omega-shatter'||e.weapon==='omega-stun';
+        if(slam||arc)this.blast({...e,y:slam ? .37 : 1.98},slam?1.75:.93,true);
+        if(!this.reducedMotion)this.shake=Math.max(this.shake,slam ? .21 : e.weapon==='omega-blast' ? .16 : arc ? .078 : 0);
+        continue;
+      }
       if(e.type==='scenery'&&e.owner==='citadel'&&e.weapon?.startsWith('siege-')){
-        if(e.weapon==='siege-break'||e.weapon==='siege-jam'||e.weapon==='siege-shatter'){
+        if(e.weapon==='siege-break'||e.weapon==='siege-jam'||e.weapon==='siege-shatter'||
+           e.weapon==='siege-sever'||e.weapon==='siege-short'||e.weapon==='siege-reflect'){
           this.blast({...e,y:2.3},e.weapon==='siege-break'?1.52:.94,true);
           if(!this.reducedMotion)this.shake=Math.max(this.shake,.13);
+        }
+        if(!this.reducedMotion){
+          if(e.weapon.startsWith('siege-orbit-')){
+            const drop=e.weapon==='siege-orbit-fall',dock=e.weapon==='siege-orbit-dock';
+            if(drop||dock)this.blast({...e,y:drop?12:5},drop?2.5:1.72,true);
+            this.shake=Math.max(this.shake,drop ? .28 : dock ? .44 : e.weapon==='siege-orbit-ignite' ? .19 : .07);
+          }
+          const force=e.weapon==='siege-stamp' ? .23 : e.weapon==='siege-collapse' ? .3 : e.weapon==='siege-shed' ? .18 :
+            e.weapon==='siege-pulse'||e.weapon==='siege-absorb' ? .11 : e.weapon==='siege-clamp' ? .074 : 0;
+          this.shake=Math.max(this.shake,force);
+          if(e.weapon==='siege-collapse'||e.weapon==='siege-clamp')this.blast({...e,y:2.05},force*6,true);
         }
         if(!this.reducedMotion&&e.weapon==='siege-fan')this.shake=Math.max(this.shake,.117);
         if(!this.reducedMotion&&e.weapon==='siege-fire'){
@@ -869,6 +1070,10 @@ export class GameRenderer {
         }
         if (e.tier === 'boss') { this.shake = .28; for (let i = 1; i <= 4; i++) this.delayedBlasts.push({ at: { x: e.x + (Math.random() - 0.5) * 3, z: e.z + (Math.random() - 0.5) * 3 }, delay: i * 0.16 }); }
       }
+      if(e.siegeHit&&sim?.expedition?.operation?.siege){
+        this.siegeImpact(e,sim);
+        continue;
+      }
       if(rotary)continue;
       const count = e.type === 'power' ? 30 : e.type === 'heal' || e.type === 'pickup' ? 12 : e.type === 'hit' ? 4 : e.type === 'shield' || e.type === 'dash' ? 10 : 0;
       for (let i = 0; i < count*(this.reducedMotion ? 0.2 : this.mobile ? 0.6 : 1); i++) this.particle(e, 'spark', 0.07 + Math.random() * 0.07, 0.4 + Math.random() * 0.6, ['power', 'heal', 'shield', 'dash'].includes(e.type));
@@ -919,7 +1124,7 @@ export class GameRenderer {
     }else if(this.mineView)this.mineView.root.visible=false;
     if(op?.polar){
       if(!this.polarView){this.polarView=new PolarView();this.scene.add(this.polarView.root);}
-      this.polarView.update(sim,this.reducedMotion,this.quality.level===2);
+      this.polarView.update(sim,this.reducedMotion,this.simplified);
     }else if(this.polarView)this.polarView.root.visible=false;
     if(op?.foundry){
       if(!this.foundryView){this.foundryView=new FoundryView();this.scene.add(this.foundryView.root);}
@@ -1014,16 +1219,17 @@ export class GameRenderer {
       if(p.kind==='module'&&p.batchId&&p.batchId===sim.lootBatch?.id&&wreckActive(sim.expedition?.operation)){
         g.visible=false;continue;
       }
-      updatePickup(g,p,this.clock,(this.camera.right-this.camera.left)/this.layout.width,this.mobile,this.reducedMotion,sim.elapsed,this.layout.phoneLandscape);
+      updatePickup(g,p,this.clock,viewWidth(this.camera,p)/this.layout.width,this.mobile,this.reducedMotion,sim.elapsed,this.layout.phoneLandscape);
     }
     // On touch the crate itself is the legend. Skip all texture, projection and packing work.
     if(this.mobile||!sim.pickups.length)return;
-    const upp=(this.camera.right-this.camera.left)/this.layout.width, labels:LootLabel[]=[];
+    const labels:LootLabel[]=[];
     for(const p of sim.pickups){
       const g=this.pickupViews.get(p.id)!,tag=g.getObjectByName('pickup-label');if(!tag)continue;g.updateMatrixWorld(true);
       const q=tag.getWorldPosition(new THREE.Vector3()).project(this.camera);
       const x=(q.x+1)*this.layout.width/2,y=(1-q.y)*this.layout.height/2;
-      tag.visible=g.visible&&x>-50&&x<this.layout.width+50&&y>30&&y<this.layout.height-60;
+      const upp=viewWidth(this.camera,p,tag.position.y+g.position.y)/this.layout.width;
+      tag.visible=g.visible&&q.z>=-1&&q.z<=1&&x>-50&&x<this.layout.width+50&&y>30&&y<this.layout.height-60;
       if(tag.visible)labels.push({id:p.id,x,y,width:tag.scale.x/upp,height:tag.scale.y/upp,module:p.kind==='module'});
     }
     const own=this.screen(sim.player);
@@ -1034,20 +1240,37 @@ export class GameRenderer {
     for(const p of sim.pickups)if(p.kind==='module'){
       const root=this.pickupViews.get(p.id)!,body=root.getObjectByName('pickup-body')!;if(!root.visible)continue;
       const center=body.getWorldPosition(new THREE.Vector3()).project(this.camera),x=(center.x+1)*this.layout.width/2,y=(1-center.y)*this.layout.height/2;
-      const radius=1.4*body.scale.x/upp;reserved.push({left:x-radius,top:y-radius,width:radius*2,height:radius*2});
+      if(center.z< -1||center.z>1)continue;
+      const radius=1.4*body.scale.x*this.layout.width/viewWidth(this.camera,p);reserved.push({left:x-radius,top:y-radius,width:radius*2,height:radius*2});
     }
     const packed=placeLootLabels(labels,this.layout.width,labelTop,labelBottom,reserved);
     for(const p of sim.pickups){
       const g=this.pickupViews.get(p.id)!,tag=g.getObjectByName('pickup-label'),line=g.getObjectByName('pickup-leader');if(!tag||!line)continue;
       const rect=packed.get(p.id);tag.visible=!!rect;line.visible=!!rect&&g.visible;
       if(!rect)continue;
-      tag.scale.x=rect.width*upp;
+      tag.scale.x=rect.width*viewWidth(this.camera,p,tag.position.y+g.position.y)/this.layout.width;
       const ndc=tag.getWorldPosition(new THREE.Vector3()).project(this.camera);
       ndc.x=(rect.left+rect.width/2)/this.layout.width*2-1;ndc.y=1-(rect.top+rect.height/2)/this.layout.height*2;
       const world=ndc.unproject(this.camera);tag.position.copy(world.sub(g.position));
       const start=new THREE.Vector3(0,g.getObjectByName('pickup-body')!.position.y+.4,0);
       const direction=tag.position.clone().sub(start);line.position.copy(start);line.scale.set(1,direction.length(),1);line.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction.normalize());
     }
+  }
+  drawRemote(view:Simulation,frame:Extract<ArenaMessage,{type:'frame'}>){
+    const {width,height}=frame.layout;
+    if(this.layout.width!==width||this.layout.height!==height)this.renderer.setSize(width,height,false);
+    if(this.remoteRatio!==frame.ratio){
+      this.remoteRatio=frame.ratio;
+      this.updatePixelRatio();
+    }
+    this.layout=frame.layout;
+    this.hudExclusions.length=0;
+    this.hudExclusions.push(...frame.exclusions);
+    this.remoteCamera=frame.camera;
+    this.reducedMotion=frame.reducedMotion;
+    Object.assign(this,frame.controls);
+    this.handle(frame.events,view);
+    this.render(view,frame.dt,1,frame.members);
   }
   render(sim: Simulation, dt: number, alpha=1, members:readonly Member[]=[], overview=false) {
     if(this.previewRect&&this.preview){
@@ -1063,15 +1286,12 @@ export class GameRenderer {
       if(this.idleTime<1/12)return;
       dt=Math.min(.1,this.idleTime);this.idleTime=0;
     }else this.idleTime=1;
-    if(this.mobile&&sim.phase==='playing'&&this.quality.sample(dt)){
-      this.renderer.setPixelRatio(Math.min(devicePixelRatio,this.quality.scale));
-      const size=this.quality.level===2?512:1024;
-      if(this.sunlight.shadow.mapSize.x!==size){
-        this.sunlight.shadow.mapSize.set(size,size);
-        this.sunlight.shadow.map?.dispose();this.sunlight.shadow.map=null;
-      }
-      while(this.particles.length>this.quality.particles)this.particlePool.push(this.particles.pop()!.mesh);
-    }
+    const mobileSquad=this.mobile&&sim.network&&!sim.pvp&&!sim.expedition?.eclipse;
+    this.scene.visibleOnly=mobileSquad&&sim.phase==='playing';
+    const ratio=this.host?devicePixelRatio:this.remoteRatio;
+    if(!this.thread?.active&&this.mobile&&sim.phase==='playing'&&this.quality.sample(dt,mobileSquad?ratio:undefined))this.applyQuality();
+    const threaded=this.thread?.available&&this.scene.visibleOnly&&!overview&&this.simplified;
+    if(!threaded)this.thread?.stop();
     const moving = sim.phase !== 'paused' && sim.phase !== 'over'; const delta = moving ? dt : 0; this.clock += delta;
     for(const t of sim.allies??[])this.motion.sample(t,alpha,!moving);
     const playerPose=this.motion.sample(sim.player,alpha,!moving);
@@ -1084,7 +1304,7 @@ export class GameRenderer {
       ?Math.max(0,Math.min(1,echoTime+1,(COUNTDOWN-1-echoTime)/2)):0;
     const opening=night&&!this.reducedMotion&&intro<INTRO?Math.min(1,Math.max(0,(intro-5)/4)):0;
     const tactical=(sim.player.role??(sim.intercept??sim.race??sim.sector)?.roles[sim.player.id])==='artillery'&&sim.phase==='playing'&&sim.player.hp>0;
-    this.camera.zoom=(tactical&&!opening ? .9:1)-(this.layout.portrait ? 0.65 : .27)*opening-(this.layout.portrait ? 0.44 : .21)*wide;
+    let framingZoom=(tactical&&!opening ? .9:1)-(this.layout.portrait ? 0.65 : .27)*opening-(this.layout.portrait ? 0.44 : .21)*wide;
     let center=wide?{x:focus.x*(1-wide),z:focus.z*(1-wide)}:focus;
     const operation=sim.expedition?.operation;
     const arrival=operation?.production?sim.portals.find(p=>p.kind==='factory'):operation?.thunder||operation?.hurricane||operation?.pole?sim.portals.find(p=>p.kind==='hail'):operation&&excavatorWave(sim.wave)?sim.portals.find(p=>p.kind==='drill'):undefined;
@@ -1097,17 +1317,47 @@ export class GameRenderer {
     if(field===launchField){
       const u=this.reducedMotion?1:clamp01((sim.elapsed-sim.expedition!.started)/2.25);
       const pan=u*u*(3-2*u);
-      const d=Math.max(1,Math.hypot(focus.x,focus.z));
+      const pair=operation?.siege?.omega?.pair;
+      const keep=pair?operation!.siege!.walk!.origin:operation?.siege?.walk&&sim.enemies.find(e=>e.id===operation.siege?.source);
+      const dx=focus.x-(keep?.x??0),dz=focus.z-(keep?.z??0);
+      const d=Math.max(1,Math.hypot(dx,dz));
       const look=Math.min(this.layout.portrait ? .71 : .57,(this.layout.portrait?12:10)/d);
       // Frame the crown along the camera's depth axis independently of the
       // lateral follow. Limit the lead so the driver stays above the controls.
-      const depth=focus.x*.65+focus.z*.76;
+      const depth=dx*.65+dz*.76;
       const lift=this.layout.portrait?2:this.layout.phoneLandscape?9:6.7;
       const lead=Math.max(-12,Math.min(this.layout.phoneLandscape?19.1:17.8,.7*depth+lift));
       const shift=(lead-depth*look)*pan;
-      center={x:focus.x*(1-look*pan)-shift*.65,z:focus.z*(1-look*pan)-shift*.76+3*(1-pan)};
+      center={x:focus.x-dx*look*pan-shift*.65,z:focus.z-dz*look*pan-shift*.76+3*(1-pan)};
       const zoom=this.layout.portrait ? .68 : this.layout.phoneLandscape ? .51 : .96;
-      this.camera.zoom*=zoom*(.68+.32*pan);
+      framingZoom*=zoom*(.68+.32*pan);
+      const elapsed=orbitAge(operation);
+      if(keep&&elapsed>=0){
+        const pull=this.reducedMotion?1:transition(elapsed,20,167);
+        const high=this.reducedMotion?0:transition(elapsed,ARRIVAL.shadow,110)*(1-transition(elapsed,ARRIVAL.brake,134));
+        const lead=4.2+high*5;
+        // Include the driver even when the kill shot came from a corner.
+        // Pad the framing on the camera's axes, not the rotated world axes.
+        const side=.76*dx-.65*dz;
+        const x=Math.sign(side)*Math.max(Math.min(4,.25*Math.abs(side)),(Math.abs(side)-13)/2);
+        const z=Math.sign(depth)*Math.max(Math.min(4,.25*Math.abs(depth)),(Math.abs(depth)-15)/2)-lead;
+        center.x+=(keep.x+.76*x+.65*z-center.x)*pull;
+        center.z+=(keep.z-.65*x+.76*z-center.z)*pull;
+        framingZoom*=1-pull*(.12+high*.13);
+        const {portrait,phoneLandscape,width,height}=this.layout,aspect=width/height;
+        const half=portrait?12:phoneLandscape?Math.max(10.5*aspect,width/38):Math.max(29,20.5*aspect);
+        const fit=Math.min(half/(Math.abs(side-x)+3),half/aspect/(.694*Math.abs(depth-z)+6));
+        framingZoom+=Math.min(0,fit-framingZoom)*pull;
+        if(pair){
+          const u=this.reducedMotion?1:transition(elapsed,ARRIVAL.ready,59);
+          const [a,b]=sim.enemies;
+          const mid=a.hp&&b.hp?{x:(a.x+b.x)/2,z:(a.z+b.z)/2}:a.hp?a:b;
+          const k=Math.min(.45,7/Math.max(1,Math.hypot(mid.x-focus.x,mid.z-focus.z)));
+          center.x+=(focus.x+(mid.x-focus.x)*k-1.3-center.x)*u;
+          center.z+=(focus.z+(mid.z-focus.z)*k-1.52-center.z)*u;
+          framingZoom+=(zoom-framingZoom)*u;
+        }
+      }
     }else if(operation?.base&&!operation.fort&&(overview||(enteringPort||sim.breakTime>0)&&!this.reducedMotion)){
       // Only widen on a clear field. Ease back to the driver before the
       // next portal, except for the continuous approach to the final apron.
@@ -1121,7 +1371,7 @@ export class GameRenderer {
       const distance=Math.hypot(focus.x-x,focus.z-z);
       const pull=pan*Math.min(1,(portrait?21:phoneLandscape?24:33)/Math.max(1,distance));
       center={x:focus.x*(1-pull)+x*pull,z:focus.z*(1-pull)+z*pull};
-      this.camera.zoom*=1-(1-zoom)*pan;
+      framingZoom*=1-(1-zoom)*pan;
     }else if(operation&&(operation.production||operation.thunder||operation.pole||this.layout.portrait||this.layout.phoneLandscape)){
       const boss=arrival??sim.enemies.find(e=>principalKind(e.kind))??(finale?{...finale,kind:operation.production?'factory' as const:operation.thunder||operation.hurricane||operation.pole?'hail' as const:'drill' as const}:wreck?.lastEnemy);
       const radius=boss&&principalKind(boss.kind)?principalSize(boss.kind,sim.wave).radius:0;
@@ -1138,7 +1388,7 @@ export class GameRenderer {
         const look=Math.min(operation.foundry ? .45 : operation.pole ? .52 : operation.arsenal ? .47 : operation.thunder ? .49 : battery ? .45 : .32,(operation.foundry?17:operation.pole?12:operation.arsenal?10:operation.thunder?9:battery?7.4:3.5)/Math.max(1,Math.hypot(dx,dz)))*weight;
         center={x:focus.x+dx*look,z:focus.z+dz*look};
         const desktopBattery=(operation.boiler||operation.arsenal||operation.pole||operation.thunder)&&!this.layout.portrait&&!this.layout.phoneLandscape;
-        this.camera.zoom*=1-weight*(operation.foundry?Math.min(.44,.18+Math.hypot(dx,dz)*.008):desktopBattery ? .085 : battery?Math.min(.35,Math.hypot(dx,dz)*.014):.035*radius);
+        framingZoom*=1-weight*(operation.foundry?Math.min(.44,.18+Math.hypot(dx,dz)*.008):desktopBattery ? .085 : battery?Math.min(.35,Math.hypot(dx,dz)*.014):.035*radius);
       }
     }
     if(finale&&!operation?.production&&!operation?.thunder&&!operation?.pole&&!operation?.hurricane&&!this.reducedMotion&&!sim.remainingToSpawn&&!sim.enemies.length&&!sim.portals.length&&
@@ -1154,7 +1404,7 @@ export class GameRenderer {
       if(station){
         const approach=Math.min(1,(25-Math.abs(station.x-focus.x))/16);
         const weight=approach*approach*(3-2*approach);
-        this.camera.zoom*=1-weight*(this.layout.portrait ? 0.27 : 0.12);
+        framingZoom*=1-weight*(this.layout.portrait ? 0.27 : 0.12);
         // Look into the yard, limiting the shift to keep the local tank under control.
         const shift=(d:number)=>Math.max(-3,Math.min(3,d*.35))*weight;
         center={x:focus.x+shift(station.x+2-focus.x),z:focus.z+shift(-focus.z)};
@@ -1169,8 +1419,40 @@ export class GameRenderer {
       for(const group of this.obstacleViews.values())this.disposeGroup(group);
       this.obstacleViews.clear();this.obstacleSignature='';
     }
-    this.cameraRig.update(center,sim.phase,delta,this.reducedMotion,sim.previousPhase,
-      sim.pvp||district!==undefined?sim.arenaBounds:undefined,district!==undefined);
+    if(this.remoteCamera){
+      // Match the exact projection used by touch aiming and screen-space markers.
+      this.camera=this.cameraRig.restore(this.remoteCamera,this.layout);
+    }else{
+      const mode=sim.phase==='menu'||sim.phase==='intro'||sim.opening||overview?'classic':this.cameraMode;
+      if(mode==='classic'){
+        this.camera=this.cameraRig.camera;
+        this.camera.zoom=framingZoom;
+        this.cameraRig.update(center,sim.phase,delta,this.reducedMotion,sim.previousPhase,
+          sim.pvp||district!==undefined?sim.arenaBounds:undefined,district!==undefined);
+      }else{
+        let nearby=0;
+        if(mode==='dynamic')for(const enemy of sim.enemies){
+          if(enemy.hp>0)nearby+=clamp01((15-Math.hypot(enemy.x-focus.x,enemy.z-focus.z))/6);
+        }
+        const bearing='angle' in focus&&typeof focus.angle==='number'?focus.angle:sim.player.angle;
+        this.camera=this.cameraRig.perspective({
+          mode,player:focus,angle:bearing,zoom:framingZoom,pressure:clamp01(nearby/4),
+          obstacles:sim.obstacles,holdBearing:this.holdBearing&&!sim.focus,
+        },delta,this.reducedMotion);
+      }
+      if(this.thread&&threaded){
+        const {aiming,aimAllowed,skillAim,skillPreview,kit}=this;
+        if(this.thread.submit(dt,{view:sim,members,layout:this.layout,ratio,reducedMotion:this.reducedMotion,
+          exclusions:this.hudExclusions,camera:cameraFrame(this.camera),
+          controls:{aiming,aimAllowed,skillAim,skillPreview,kit}})){
+          // Network poses are already interpolated. Project HUD markers
+          // directly from them, without retaining the previous local draw.
+          this.motion.reset();
+          this.damagePulse.advance(dt);
+          return;
+        }
+      }
+    }
     const raceOnField=!!sim.race&&sim.phase!=='menu';
     this.yardWorld.visible=!!sim.intercept;this.sectorWorld.visible=sim.sector?.map===0;this.coopWorld.visible=(!sim.pvp&&district===undefined)||!!sim.race&&!raceOnField;
     const holiday=sim.phase==='playing'?activeHoliday(sim.holiday,sim.elapsed):undefined;
@@ -1178,7 +1460,7 @@ export class GameRenderer {
     this.holidayView.root.visible=!night||intro<4;
     const blackout=!!night&&intro>=3;
     this.festive.visible=!blackout;
-    this.holidayView.update(holiday,sim.elapsed,night&&intro>2?0:delta,focus,this.camera,drivers,sim.race,this.mobile,this.reducedMotion);
+    this.holidayView.update(holiday,sim.elapsed,night&&intro>2?0:delta,focus,this.camera,drivers,sim.race,this.mobile,this.reducedMotion,this.simplified);
     if(sim.race&&raceOnField){
       if(!this.raceView){this.raceView=new RaceView(decal);this.scene.add(this.raceView.root);}
       this.raceView.render(sim.race,sim.elapsed,sim.hazards,sim.enemies,dt,this.reducedMotion,sim.localId);
@@ -1199,7 +1481,7 @@ export class GameRenderer {
     const alteredCover=!!sim.expedition?.operation&&(sim.wave===9||sim.wave===15||sim.wave===18||sim.wave===20||sim.wave===25||sim.wave===27||sim.wave===30||sim.wave===35||sim.wave===45||sim.wave===50||sim.wave===55);
     if(arena!==undefined&&field&&(this.north?.id!==arena||this.north.blackout!==blackout||this.north.launchPad!==launchPad||this.north.eastPass!==eastPass||this.north.alteredCover!==alteredCover||this.north.field!==field)){
       this.north?.dispose();
-      this.north=new NorthWorld(arena,blackout,sim.obstacles,field,eastPass,launchPad,alteredCover);
+      this.north=this.districtPreview.take(arena,field,sim.obstacles,blackout,eastPass,launchPad,alteredCover);
       this.scene.add(this.north.root);
     }
     if(this.north){
@@ -1216,6 +1498,13 @@ export class GameRenderer {
       const district=RACE_DISTRICT_BOUNDS.findIndex(x=>x>focus.x)-1;
       this.sunlight.color.lerp(raceSunTints[district]??sunTint,1-Math.exp(-delta/.34));
     }else this.sunlight.color.copy(arena===undefined?sunTint:this.north!.sun);
+    const wave=operation?.siege?.walk;
+    if(operation&&wave&&!operation.siege!.done&&!this.reducedMotion&&(wave.move==='out'||wave.move==='back')){
+      const charge=pulseLight(wave,operation.tick),pass=pulsePass(wave,operation.tick,sim.player);
+      this.sunlight.color.lerp(wave.move==='out'?burstTint:returnTint,.48*charge+.33*pass);
+      this.sunlight.intensity+=1.2*charge+1.7*pass;
+      if(pass&&moving)this.shake=Math.max(this.shake,pass*(safeGap(wave,sim.player) ? .115 : .264));
+    }
     const weather=sim.sector&&sectorWeather(sim.sector,sim.elapsed);
     if(weather==='night'||weather==='blackout'){
       this.sunlight.color.setHex(0x779cee);
@@ -1260,7 +1549,7 @@ export class GameRenderer {
       if(!this.arsenalSmoke){
         this.arsenalSmoke=new ArsenalSmoke();this.scene.add(this.arsenalSmoke.mesh);
       }
-      this.arsenalSmoke.update(operation,boss,sim.player,delta,this.mobile||this.quality.level===2);
+      this.arsenalSmoke.update(operation,boss,sim.player,delta,this.mobile);
       const base=finale??boss,rate=finale||(a?.boost??0)>operation.tick?15:6;
       if(base&&Math.floor(this.clock*rate)!==Math.floor((this.clock-delta)*rate)){
         const angle=finale?.angle??boss!.bodyAngle;
@@ -1370,6 +1659,8 @@ export class GameRenderer {
       }
       this.disposeGroup(view.root);this.tanks.delete(id);
     }
+    const shadows=this.simplified?this.tankShadows:undefined;
+    shadows?.clear();
     const updateTank = (t: Tank, kind: EnemyKind = 'light') => {
       const pose=this.motion.sample(t,alpha,!moving);
       const kit=t.id===sim.localId?this.kit:0;
@@ -1446,6 +1737,10 @@ export class GameRenderer {
         if(e.role==='scout'&&e.shade?.power)v.root.visible=this.reducedMotion||Math.cos(this.clock*4)>.15;
       }
       v.shield.rotation.y = this.clock * 0.5; v.health.visible = (t.id > 1 || sim.pvp && t.id!==sim.localId) && t.hp > 0 && t.hp < t.maxHp && !(t as Enemy).excavator?.buried; v.health.scale.x = 1.3 * t.hp / t.maxHp;
+      if(shadows&&v.root.visible&&!isHidden(t as Enemy)&&kind!=='citadel'){
+        const scale=v.machine&&principalKind(kind)?principalSize(kind,sim.wave).radius:v.root.scale.x;
+        shadows.add(v.root.position,v.body.rotation.y,scale);
+      }
       return v;
     };
     const mode=sim.intercept??sim.race??sim.sector;
@@ -1474,7 +1769,9 @@ export class GameRenderer {
       const pose=this.motion.sample(enemy,alpha,!moving);
       view.root.visible=true;
       view.update(enemy,{x:pose.x,z:pose.z,bodyAngle:pose.bodyAngle??enemy.bodyAngle},delta,this.clock,this.reducedMotion);
+      shadows?.add(pose,pose.bodyAngle??enemy.bodyAngle,enemyModelScale(enemy.kind));
     }
+    shadows?.flush();
     for(const [id,view] of this.raceBossViews)if(!bossIds.has(id)){
       this.disposeGroup(view.root);
       this.raceBossViews.delete(id);
@@ -1495,6 +1792,7 @@ export class GameRenderer {
       }
       bulletIds.add(b.id);
       const heavy=isHeavyShell(b);
+      const plasma=b.weapon==='omega-plasma';
       const gun=operation&&b.owner==='enemy'&&b.weapon==='barrier'?this.slug:undefined;
       let mesh=this.bulletViews.get(b.id);
       if(!mesh){
@@ -1503,7 +1801,10 @@ export class GameRenderer {
         this.bulletViews.set(b.id,mesh);
       }
       const own = b.owner === 'roma' && (!sim.network || b.source === sim.localId);
-      if(gun){
+      if(plasma){
+        mesh.scale.set(.29,.29,1.04);
+        mesh.material=this.ownShotMaterial;
+      }else if(gun){
         mesh.scale.set(.32,.29,.47);
         mesh.material=gun;
       }else if(heavy){
@@ -1528,7 +1829,7 @@ export class GameRenderer {
       const speed=Math.hypot(b.vx,b.vz)||1;
       const behind=mesh.scale.z/2-(heavy?HEAVY_SHELL.radius:PROJECTILE.radius);
       mesh.position.set(pose.x-b.vx/speed*behind, b.y ?? .75, pose.z-b.vz/speed*behind); mesh.rotation.y = Math.atan2(b.vx, b.vz);
-      if(own||heavy||gun)traces.push({id:b.id,tint:gun?0xff921e:undefined,x:pose.x,z:pose.z,y:b.y??.75,vx:b.vx,vz:b.vz,power:b.power,heavy});
+      if(own||heavy||gun||plasma)traces.push({id:b.id,tint:plasma?(b.source===operation?.siege?.source?0xff5926:0x44daff):gun?0xff921e:undefined,x:pose.x,z:pose.z,y:b.y??.75,vx:b.vx,vz:b.vz,power:b.power,heavy});
     }
     this.squallRounds.flush();
     if(night)this.eclipseShots.flush();
@@ -1602,6 +1903,7 @@ export class GameRenderer {
       p.mesh.position.x += p.vx * delta; p.mesh.position.y += p.vy * delta; p.mesh.position.z += p.vz * delta;
       if (p.mesh.position.y < 0.1 && p.mode !== 'ring') { p.mesh.position.y = 0.1; p.vy *= -0.3; }
       p.mesh.scale.setScalar(p.size * (p.mode === 'ring' ? 0.3 + progress * 3 : p.mode === 'smoke' ? (0.3 + progress * 2) * Math.min(1, (1 - progress) * 4) : p.mode === 'fire' ? 1 - progress : Math.min(1, (1 - progress) * 4)));
+      if(p.mode==='streak')p.mesh.scale.z*=9*(1-progress);
       if (p.life <= 0) { this.scene.remove(p.mesh); this.particlePool.push(p.mesh); }
     }
     this.particles = this.particles.filter(p => p.life > 0);
@@ -1663,8 +1965,16 @@ export class GameRenderer {
         this.camera.translateX(kick.x*mix);this.camera.translateY(kick.y*mix);
       }
     }
+    const siege=operation?.siege;
+    if(siege||this.repairTag)this.updateRepairTag(siege&&repairStatus(siege,operation.tick,sim.enemies.find(e=>e.id===siege.source)));
     this.renderer.render(this.scene,this.camera);
     this.camera.position.set(x,y,z);this.camera.updateMatrixWorld();
+    if(this.mobile&&sim.network){
+      if(sim.phase==='playing'&&sim.breakTime>0&&operation)this.districtPreview.step(sim.wave,this.renderer);
+      else this.districtPreview.clear();
+      if(!this.simplified&&!sim.pvp&&(sim.phase==='menu'||sim.phase==='playing'))
+        this.prepareShaders(sim.phase==='menu'?'lobby':'battle');
+    }
   }
-  stats() { return { pixelRatio:this.renderer.getPixelRatio(),friendlySkins:[...this.tanks.entries()].filter(([id])=>id<2).map(([id,v])=>({id,appearance:v.appearance,color:((v.body.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHexString()})),drawCalls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures, trails:this.shotTrails.stats(),laser:this.aimSector.root.visible,particles: this.particles.length, tanks: this.tanks.size+this.raceBossViews.size, bullets: this.bulletViews.size+this.squallRounds.count+this.eclipseShots.bullets, portals: this.portalViews.size, hazards: this.hazardViews.size+this.eclipseHazards.count+this.sniperEffects.count, pickups: this.pickupViews.size, particlePool: this.particlePool.length, pickupNotices: this.pickupNotices.length }; }
+  stats() { const frame=this.thread?.frame;return { threaded:!!frame,pixelRatio:frame?.pixelRatio??this.renderer.getPixelRatio(),friendlySkins:[...this.tanks.entries()].filter(([id])=>id<2).map(([id,v])=>({id,appearance:v.appearance,color:((v.body.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHexString()})),drawCalls:frame?.drawCalls??this.renderer.info.render.calls, triangles:frame?.triangles??this.renderer.info.render.triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures, trails:this.shotTrails.stats(),laser:this.aimSector.root.visible,particles: this.particles.length, tanks: this.tanks.size+this.raceBossViews.size, bullets: this.bulletViews.size+this.squallRounds.count+this.eclipseShots.bullets, portals: this.portalViews.size, hazards: this.hazardViews.size+this.eclipseHazards.count+this.sniperEffects.count, pickups: this.pickupViews.size, particlePool: this.particlePool.length, pickupNotices: this.pickupNotices.length }; }
 }

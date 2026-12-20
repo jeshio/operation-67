@@ -92,7 +92,7 @@ export class EclipseWorld {
     this.root.add(fog,this.eyes,this.umbra,this.fissures,this.ashes);
     scene.add(this.root);
   }
-  update(sim:Simulation,run:Eclipse,camera:THREE.OrthographicCamera,sun:THREE.DirectionalLight,sky:THREE.HemisphereLight,still:boolean){
+  update(sim:Simulation,run:Eclipse,camera:THREE.Camera,sun:THREE.DirectionalLight,sky:THREE.HemisphereLight,still:boolean){
     const time=seconds(run),t=INTRO+time,blood=clamp((t-3.5)/3),dark=clamp((t-1.6)/2.6);
     const motion=still?0:t,obj=this.obj;
     const beat=still||time<0?0:Math.exp(-(time%PULSE)*1.5);

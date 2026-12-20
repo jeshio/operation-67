@@ -1,3 +1,4 @@
+import { textureCanvas } from './texture-canvas';
 import * as THREE from 'three';
 import type {Point} from './simulation';
 
@@ -36,7 +37,7 @@ export class BlastMarks {
   private hits:{x:number;z:number;radius:number;age:number}[]=[];
   private color=new THREE.Color();
   constructor(){
-    const c=document.createElement('canvas');c.width=c.height=64;
+    const c=textureCanvas();c.width=c.height=64;
     const ctx=c.getContext('2d')!,v=ctx.createRadialGradient(32,32,1,32,32,32);
     v.addColorStop(0,'#1a2636cb');v.addColorStop(.45,'#4e403787');v.addColorStop(1,'#45556000');
     ctx.fillStyle=v;ctx.fillRect(0,0,64,64);

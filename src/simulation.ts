@@ -8,7 +8,10 @@ import { worldKey } from './world-layout';
 import { SOUND_WAVE, isHidden, echoWaiting, type Mutation, type Shade } from './eclipse';
 import { citadelVolley, evolution, windup } from './boss-patterns';
 import { arrivalAt,fieldFor,FIELDS,launchField,onField,onPad,polarFreight } from './arenas';
+import { afterPairHit, pairImpact } from './omega';
+import { pairWalls } from './omega-shape';
 import { plinthId } from './launch-table';
+import { damageFloor } from './walker';
 import { finishSiege, siegeImpact } from './siege';
 import { SIEGE } from './siege-shape';
 import type { Elite, Expedition } from './expedition';
@@ -69,7 +72,7 @@ export interface Hazard extends Point { pole?:import("./pole").Warhead; echo?:'s
 export interface Pickup extends Point { id: number; kind: 'heal' | 'charge' | 'rapid' | 'module'; life: number; module?: ModuleId; flight?: { from: Point; remaining: number; delay: number }; landedAt?: number; batchId?: number; deliveryId?:number; reward?:'mini'|'boss'|'emergency'; }
 export interface LootBatch { id:number; eligible:number[]; claimed:number[]; }
 export interface Capture extends Point { name: string; progress: number; hold: number; duration: number; status: 'capture' | 'hold' | 'contested' | 'away' | 'complete'; }
-export interface GameEvent extends Point { armorSide?:HullSide; surface?:Obstacle['kind']; shotId?: string; type: 'scenery' | 'shot' | 'launch' | 'hit' | 'explode' | 'heal' | 'power' | 'ready' | 'holiday' | 'wave' | 'over' | 'line' | 'crate' | 'shield' | 'dash' | 'pickup' | 'capture' | 'warning' | 'phase' | 'achievement' | 'lastStand' | 'landing' | 'upgrade' | 'supply' | 'supplyLand' | 'zoneRepair' | 'knockback' | 'rescue' | 'evade'; owner?: string; text?: string; source?: number; target?: number; weapon?: string; damage?: number; hpAfter?: number; maxHp?: number; tier?: 'regular' | 'mini' | 'boss'; module?: ModuleId; pickupKind?: Pickup['kind']; amount?: number; callout?: Callout; actorId?: number; eventId?: number; tick?: number; powered?: boolean; y?:number; artillery?:ArtilleryKind; holiday?:HolidayEffect; blastRadius?:number; impacts?:Point[]; muzzles?: (Muzzle & { bulletId: number; vx: number; vz: number })[]; }
+export interface GameEvent extends Point { armorSide?:HullSide; siegeHit?:'plate'|'breach'; surface?:Obstacle['kind']; shotId?: string; type: 'scenery' | 'shot' | 'launch' | 'hit' | 'explode' | 'heal' | 'power' | 'ready' | 'holiday' | 'wave' | 'over' | 'line' | 'crate' | 'shield' | 'dash' | 'pickup' | 'capture' | 'warning' | 'phase' | 'achievement' | 'lastStand' | 'landing' | 'upgrade' | 'supply' | 'supplyLand' | 'zoneRepair' | 'knockback' | 'rescue' | 'evade'; owner?: string; text?: string; source?: number; target?: number; weapon?: string; damage?: number; hpAfter?: number; maxHp?: number; tier?: 'regular' | 'mini' | 'boss'; module?: ModuleId; pickupKind?: Pickup['kind']; amount?: number; callout?: Callout; actorId?: number; eventId?: number; tick?: number; powered?: boolean; y?:number; artillery?:ArtilleryKind; holiday?:HolidayEffect; blastRadius?:number; impacts?:Point[]; muzzles?: (Muzzle & { bulletId: number; vx: number; vz: number })[]; }
 export const emptyInput = (): Input => ({ x: 0, z: 0, aim: { x: 0, z: -4 }, fire: false, power: false, dash: false });
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const tank = (id: number, x: number, z: number, hp: number): Tank => ({ id, x, z, hp, maxHp: hp, angle: Math.PI, bodyAngle: Math.PI, cooldown: 0, recoil: 0 });
@@ -106,6 +109,7 @@ export class Simulation {
   rewardCover(_id:number){}
   creditDamage(_source: number | undefined, _damage:number) {}
   targetPlayers(): Tank[] { return [this.player]; }
+  restoreSquadDash(){this.dashCooldown=0;}
   damageTank(t: Tank, amount: number, source?: number, weapon?: string, _incoming?:Point) { if(t.id===this.player.id)this.damagePlayer(amount,source,weapon); }
   protected scoutWing(_dt:number,_aim:Point):Ghost[]{return [];}
   protected comboPierce(_t:Tank){return false;}
@@ -335,11 +339,13 @@ export class Simulation {
   }
   move(t: Tank, dx: number, dz: number, radius: number, steer=true) {
     const before = { x: t.x, z: t.z };
-    const jaws=t===this.player?viseJaws(this.expedition?.operation):undefined;
+    const operation=this.expedition?.operation,pair=operation?.siege?.omega?.pair;
+    const jaws=operation&&pair?.move==='vise'&&this.targetPlayers().includes(t)
+      ?pairWalls(pair,operation.tick,this.enemies[1]):t===this.player?viseJaws(operation):undefined;
     if(jaws)for(const jaw of jaws)({dx,dz}=slideAlongJaw(t,dx,dz,radius,jaw));
     const deploying=this.expedition?.operation?.fort&&!this.expedition.operation.issued&&!this.enemies.some(e=>e.kind==='citadel');
     const free = (x: number, z: number) => this.walkable(x, z, radius) && (!deploying||Math.hypot(x,z)>sizes.citadel.radius+radius) && (!this.targetPlayers().some(p=>p.id===t.id) || this.enemies.every(e => {
-      if(isHidden(e))return true;
+      if(pair||isHidden(e))return true;
       const op=this.expedition?.operation;
       const hull=op?.boiler&&e.kind==='factory'?shopHull(e):op?.foundry&&e.kind==='factory'?chassis(e):op?.arsenal&&e.kind==='factory'?dockHull(e):op?.thunder&&e.kind==='hail'?streetHull(e):(op?.hurricane||op?.pole)&&e.kind==='hail'?hurricaneHull(e,!!op.pole):raceBossHull(e);
       if(hull)return !circleBox(x,z,radius,hull)||obstacleClearance(x,z,hull)>obstacleClearance(t.x,t.z,hull)+1e-8
@@ -458,9 +464,10 @@ export class Simulation {
       if (this.bullets.length >= limit) break;
       const op=this.expedition?.operation;
       if(owner!=='enemy'&&op?.siege){
-        const boss=this.enemies.find(q=>q.id===op.siege!.source);
-        const u=boss&&enemyHitTime(t,tip,boss,op);
-        if(u!==undefined)tip={...tip,x:t.x+(tip.x-t.x)*u,z:t.z+(tip.z-t.z)*u};
+        for(const boss of this.enemies)if(boss.kind==='citadel'&&boss.hp>0){
+          const u=enemyHitTime(t,tip,boss,op);
+          if(u!==undefined)tip={...tip,x:t.x+(tip.x-t.x)*u,z:t.z+(tip.z-t.z)*u};
+        }
       }
       if(owner!=='enemy'&&op?.vise&&op.ranged?.kind==='barrier'){
         // A driver against a moving plate can have the barrel through it.
@@ -468,7 +475,7 @@ export class Simulation {
         if(u!==undefined)tip={...tip,x:t.x+(tip.x-t.x)*u,z:t.z+(tip.z-t.z)*u};
       }
       // A swivelling Citadel barrel can fire from above the plinth.
-      const onTable=owner==='enemy'&&t.id===op?.siege?.source;
+      const onTable=owner==='enemy'&&(t.id===op?.siege?.source||weapon==='omega-plasma');
       if (!onTable&&!this.lineOfSight(t,tip,heavy?HEAVY_SHELL.radius:undefined)) {
         if(!(owner==='enemy'&&weapon==='squall'&&this.wave===45&&this.expedition?.operation?.polar)){
           this.emit('hit', t); continue;
@@ -1255,17 +1262,25 @@ export class Simulation {
       else amount*=huntArmor(op);
     }
     const siege=op?.siege&&e.kind==='citadel';
-    if(siege){
-      amount=siegeImpact(this,op,from,amount);
-      if(amount<=0)return false;
+    let siegeHit:GameEvent['siegeHit'];
+    if(siege&&op.siege?.omega?.pair){
+      amount=pairImpact(this,op,e,from,amount);
+      if(!amount)return false;
+      siegeHit=op.siege.omega.pair.move==='stun'?'breach':'plate';
+    }else if(siege){
+      const impact=siegeImpact(this,op,from,amount);
+      if(!impact||impact.damage<=0)return false;
+      amount=impact.damage;
+      siegeHit=impact.siegeHit;
     }else if(op?.fort&&e.kind==='citadel')amount*=protection(op,e,from);
     const previous=!op&&e.kind==='citadel'&&!e.shade?evolution(this.wave,e):0;
     // Only shots into the exposed rear reach the engine.
     const rear=(from.x-e.x)*Math.sin(e.bodyAngle)+(from.z-e.z)*Math.cos(e.bodyAngle)<0;
     const bonus=radiatorOpen(op,e.id,e.kind)?1.75:e.excavator?.vent==='engine'&&this.wave!==5&&!rear?1:vulnerability(e);
-    const available=siege?Math.max(0,e.hp-e.maxHp*SIEGE.stop):e.hp;
+    const available=siege?Math.max(0,e.hp-e.maxHp*damageFloor(op)):e.hp;
     const damage=Math.min(available,amount*bonus*this.squadDamage(e,source,direct&&weapon!=='copy',b,weapon==='breaker'?from:undefined));e.hp-=damage;
-    if(siege&&damage>=available)finishSiege(this,e,op);
+    if(siege&&op.siege?.omega?.pair)afterPairHit(this,op,e);
+    else if(siege&&damage>=available)finishSiege(this,e,op);
     if(e.kind==='factory'&&op?.arsenal)recordAttack(this,source,damage);
     if(e.kind==='squall'&&op?.polar&&direct&&b&&e.hp>0)damageFeed(this,op,e,b,damage);
     if(previous&&e.hp>0&&evolution(this.wave,e)>previous){
@@ -1275,8 +1290,8 @@ export class Simulation {
     if(!e.rebuilt){
       if(direct&&b)this.creditHit(b,damage);else this.creditDamage(source,damage);
     }
-    this.emit('hit',siege?from:e,undefined,owner,{source,target:e.id,damage,weapon});
-    if(e.hp<=0)this.killEnemy(e,owner,source);return true;
+    this.emit('hit',siege?from:e,undefined,owner,{source,target:e.id,damage,weapon,...(siegeHit&&{siegeHit})});
+    if(e.hp<=0&&!siege)this.killEnemy(e,owner,source);return true;
   }
   burstBullet(b:Bullet) {
     if(!b.splash||b.owner==='enemy')return;
@@ -1296,17 +1311,18 @@ export class Simulation {
 
   protected blockProjectile(_b:Bullet,_end:Point,_before:number){return false;}
   updateBullets(dt: number) {
-    const keep: Bullet[] = [];
-    for (const b of this.bullets) {
-      if (this.phase !== 'playing'||this.expedition?.operation?.siege?.done) break;
+    const keep: Bullet[] = [],active=this.bullets,siege=this.expedition?.operation?.siege;
+    // Crossing a hull threshold retires the entire previous salvo, including
+    // shots already visited in this pass. Never put them back into the world.
+    for (const b of active) {
+      if (this.phase !== 'playing'||siege&&(siege.done&&!siege.omega?.pair||active!==this.bullets)) break;
       b.life-=dt;
       const rotary=b.owner==='enemy'&&b.weapon==='squall'&&this.expedition?.operation
         ?rotarySpec(this.expedition.operation.variant):undefined;
       // Sweep the falling round through the guardian's curved wall in 3D.
       const elevation=b.owner==='enemy'&&b.weapon==='factory'&&this.expedition?.operation?.boiler?3.42:b.owner==='enemy'&&b.weapon==='factory'&&this.expedition?.operation?.arsenal?(b.barrel===2?4.36:2.68):rotary?rotary.height+rotary.drumRadius:
         b.owner==='enemy'&&b.weapon==='barrier'&&this.expedition?.operation?.vise?viseSpec(this.expedition.operation.variant).height:undefined;
-      const siege=this.expedition?.operation?.siege;
-      const outgoing=siege&&b.owner==='enemy'&&b.source===siege.source;
+      const outgoing=siege&&b.owner==='enemy'&&(b.source===siege.source||b.weapon==='omega-plasma');
       const high=outgoing&&b.weapon==='citadel-shell';
       const height=high?Math.max(2.9,(b.y??4.58)-8*dt):
         outgoing?1.1+1.97*Math.max(0,1-(BULLET_LIFETIME-b.life)/.17):
@@ -1381,7 +1397,7 @@ export class Simulation {
           const scale=b.assaultOrigin?assaultShotFactor(distance(b.assaultOrigin,enemy)):1;
           const damaged=this.hurtEnemy(enemy,b.damage*scale,b,b.owner as 'roma'|'lev',b.source,b.weapon,true,b);
           (b.hitIds??=[]).push(enemy.id);
-          if(damaged&&b.pierce&&b.hitIds.length===1&&enemy.id!==siege?.source){hit=false;b.damage*=.5;}
+          if(damaged&&b.pierce&&b.hitIds.length===1&&(!siege||enemy.kind!=='citadel')){hit=false;b.damage*=.5;}
         }
       }
       if(hit){
@@ -1390,7 +1406,7 @@ export class Simulation {
       }
       if (!hit && b.life > 0 && Math.abs(b.x) < this.arenaBounds.halfWidth + 3 && Math.abs(b.z) < this.arenaBounds.halfDepth + 3) keep.push(b);
     }
-    this.bullets = this.expedition?.operation?.siege?.done?[]:keep;
+    if(!siege||this.bullets===active)this.bullets=keep;
   }
 }
 
