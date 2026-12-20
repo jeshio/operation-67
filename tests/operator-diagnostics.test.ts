@@ -84,6 +84,27 @@ test('stall reports distinguish the arrival gap and delayed pong, deduplicate pe
  }finally{recorder.close();}
 });
 
+test('a timer firing before queued Worker messages preserves both halves of a browser pause',()=>{
+ const {registry,c}=fixture(),logs:any[]=[];
+ const recorder=operatorRecorder(registry,()=>({connections:1,bufferedBytes:0,maxBufferedBytes:0}),release,row=>logs.push(row));
+ try{
+  const room=registry.rooms.get('secret-room'),m=new StallMetrics();
+  const report=(at:number)=>{
+    const timing=m.report(at);
+    c.health(-1,{foreground:true,stepP95:2,serverRtt:40,links:[],timing});
+    registry.onNetworkEvent(room,{event:'stall',id:-1,receiptGapMs:1050,timing});
+    m.sent(at);
+  };
+  m.mark('snapshotGapMs',10000);m.peak('timerGapMs',900);report(10850);
+  m.peak('workerDeliveryMs',820);m.mark('snapshotGapMs',10851);report(11900);
+  m.peak('workerDeliveryMs',810);report(12900);
+  assert.equal(logs.length,2);
+  assert.equal(logs[0].player.timing.snapshotAgeMs,850);
+  assert.equal(logs[1].player.timing.workerDeliveryMs,820);
+  assert.equal(logs[1].player.timing.snapshotGapMs,851);
+ }finally{recorder.close();}
+});
+
 function request(path:string,method='GET',route='/snapshot'){
  return new Promise<{status:number;body:string}>((resolve,reject)=>{
   const r=http.request({socketPath:path,path:route,method},res=>{let body='';res.on('data',d=>body+=d);res.on('end',()=>resolve({status:res.statusCode!,body}));});r.on('error',reject);r.end();

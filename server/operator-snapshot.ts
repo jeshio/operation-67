@@ -11,9 +11,14 @@ function stallSignals(p:ReturnType<typeof readTiming>={},receiptGapMs=0){
   // Record newly observed symptoms even when the first delayed report arrived
   // before the pong that reveals the direction of the delay.
   const signals=[];
-  if((p.timerGapMs??0)>=250||(p.frameGapMs??0)>=250||(p.workerDeliveryMs??0)>=250)signals.push('browser');
+  // The timer may send the first report before queued Worker messages and
+  // animation frames run. Keep their measurements in the following report.
+  if((p.timerGapMs??0)>=250)signals.push('timer');
+  if((p.frameGapMs??0)>=250)signals.push('frame');
+  if((p.workerDeliveryMs??0)>=250)signals.push('delivery');
   if((p.workerGapMs??0)>=250)signals.push('worker');
-  if((p.snapshotGapMs??0)>=500||(p.snapshotAgeMs??0)>=500)signals.push('snapshot');
+  if((p.snapshotAgeMs??0)>=500)signals.push('waiting');
+  if((p.snapshotGapMs??0)>=500)signals.push('snapshot');
   if((p.upExcessMs??0)>=350)signals.push('up');
   if((p.downExcessMs??0)>=350)signals.push('down');
   if((p.rttPeakMs??0)>=500||(p.replyGapMs??0)>=1600)signals.push('reply');
