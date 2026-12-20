@@ -36,7 +36,10 @@ export interface GameError {code:'VERSION'|'FULL'|'NOT_FOUND'|'INVALID'|'BUSY'|'
 export interface SnapshotDelta extends Envelope {
   kind:'delta'; tick:number; baseTick:number; size:number; patch:Uint8Array;
 }
-export type GamePacket = InputBatch | WorldSnapshot | SnapshotDelta | {kind:'ping'|'pong'; id:number; at:number} | {kind:'route-request'|'route-ready';id:number};
+export interface StateBlock extends Envelope {
+  kind:'keyframe'|'checkpoint'; tick:number; size:number; patch:Uint8Array;
+}
+export type GamePacket = InputBatch | WorldSnapshot | SnapshotDelta | (StateBlock & {kind:'keyframe'}) | {kind:'ping'|'pong'; id:number; at:number} | {kind:'route-request'|'route-ready';id:number};
 function validAim(p:Input['aim']){
   return [p?.x,p?.z].every(n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<=NET.aimLimit);
 }

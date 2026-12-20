@@ -27,7 +27,9 @@ if(process.argv[2]==='--coordinator'){
     return null;
   };
   async function run(mode){
-    assert(['relay','direct','auto'].includes(mode));
+    assert(['relay','direct','auto','cold','mobile'].includes(mode));
+    const mobile=mode==='mobile';
+    const policy=mobile?'direct':mode==='cold'?'auto':mode;
     const coordinator=fork(new URL(import.meta.url),['--coordinator'],{stdio:['ignore','ignore','inherit','ipc']});
     const next=()=>new Promise((resolve,reject)=>{
       const cleanup=()=>{coordinator.off('exit',fail);coordinator.off('message',receive);clearTimeout(timer);};
@@ -47,12 +49,26 @@ if(process.argv[2]==='--coordinator'){
       const version=await fetch(base+'/health').then(r=>r.json()).then(h=>h.version);
       let code;
       for(let i=0;i<4;i++){
-        const ctx=await browser.newContext();
-        await ctx.addInitScript(()=>{
+        const ctx=await browser.newContext(mobile?{isMobile:true,hasTouch:true,viewport:{width:390,height:844},deviceScaleFactor:2}:{});
+        await ctx.addInitScript(mobile=>{
           const Peer=window.RTCPeerConnection;
           window.RTCPeerConnection=class extends Peer{constructor(opts){super({...opts,iceServers:[]});}};
-        });
+          if(mobile){
+            // Drop every twentieth unreliable datagram, including probes.
+            // Never modify the ordered channel or the coordinator connection.
+            const send=RTCDataChannel.prototype.send,counts=new WeakMap();
+            window.dropped=0;
+            RTCDataChannel.prototype.send=function(data){
+              if(this.label==='frames'&&!this.ordered){
+                const count=(counts.get(this)??0)+1;counts.set(this,count);
+                if(count%20===0){window.dropped++;return;}
+              }
+              return send.call(this,data);
+            };
+          }
+        },mobile);
         const page=await ctx.newPage();pages.push(page);
+        if(mobile)await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate',{rate:3});
         page.on('pageerror',()=>errors.push('pageerror'));
         await page.goto(base+'/qa-network.html?capacity&guest='+(i+1));
         await page.evaluate(code=>window.__capacityQA.join(code),code);
@@ -61,22 +77,22 @@ if(process.argv[2]==='--coordinator'){
       }
       const roster=await all(()=>window.__capacityQA.status().id);
       for(const [i,page] of pages.entries()){
-        const routes=Object.fromEntries(roster.filter(id=>id!==roster[i]).map(id=>[id,mode]));
+        const routes=Object.fromEntries(roster.filter(id=>id!==roster[i]).map(id=>[id,policy]));
         await page.evaluate(routes=>window.__capacityQA.configure({routes}),routes);
       }
       await pages[0].evaluate(()=>window.__capacityQA.start());
       await Promise.all(pages.map(page=>page.waitForFunction(()=>window.__capacityQA.status().phase==='playing')));
-      if(mode!=='auto')await Promise.all(pages.map(page=>page.waitForFunction(route=>{
+      if(policy!=='auto')await Promise.all(pages.map(page=>page.waitForFunction(route=>{
         const s=window.__capacityQA.status();
         return s.links.length===3&&s.links.every(l=>l.route===route);
-      },mode,{timeout:15000})));
-      await wait(mode==='auto'?20000:2000);
+      },policy,{timeout:15000})));
+      await wait(mode==='auto'?20000:mode==='cold'?0:2000);
       const host=await pages[0].evaluate(()=>window.__capacityQA.status().host);
       await pages[roster.indexOf(host)].evaluate(()=>window.__capacityQA.configure({workload:{profile:'normal',seed:6702},reset:true}));
       await wait(500);
-      const initial=await all(()=>window.__capacityQA.sample());
+      const initial=await all(()=>{window.dropped=0;return window.__capacityQA.sample();});
       const before=await sample();await wait(seconds*1000);const after=await sample();
-      const rows=await all(()=>window.__capacityQA.sample());
+      const rows=await all(()=>({...window.__capacityQA.sample(),dropped:window.dropped}));
       const rate=bytes=>+(bytes/(after.at-before.at)).toFixed(1);
       const hostIndex=roster.indexOf(host);
       const receivers=rows.filter(row=>row.id!==host);
@@ -92,7 +108,10 @@ if(process.argv[2]==='--coordinator'){
       assert(direct+relay>=seconds*18*3);
       if(mode==='direct')assert.equal(relay,0);
       if(mode==='relay')assert.equal(direct,0);
-      console.log(JSON.stringify({version,mode,seconds,direct,relay,serverInKBs:rate(after.wireBytesIn-before.wireBytesIn),
+      const dropped=rows.reduce((total,row)=>total+row.dropped,0);
+      if(mobile)assert(dropped>0&&direct>relay);
+      console.log(JSON.stringify({version,mode,seconds,direct,relay,dropped,serverInKBs:rate(after.wireBytesIn-before.wireBytesIn),
+        hostLinks:rows[hostIndex].links.map(l=>[l.route,Math.round(l.directRtt),Math.round(l.relayRtt),+l.loss.toFixed(2)]),
         serverOutKBs:rate(after.wireBytesOut-before.wireBytesOut),
         hostOutKBs:rate(rows[hostIndex].sentBytes-initial[hostIndex].sentBytes),
         cpuPercent:+(((after.cpu.user-before.cpu.user)+(after.cpu.system-before.cpu.system))/(after.at-before.at)/10).toFixed(2),

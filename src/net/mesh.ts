@@ -1,14 +1,16 @@
-import { Assembler, fragments, pack, unpack } from './codec';
+import { Assembler, fragments, pack } from './codec';
+import { packInput, unpackGame } from './input-codec';
 import { NET } from './config';
 import type { GamePacket, LinkStats, Participant } from '../protocol';
 interface PeerLink {
+  relayProbeAt:number;
   worseAt?:number; capacityAt?:number; capacityBps?:number; measuredAt?:number; measuring?:boolean;
   sessionId?:string;pc:RTCPeerConnection; reliable?:RTCDataChannel; fast?:RTCDataChannel; assembler:Assembler;
   direct:{at:number;rtt:number}[];relay:{at:number;rtt:number}[];pending:Map<number,number>;
   relayPending:Map<number,number>;budget:{at:number;count:number;bytes:number};routeRequest?:{id:number;at:number};lastAck:number;probeAt:number;betterAt:number;route:'relay'|'direct';candidates:RTCIceCandidateInit[];makingOffer:boolean;retryAt:number;
 }
 export class RouteMesh {
-  private links=new Map<number,PeerLink>();private serial=0;private probeAt=0;private packetId=0;
+  private links=new Map<number,PeerLink>();private serial=0;private packetId=0;private host=0;
   private audience:number[]=[];private frameBps=0;private checkpointBps=0;
   private promotedAt=-Infinity;private busyUntil=0;
   onRoute=(_id:number,_route:'relay'|'direct',_cause:string)=>{};
@@ -23,13 +25,14 @@ export class RouteMesh {
       const link=this.links.get(peer);if(link&&route==='relay')this.setRoute(peer,link,'relay');
     };
   }
-  setPeers(players:Participant[]){
+  setPeers(players:Participant[],host=0){
+    this.host=host;
     const peers=players.filter(p=>p.id!==this.id&&p.connected&&p.present);
     for(const [id,link] of this.links)if(!peers.some(p=>p.id===id&&p.sessionId===link.sessionId)){link.pc?.close();this.links.delete(id);}
     if(typeof RTCPeerConnection==='undefined')return;
     for(const p of peers)if(!this.links.has(p.id)){
       const pc=new RTCPeerConnection({iceServers:this.iceServers});
-      const link:PeerLink={sessionId:p.sessionId,pc,assembler:new Assembler(),direct:[],relay:[],pending:new Map(),relayPending:new Map(),budget:{at:this.now(),count:0,bytes:0},lastAck:0,probeAt:0,betterAt:0,route:'relay',candidates:[],makingOffer:false,retryAt:0};this.links.set(p.id,link);
+      const link:PeerLink={sessionId:p.sessionId,pc,assembler:new Assembler(),direct:[],relay:[],pending:new Map(),relayPending:new Map(),budget:{at:this.now(),count:0,bytes:0},lastAck:0,probeAt:0,relayProbeAt:0,betterAt:0,route:'relay',candidates:[],makingOffer:false,retryAt:0};this.links.set(p.id,link);
       pc.onicecandidate=e=>{if(e.candidate)this.signal(p.id,{candidate:e.candidate.toJSON()});};
       pc.ondatachannel=e=>this.bind(p.id,link,e.channel);
       pc.onconnectionstatechange=()=>{if(['failed','closed','disconnected'].includes(pc.connectionState))this.setRoute(p.id,link,'relay');};
@@ -60,7 +63,7 @@ export class RouteMesh {
       if(!(e.data instanceof ArrayBuffer))return;
       const now=this.now(),r=link.budget,elapsed=Math.max(0,now-r.at);r.count=Math.max(0,r.count-elapsed*.3)+1;r.bytes=Math.max(0,r.bytes-elapsed*2048)+e.data.byteLength;r.at=now;
       if(e.data.byteLength>NET.chunkBytes+12||r.count>600||r.bytes>4*NET.maxFrameBytes){this.setRoute(id,link,'relay');link.pc.close();return;}
-      this.onBytes('received',e.data.byteLength);try{const data=link.assembler.receive(e.data,this.now());if(data)this.packet(id,unpack<GamePacket>(data),'direct',data);}catch{/* Invalid peer packets never reach simulation. */}};
+      this.onBytes('received',e.data.byteLength);try{const data=link.assembler.receive(e.data,this.now());if(data)this.packet(id,unpackGame(data),'direct',data);}catch{/* Invalid peer packets never reach simulation. */}};
   }
   private setRoute(id:number,link:PeerLink,route:'relay'|'direct',cause=route==='direct'?'ready':'channel'){
     link.routeRequest=undefined;
@@ -104,10 +107,12 @@ export class RouteMesh {
     const capacity=this.capacityBps();
     return capacity===null||this.frameBps*copies+this.checkpointBps<=capacity*.75;
   }
-  private admit(id:number,link:PeerLink){
+  // Measure all eligible links concurrently, but stagger the actual uploads.
+  private promotionDue(){return this.audience.length<2||this.now()-this.promotedAt>=1500;}
+  private eligible(id:number,link:PeerLink){
     const now=this.now();
     return now>=this.busyUntil&&now-link.lastAck<NET.directTimeoutMs&&
-      (this.audience.length<2||now-this.promotedAt>=1500)&&this.fits(id)&&
+      this.fits(id)&&
       link.fast?.readyState==='open'&&link.reliable?.readyState==='open'&&this.bufferedBytes()<=NET.snapshotQueueBytes;
   }
   private sendDirect(link:PeerLink,bytes:Uint8Array,reliable:boolean){
@@ -126,14 +131,14 @@ export class RouteMesh {
     this.onGamePacket(id,'direct','sent','snapshot',bytes.length);return true;
   }
   send(id:number,packet:GamePacket,reliable=false){
-    const bytes=pack(packet),link=this.links.get(id);
+    const bytes=packet.kind==='input'?packInput(packet):pack(packet),link=this.links.get(id);
     if(link?.route==='direct'&&this.now()-link.lastAck<NET.directTimeoutMs&&this.sendDirect(link,bytes,reliable)){
       if(packet.kind==='input'||packet.kind==='snapshot')this.onGamePacket(id,'direct','sent',packet.kind,bytes.length);return true;
     }
     if(link)this.setRoute(id,link,'relay');const sent=this.relay(id,bytes);
     if(sent&&(packet.kind==='input'||packet.kind==='snapshot'))this.onGamePacket(id,'relay','sent',packet.kind,bytes.length);return sent;
   }
-  receiveRelay(id:number,bytes:Uint8Array){try{this.packet(id,unpack<GamePacket>(bytes),'relay',bytes);}catch{/* Invalid frame. */}}
+  receiveRelay(id:number,bytes:Uint8Array){try{this.packet(id,unpackGame(bytes),'relay',bytes);}catch{/* Invalid frame. */}}
   private packet(id:number,packet:GamePacket,route:'relay'|'direct',bytes?:Uint8Array){
     const link=this.links.get(id),now=this.now();
     if(!packet||typeof packet!=='object')return;
@@ -143,7 +148,7 @@ export class RouteMesh {
       if(link.routeRequest?.id===packet.id&&now-link.routeRequest.at<NET.directTimeoutMs){
         link.routeRequest=undefined;
         const forced=import.meta.env?.DEV?this.preferences.get(id):undefined;
-        if(forced==='direct'||(!forced&&this.admit(id,link)))this.setRoute(id,link,'direct');
+        if(forced==='direct'||(!forced&&this.promotionDue()&&this.eligible(id,link)))this.setRoute(id,link,'direct');
       }
       return;
     }
@@ -155,7 +160,7 @@ export class RouteMesh {
       if(link){if(route==='direct'){const sent=link.pending.get(packet.id);if(sent===undefined)return;link.pending.delete(packet.id);link.direct.push({at:now,rtt:now-sent});link.lastAck=now;}else{const sent=link.relayPending.get(packet.id);if(sent===undefined)return;link.relayPending.delete(packet.id);link.relay.push({at:now,rtt:now-sent});}}
       return;
     }
-    if(packet.kind==='input'||packet.kind==='snapshot'||packet.kind==='delta')this.onGamePacket(id,route,'received',packet.kind==='input'?'input':'snapshot',bytes?.length??0);
+    if(packet.kind==='input'||packet.kind==='snapshot'||packet.kind==='delta'||packet.kind==='keyframe')this.onGamePacket(id,route,'received',packet.kind==='input'?'input':'snapshot',bytes?.length??0);
     this.receive(id,packet,bytes);
   }
   tick(){
@@ -169,8 +174,12 @@ export class RouteMesh {
       l.direct=l.direct.filter(s=>now-s.at<=NET.sampleWindowMs);l.relay=l.relay.filter(s=>now-s.at<=NET.sampleWindowMs);
       for(const pending of [l.pending,l.relayPending])for(const [key,at] of pending)if(now-at>NET.sampleWindowMs)pending.delete(key);
       // Short direct probes also detect failure while all tanks stand still.
-      const last=l.probeAt;
-      if(now-last>=200&&l.fast?.readyState==='open'){l.probeAt=now;const key=++this.serial;l.pending.set(key,now);this.sendDirect(l,pack({kind:'ping',id:key,at:now}),false);}
+      const standby=this.host!==0&&this.host!==this.id&&id!==this.host;
+      if(now-l.probeAt>=(standby?350:200)&&l.fast?.readyState==='open'){l.probeAt=now;const key=++this.serial;l.pending.set(key,now);this.sendDirect(l,pack({kind:'ping',id:key,at:now}),false);}
+      if(now-l.relayProbeAt>=(standby?1500:NET.probeMs)){
+        l.relayProbeAt=now;const key=++this.serial;l.relayPending.set(key,now);
+        this.relay(id,pack({kind:'ping',id:key,at:now}));
+      }
       if(import.meta.env?.DEV&&this.preferences.has(id)){
         if(this.preferences.get(id)==='relay')this.setRoute(id,l,'relay');
         else if(l.fast?.readyState==='open'&&l.reliable?.readyState==='open'&&l.route!=='direct'&&(!l.routeRequest||now-l.routeRequest.at>=NET.directTimeoutMs)){
@@ -186,12 +195,16 @@ export class RouteMesh {
             l.worseAt??=now;
             if(now-l.worseAt>=1500)this.setRoute(id,l,'relay',!this.fits(id)?'bandwidth':'degraded');
           }else l.worseAt=undefined;
-        }else if(d<=r+Math.min(8,r*.1)&&lost===0&&this.admit(id,l)){
-          l.betterAt ||= now;if(now-l.betterAt>=NET.sampleWindowMs&&(!l.routeRequest||now-l.routeRequest.at>=NET.directTimeoutMs)){l.routeRequest={id:++this.serial,at:now};this.sendDirect(l,pack({kind:'route-request',id:l.routeRequest.id}),true);}
+        // Allow a few ms of browser scheduling noise even on a very short LAN path.
+        }else if(d<=r+Math.min(8,Math.max(3,r*.1))&&lost===0&&this.eligible(id,l)){
+          l.betterAt ||= now;
+          if(this.promotionDue()&&now-l.betterAt>=NET.sampleWindowMs&&(!l.routeRequest||now-l.routeRequest.at>=NET.directTimeoutMs)){
+            l.routeRequest={id:++this.serial,at:now};
+            this.sendDirect(l,pack({kind:'route-request',id:l.routeRequest.id}),true);
+          }
         }else{l.betterAt=0;l.routeRequest=undefined;}
       }else l.betterAt=0;
     }
-    if(now-this.probeAt>=NET.probeMs){this.probeAt=now;for(const [id,link] of this.links){const key=++this.serial;link.relayPending.set(key,now);this.relay(id,pack({kind:'ping',id:key,at:now}));}}
   }
   stats():LinkStats[]{const now=this.now();return [...this.links].map(([peerId,l])=>({peerId,directRtt:p95(l.direct.map(s=>s.rtt)),relayRtt:p95(l.relay.map(s=>s.rtt)),loss:[...l.pending.values()].filter(at=>now-at>NET.directTimeoutMs).length/Math.max(1,l.direct.length+l.pending.size),route:l.route}));}
   removePeer(id:number){const link=this.links.get(id);if(link){link.pc.close();this.links.delete(id);}}

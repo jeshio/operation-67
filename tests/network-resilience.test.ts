@@ -2,6 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { multiplayer } from './helpers/multiplayer';
 import { NET } from '../src/net/config';
+import { unpackGame } from '../src/net/input-codec';
+
+test('congestion sheds deltas without forcing a stream of repeated keyframes',async()=>{
+ const f=await multiplayer({count:4,lag:60});
+ try{
+  await f.start();
+  const link=f.links.find(l=>l.id===f.coordinator.info.host)!;
+  const ws=link.connection.transport.ws;
+  const frames=()=>link.sent.filter(m=>m.type==='relay').map(m=>unpackGame(m.data.bytes));
+  link.sent=[];ws.bufferedAmount=NET.snapshotQueueBytes/2;f.run(1);
+  const sparse=frames();
+  assert(sparse.length>=1&&sparse.length<=3);
+  assert(sparse.every(p=>p.kind==='keyframe'||p.kind==='snapshot'));
+  link.sent=[];ws.bufferedAmount=0;f.run(.5);
+  assert(frames().filter(p=>p.kind==='delta').length>=8);
+  assert(f.clients.every(g=>g.connected&&!g.recovering&&g.diagnostics().tick>=f.host().tick-12));
+ }finally{f.cleanup();}
+});
 
 test('a congested uplink sheds snapshots before checkpoints and lease requests',async()=>{
  const f=await multiplayer({count:3,lag:60});

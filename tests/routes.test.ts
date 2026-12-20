@@ -4,6 +4,23 @@ import { RouteMesh } from '../src/net/mesh';
 import { Assembler,unpack } from '../src/net/codec';
 import type { GamePacket } from '../src/protocol';
 import { NET } from '../src/net/config';
+test('standby probes slow down between guests and speed up again on host change',()=>{
+ const original=globalThis.RTCPeerConnection;let now=10000;
+ globalThis.RTCPeerConnection=class {connectionState='connected';close(){}} as any;
+ const relay=[0,0,0],direct=[0,0,0];
+ const mesh=new RouteMesh(-3,()=>{},id=>{relay[-id]++;return true;},()=>{},()=>now);
+ try{
+  const players=[-1,-2].map(id=>({id,name:'test',skin:0,present:true,foreground:true,connected:true}));
+  mesh.setPeers(players,-1);
+  for(const [id,l] of (mesh as any).links){
+   l.fast={readyState:'open',bufferedAmount:0,send(){direct[-id]++;}};
+  }
+  const sample=()=>{for(let i=0;i<120;i++){mesh.tick();now+=50;}};
+  sample();assert(direct[1]>direct[2]);assert(relay[1]>relay[2]);
+  direct.fill(0);relay.fill(0);mesh.setPeers(players,-2);sample();
+  assert(direct[2]>direct[1]);assert(relay[2]>relay[1]);
+ }finally{mesh.close();globalThis.RTCPeerConnection=original;}
+});
 test('equal RTT prefers direct, uplink budget and congestion limit fan-out, degraded links revert',async()=>{
  const original=globalThis.RTCPeerConnection;let now=10000,capacity=1_000_000;
  class Peer {
@@ -41,7 +58,8 @@ test('equal RTT prefers direct, uplink budget and congestion limit fan-out, degr
   assert(!ids.some(id=>mesh.isDirect(id)),'one relay upload fits but two copies would overload');
   capacity=4_000_000;await advance(8500);
   assert.equal(ids.filter(id=>mesh.isDirect(id)).length,1,'do not activate three streams simultaneously');
-  await advance(16000);assert(ids.every(id=>mesh.isDirect(id)));
+  await advance(1500);assert.equal(ids.filter(id=>mesh.isDirect(id)).length,2);
+  await advance(1500);assert(ids.every(id=>mesh.isDirect(id)),'other links retain their stable observations');
   const channels:string[]=[];
   links.get(-1).reliable.send=()=>channels.push('control');
   links.get(-1).fast.send=()=>channels.push('frames');

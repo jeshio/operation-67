@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SnapshotEncoder,SnapshotDecoder } from '../src/net/snapshot-stream';
+import { BlockEncoder,readCheckpoint,readKeyframe,SnapshotEncoder,SnapshotDecoder } from '../src/net/snapshot-stream';
 import { HostSimulation } from '../src/net/host';
 import { HostRunner } from '../src/net/host-worker';
 import { validCheckpoint, validSnapshot } from '../src/net/validation';
@@ -28,7 +28,9 @@ test('host worker packs deltas, rejoins and the final checkpoint without detachi
   };
   const base=next(),decoder=new SnapshotDecoder();
   assert(base.keyframe);
-  decoder.remember(base.snapshot,base.bytes);
+  const key=readKeyframe(unpack(base.bytes));
+  assert.deepEqual(key.frame,unpack(pack(base.snapshot)));
+  decoder.remember(key.frame,key.bytes);
   const delta=next();
   assert.equal(delta.keyframe,false);
   assert.deepEqual(decoder.restore(unpack(delta.bytes)),unpack(pack(delta.snapshot)));
@@ -42,7 +44,7 @@ test('host worker packs deltas, rejoins and the final checkpoint without detachi
   for(const type of ['checkpoint','stopped']){
     const m=messages.findLast(m=>m.type===type);
     assert.deepEqual(m.context,runner.engine.context);
-    assert(validCheckpoint(unpack(m.bytes),context));
+    assert(validCheckpoint(readCheckpoint(m.bytes),context));
   }
 });
 function fixture(){
@@ -90,4 +92,29 @@ test('large frames and new host epochs use the full path',()=>{
  assert.equal(next().wire.kind,'snapshot');
  const newer={...a,tick:9,hostEpoch:2};
  assert.equal(unpack<WorldSnapshot>(encoder.encode(newer)).kind,'snapshot');
+});
+test('independent keyframes and checkpoints reject truncation, forward copies, mixed contexts and nested payloads',()=>{
+ const {next,h}=fixture(),encoder=new BlockEncoder();
+ const {frame,bytes}=next(),wire=encoder.encode('keyframe',frame,bytes);
+ assert(wire.length<bytes.length);
+ const block=unpack<any>(wire);
+ assert.deepEqual(readKeyframe(block).bytes,bytes);
+ for(const change of [{size:65536},{tick:frame.tick+1},{hostEpoch:0},{matchId:'other'},{round:0},
+   {patch:block.patch.slice(0,-1)},{patch:new Uint8Array([128,0,0]),size:4},
+   {patch:new Uint8Array([0,1,128,0,0]),size:6},{patch:new Uint8Array([128,0]),size:4}]){
+   assert.throws(()=>readKeyframe({...block,...change}));
+ }
+ const cp=h.checkpoint(),raw=pack(cp),packed=encoder.encode('checkpoint',cp,raw);
+ assert(packed.length<raw.length);
+ assert.deepEqual(readCheckpoint(packed),unpack(raw));
+ assert.throws(()=>readCheckpoint(packed,()=>false));
+ assert.throws(()=>readCheckpoint(pack({...block,kind:'checkpoint'})));
+ assert.throws(()=>readKeyframe({...unpack<any>(packed),kind:'keyframe'}));
+ const nested=pack({...unpack<any>(packed),padding:new Uint8Array(4096)});
+ const double=encoder.encode('checkpoint',cp,nested);
+ assert(double.length<nested.length);assert.throws(()=>readCheckpoint(double));
+ for(const length of [20,65536]){
+   const big=new Uint8Array(length);
+   assert.equal(encoder.encode('keyframe',frame,big),big);
+ }
 });

@@ -6,9 +6,10 @@ import { rankRooms } from './matchmaking';
 import { BattleCoordinator } from './coordinator';
 import { NET } from '../src/net/config';
 import { isBattleMode, type BattleMode } from '../src/battle-mode';
-import { pack, unpack } from '../src/net/codec';
-import { validDelta } from '../src/net/snapshot-stream';
-import { matches, validBatch, type BattleCheckpoint, type GamePacket, type HealthReport, type RoomInfo, type JoinRequest } from '../src/protocol';
+import { pack } from '../src/net/codec';
+import { unpackGame } from '../src/net/input-codec';
+import { readCheckpoint, validBlock, validDelta } from '../src/net/snapshot-stream';
+import { matches, validBatch, type GamePacket, type HealthReport, type RoomInfo, type JoinRequest } from '../src/protocol';
 import { randomBytes, randomInt } from 'node:crypto';
 import { normalizeRoomCode, ROOM_CODE_LENGTH, validMatchId } from '../src/room-code';
 import { object, validSignal } from './security';
@@ -79,7 +80,13 @@ export class BattleRoom extends Room<{state:RoomState}> {
     this.onMessage('lease-request',(client,data)=>{const id=this.id(client);if(id!==undefined&&this.limit(client,64)&&Number.isSafeInteger(data?.nonce))this.coordinator.renew(id,data);});
     for(const type of ['checkpoint','host-stopped'])this.onMessage(type,(client,data)=>{
       const id=this.id(client);if(id===undefined||!(data instanceof Uint8Array)||!this.limit(client,data.byteLength))return;
-      try{this.coordinator.checkpoint(id,unpack<BattleCheckpoint>(data),type==='host-stopped');}catch{this.invalid(client);}
+      if(id!==this.coordinator.info.host)return;
+      try{
+        const cp=readCheckpoint(data,block=>this.limit(client,Math.max(0,block.size-data.byteLength),0));
+        // The coordinator sends samples only after validating the full checkpoint.
+        samples.set(cp,data);
+        this.coordinator.checkpoint(id,cp,type==='host-stopped');
+      }catch{this.invalid(client);}
     });
     this.onMessage('health',(client,data:HealthReport)=>{
       const id=this.id(client);if(id===undefined||!this.limit(client,512)||!data||typeof data.foreground!=='boolean'||!Array.isArray(data.links)||data.links.length>3)return;
@@ -93,11 +100,12 @@ export class BattleRoom extends Room<{state:RoomState}> {
     });
     this.onMessage('relay',(client,data)=>{
       const id=this.id(client);if(id===undefined||!Array.isArray(data?.targets)||data.targets.length>3||!(data.bytes instanceof Uint8Array)||!this.limit(client,data.bytes.length))return;
-      let packet:GamePacket;try{packet=unpack<GamePacket>(data.bytes);}catch{return this.invalid(client);}
+      let packet:GamePacket;try{packet=unpackGame(data.bytes);}catch{return this.invalid(client);}
       if(!packet||typeof packet!=='object')return;
-      if(packet.kind==='snapshot'||packet.kind==='delta'){
+      if(packet.kind==='snapshot'||packet.kind==='delta'||packet.kind==='keyframe'){
         if(!this.coordinator.authorized(id)||!matches(packet,this.coordinator.context)||!Number.isSafeInteger(packet.tick))return;
         if(packet.kind==='delta'&&!validDelta(packet))return;
+        if(packet.kind==='keyframe'&&(!validBlock(packet)||!this.limit(client,Math.max(0,packet.size-data.bytes.length),0)))return;
       }
       else if(packet.kind==='input'){if(!validBatch(packet,id,this.coordinator.context)||data.targets.some((n:number)=>n!==this.coordinator.info.host))return;}
       else if(!['ping','pong'].includes(packet.kind)||!Number.isSafeInteger((packet as any).id)||!Number.isFinite((packet as any).at)||data.bytes.length>256)return;
@@ -151,8 +159,8 @@ export class BattleRoom extends Room<{state:RoomState}> {
   onDispose(){this.registry.rooms.delete(this.roomId);}
   private id(client:Client){return this.identities.get(client.sessionId);}
   private invalid(client:Client){client.send('game-error',{code:'INVALID',message:'Неверные сетевые данные.'});}
-  private limit(client:Client,bytes:number){
-    const now=performance.now(),r=this.rates.get(client.sessionId)??{at:now,count:0,bytes:0};const elapsed=Math.max(0,now-r.at);r.count=Math.max(0,r.count-elapsed*.15);r.bytes=Math.max(0,r.bytes-elapsed*2048);r.at=now;r.count++;r.bytes+=bytes;this.rates.set(client.sessionId,r);
+  private limit(client:Client,bytes:number,messages=1){
+    const now=performance.now(),r=this.rates.get(client.sessionId)??{at:now,count:0,bytes:0};const elapsed=Math.max(0,now-r.at);r.count=Math.max(0,r.count-elapsed*.15);r.bytes=Math.max(0,r.bytes-elapsed*2048);r.at=now;r.count+=messages;r.bytes+=bytes;this.rates.set(client.sessionId,r);
     if(bytes>NET.maxFrameBytes||r.count>300||r.bytes>4*NET.maxFrameBytes){void client.leave(4008);return false;}return true;
   }
 }

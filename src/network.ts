@@ -11,17 +11,20 @@ import { Simulation, emptyInput, type Input, type GameEvent } from './simulation
 import type { BattleState, Member } from './coop';
 import { matches, validBatch, type Participant, type Envelope, type GamePacket, type RoomInfo, type JoinRequest, type PresenceEvent, type InputFrame, type InputBatch, type HostAssignment, type BattleCheckpoint, type WorldSnapshot, type Commit, type GameError } from './protocol';
 import { NET } from './net/config';
-import { pack, unpack } from './net/codec';
-import { SnapshotDecoder } from './net/snapshot-stream';
+import { pack } from './net/codec';
+import { packInput, unpackGame } from './net/input-codec';
+import { readCheckpoint, readKeyframe, SnapshotDecoder } from './net/snapshot-stream';
 import { RouteMesh } from './net/mesh';
 import { validSnapshot } from './net/validation';
 import { ClientPrediction } from './net/prediction';
 import type { HostCommand } from './net/host-worker';
 import { FrameMetrics } from './net/frame-metrics';
+import { InterpolationClock } from './net/interpolation';
 import { raceSnapshotCover } from './race-map';
 import { forgetRoom, readLastRoom, rememberRoom } from './last-room';
 export interface HostPort {postMessage(command:HostCommand):void;terminate():void;onmessage:((event:{data:any})=>void)|null;}
 export interface NetworkOptions {endpoint?:string;hostFactory?:()=>Promise<HostPort>;webrtc?:boolean;}
+const hasAction=(i:Input)=>!!(i.skill||i.power||i.dash||i.firePressed||i.tactic);
 export function networkEndpoint(){
   const configured=import.meta.env?.VITE_SERVER_URL;if(configured)return configured.replace(/^ws/,'http').replace(/\/ws\/?$/,'');
   const url=new URL('/',location.href);if(['5177','5197'].includes(url.port))url.port='5179';return url.origin;
@@ -61,6 +64,8 @@ export class NetworkGame {
   private outgoing:InputFrame[]=[];private sentAt=0;private sequence=0;private ack=-1;private ackAt=0;private snapshotAt=0;private pendingAt=0;
   private prediction=new ClientPrediction();private predicted?:Member;private previousPosition?:{x:number;z:number};private offset={x:0,z:0};
   private decoder=new SnapshotDecoder();
+  private interpolation=new InterpolationClock();
+  private firing=false;
   private frameBytes=0;private checkpointBytes=0;private queuePeak=0;
   private frames:{at:number;state:BattleState}[]=[];private ownShots=new OwnShots();private bootstrap=true;private appliedBattle='';private lastEvent=0;private lastPresence=0;private lastTick=-1;
   private connectGeneration=0;private recoveryAt=0;private receivedBytes=0;private sentBytes=0;private transitions:{at:number;reason:string}[]=[];
@@ -125,12 +130,12 @@ export class NetworkGame {
     on<any>('stop-host',m=>{if(this.room&&matches(m,this.room))this.host?.postMessage({type:'stop',checkpoint:true});});
     for(const type of ['backup','candidate-check'])on<Uint8Array>(type,bytes=>{
       try{
-        const cp=unpack<BattleCheckpoint>(bytes);
+        const cp=readCheckpoint(bytes);
         if(matches(cp,this.room))void this.benchmark(cp);
       }catch{/* An unusable timing sample does not affect battle state. */}
     });
     on<Commit>('commit',commit=>{if(this.room&&matches(commit,this.room)&&commit.tick>this.lastCommit){this.lastCommit=commit.tick;this.commitReceivedAt=this.now();this.onCommit(commit);}});
-    on<{sender:number;bytes:Uint8Array}>('relay',m=>{if(this.mesh)this.mesh.receiveRelay(m.sender,m.bytes);else{try{this.packet(m.sender,unpack<GamePacket>(m.bytes),m.bytes);}catch{}}});
+    on<{sender:number;bytes:Uint8Array}>('relay',m=>{if(this.mesh)this.mesh.receiveRelay(m.sender,m.bytes);else{try{this.packet(m.sender,unpackGame(m.bytes),m.bytes);}catch{}}});
     for(const type of ['webrtc:offer','webrtc:answer','webrtc:ice-candidate'])on<any>(type,m=>{this.signalInbox.push({sessionId:m.peerId,data:m.sdp?{description:m.sdp}:{candidate:m.candidate}});if(this.signalInbox.length>96)this.signalInbox.shift();this.flushSignals();});
     on<string[]>('webrtc:peers',sessions=>{this.webrtcSessions=new Set(sessions);this.updateMeshPeers();});
     on<string>('webrtc:peer-joined',session=>{this.webrtcSessions.add(session);this.updateMeshPeers();});
@@ -155,7 +160,7 @@ export class NetworkGame {
     this.mesh.onRoute=(id,route,cause)=>{this.transition({at:this.now(),reason:`route:${id}:${route}`});this.send('route',{peerId:id,route,cause});};
     if(this.options.webrtc!==false){this.send('webrtc:join');this.updateMeshPeers();}
   }
-  private updateMeshPeers(){if(this.options.webrtc!==false){this.mesh?.setPeers((this.room?.players??[]).filter(p=>p.sessionId&&this.webrtcSessions.has(p.sessionId)));this.flushSignals();}}
+  private updateMeshPeers(){if(this.options.webrtc!==false){this.mesh?.setPeers((this.room?.players??[]).filter(p=>p.sessionId&&this.webrtcSessions.has(p.sessionId)),this.room?.host);this.flushSignals();}}
   private signal(peer:number,data:any){
     const targetId=this.room?.players.find(p=>p.id===peer)?.sessionId;if(!targetId)return;
     if(data.description)this.send(data.description.type==='offer'?'webrtc:offer':'webrtc:answer',{targetId,sdp:data.description});
@@ -215,9 +220,12 @@ export class NetworkGame {
       const keyframe=m.keyframe as boolean;
       const relay=peers.filter(p=>!this.mesh?.sendSnapshot(p.id,bytes,keyframe)).map(p=>p.id);
       if(relay.length){
-        if(this.send('relay',{targets:relay,bytes},NET.snapshotQueueBytes)){
+        // Deltas are independent. Drop them first on a constrained uplink,
+        // without turning every skipped delta into another large keyframe.
+        const limit=keyframe?NET.snapshotQueueBytes:NET.snapshotQueueBytes/3;
+        if(this.send('relay',{targets:relay,bytes},limit)){
           for(const id of relay)this.onGamePacket?.(id,'relay','sent','snapshot',bytes.length);
-        }else this.host?.postMessage({type:'keyframe'});
+        }else if(keyframe)this.host?.postMessage({type:'keyframe'});
       }
     }else if(m.type==='checkpoint'||m.type==='stopped'){
       if(!matches(m.context,this.room)||this.room.host!==this.id)return;
@@ -237,10 +245,15 @@ export class NetworkGame {
   private packet(sender:number,packet:GamePacket,bytes?:Uint8Array){
     if(!this.room||this.stopped)return;
     if(packet.kind==='input'&&this.room.host===this.id&&this.now()<this.leaseUntil&&validBatch(packet,sender,this.room))this.host?.postMessage({type:'input',batch:packet,sender});
-    else if((packet.kind==='snapshot'||packet.kind==='delta')&&sender===this.room.host&&this.now()<this.authorityUntil
+    else if((packet.kind==='snapshot'||packet.kind==='delta'||packet.kind==='keyframe')&&sender===this.room.host&&this.now()<this.authorityUntil
       &&matches(packet,this.room)&&packet.tick>this.lastTick&&!this.background){
-      const frame=packet.kind==='delta'?this.decoder.restore(packet):packet;
-      if(frame&&this.applySnapshot(frame)&&packet.kind==='snapshot'&&bytes)this.decoder.remember(frame,bytes);
+      if(packet.kind==='delta'){
+        const frame=this.decoder.restore(packet);
+        if(frame)this.applySnapshot(frame);
+      }else{
+        const base=packet.kind==='keyframe'?readKeyframe(packet):{frame:packet,bytes};
+        if(this.applySnapshot(base.frame)&&base.bytes)this.decoder.remember(base.frame,base.bytes);
+      }
     }
     else if(packet.kind==='ping')this.send('relay',{targets:[sender],bytes:pack({kind:'pong',id:packet.id,at:packet.at})});
   }
@@ -260,7 +273,8 @@ export class NetworkGame {
     const swap=own.tank.kit?.field?.swap;
     if(swap&&old?.kit?.field?.swap?.at!==swap.at){this.previousPosition=undefined;this.offset={x:0,z:0};}
     else if(!reset&&old&&this.predicted&&old.hp>0&&this.predicted.tank.hp>0&&!restoring){const dx=old.x-this.predicted.tank.x,dz=old.z-this.predicted.tank.z;if(Math.hypot(dx,dz)<2){this.offset.x+=dx;this.offset.z+=dz;const n=Math.hypot(this.offset.x,this.offset.z);if(n>.75){this.offset.x*=.75/n;this.offset.z*=.75/n;}}else this.offset={x:0,z:0};}
-    this.frames.push({at:this.now(),state});if(this.frames.length>8)this.frames.shift();
+    this.interpolation.arrive(this.snapshotAt);
+    this.frames.push({at:this.snapshotAt,state});if(this.frames.length>8)this.frames.shift();
     if(restoring&&this.awayPhase){if(this.awayPhase!=='over'&&snapshot.state.phase==='over')this.awayMessage='Бой закончился, пока тебя не было';this.awayPhase=undefined;}
     if(restoring||newRound){this.events=[];this.lastEvent=snapshot.eventCursor;this.bootstrap=false;this.appliedBattle=battle;}
     else for(const e of snapshot.events)if((e.eventId??0)>this.lastEvent){this.lastEvent=e.eventId!;if(!this.prediction.suppress(e)){const actor=snapshot.state.players.find(p=>p.id===e.actorId);this.events.push({...e,target:e.target===this.id?0:e.target,callout:e.type==='lastStand'&&e.actorId!==this.id?undefined:e.callout,text:e.type==='lastStand'?(e.actorId===this.id?'ВСЯ НАДЕЖДА НА ТЕБЯ!':`Вся надежда на ${actor?.name??'напарника'}!`):e.type==='achievement'&&actor?`${actor.name} — ${e.text}`:e.text});}}
@@ -286,10 +300,17 @@ export class NetworkGame {
   private flush(force=false){
     if(!this.room||!this.outgoing.length||(!force&&this.now()-this.sentAt+.1<1000/NET.inputRate))return;
     const frames=this.outgoing.splice(0),batch:InputBatch={...this.envelope,kind:'input',frames};
-    const actions=frames.filter(f=>f.input.skill||f.input.power||f.input.dash||f.input.firePressed||f.input.tactic);
     if(this.room.host===this.id)this.host?.postMessage({type:'input',batch,sender:this.id});
-    else if(this.mesh){this.mesh.send(this.room.host,batch);if(actions.length)this.mesh.send(this.room.host,{...batch,frames:actions},true);}
-    else this.send('relay',{targets:[this.room.host],bytes:pack(batch)});
+    else if(this.mesh){
+      const host=this.room.host;
+      this.mesh.send(host,batch);
+      // Only unordered WebRTC needs a second, reliable copy of one-shot actions.
+      if(this.mesh.isDirect(host)){
+        const actions=frames.filter(f=>hasAction(f.input));
+        if(actions.length)this.mesh.send(host,{...batch,frames:actions},true);
+      }
+    }
+    else this.send('relay',{targets:[this.room.host],bytes:packInput(batch)});
     this.sentAt=this.now();this.pendingAt ||= this.now();
   }
   private get envelope(){const r=this.room!;return{matchId:r.matchId,round:r.round,hostEpoch:r.hostEpoch};}
@@ -323,7 +344,10 @@ export class NetworkGame {
     const frame:InputFrame={...this.envelope,playerId:this.id,seq,controlEpoch:this.state?.players.find(p=>p.id===this.id)?.tank.controlEpoch??0,input:safe};
     this.outgoing.push(frame);if(this.outgoing.length>NET.queueFrames)this.outgoing.splice(0,this.outgoing.length-NET.queueFrames);
     if(this.predicted)this.previousPosition={x:this.predicted.tank.x,z:this.predicted.tank.z};
-    this.prediction.step(frame,this.now());this.predicted=this.prediction.member;this.events.push(...this.prediction.events.splice(0));this.flush();
+    this.prediction.step(frame,this.now());this.predicted=this.prediction.member;this.events.push(...this.prediction.events.splice(0));
+    const immediate=hasAction(safe)||safe.fire&&!this.firing;
+    this.firing=safe.fire;
+    this.flush(immediate);
   }
   releaseInput(){this.outgoing=[];if(this.room&&this.connected&&!this.background&&!this.recovering){this.step({...emptyInput(),aim:{x:this.view.player.x,z:this.view.player.z-1}});this.flush(true);}}
   sleep(){if(this.background)return;this.frameMetrics.clear();this.awayPhase=this.state?.phase;this.releaseInput();this.background=true;this.needsResume=!!this.room;this.resetPrediction();this.report();if(this.room?.host===this.id)this.host?.postMessage({type:'stop',checkpoint:true});}
@@ -335,7 +359,7 @@ export class NetworkGame {
   selectRole(role:Pilot){if(this.room)this.send('squad-role',{...this.envelope,role});}
   selectMode(battleMode:BattleMode){if(this.room)this.send('battle-mode',{...this.envelope,battleMode});}
   nextWatch(){const alive=this.state?.players.filter(p=>p.tank.hp>0)??[];this.watched=alive[(alive.findIndex(p=>p.id===this.watched)+1)%Math.max(1,alive.length)]?.id;}
-  private resetPrediction(){this.choice=undefined;this.commandTimes.clear();this.prediction.reset();this.predicted=undefined;this.previousPosition=undefined;this.offset={x:0,z:0};this.frames=[];this.outgoing=[];this.ownShots.reset();this.events=[];}
+  private resetPrediction(){this.choice=undefined;this.firing=false;this.interpolation.reset();this.commandTimes.clear();this.prediction.reset();this.predicted=undefined;this.previousPosition=undefined;this.offset={x:0,z:0};this.frames=[];this.outgoing=[];this.ownShots.reset();this.events=[];}
   private report(){
     const now=this.now(),scale=8000/Math.max(500,now-this.reportAt);
     const peers=this.room?.host===this.id?this.room.players.filter(p=>p.connected&&p.foreground&&p.id!==this.id).map(p=>p.id):[];
@@ -367,7 +391,7 @@ export class NetworkGame {
   diagnostics(){return{room:this.room,id:this.id,connected:this.connected,recovering:this.recovering,sequence:this.sequence,ack:this.ack,tick:this.lastTick,serverRtt:this.serverRtt,stepP95:this.stepP95,links:this.mesh?.stats()??[],sentBytes:this.sentBytes,receivedBytes:this.receivedBytes,cachedPublicRooms:warmDirectory.length,checkpointTick:this.lastCommit<0?null:this.lastCommit,checkpointAgeMs:this.commitReceivedAt?this.now()-this.commitReceivedAt:null,acknowledgementP95Ms:[...this.acknowledgementMs].sort((a,b)=>a-b)[Math.floor(this.acknowledgementMs.length*.95)]??null,pauseMs:this.pauseMs,transitions:this.transitions.slice(-30)};}
   render(dt:number,fraction=1){
     this.checkConnection();const state=this.state;if(!state||!this.frames.length)return;
-    const target=this.now()-100;let a=this.frames[0],b=this.frames.at(-1)!;
+    const target=this.interpolation.target(this.now());let a=this.frames[0],b=this.frames.at(-1)!;
     for(let i=1;i<this.frames.length;i++)if(this.frames[i].at>=target){a=this.frames[i-1];b=this.frames[i];break;}
     const alpha=b.at<=a.at?1:Math.max(0,Math.min(1,(target-a.at)/(b.at-a.at)));
     const blend=<T extends {id:number;x:number;z:number;angle?:number;bodyAngle?:number}>(current:T[],before:T[])=>current.map(t=>{const old=before.find(p=>p.id===t.id);if(!old||Math.hypot(t.x-old.x,t.z-old.z)>4)return{...t};return{...t,x:old.x+(t.x-old.x)*alpha,z:old.z+(t.z-old.z)*alpha,angle:t.angle===undefined?undefined:(old.angle??t.angle)+Math.atan2(Math.sin(t.angle-(old.angle??t.angle)),Math.cos(t.angle-(old.angle??t.angle)))*alpha,bodyAngle:t.bodyAngle===undefined?undefined:(old.bodyAngle??t.bodyAngle)+Math.atan2(Math.sin(t.bodyAngle-(old.bodyAngle??t.bodyAngle)),Math.cos(t.bodyAngle-(old.bodyAngle??t.bodyAngle)))*alpha};});

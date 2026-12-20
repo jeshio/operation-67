@@ -1,7 +1,7 @@
 import { HostSimulation } from './host';
 import { NET } from './config';
 import { pack } from './codec';
-import { SnapshotEncoder } from './snapshot-stream';
+import { BlockEncoder, SnapshotEncoder } from './snapshot-stream';
 import type { HostAssignment, InputBatch, Participant } from '../protocol';
 import { resetCapacityWorkload, maintainCapacityWorkload, type CapacityWorkload } from '../qa-capacity-workload';
 export type HostCommand =
@@ -20,6 +20,7 @@ export class HostRunner {
   private capacityWorkload?:CapacityWorkload;
   private capacitySteps:number[]=[];
   private encoder=new SnapshotEncoder();
+  private blocks=new BlockEncoder();
   private host=0;
   private peers:Participant[]=[];
   constructor(private send:(message:any)=>void,private now=()=>performance.timeOrigin+performance.now()){}
@@ -61,11 +62,14 @@ export class HostRunner {
   }
   private snapshot(){
     const snapshot=this.engine.snapshot();
-    const bytes=this.peers.length?this.encoder.encode(snapshot):undefined;
-    this.send({type:'snapshot',snapshot,bytes,keyframe:!!bytes&&this.encoder.isBase(bytes)});
+    const raw=this.peers.length?this.encoder.encode(snapshot):undefined;
+    const keyframe=!!raw&&this.encoder.isBase(raw);
+    const bytes=keyframe?this.blocks.encode('keyframe',snapshot,raw):raw;
+    this.send({type:'snapshot',snapshot,bytes,keyframe});
   }
   private checkpoint(type:'checkpoint'|'stopped'){
-    const bytes=pack(this.engine.checkpoint());
+    const cp=this.engine.checkpoint();
+    const bytes=this.blocks.encode('checkpoint',cp,pack(cp));
     this.send({type,context:this.engine.context,bytes,
       stepP95:[...this.steps].sort((a,b)=>a-b)[Math.floor(this.steps.length*.95)]??0,
       ...(import.meta.env?.DEV?{capacitySteps:this.capacitySteps.splice(0)}:{})});
