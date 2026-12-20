@@ -17,7 +17,7 @@ export class MotionFrames {
       this.previous.set(e.id,pose);
     }
   }
-  sample(entity: MotionPose, alpha: number, frozen=false): MotionPose {
+  sample(entity: MotionPose, alpha: number, frozen=false, aimYaw?:number): MotionPose {
     const shown=this.displayed.get(entity.id);
     if (frozen && shown) return shown;
     const before=this.previous.get(entity.id) ?? entity;
@@ -25,7 +25,8 @@ export class MotionFrames {
     const t=Math.hypot(entity.x-before.x,entity.z-before.z)>4 ? 1 : Math.max(0,Math.min(1,alpha));
     const pose=shown ?? {id:entity.id,x:entity.x,z:entity.z};
     pose.x=before.x+(entity.x-before.x)*t; pose.z=before.z+(entity.z-before.z)*t;
-    pose.angle=entity.angle===undefined ? undefined : turn(before.angle ?? entity.angle,entity.angle,t);
+    // The local chase sight can move between fixed steps, even on a stationary tank.
+    pose.angle=aimYaw ?? (entity.angle===undefined ? undefined : turn(before.angle ?? entity.angle,entity.angle,t));
     pose.bodyAngle=entity.bodyAngle===undefined ? undefined : turn(before.bodyAngle ?? entity.bodyAngle,entity.bodyAngle,t);
     this.displayed.set(entity.id,pose); return pose;
   }

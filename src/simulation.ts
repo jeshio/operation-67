@@ -61,7 +61,12 @@ import { planWave, bossScale, bossCaption, captureDuration, wavePacing, type Wav
 import { CALLOUTS, type Callout } from './announcer';
 export type Phase = 'menu' | 'intro' | 'playing' | 'paused' | 'dying' | 'over';
 export interface Point { x: number; z: number; }
-export interface Input { skill?:boolean; skillAim?:Point|'auto'; tactic?:Choice; x: number; z: number; aim: Point; fire: boolean; firePressed?: boolean; power: boolean; dash?: boolean; shotId?: string; }
+export interface Input {
+  // In tank drive, x is right steering and z is signed throttle. Otherwise
+  // these are the usual world-space movement components.
+  tankDrive?:true;
+  skill?:boolean; skillAim?:Point|'auto'; tactic?:Choice; x: number; z: number; aim: Point; fire: boolean; firePressed?: boolean; power: boolean; dash?: boolean; shotId?: string;
+}
 export interface Tank extends Point, Loadout { chilled?:number; cast?:import('./skills').GroundCast; extraDash?:boolean; tactic?:Tactic; id: number; angle: number; bodyAngle: number; hp: number; maxHp: number; cooldown: number; recoil: number; displayName?: string; skin?: number; netInactive?: boolean; netRepairing?: boolean; netPower?: number; netShield?: number; modules?: ModuleId[]; lastDamageAt?: number; ramHits?: number[]; adrenaline?: boolean; controlEpoch?: number; knockback?:Knockback; }
 export interface Enemy extends Tank { rebuilt?:true; dockPart?:number; excavator?:import("./melee-shape").Excavator; plate?:Plate; trial?:1|2; trialUntil?:number; shade?:Mutation; elite?:Elite; kind: EnemyKind; shotDelay: number; path: Point[]; pathTimer: number; state: 'move' | 'windup' | 'execute' | 'recover'; stateTime: number; target: Point; attack: number; attackHit: boolean; enraged: boolean; burst: number; hitPlayers?: number[]; targetId?: number; lane?: number; raceBoss?: RaceBossCombat; }
 interface EnemyDirective { target?: Tank; waypoint: Point; speed: number; attackRange: number; approach?: number; }
@@ -1064,6 +1069,15 @@ export class Simulation {
     this.emit('knockback',target,undefined,undefined,{source:source.id,target:target.id,weapon});
   }
   updateControlled(dt: number,input: Input,predict=false) {
+    const tankDrive=input.tankDrive===true;
+    if(tankDrive){
+      // Rotate the hull even at zero throttle. Resolve signed travel before
+      // dash and terrain checks, without modifying the queued input for replay.
+      const heading=this.player.bodyAngle-input.x*(2*Math.PI/3)*dt;
+      const forwardX=Math.sin(heading),forwardZ=Math.cos(heading);
+      if(input.x)this.player.bodyAngle=Math.atan2(forwardX,forwardZ);
+      input={...input,x:forwardX*input.z,z:forwardZ*input.z};
+    }
     for (const key of ['powerTime', 'healTimer', 'dashTime', 'rapidTime'] as const) this[key] = Math.max(0, this[key] - dt);
     this.dashCooldown=Math.max(0,this.dashCooldown-dt*dashRecovery(this.player,this.elapsed));
     if(input.power){
@@ -1132,10 +1146,12 @@ export class Simulation {
     if(op?.vise&&!pushed&&this.dashTime<=0)applyVisePull(this,op,dt);
     const norm = Math.hypot(input.x, input.z), start = { x: this.player.x, z: this.player.z };
     if (!pushed && this.dashTime > 0) {
-      this.move(this.player, this.dashDirection.x * B.dash.speed * dt, this.dashDirection.z * B.dash.speed * dt, C.player.radius);
+      this.move(this.player, this.dashDirection.x * B.dash.speed * dt, this.dashDirection.z * B.dash.speed * dt, C.player.radius, !tankDrive);
     }
-    else if (!pushed && norm) this.move(this.player, input.x / Math.max(1, norm) * drivingSpeed * dt, input.z / Math.max(1, norm) * drivingSpeed * dt, C.player.radius);
-    this.moved += distance(start, this.player); this.player.angle = Math.atan2(input.aim.x - this.player.x, input.aim.z - this.player.z);
+    else if (!pushed && norm) this.move(this.player, input.x / Math.max(1, norm) * drivingSpeed * dt, input.z / Math.max(1, norm) * drivingSpeed * dt, C.player.radius, !tankDrive);
+    this.moved += distance(start, this.player);
+    const origin=tankDrive?start:this.player;
+    this.player.angle = Math.atan2(input.aim.x - origin.x, input.aim.z - origin.z);
     // Crossing a dome changes the remaining reload for both guns and artillery.
     this.player.cooldown -= dt*(overheated?ASSAULT.hotRate:1)*this.squadReloadRate();
     this.player.recoil = Math.max(0, this.player.recoil - dt * 7);

@@ -230,7 +230,7 @@ renderer.renderer.setAnimationLoop(now=>{
   previous=now;accumulator+=delta;
   while(accumulator>=dt){
     renderer.captureMotion(sim);
-    const input=controls.read(driver.tank);renderer.skillAim=input.aim;
+    const input=controls.read(driver.tank);renderer.setAim(driver.tank,input);
     if(pending){input.tactic=pending;pending=undefined;}
     sim.updateAll(dt,new Map([[driver.id,input]]));
     accumulator-=dt;

@@ -12,7 +12,7 @@ export interface ArenaFrame {
   ratio:number;
   reducedMotion:boolean;
   camera:CameraFrame;
-  controls:{aiming:boolean;aimAllowed:boolean;skillAim?:Point;skillPreview?:Point;kit:number};
+  controls:{aiming:boolean;aimAllowed:boolean;chaseYaw?:number;skillAim?:Point;skillPreview?:Point;kit:number};
 }
 export type ArenaMessage={type:'start';canvas:OffscreenCanvas}|
   (ArenaFrame & {type:'frame';dt:number;events:GameEvent[]});

@@ -1,0 +1,126 @@
+// Exercise the real controls and renderer in a local battle, without a room.
+import assert from 'node:assert/strict';
+import { chromium, webkit } from '@playwright/test';
+import { createServer } from 'vite';
+
+const engine=process.argv[2]==='webkit'?webkit:chromium;
+const server=await createServer({envFile:false,server:{host:'127.0.0.1',port:0,hmr:false}});
+let browser;
+try{
+  await server.listen();
+  const base='http://127.0.0.1:'+server.httpServer.address().port+'/qa-interface.html?case=phone&live';
+  browser=await engine.launch(engine===webkit?{}:{channel:'chromium',args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  for(const [width,height] of [[1280,720],[390,844],[844,390]]){
+    const touch=width<1000;
+    const page=await browser.newPage({viewport:{width,height},isMobile:touch,hasTouch:touch});
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(base+(touch?'':'&desktop=1'));
+    await page.waitForFunction(()=>document.querySelector('#layout-report')?.textContent);
+    const camera=page.locator('#battle-camera');
+    for(let i=0;i<2;i++)await (touch?camera.tap():page.keyboard.press('c'));
+    assert.equal(await camera.getAttribute('data-mode'),'chase');
+    const read=(frames=2)=>page.evaluate(async frames=>{
+      while(frames-->0)await new Promise(requestAnimationFrame);
+      return JSON.parse(document.querySelector('#layout-report').textContent);
+    },frames);
+    await read();
+    const stick=(id,type,x,y)=>page.locator('#'+id+'-stick').evaluate((el,{type,id,x,y})=>{
+      const r=el.getBoundingClientRect();
+      el.dispatchEvent(new PointerEvent('pointer'+type,{pointerType:'touch',pointerId:id==='move'?10:11,
+        button:0,bubbles:true,clientX:r.x+r.width*(.5+x/2),clientY:r.y+r.height*(.5+y/2)}));
+    },{type,id,x,y});
+    const angle=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
+    const heading=({hull})=>hull.angle;
+    const aligned=sample=>{
+      assert(Math.abs(angle(sample.cameraYaw,sample.turret))<1e-6,
+        'camera must follow the displayed turret, including while driving');
+      assert(Math.abs(angle(sample.cameraYaw,sample.bearing))<1e-6,
+        'camera must use this frame’s input without waiting for the next simulation step');
+    };
+    const initial=await read();
+    let pivot;
+    if(touch){
+      await stick('move','down',1,0);
+      await page.waitForFunction(()=>{
+        const {input}=JSON.parse(document.querySelector('#layout-report').textContent);
+        return input.tankDrive&&input.x===0&&input.z>.99;
+      });
+      pivot=await read();
+      assert(Math.abs(angle(initial.cameraYaw,heading(pivot))-Math.PI/2)<.01,'held right settles on a 90° turn');
+    }else{
+      await page.keyboard.down('d');
+      pivot=await read(8);
+      assert(Math.hypot(pivot.hull.x-initial.hull.x,pivot.hull.z-initial.hull.z)<1e-6,'pivot must not translate the tank');
+      assert(angle(heading(initial),heading(pivot))>.02,'right alone turns in place');
+      await page.keyboard.up('d');await page.keyboard.down('w');
+    }
+    assert(Math.abs(angle(initial.cameraYaw,pivot.cameraYaw))<1e-6,'pivot must not steer the turret');
+    const forward=await read(5);
+    const travel=(a,b)=>(b.hull.x-a.hull.x)*Math.sin(a.hull.angle)+(b.hull.z-a.hull.z)*Math.cos(a.hull.angle);
+    assert(travel(pivot,forward)>0,'forward follows the new heading');
+    if(touch)await stick('move','move',Math.sin(24*Math.PI/180),Math.cos(24*Math.PI/180));
+    else{await page.keyboard.up('w');await page.keyboard.down('s');}
+    const backing=await read(2),reverse=await read(5);
+    assert(travel(backing,reverse)<0,'reverse drives backwards');
+    assert(Math.abs(angle(heading(forward),heading(reverse)))<1e-6,'reverse keeps the nose pointing forward');
+    if(touch){
+      await stick('move','move',1,0);
+      await stick('aim','down',0,-1);
+    }else{
+      await page.keyboard.up('s');await page.keyboard.down('w');
+      await page.mouse.move(640,330);
+      const before=await read();
+      await page.mouse.move(540,330,{steps:3});
+      const aimed=await read(3);
+      aligned(aimed);
+      assert(!aimed.input.fire&&angle(before.cameraYaw,aimed.cameraYaw)<-.02,'mouse turns the gun without firing');
+      await page.mouse.move(640,330,{steps:3});
+      await page.mouse.down();
+    }
+    const start=await read(4);
+    aligned(start);
+    assert(start.input.fire&&Math.hypot(start.input.x,start.input.z)>.9);
+    if(touch)await stick('aim','move',1,0);
+    else await page.mouse.move(780,330,{steps:4});
+    const right=await read(6);
+    aligned(right);
+    assert(angle(start.cameraYaw,right.cameraYaw)>.02,'right must rotate the view clockwise');
+    assert(Math.abs(angle(heading(start),heading(right)))<1e-6,'aim must not steer');
+    if(touch)await stick('aim','move',0,-1);
+    const stopped=await read(2),still=await read(10);
+    aligned(still);
+    assert(Math.abs(angle(stopped.bearing,still.bearing))<1e-6,'no turn on a stationary mouse or centred stick');
+    if(touch){
+      await stick('move','move',Math.sin(26*Math.PI/180),Math.cos(26*Math.PI/180));
+      await stick('aim','move',-1,0);
+    }else{
+      await page.keyboard.down('d');
+      await page.mouse.move(500,330,{steps:4});
+    }
+    const counter=await read(7);
+    aligned(counter);
+    assert(counter.input.fire);
+    if(touch)assert(counter.input.z>=0,'26° from down must turn toward the diagonal without reversing');
+    assert(angle(heading(still),heading(counter))>.01,'steering right must turn the body clockwise');
+    assert(angle(still.cameraYaw,counter.cameraYaw)<-.01,'the gun and camera must turn left while steering right');
+    if(touch)await stick('aim','up',0,0);
+    else await page.mouse.up();
+    const released=await read(),held=await read(8);
+    aligned(held);
+    assert(Math.abs(angle(released.bearing,held.bearing))<1e-6,'release must stop rotating');
+    assert(Math.abs(angle(released.cameraYaw,held.cameraYaw))<.06,'hull steering must not drag the view');
+    if(!touch){
+      await page.keyboard.press('c');
+      await read();
+      assert(await page.evaluate(()=>document.pointerLockElement===null));
+    }
+    assert.deepEqual(errors,[]);
+    console.log('PASS',engine.name(),width,height,touch?'directional drive, 24° reverse, 26° turn':'pivot, forward, reverse',
+      'camera on barrel, independent steering, release');
+    await page.close();
+  }
+}finally{
+  await browser?.close();
+  await server.close();
+}
