@@ -106,6 +106,31 @@ try{
     }
     console.log(engine.name(),scene,'OK');
   }
+  // The static clutter fixture ends in portrait with no contextual notice.
+  // A new notice can change the camera bounds without a window resize.
+  const geometry=await page.evaluate(async()=>{
+    const stack=document.querySelector('#battle-stack');
+    const next=async()=>{for(let i=0;i<5;i++)await new Promise(requestAnimationFrame);};
+    const top=()=>JSON.parse(document.querySelector('#layout-report').textContent).free.top;
+    await next();
+    const initial=top();
+    const observer=new MutationObserver(records=>{changes+=records.length;});
+    let changes=0;
+    for(const el of document.querySelectorAll('#net-overlay,#edge-markers .edge-marker'))
+      observer.observe(el,{attributeFilter:['hidden']});
+    await next();
+    observer.disconnect();
+    stack.style.minHeight='52px';
+    await next();
+    const raised=top();
+    stack.style.removeProperty('min-height');
+    await next();
+    return {initial,raised,restored:top(),changes};
+  });
+  assert.equal(geometry.changes,0,'stable markers and closed lobby must not toggle every frame');
+  assert.equal(geometry.raised,geometry.initial+52,'new notice reserves space');
+  assert.equal(geometry.restored,geometry.initial,'clearing the notice restores the field');
+  console.log(engine.name(),'stable markers and changing HUD bounds OK');
   const fixture=async name=>{
     await page.goto(url+name);
     await page.waitForFunction(()=>document.querySelector('#layout-report')?.textContent);

@@ -25,7 +25,7 @@ export class ChallengeLobby {
   private saved=false;
   constructor(private root:HTMLElement,private game:NetworkGame,private storage:GameStorage){}
   update(room:RoomInfo,visible:boolean){
-    this.root.hidden=!visible;
+    if(this.root.hidden===visible)this.root.hidden=!visible;
     if(!visible){this.key='';return;}
     const key=room.matchId+'/'+room.round+'/'+room.hostEpoch;
     if(key===this.key&&room.revision===this.revision)return;

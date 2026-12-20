@@ -5,8 +5,46 @@ import { Simulation, type Pickup } from '../src/simulation.ts';
 import { nearbyModule, phoneStatus, pickupCaption, rescueName } from '../src/phone-hud.ts';
 import { makePickup, updatePickup } from '../src/pickup-view.ts';
 import { placeNames } from '../src/view.ts';
+import { EdgeMarkers, setLabel, setText } from '../src/hud-dom.ts';
 
 const idle={boss:false,warning:false,upgrade:false,lastStand:false,hint:''};
+
+test('moving edge arrows stay visible until their threat disappears, then can be reused',()=>{
+  const arrows=new EdgeMarkers();
+  const writes:boolean[]=[];
+  const element=()=>({
+    style:{},
+    get hidden(){return this.off;},
+    set hidden(value:boolean){this.off=value;writes.push(value);},
+    off:true,
+  }) as unknown as HTMLElement;
+  const enemy=element(),missile=element();
+  arrows.place(enemy,{x:7,y:15});arrows.finish();
+  arrows.place(enemy,{x:8,y:11});arrows.place(missile,{x:40,y:5});arrows.finish();
+  assert.deepEqual(writes,[false,false]);
+  assert.deepEqual(enemy.style,{left:'8px',top:'11px'});
+  arrows.place(missile,{x:41,y:4});arrows.finish();
+  assert(enemy.hidden&&!missile.hidden);
+  arrows.finish();arrows.finish();
+  assert(missile.hidden);
+  arrows.place(enemy,{x:12,y:6});arrows.finish();
+  assert.deepEqual(writes,[false,false,true,true,false]);
+});
+
+test('unchanged marker text and accessible touch labels leave the DOM untouched',()=>{
+  let text='',label='',writes=0;
+  const el={
+    get textContent(){return text;},
+    set textContent(value:string){writes++;text=value;},
+    getAttribute:()=>label,
+    setAttribute(name:string,value:string){assert.equal(name,'aria-label');writes++;label=value;},
+  } as unknown as HTMLElement;
+  for(let i=0;i<60;i++){setText(el,'2');setLabel(el,'Рывок');}
+  assert.equal(writes,2);
+  setText(el,'');setLabel(el,'Рывок недоступен');
+  assert.equal(writes,4);
+  assert.equal(text,'');assert.equal(label,'Рывок недоступен');
+});
 
 test('phone co-op prioritizes danger, nearest rescue, objective and then lower priority notices',()=>{
   const s=new Simulation();

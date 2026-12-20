@@ -10,7 +10,7 @@ export class YardLobby {
   private key='';
   constructor(private panel:HTMLElement,private game:NetworkGame){}
   update(room:RoomInfo,visible:boolean){
-    this.panel.hidden=!visible;
+    if(this.panel.hidden===visible)this.panel.hidden=!visible;
     if(!visible){this.key='';return;}
     const me=this.game.id, owner=room.owner===me;
     const key=[room.battleMode,room.revision,room.matchId,me].join('.');

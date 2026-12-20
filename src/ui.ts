@@ -9,6 +9,7 @@ import { FORTRESS_SLOW_PERCENT,fortressBlast,fortressDamage,powerDuration,powerE
 import { openCareer } from './career-view';
 import { DistrictMap } from './district-map';
 import { ARENAS, DISTRICTS, arenaId, arrivalAt } from './arenas';
+import { EdgeMarkers, setLabel, setText } from './hud-dom';
 import { bonusLabel, nearbyModule, nextDelivery, phoneStatus, pickupCaption, rescueName } from './phone-hud';
 import { icon } from './ui-icons';
 import appIcon from './app-icon.svg?no-inline';
@@ -178,6 +179,9 @@ export class GameUI {
   get noticeBusy(){return this.crewBusy??(this.upgrades.waiting||this.lastStandUntil>0||this.achievementTime>0||this.waveTime>0);}
 
   private shots = new Map<number, number>();
+  private readonly edgeMarkers=new EdgeMarkers();
+  private readonly hudObserver?:ResizeObserver;
+  private measuredLayout?:GameRenderer['layout'];
   private markerEls: HTMLElement[] = [];
   private missileMarkers=new Map<number,HTMLElement>();
   private lastStandUntil = 0; private lastStandActor?: number; private bossMarkup = '';
@@ -258,6 +262,13 @@ export class GameUI {
       if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     });
     for (let i=0;i<8;i++) { const marker=document.createElement('div'); marker.className='edge-marker';marker.hidden=true;marker.innerHTML='<i>↑</i><b></b><small></small>';this.el['edge-markers'].append(marker);this.markerEls.push(marker); }
+    if(typeof ResizeObserver!=='undefined'){
+      const invalidate=()=>{this.measuredLayout=undefined;};
+      this.hudObserver=new ResizeObserver(invalidate);
+      for(const el of root.querySelectorAll('.topbar,.health-panel,#battle-stack,.touch-abilities,.touch-controls .stick'))
+        this.hudObserver.observe(el,{box:'border-box'});
+      root.addEventListener('scroll',invalidate);
+    }
     this.refreshRecords(); this.sound();
   }
   get settingsOpen(){return !this.el.settings.hidden;}
@@ -285,14 +296,19 @@ export class GameUI {
   }
   audioRecovery(needed:boolean){this.show('audio-retry',needed);}
   private refreshRecords(){this.text('menu-online-record',recordSummary(this.onlineRecords.storage.record));}
-  private show(id: string, visible: boolean) { const el=this.el[id];if(el.hidden===visible)el.hidden=!visible; }
+  private show(id:string,visible:boolean){
+    const el=this.el[id];
+    if(el.hidden!==visible)return;
+    el.hidden=!visible;
+    this.measuredLayout=undefined;
+  }
   private actionReady(button:HTMLElement,ready:boolean){
     const disabled=String(!ready);
     if(button.getAttribute('aria-disabled')===disabled)return;
     button.setAttribute('aria-disabled',disabled);
     button.classList.toggle('ready',ready);
   }
-  private text(id: string, value: string) { if (this.el[id].textContent!==value) this.el[id].textContent=value; }
+  private text(id:string,value:string){setText(this.el[id],value);}
   sound() {
     this.text('sound-result','');
     (this.el['sound-check'] as HTMLButtonElement).disabled=this.storage.muted&&this.storage.musicMuted&&this.storage.narratorMuted;
@@ -300,7 +316,7 @@ export class GameUI {
       const button = this.el[id]; button.setAttribute('aria-label', `${muted ? 'Включить' : 'Выключить'} ${name}`); button.title = button.getAttribute('aria-label')!; button.setAttribute('aria-pressed', String(!muted)); button.classList.toggle('muted', muted);
     }
   }
-  reset() { this.upgrades.reset();this.upgradeMarkup='';this.show('upgrade-notice',false);this.lastStandUntil=0;this.show('last-stand',false);this.shots.clear(); for(const marker of [...this.markerEls,...this.missileMarkers.values()])marker.hidden=true; this.show('point-marker',false); this.lastPhase = ''; this.isRecord = false; this.achievementTime = this.streakFlash = this.pickupTime = this.shieldFlash = 0;this.el['damage-flash'].style.opacity='0';this.el['shield-flash'].style.opacity='0'; this.dialogueTime = this.waveTime = this.toastTime = 0; this.show('dialogue', false); this.show('power-banner', false); this.show('wave-banner', false); }
+  reset() { this.upgrades.reset();this.upgradeMarkup='';this.show('upgrade-notice',false);this.lastStandUntil=0;this.show('last-stand',false);this.shots.clear(); this.edgeMarkers.finish(); this.measuredLayout=undefined; this.lastPhase = ''; this.isRecord = false; this.achievementTime = this.streakFlash = this.pickupTime = this.shieldFlash = 0;this.el['damage-flash'].style.opacity='0';this.el['shield-flash'].style.opacity='0'; this.dialogueTime = this.waveTime = this.toastTime = 0; this.show('dialogue', false); this.show('power-banner', false); this.show('wave-banner', false); }
   handle(events: GameEvent[],sim?:Simulation) {
     this.upgrades.accept(events,sim?.localId??0,!!sim?.network);
     for(const e of events)if(e.type==='lastStand'){this.lastStandUntil=3;this.lastStandActor=e.actorId;this.el['last-stand'].textContent=e.text??'ВСЯ НАДЕЖДА НА ТЕБЯ!';}
@@ -360,10 +376,6 @@ export class GameUI {
   private markers(sim: Simulation, renderer: GameRenderer, dt: number) {
     if(sim.phase!=='paused' && sim.phase!=='over')for(const [id,time] of this.shots) { if(time<=dt)this.shots.delete(id);else this.shots.set(id,time-dt); }
     const layout=renderer.layout, playing=sim.phase==='playing',touch=document.body.classList.contains('touch-mode');
-    for(const marker of this.markerEls)marker.hidden=true;
-    for(const marker of this.missileMarkers.values())marker.hidden=true;
-    this.show('point-marker',false);this.show('supply-marker',false);
-    this.show('second-marker',false);this.show('relay-marker',false);
     const destination=nextDelivery(sim);
     if(playing&&destination){
       const target=renderer.screen(destination),r=layout.free;
@@ -371,7 +383,7 @@ export class GameUI {
       const rect={left:layout.portrait?r.left+14:touch?150:40,right:layout.portrait?r.right-14:layout.width-(touch?180:40),top:Math.max(r.top+14,panelsBottom+20,70),bottom:layout.portrait?r.bottom-14:layout.height-(touch?100:160)};
       rect.top=Math.min(rect.top,rect.bottom-40);
       if(!inside(target,rect)){
-        const origin=renderer.screen(sim.focus??sim.player),p=edgePoint(target,origin,rect),el=this.el['supply-marker'];el.hidden=false;el.style.left=`${p.x}px`;el.style.top=`${p.y}px`;
+        const origin=renderer.screen(sim.focus??sim.player),p=edgePoint(target,origin,rect),el=this.el['supply-marker'];this.edgeMarkers.place(el,p);
         el.querySelector('i')!.style.transform=`rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
       }
     }
@@ -391,7 +403,7 @@ export class GameUI {
           el.innerHTML='<i>▲</i>';this.el['edge-markers'].append(el);
           this.missileMarkers.set(q.slot,el);
         }
-        el.hidden=false;el.style.left=pos.x+'px';el.style.top=pos.y+'px';
+        this.edgeMarkers.place(el,pos);
         el.style.color='mode' in q?q.mode==='lead'?'#6dbcff':q.mode==='flank'?'#ffdc44':'#ff6042':'';
         el.style.transform='translate(-50%,-50%) rotate('+(Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2)+'rad)';
       }
@@ -414,11 +426,11 @@ export class GameUI {
         }
         // The 28px marker and its count badge must stay clear of pickup labels.
         if(sim.pickups.length)renderer.hudExclusions.push({left:marker.x-14,top:marker.y-14,width:32,height:32});
-        const el=this.markerEls[marker.sector];el.hidden=false;el.style.left=`${marker.x}px`;el.style.top=`${marker.y}px`;
+        const el=this.markerEls[marker.sector];this.edgeMarkers.place(el,marker);
         el.classList.toggle('attacking',marker.attacking);el.classList.toggle('boss',marker.boss);el.classList.toggle('portal',marker.portal);
         el.querySelector('i')!.style.transform=`rotate(${marker.angle+Math.PI/2}rad)`;
-        el.querySelector('b')!.textContent=marker.boss?'◆':marker.portal?'!':'';
-        el.querySelector('small')!.textContent=marker.count>1?String(marker.count):'';
+        setText(el.querySelector('b')!,marker.boss?'◆':marker.portal?'!':'');
+        setText(el.querySelector('small')!,marker.count>1?String(marker.count):'');
       }
     }
     const lane=sim.race?.lanes[sim.localId];
@@ -460,7 +472,7 @@ export class GameUI {
         }
         first=p;
         if(touch&&sim.pickups.length)renderer.hudExclusions.push({left:p.x-13,top:p.y-13,width:26,height:26});
-        el.hidden=false;el.style.left=`${p.x}px`;el.style.top=`${p.y}px`;
+        this.edgeMarkers.place(el,p);
         el.querySelector('i')!.style.transform=`rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
       }
     }
@@ -585,7 +597,7 @@ export class GameUI {
       banner.style.opacity=compactCrew?'1':String(Math.min(1,level*3));
       this.el['holiday-progress'].style.transform=`scaleX(${Math.max(0,1-age/effect.duration)})`;
       this.text('holiday-title',compactCrew?bonusLabel[holiday.effect]:effect.title);
-      banner.setAttribute('aria-label',effect.title+' · '+effect.detail+' · '+Math.ceil(holiday.until-sim.elapsed)+' с');
+      setLabel(banner,effect.title+' · '+effect.detail+' · '+Math.ceil(holiday.until-sim.elapsed)+' с');
       this.text('holiday-detail',effect.detail);
       this.text('holiday-time',`${Math.ceil(holiday.until-sim.elapsed)} с`);
     }
@@ -614,7 +626,7 @@ export class GameUI {
       this.text('crew-label',night?'ВРЕМЯ':'ВОЛНА');
       this.text('crew-wave',night?clockText(seconds(night)):String(sim.wave||1).padStart(2,'0'));
       this.text('crew-count',String(night?.kills??sim.streak));
-      this.el['crew-streak'].setAttribute('aria-label',night?'Уничтожено врагов':'Серия');
+      setLabel(this.el['crew-streak'],night?'Уничтожено врагов':'Серия');
       this.el['crew-streak'].classList.toggle('hot',this.streakFlash>0);
     }
     const station=race?stationBoss(race,sim.localId,sim.player):null;
@@ -843,7 +855,7 @@ export class GameUI {
       const label=charging?'Разрушитель брони. Заряд '+percent+'. Нажми, чтобы выстрелить сейчас. Автоматически через '+remaining:
         shift?'Перенести грозу. Нажми для автоцели или потяни для выбора места. Осталось '+remaining:
         patient?'Вылет. '+recipient+'. Свернуть станцию и доставить оставшийся ремонт':swap?'Обмен местами с копией. '+(blocked||'Осталось '+remaining):name+'. '+skillDescription(sim.player,sim.wave)+'. '+status;
-      if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label);
+      setLabel(button,label);
       this.actionReady(button,swap?readySwap:charging||shift||!!patient||seconds<=0);
       const action=charging?percent+' · ПКМ / E · авто через '+remaining:patient?recipient+' · ПКМ / E':swap||shift?(blocked||'ПКМ / E')+' · '+remaining:durability?durability+'/'+WALL.hp+' · '+Math.ceil(field!.until-sim.elapsed)+' с':seconds>0?seconds+' с':'ПКМ / E';
       if(combo||confirmed){
@@ -886,12 +898,12 @@ export class GameUI {
     this.show('fire-hint',!fortress);
     this.text('move-caption',hot?'ПЕРЕГРЕВ · '+hotTime:'ДВИЖЕНИЕ');
     this.el['move-stick'].classList.toggle('overheated',hot>0);
-    this.el['move-stick'].setAttribute('aria-label',hot?'Перегрев. Скорость снижена на 25 процентов, темп огня на 30 процентов':'Левый стик — движение');
+    setLabel(this.el['move-stick'],hot?'Перегрев. Скорость снижена на 25 процентов, темп огня на 30 процентов':'Левый стик — движение');
     this.text('aim-caption',fortress?'ПЕРИСКОП':'БАШНЯ · ОГОНЬ');
-    this.el['aim-stick'].setAttribute('aria-label',fortress?'Правый стик — поворот перископа без стрельбы':'Правый стик — башня и огонь');
+    setLabel(this.el['aim-stick'],fortress?'Правый стик — поворот перископа без стрельбы':'Правый стик — башня и огонь');
     this.text('touch-dash-value', dashBlocked ? dashLeft : 'РЫВОК'+scoutDash);
     this.el['touch-dash'].classList.toggle('rally',rally);
-    this.el['touch-dash'].setAttribute('aria-label',personal?'Рывок. Восстановление вдвое быстрее':rally?'Рывок. Восстановление в 1,5 раза быстрее':'Рывок');
+    setLabel(this.el['touch-dash'],personal?'Рывок. Восстановление вдвое быстрее':rally?'Рывок. Восстановление в 1,5 раза быстрее':'Рывок');
     this.actionReady(this.el['touch-dash'],playing&&alive&&!dashBlocked&&sim.dashTime<=0);
     const passing=!!intercept?.teams&&intercept.cargo.carrier===sim.localId;
     const available=passing&&!!passTarget(intercept,sim.elapsed,sim.player,sim.allies??[],sim);
@@ -913,7 +925,7 @@ export class GameUI {
     this.text('touch-power-icon',repeat|| (passing?'ПАС':release?'РАНЬШЕ':'67'));
     const special=ultimate(sim.player,sim.wave);
     const powerName=special?(sim.wave>60?'Слияние':special[0]):role?.power;
-    this.el['touch-power'].setAttribute('aria-label',heat?'Форсаж на '+heat+' с. Ускорить восстановление рывка отряду. Автоматически через '+sim.powerTime.toFixed(1)+' с':
+    setLabel(this.el['touch-power'],heat?'Форсаж на '+heat+' с. Ускорить восстановление рывка отряду. Автоматически через '+sim.powerTime.toFixed(1)+' с':
       rods?'Разрядить сейчас. Зарядов '+rods+' из 3. '+(focus?focusDamage(focus)+' урона в центре. ':'')+'Автоматически через '+sim.powerTime.toFixed(1)+' с':
       lift?(sim.soloCrew?'Обменять двух дронов на 20 брони на 8 секунд':'Отправить двух дронов за подбитым напарником'):release?'Раскрыться раньше. Волна автоматически через '+autoIn+' с. '+waveHint:passing?'Пас напарнику':compactCrew&&powerName?'67 · '+powerName:'SIX SEVEN');
     this.text('touch-power-name',passing?'':powerName?.toUpperCase()??'УСИЛЕНИЕ');
@@ -977,12 +989,23 @@ export class GameUI {
     }
     this.el['upgrade-progress'].style.transform=`scaleX(${this.upgrades.progress})`;
     for(const id of ['last-stand','achievement','wave-banner','dialogue','upgrade-notice'])this.show(id,id===priority&&(id!=='upgrade-notice'||!!module));
-    this.el['notice-slot'].hidden=!priority;
-    this.el['feed-slot'].hidden=compactCrew?!!status:!!priority;
+    this.show('notice-slot',!!priority);
+    this.show('feed-slot',compactCrew?!status:!priority);
     this.show('battle-stack',playing||intro);
   }
-  /** Measure one flow of panels, shared by the camera, names and edge markers. */
   arrange(sim:Simulation,renderer:GameRenderer){
+    // In touch co-op the HUD is anchored to the viewport. Resize, safe-area
+    // and mode changes replace renderer.layout. Panel resizes invalidate it too.
+    const cache=this.hudObserver&&sim.player.hp>0&&document.body.classList.contains('crew-hud');
+    if(!cache||this.measuredLayout!==renderer.layout){
+      this.measureHud(sim,renderer);
+      this.measuredLayout=cache?renderer.layout:undefined;
+    }
+    renderer.hudExclusions.length=0;
+    this.markers(sim,renderer,0);
+    this.edgeMarkers.finish();
+  }
+  private measureHud(sim:Simulation,renderer:GameRenderer){
     if(this.root.scrollTop||this.root.scrollLeft)this.root.scrollTo(0,0);
     const header=this.root.querySelector<HTMLElement>('.topbar')!,health=this.root.querySelector<HTMLElement>('.health-panel')!;
     const touch=document.body.classList.contains('touch-mode'),compactRace=touch&&!!sim.race,stack=this.el['battle-stack'];
@@ -996,7 +1019,6 @@ export class GameUI {
     }
     stack.style.top=`${Math.round(stackTop)}px`;
     const guide=this.root.querySelector<HTMLElement>('#guide');if(guide&&guide.parentElement!==this.el['guide-slot'])this.el['guide-slot'].append(guide);
-    renderer.hudExclusions.length=0;
     let bottom=renderer.layout.height-(touch?160:150);
     if(touch&&sim.player.hp>0){
       // In landscape the arc sits beside the battlefield, outside the centre lane.
@@ -1008,6 +1030,5 @@ export class GameUI {
     }
     const top=stack.hidden?headerBottom:Math.max(headerBottom,stack.getBoundingClientRect().bottom+(compactRace?12:20));
     renderer.setHudBounds(top,bottom);
-    this.markers(sim,renderer,0);
   }
 }
