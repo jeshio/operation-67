@@ -55,6 +55,7 @@ export interface Battery {
 export interface Siege {
   source:number; units:Battery[]; hp:number; armor:number; yaw:number;
   kits:number;
+  omega?:import('./orbit').Omega;
   next:number; sequence:number; done:number; driveHit:number;
   full?:true; walk?:Walker;
   nextBay:number; bay?:Bay;

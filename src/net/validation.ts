@@ -18,6 +18,7 @@ import { bearing, centerAt, duration, generators, GRID, moveDuration, WALK, type
 import { obstacleClearance } from '../tank-shape';
 import { plinthId, tableObstacles, TABLE } from '../launch-table';
 import { actions, BAY, bayClose, guardBatch, guardLimit, guardTypes, localAngle, schedule, SERVICE, siegeDurability, SIEGE, type Bay, type SiegeOrder } from '../siege-shape';
+import { ORBIT as ARRIVAL, omegaHealth } from '../orbit';
 import { CORE, pattern, spans, warnings, azimuth, type Strike } from '../citadel-shape';
 import { POLE, ORBIT, FLARE, flareShots, flareDelay, lockTime, hunterMode, orderAt, poleTiming, warheads, hasPack, minimumFire, packSize, packStep, type PoleOrder } from '../pole-shape';
 import { POLAR, lightStage, receiver } from '../polar-shape';
@@ -663,6 +664,12 @@ function validSiege(world:Data,op:Data){
  const layout=tableObstacles();
  if(op.phase!==1)for(const o of layout)if(o.id>=plinthId){o.x=boss.x;o.z=boss.z;}
  if(!matchesLayout(world.obstacles,layout))return false;
+ const age=t-v.done,omega=v.omega;
+ if(v.done&&op.phase===3&&age>=ARRIVAL.split){
+   if(!obj(omega)||!crewSize(omega.crew)||omega.crew>world.peak||
+      omega.maxHp!==omegaHealth(boss.maxHp,world.peak,omega.crew,world.expedition.pressure)||
+      omega.hp!==(age<ARRIVAL.ignite?0:omega.maxHp))return false;
+ }else if(omega!==undefined)return false;
  if(op.phase!==1)return validWalk(world,op,boss);
  if(v.walk!==undefined||v.full&&v.done||boss.x!==0||boss.z!==0||boss.hp<boss.maxHp*SIEGE.stop-1e-6)return false;
  const launches=Math.max(0,1+Math.floor((t-BAY.first-BAY.open)/BAY.period));

@@ -4,6 +4,7 @@ import { miniature, circle, corners, type Miniature } from './miniature';
 import { at, centerAt, chassisHeight, footPose, pulseLight } from './walker-shape';
 import { stroke } from './launch-sequence';
 import { TABLE } from './launch-table';
+import { ORBIT } from './orbit';
 import type { LaunchPose } from './launch-sequence';
 import type { Siege } from './siege-shape';
 import type { Point } from './simulation';
@@ -17,7 +18,7 @@ const crownLift=11.8;
 
 // All layers share the same cutaway in view space. Keep the ground and
 // hull behind the driver opaque, even at the foot of the plinth.
-function cutaway(material:THREE.Material,driver:THREE.Vector3){
+export function cutaway(material:THREE.Material,driver:THREE.Vector3){
   material.transparent=true;
   material.depthWrite=true;
   material.onBeforeCompile=shader=>{
@@ -448,14 +449,19 @@ export function launchFort(distant=false){
   function update(pose:LaunchPose,tank?:Point,siege?:Siege,tick=0){
     const {t,down,energized,turn,lift,alert,deploy,still}=pose;
     const walk=siege?.walk,age=walk?tick-walk.since:0;
+    const ruin=siege?.full&&siege.done?tick-siege.done:-1;
+    const collapse=stroke(ruin,16,89),salvage=stroke(ruin,ORBIT.dock+14,104);
     const height=walk?chassisHeight(walk,tick,siege?.done):0;
     const center=walk?centerAt(walk,tick):{x:0,z:0};
     if(!distant)assembly.position.set(center.x,height,center.z);
     const shed=walk?.move==='shed'?stroke(age,7,58):walk&&['out','back','barrage'].includes(walk.move)?1:0;
     if(tank)driver.set(tank.x,.78,tank.z);
-    lit.color.setScalar(.018+.982*energized);
-    beacon.color.setScalar(.7+.3*Math.cos(t*4));
-    tier.position.y=lift*2.85;tier.rotation.y=turn*Math.PI*2;
+    const powerDown=1-.97*stroke(ruin,0,35);
+    lit.color.setScalar((.018+.982*energized)*powerDown);
+    beacon.color.setScalar((.7+.3*Math.cos(t*4))*powerDown);
+    armor.color.setScalar(1-.58*collapse);
+    tier.position.y=lift*2.85-17.5*collapse;tier.rotation.y=turn*Math.PI*2;
+    rotor.position.y=-4*collapse;
     for(const {side,leaf} of leaves)leaf.position.x=side*(.49+Math.max(deploy,pose.plates)*1.32);
     if(pose.test>=0&&tank&&!still){
       const a=tier.rotation.y-quarter/2;
@@ -463,7 +469,7 @@ export function launchFort(distant=false){
       dish.rotation.y=Math.atan2(dx,dz)-tier.rotation.y;
     }else dish.rotation.y=pose.radar?pose.scan:0;
     dish.rotation.z=pose.fall*1.67;
-    power.visible=pose.online&&!(down&2);
+    power.visible=pose.online&&!(down&2)&&ruin<0;
     weld.visible=!!(down&4);
     weld.scale.setScalar(weld.visible?1:0);
     door.rotation.z=pose.jam*.32;
@@ -501,11 +507,12 @@ export function launchFort(distant=false){
         const k=stroke(tick,broken,40)*(.063+limp);
         pitch+=Math.cos(a)*k;roll-=Math.sin(a)*k;
       });
-      tier.rotation.order='XYZ';tier.rotation.x=pitch;tier.rotation.z=roll;
+      tier.rotation.order='XYZ';tier.rotation.x=pitch;tier.rotation.z=roll+(still?0:.24*collapse);
       rotor.rotation.y=t*.075;crown.rotation.y=-t*.11;
       const charge=walk&&!siege?.done&&!still?pulseLight(walk,tick):0;
       core.scale.set(1+.52*shed,1+2.15*shed,1+.52*shed).multiplyScalar(.97+.055*Math.sin(t*(2.65+5*shed))+.21*charge);
       if(halo){
+        halo.visible=ruin<20;
         halo.material.uniforms.surge.value=walk?.move==='back'?-charge:charge;
         halo.position.y=tier.position.y+crownLift+8.74+1.75*shed+.14*Math.sin(t*2.65);
         halo.scale.setScalar(1+charge*1.35);
@@ -547,9 +554,11 @@ export function launchFort(distant=false){
       const recoil=still||age>12?0:(1-age/12)**2;
       const fall=lost?(still?1:Math.min(1,(tick-unit.hit)/24)):0;
       turret.rotation.y=aim*alert*(1-deploy)+deploy*(unit?unit.aim-i*quarter:.23*Math.sin(t*.35+i*1.8));
-      turret.rotation.z=.23*fall;
-      turret.position.y=3.7-fall*.56;
-      gun.rotation.x=unit?-.1*(1-deploy)+.28*fall:-.29*(1-alert)-.1*alert-deploy*.057*Math.cos(t*.84+i);
+      turret.rotation.z=.23*fall+(i%2?1:-1)*(.23*collapse+salvage);
+      turret.position.y=3.7-fall*.56-.72*collapse+3.2*salvage+(still?0:2.4*Math.sin(Math.PI*salvage));
+      turret.position.z=6.65*(1-salvage);
+      turret.visible=salvage<1;
+      gun.rotation.x=unit?-.1*(1-deploy)+.28*fall+.32*collapse:-.29*(1-alert)-.1*alert-deploy*.057*Math.cos(t*.84+i);
       gun.position.z=1.44+.71*deploy-.68*recoil;
       gun.scale.z=1-.52*fall;
       if(wreck)wreck.visible=lost;

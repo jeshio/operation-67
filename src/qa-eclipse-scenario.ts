@@ -5,7 +5,8 @@ import { launchField, type ArenaId } from './arenas';
 import { TABLE, tableObstacles } from './launch-table';
 import { testInterval } from './launch-sequence';
 import { engage } from './walker';
-import { WALK } from './walker-shape';
+import { duration, WALK } from './walker-shape';
+import { finishSiege } from './siege';
 import { SIEGE, siegeState } from './siege-shape';
 import { CoopSimulation } from './coop';
 import { CONFIG, FINALE } from './config';
@@ -60,7 +61,7 @@ export function practiceDistrict(role:Role,arena:ArenaId,wave=6,build=defaultBui
   return {sim,driver,run:undefined,offset:0};
 }
 
-export type Rehearsal='siege'|'ground'|'walk'|'emergency';
+export type Rehearsal='siege'|'ground'|'walk'|'emergency'|'orbit';
 class TableTour extends CoopSimulation {
   quiet=false;
   siege?:Rehearsal;
@@ -96,7 +97,7 @@ class TableTour extends CoopSimulation {
       const op=this.expedition!.operation!;
       op.siege=siegeState(boss.id,this.peak);
       if(this.siege!=='siege')op.siege.full=true;
-      if(this.siege==='walk'||this.siege==='emergency'){
+      if(this.siege==='walk'||this.siege==='emergency'||this.siege==='orbit'){
         boss.hp=boss.maxHp*(this.siege==='walk'?SIEGE.stop:WALK.critical);
         engage(op,boss,this.siege==='walk'?2:3);
       }
@@ -105,7 +106,7 @@ class TableTour extends CoopSimulation {
   }
 }
 
-export function practiceCampaign(role:Role,wave:number,build=defaultBuild,down=0,tour:boolean|'quiet'|Rehearsal=false){
+export function practiceCampaign(role:Role,wave:number,build=defaultBuild,down=0,tour:boolean|'quiet'|Rehearsal=false,crew=1){
   const {arena}=mission(wave);
   const {sim,driver}=practiceCrew(role,arena,tour&&arena===8?new TableTour(6702,6702,arena):undefined);
   if(sim instanceof TableTour){
@@ -125,7 +126,19 @@ export function practiceCampaign(role:Role,wave:number,build=defaultBuild,down=0
     op.base!.down=down&7;op.objects=mechanisms(op.base!);
   }
   sim.drainEvents();
-  sim.emit('wave',driver.tank,String(wave));
+  if(tour==='orbit'&&wave===67){
+    const op=sim.expedition!.operation!;
+    op.tick=SIEGE.entry+duration.shed-1;
+    sim.elapsed=op.tick/NET.tickRate;
+    driver.tank.hp=55;
+    for(let i=1;i<Math.min(4,crew);i++){
+      const ally=sim.addMember(-1-i,'Пилот '+(i+1),i);
+      sim.assignRole(ally,'guardian');
+      ally.tank.hp=0;ally.deadWave=67;
+    }
+    sim.allies=[...sim.members.values()].map(m=>m.tank);
+    finishSiege(sim,sim.enemies[0],op);
+  }else sim.emit('wave',driver.tank,String(wave));
   return {sim,driver,run:undefined,offset:0};
 }
 

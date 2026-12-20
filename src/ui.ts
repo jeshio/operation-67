@@ -32,6 +32,7 @@ import { campaignPlan, mission, nextBoss } from './campaign';
 import { baseGuide, baseHint } from './launch-shape';
 import { coreHint } from './citadel-shape';
 import { repairStatus, siegeStatus } from './siege-shape';
+import { ORBIT, orbitAge, omegaCount } from './orbit';
 import { mineHint, mineTarget } from './mine-shape';
 import { polarGuide, polarHint, POLAR, lightCooldown } from './polar-shape';
 import { worksHint, worksTarget } from './works-shape';
@@ -763,6 +764,19 @@ export class GameUI {
       bossWarning||=warning;
       const percent=Math.max(0,Math.ceil(hp/maxHp*100));
       if(op?.siege&&e.kind==='citadel'){
+        const age=orbitAge(op);
+        if(age>=0){
+          const omega=op.siege.omega;
+          if(omega?.hp){
+            const pct=Math.round(100*omega.hp/omega.maxHp*Math.min(1,(age-ORBIT.ignite)/42));
+            return `<div class="boss-bar boss citadel siege omega"><div><b>ЦИТАДЕЛЬ Ω · ${pct}%</b><span>СЕКЦИЙ · ${omegaCount(omega.crew)}</span></div><i><em style="width:${pct}%"></em></i><small>Общее ядро активно</small></div>`;
+          }
+          const label=age<ORBIT.shadow?'Корпус разрушен':age<ORBIT.entry?'Сигнал с орбиты':
+            age<ORBIT.brake?'Вход в атмосферу':age<ORBIT.dock?'Торможение':age<ORBIT.split?'Стыковка':'Разделение';
+          const hint=age<ORBIT.recover?'Орудия замолчали':age<ORBIT.brake?'Подбери ремонт у обломков':
+            age<ORBIT.dock?'Отойди от двигателей':age<ORBIT.split?'Модуль захватил обломки':'Запуск двигателей';
+          return `<div class="boss-bar boss citadel siege omega"><div><b>${label}</b></div><small>${hint}</small></div>`;
+        }
         const job=repairStatus(op.siege,op.tick,e);
         const title=job?.hull?'✚ ЦИТАДЕЛЬ':'ЦИТАДЕЛЬ';
         return `<div class="boss-bar boss citadel siege${op.siege.full?' ground':''}${warning?' danger':''}${job?.hull?' mending':''}"><div><b>${title} · ${percent}%</b><span>${coreHint(op)}</span></div><i><em style="width:${percent}%"></em></i><small>${siegeStatus(op.siege,op.tick,job)}</small></div>`;

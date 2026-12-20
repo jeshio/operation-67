@@ -8,6 +8,8 @@ import { launchSequence, stroke } from './launch-sequence';
 import { beamClock } from './walker-shape';
 import { gateLift, localAngle, mechanism } from './siege-shape';
 import { SiegeView } from './siege-view';
+import { orbitAge } from './orbit';
+import { OrbitView } from './orbit-view';
 import { launchFort } from './launch-fort';
 import { gantry, serviceHall } from './launch-yard';
 import { plinthId, TABLE } from './launch-table';
@@ -114,6 +116,7 @@ export class NorthWorld {
   private obj=new THREE.Object3D();
   private fort?:ReturnType<typeof launchFort>;
   private siege?:SiegeView;
+  private orbit?:OrbitView;
   constructor(private build:DistrictBuild,readonly launchPad=false,readonly alteredCover=false){
     const {id,field,blackout,eastPass,random,walls}=build;
     this.id=id;this.field=field;this.blackout=blackout;this.eastPass=eastPass;
@@ -336,10 +339,17 @@ export class NorthWorld {
     const t=(still||this.blackout)?0:time;
     if(this.fort){
       const op=sim.expedition!.operation!,v=op.siege;
+      const age=orbitAge(op);
+      if(this.orbit)this.orbit.root.visible=age>=0;
+      if(age>=0){
+        if(!this.orbit){this.orbit=new OrbitView();this.root.add(this.orbit.root);}
+        this.orbit.update(age,v?.omega?.crew??sim.targetPlayers().length,sim.enemies[0],sim.focus??sim.player,still);
+      }
       const pose=launchSequence(67,sim.elapsed-sim.expedition!.started,op.base!.down,0,still);
       if(v){
         if(!this.siege){this.siege=new SiegeView(this.fort.armor);this.root.add(this.siege.root);}
-        this.siege.root.visible=true;this.siege.update(sim,op,still);
+        this.siege.root.visible=age<0;
+        if(age<0)this.siege.update(sim,op,still);
         const drive=mechanism(v,op.tick);
         pose.barrier=0;
         pose.turn=(drive.yaw-Math.PI/4)/(Math.PI*2);
@@ -417,6 +427,7 @@ export class NorthWorld {
     this.root.removeFromParent();
     this.fort?.dispose();
     this.siege?.dispose();
+    this.orbit?.dispose();
     this.build.dispose();
     for(const mesh of this.solids)mesh.geometry.dispose();
     this.snow?.geometry.dispose();this.snow?.material.dispose();

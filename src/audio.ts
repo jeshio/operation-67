@@ -3,6 +3,8 @@ import { launchField } from './arenas';
 import { TABLE } from './launch-table';
 import { WALK } from './walker-shape';
 import { approachPose } from './launch-sequence';
+import { orbitAge, ORBIT } from './orbit';
+import { OrbitAudio } from './orbit-audio';
 import { DOCK } from './arsenal-shape';
 import { RACK } from './ranged-shape';
 import { POLE } from './pole-shape';
@@ -47,6 +49,7 @@ export class GameAudio {
   private nextBrass=0;
   private nextRicochet=0;
   private music?: BattleMusic;
+  private arrival?:OrbitAudio;
   private duckUntil = 0; private lastMoved = 0;
   private reactorQuiet=false;
   private engine?: OscillatorNode; private engineGain?: GainNode;
@@ -125,17 +128,20 @@ export class GameAudio {
     if (!this.ctx || !this.buses) return;
     this.buses.sfx.gain.setTargetAtTime(options.muted ? 0 : 0.24, this.ctx.currentTime, 0.02);
     if (options.musicMuted) this.music?.pause();
+    if (options.muted) this.arrival?.pause();
     this.buses.voice.gain.setTargetAtTime(options.narratorMuted ? 0 : 0.7, this.ctx.currentTime, 0.02);
     if (options.narratorMuted) this.stopVoice();
   }
   private stopVoice() { if (this.voice) { try { this.voice.stop(); } catch {} this.voice.disconnect();this.voice = undefined; } }
   private stopSources() {
+    this.arrival?.pause();
     this.reactorQuiet=false;
     this.nextBrass=this.nextRicochet=0;this.ventStroke=-1;
     for (const [s,dispose] of this.cleanup) { try { s.stop(); } catch {} dispose(); } this.sources.clear(); this.stopVoice();
     if (this.engine) { try { this.engine.stop(); } catch {} this.engine.disconnect(); } this.engine = undefined; this.engineGain?.disconnect(); this.engineGain = undefined;
   }
   reset(){this.stopSources();
+    this.arrival=undefined;
     this.launchCue='';
     this.nightTime=undefined;this.nextBeat=0;this.nextImpact=0;this.nextSiegeHit=0;this.victory=false;
     this.music?.reset(); this.gate.reset(); this.duckUntil = this.lastMoved = 0;
@@ -226,6 +232,16 @@ export class GameAudio {
   handle(events: GameEvent[], sim: Simulation) {
     if(this.ctx?.state!=='running'||sim.opening)return;
     const night=sim.expedition?.eclipse;
+    const age=orbitAge(sim.expedition?.operation);
+    if(age>=0&&age<ORBIT.ready){
+      if(events.some(e=>e.weapon==='siege-orbit-fall'))this.stopSources();
+      // A single hydraulic latch confirms the local pickup. In particular,
+      // don't stack the usual rising chime for several simultaneous rescues.
+      if(events.some(e=>e.type==='pickup'&&(e.target===sim.localId||e.target===0)))
+        this.weaponReport('steel',.31,0,.65);
+      if(events.some(e=>e.type==='dash'&&e.actorId===sim.localId))this.burst(.08,.21,0);
+      return;
+    }
     const salvos=new Set<string>();
     let firstRound:number|undefined;
     let alliedWaves=0;
@@ -344,6 +360,7 @@ export class GameAudio {
         const w=e.weapon;
         if(w?.startsWith('siege-')){
           const gain=.47+.53*volume;
+          if(w.startsWith('siege-orbit-'))continue;
           if(w==='siege-short'||w==='siege-reflect'||w==='siege-arc'||w==='siege-sever'){
             this.tone(984,.34,'sawtooth',.17*gain,48,0,pan);
             for(let j=0;j<5;j++)this.burst(.31*gain,.057,pan,j*.053);
@@ -1112,13 +1129,18 @@ export class GameAudio {
     if(sim.expedition?.eclipse&&sim.phase==='playing')this.eclipseAudio(sim);
     const op=sim.expedition?.operation;
     const w=op?.siege?.walk;
+    const orbit=orbitAge(op);
+    if(active&&!this.options.muted&&op?.siege?.full&&op.phase===3){
+      this.arrival??=new OrbitAudio(this.ctx,this.buses.sfx,'engines');
+      this.arrival.update(orbit);
+    }else this.arrival?.pause();
     this.reactorQuiet=!!(active&&op&&w&&!op.siege!.done&&w.cycle===1&&w.move==='out'&&
-      op.tick-w.since>=WALK.pulse-30&&op.tick-w.since<WALK.pulse);
+      op.tick-w.since>=WALK.pulse-30&&op.tick-w.since<WALK.pulse)||orbit>=0&&orbit<ORBIT.shadow-1;
     if (!this.options.musicMuted) this.music?.update(sim, this.reactorQuiet||sim.elapsed<this.duckUntil);
     const guided=seekersOf(op);
-    if(active&&op?.base&&(!op.fort||sim.districtField===launchField))this.launchSounds(sim);
+    if(active&&orbit<0&&op?.base&&(!op.fort||sim.districtField===launchField))this.launchSounds(sim);
     else this.launchCue='';
-    if(active&&sim.districtField===launchField&&sim.expedition){
+    if(active&&orbit<0&&sim.districtField===launchField&&sim.expedition){
       const stroke=Math.floor(2*(sim.elapsed-sim.expedition.started)/TABLE.ventPeriod);
       if(stroke!==this.ventStroke){
         this.ventStroke=stroke;

@@ -347,5 +347,5 @@ export function finishSiege(s:Simulation,e:Enemy,op:Operation){
     return;
   }
   delete v.bay;v.done=op.tick;s.enemies=[e];
-  sound(s,e,'siege-stop');
+  sound(s,e,v.full?'siege-orbit-fall':'siege-stop');
 }

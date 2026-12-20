@@ -1,5 +1,7 @@
 import { MineView } from './mine-view';
 import { repairStatus } from './siege-shape';
+import { ORBIT as ARRIVAL, orbitAge } from './orbit';
+import { stroke as transition } from './launch-sequence';
 import { chassisHeight, pulseLight, pulsePass, safeGap } from './walker-shape';
 import { PolarView } from './polar-view';
 import { FoundryView } from './foundry-view';
@@ -842,6 +844,11 @@ export class GameRenderer {
           if(!this.reducedMotion)this.shake=Math.max(this.shake,.13);
         }
         if(!this.reducedMotion){
+          if(e.weapon.startsWith('siege-orbit-')){
+            const drop=e.weapon==='siege-orbit-fall',dock=e.weapon==='siege-orbit-dock';
+            if(drop||dock)this.blast({...e,y:drop?12:5},drop?2.5:1.72,true);
+            this.shake=Math.max(this.shake,drop?.28:dock?.44:e.weapon==='siege-orbit-ignite'?.19:.07);
+          }
           const force=e.weapon==='siege-stamp'?.23:e.weapon==='siege-collapse'?.3:e.weapon==='siege-shed'?.18:
             e.weapon==='siege-pulse'||e.weapon==='siege-absorb' ? .11 : e.weapon==='siege-clamp' ? .074 : 0;
           this.shake=Math.max(this.shake,force);
@@ -1270,6 +1277,24 @@ export class GameRenderer {
       center={x:focus.x-dx*look*pan-shift*.65,z:focus.z-dz*look*pan-shift*.76+3*(1-pan)};
       const zoom=this.layout.portrait ? .68 : this.layout.phoneLandscape ? .51 : .96;
       this.camera.zoom*=zoom*(.68+.32*pan);
+      const elapsed=orbitAge(operation);
+      if(keep&&elapsed>=0){
+        const pull=this.reducedMotion?1:transition(elapsed,20,167);
+        const high=this.reducedMotion?0:transition(elapsed,ARRIVAL.shadow,110)*(1-transition(elapsed,ARRIVAL.brake,134));
+        const lead=4.2+high*5;
+        // Include the driver even when the kill shot came from a corner.
+        // Pad the framing on the camera's axes, not the rotated world axes.
+        const side=.76*dx-.65*dz;
+        const x=Math.sign(side)*Math.max(Math.min(4,.25*Math.abs(side)),(Math.abs(side)-13)/2);
+        const z=Math.sign(depth)*Math.max(Math.min(4,.25*Math.abs(depth)),(Math.abs(depth)-15)/2)-lead;
+        center.x+=(keep.x+.76*x+.65*z-center.x)*pull;
+        center.z+=(keep.z-.65*x+.76*z-center.z)*pull;
+        this.camera.zoom*=1-pull*(.12+high*.13);
+        const {portrait,phoneLandscape,width,height}=this.layout,aspect=width/height;
+        const half=portrait?12:phoneLandscape?Math.max(10.5*aspect,width/38):Math.max(29,20.5*aspect);
+        const fit=Math.min(half/(Math.abs(side-x)+3),half/aspect/(.694*Math.abs(depth-z)+6));
+        this.camera.zoom+=Math.min(0,fit-this.camera.zoom)*pull;
+      }
     }else if(operation?.base&&!operation.fort&&(overview||(enteringPort||sim.breakTime>0)&&!this.reducedMotion)){
       // Only widen on a clear field. Ease back to the driver before the
       // next portal, except for the continuous approach to the final apron.

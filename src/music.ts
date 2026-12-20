@@ -3,6 +3,8 @@ import { darkness, stage } from './eclipse';
 import { ENEMY_META, type EnemyKind } from './config';
 import type { Yard } from './intercept';
 import type { Simulation } from './simulation';
+import { orbitAge } from './orbit';
+import { OrbitAudio, scoreStart } from './orbit-audio';
 
 // Keyed by arena ID, which differs from the order of the campaign stops.
 const districtTracks = {
@@ -25,13 +27,15 @@ const mapTracks = {
 } as const satisfies Record<'race' | 'intercept' | 'sector', Record<Yard, string>>;
 
 const themes = ['battle', ...Object.values(districtTracks), ...Object.values(mapTracks).flat()] as const;
-type Track = typeof themes[number] | 'eclipse' | 'breather' | EnemyKind;
+type Track = typeof themes[number] | 'eclipse' | 'breather' | 'omega' | EnemyKind;
 const mainThemes = new Set<string>(themes);
 const resumes = (track: Track) => mainThemes.has(track);
 
 export function battleTrack(sim: Simulation, current?: Track): Track | undefined {
   if (sim.phase === 'intro') return 'breather';
   if (sim.phase !== 'playing') return;
+  const age=orbitAge(sim.expedition?.operation);
+  if(age>=0)return age>=scoreStart?'omega':undefined;
   if(sim.expedition?.eclipse){
     if(sim.opening||sim.allies?.some(t=>t.hp>0&&t.adrenaline))return;
     return 'eclipse';
@@ -77,14 +81,16 @@ export class BattleMusic {
   private current?: Loop;
   private fading = new Set<Loop>();
   private offsets = new Map<Track, number>();
+  private score?:OrbitAudio;
 
   constructor(private ctx: AudioContext, private output: GainNode) {
     output.gain.value = 0.14;
   }
 
-  get playing() { return this.current?.track; }
+  get playing() { return this.score?.playing?'omega':this.current?.track; }
 
   update(sim: Simulation, ducked = false) {
+    const age=orbitAge(sim.expedition?.operation);
     const night=sim.expedition?.eclipse;
     const silent=night&&(darkness(night)?.remaining??0)>0;
     const level=silent?0:ducked?.035:night?Math.min(.21,.08+stage(night)*.017):.14;
@@ -93,9 +99,14 @@ export class BattleMusic {
       this.level=level;
     }
     const track = battleTrack(sim, this.requested);
+    if(age>=0&&sim.phase==='playing'){
+      this.score??=new OrbitAudio(this.ctx,this.output,'score');
+      this.score.update(age);
+    }else this.score?.pause();
     if (track === this.requested && (this.loading || this.playing === track || this.ctx.currentTime < this.retryAt)) return;
     this.cancelLoad();
     this.requested = track;
+    if (track === 'omega') { this.fadeOut(); return; }
     if (track === this.playing) return;
     if (!track) { this.fadeOut(); return; }
     const buffer = this.buffers.get(track);
@@ -184,6 +195,7 @@ export class BattleMusic {
   }
 
   pause() {
+    this.score?.pause();
     this.cancelLoad();
     if (this.current) {
       this.remember(this.current);
@@ -198,6 +210,7 @@ export class BattleMusic {
 
   reset() {
     this.pause();
+    this.score=undefined;
     this.requested = undefined;
     this.offsets.clear();
   }

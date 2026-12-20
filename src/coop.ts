@@ -6,6 +6,7 @@ import { mission, reduction, waveBudget } from './campaign';
 import { advanceLaunch, prepareLaunch, secureLaunch } from './launch';
 import { siegeDurability } from './siege-shape';
 import { driveOut } from './siege';
+import { advanceOrbit, citadelScale, orbitAge } from './orbit';
 import { advanceMine, clearWalls, prepareMine } from './mine';
 import { POLE } from './pole-shape';
 import { MILL, millBudget } from './foundry-shape';
@@ -394,6 +395,7 @@ export class CoopSimulation extends Simulation {
     }
     if(!this.expedition)return 1+.65*(n-1);
     const op=this.expedition.operation;
+    if(kind==='citadel'&&this.wave===FINALE)return citadelScale(n,this.expedition.pressure);
     const saw=op&&kind==='saw'?sawSpec(op.variant):undefined;
     if(this.wave<5)return saw?saw.health[n]:1+.65*(n-1);
     const solo=this.wave>30&&this.wave!==FINALE?.6:.78;
@@ -755,6 +757,23 @@ export class CoopSimulation extends Simulation {
     }else this.advanceCrewHoliday();
     animateDistrict(this,[...this.members.values()].filter(m=>m.present&&m.connected&&!m.away&&m.tank.hp>0).map(m=>m.tank),dt);
     this.advanceSupport(dt);this.advanceLoot(dt);
+    const arrival=this.expedition?.operation;
+    if(arrival&&orbitAge(arrival)>=0&&this.targetPlayers().length){
+      // The crew can still drive, dash and collect repairs. Freeze attacks,
+      // reinforcements and the ordinary end-of-wave / reward path together.
+      for(const m of this.members.values())if(m.present&&m.tank.hp>0){
+        expireSupport(m,this.elapsed);m.shield=Math.max(0,m.shield-dt);
+        const input=inputs.get(m.id)??emptyInput();
+        this.inPlayer(m,()=>{
+          this.updateControlled(dt,{...emptyInput(),x:input.x,z:input.z,aim:input.aim,dash:input.dash});
+          this.updatePickups(0);
+        });
+      }
+      arrival.tick++;
+      advanceOrbit(this,arrival);
+      this.bullets=[];this.hazards=[];
+      return;
+    }
     if(this.targetPlayers().length!==1)for(const t of this.lootParticipants())t.adrenaline=false;
     let burst:Member|undefined;
     const accelerated=this.expedition&&composition(this.members.values())===4;
@@ -876,7 +895,7 @@ export class CoopSimulation extends Simulation {
       if(op&&sabotageComplete(op)&&!this.enemies.length)this.finishWave();
     }else if(!this.capture&&this.remainingToSpawn===0&&!this.enemies.length&&!this.portals.length
       &&!op?.works?.spans.some(t=>t>0)&&!op?.mine?.loads.some(t=>t>0))this.finishWave();
-    this.checkEmergency();
+    if(orbitAge(op)<0)this.checkEmergency();
   }
   state():BattleState{return {life:this.life,...(this.expedition&&{expedition:this.expedition}),...(this.intercept&&{intercept:this.intercept}),...(this.sector&&{sector:this.sector}),...(this.race&&{race:this.race}),holiday:this.holiday,phase:this.phase,wave:this.wave,score:this.score,elapsed:this.elapsed,breakTime:this.breakTime,remaining:this.remainingToSpawn,peak:this.peak,players:[...this.members.values()].filter(m=>m.present),enemies:this.enemies,bullets:this.bullets,portals:this.portals,hazards:this.hazards,deliveries:this.deliveries,repairZone:this.repairZone,emergencyReadyAt:this.emergencyReadyAt,lootBatch:this.lootBatch,pickups:this.pickups,obstacles:this.obstacles,capture:this.capture};}
 }

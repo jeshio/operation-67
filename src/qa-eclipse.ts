@@ -15,6 +15,7 @@ import { Controls } from './input';
 import { CONFIG } from './config';
 import { tankStats } from './modules';
 import { NET } from './net/config';
+import { ORBIT, orbitAge } from './orbit';
 import { GameProfile } from './profile';
 import { practiceCampaign, practiceBattle, practiceDistrict, practiceLoadout, practiceStarts, type Rehearsal } from './qa-eclipse-scenario';
 import { BattleRecords } from './records';
@@ -54,11 +55,18 @@ dialog.innerHTML=`
   <label id="practice-disabled" hidden>Вне строя
     <select aria-label="Системы вне строя">${Array.from({length:8},(_,mask)=>'<option value="'+mask+'">'+(['Радар','Генератор','Цех'].filter((_,i)=>mask&(1<<i)).join(' + ')||'Все работают')+'</option>').join('')}</select>
   </label>
-  <button data-start="ground" hidden>Цитадель · первая жизнь<small>100–0% · Осада, ходьба и аварийный режим</small></button>
+  <button data-start="ground" hidden>Цитадель · первая жизнь<small>100–0% · От осады до прибытия с орбиты</small></button>
   <div id="practice-fort" class="practice-jumps" hidden>
     <button data-start="siege">Осада<small>100–65%</small></button>
     <button data-start="walk">Ходьба<small>65–0%</small></button>
     <button data-start="emergency">Авария<small>30–0%</small></button>
+  </div>
+  <div id="practice-orbit" class="practice-jumps" hidden>
+    <button data-start="orbit">Прибытие с орбиты<small>Сразу к переходу · 14 с</small></button>
+    <select aria-label="Состав в сцене прибытия">
+      <option value="1">Соло</option><option value="2">2 танка</option>
+      <option value="3">3 танка</option><option value="4">4 танка</option>
+    </select>
   </div>
   <details id="practice-tactics" hidden>
     <summary>Как вывести из строя системы Цитадели</summary>
@@ -89,12 +97,13 @@ const table=dialog.querySelector<HTMLButtonElement>('[data-start=table]')!;
 const quiet=dialog.querySelector<HTMLButtonElement>('[data-start=quiet]')!;
 const ground=dialog.querySelector<HTMLButtonElement>('[data-start=ground]')!;
 const fort=dialog.querySelector<HTMLElement>('#practice-fort')!;
+const orbit=dialog.querySelector<HTMLElement>('#practice-orbit')!;
 const tactics=dialog.querySelector<HTMLElement>('#practice-tactics')!;
 const showDefense=()=>{
   const wave=Number(pickerWave.value);
   disabledSystems.hidden=wave<66;
   quiet.hidden=wave<61||wave>66;
-  ground.hidden=fort.hidden=tactics.hidden=wave!==67;
+  ground.hidden=fort.hidden=orbit.hidden=tactics.hidden=wave!==67;
   table.hidden=wave<61;
   table.querySelector('span')!.textContent=wave===67?'Осмотр Цитадели':'Подступы к Цитадели';
   table.querySelector('small')!.textContent=wave===67?'Новая площадка · без обстрела':'Бой до 66-й волны · затем осмотр площадки';
@@ -135,7 +144,8 @@ function showMenu(){
   if(!battle||dialog.open)return;
   const {sim,run,offset}=battle;
   const result=sim.expedition?.operation?.siege;
-  const cleared=!!result?.done&&sim.targetPlayers().length>0;
+  const age=orbitAge(sim.expedition?.operation);
+  const cleared=!!result?.done&&(!result.full||age>=ORBIT.ready)&&sim.targetPlayers().length>0;
   const done=sim.phase==='over'||cleared;
   if(!done)sim.pause();
   if(sim.districtField===launchField){
@@ -149,10 +159,10 @@ function showMenu(){
   eclipse.update(undefined,-1,false);
   resume.hidden=done;
   const duration=clockText(result?.done?result.done/NET.tickRate:run?seconds(run)-Math.max(0,offset):sim.elapsed);
-  dialog.querySelector('h1')!.textContent=cleared?result.full?'Корпус разрушен · 0%':'Осада пройдена · 65%':done?'Итоги тренировки':'Пауза';
+  dialog.querySelector('h1')!.textContent=cleared?result.full?'Цитадель Ω на связи':'Осада пройдена · 65%':done?'Итоги тренировки':'Пауза';
   const score=result?'Орудия сбиты '+result.units.filter(u=>!u.hp).length+'/4 · Броня '+Math.ceil(Math.max(0,battle.driver.tank.hp)) :
     run?'Уничтожено '+run.kills+' · Боссов '+run.bosses:'Волна '+sim.wave+' · Уничтожено '+battle.driver.kills;
-  dialog.querySelector('p')!.textContent=duration+' в бою · '+score;
+  dialog.querySelector('p')!.textContent=cleared&&result.full?'Конец тренировки · Бой с частями Ω появится на следующем этапе':duration+' в бою · '+score;
   dialog.showModal();
 }
 function play(){
@@ -167,9 +177,9 @@ function start(mode:Start){
   const selection=(w:number):Side=>dialog.querySelector<HTMLSelectElement>('#practice-'+w)?.value==='1'?1:0;
   const build={spec:selection(10),mods:{15:selection(15),30:selection(30),50:selection(50)}};
   overview=mode==='quiet';
-  const rehearsal=mode==='siege'||mode==='ground'||mode==='walk'||mode==='emergency'||mode==='quiet';
+  const rehearsal=mode==='siege'||mode==='ground'||mode==='walk'||mode==='emergency'||mode==='orbit'||mode==='quiet';
   battle=mode==='campaign'||mode==='table'||rehearsal?
-    practiceCampaign(role,wave,build,Number(disabledSystems.querySelector('select')!.value),rehearsal?mode:mode==='table')
+    practiceCampaign(role,wave,build,Number(disabledSystems.querySelector('select')!.value),rehearsal?mode:mode==='table',Number(orbit.querySelector('select')!.value))
     :mode==='day'?practiceDistrict(role,arena,wave,build):practiceBattle(role,mode,arena,build);
   renderer.reset();ui.reset();audio.reset();
   play();
@@ -233,7 +243,7 @@ renderer.renderer.setAnimationLoop(now=>{
     renderer.handle(events,sim);
     audio.handle(events,sim);audio.update(sim);
     ui.handle(events,sim);
-    renderer.render(sim,delta,accumulator/dt,[driver],overview);
+    renderer.render(sim,delta,accumulator/dt,sim.members.size>1?[...sim.members.values()]:[driver],overview);
     ui.update(sim,delta,renderer);
     const state=sim.state();
     choices.update(state,driver,!!sim.expedition?.operation);
@@ -242,5 +252,5 @@ renderer.renderer.setAnimationLoop(now=>{
     ui.arrange(sim,renderer);
   });
   const op=sim.expedition?.operation;
-  if(sim.phase==='over'||op?.siege?.done&&op.tick-op.siege.done>105)showMenu();
+  if(sim.phase==='over'||op?.siege?.done&&op.tick-op.siege.done>(op.siege.full?ORBIT.ready+105:105))showMenu();
 });

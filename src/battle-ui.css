@@ -628,6 +628,12 @@ details[name=battle-info] summary::-webkit-details-marker,.yard-rules summary::-
 #battle-stack .boss-bar.citadel i::after{content:"";position:absolute;inset:0 33.333%;border-inline:2px solid #281622}
 #battle-stack .boss-bar.siege i::after{inset:0 35% 0 0;border:0;border-right:2px solid #fff8cb;background:#19152996}
 #battle-stack .boss-bar.siege small{display:block;text-align:center;font-size:11px;color:#ffe1ac;line-height:1.25;margin-top:3px}
+#battle-stack .boss-bar.siege.omega{background:linear-gradient(105deg,#18142df5,#312148eb);border-color:#bca0ff88}
+#battle-stack .boss-bar.siege.omega i::after{display:none}
+#battle-stack .boss-bar.siege.omega b{color:#f3e9ff;text-transform:uppercase}
+#battle-stack .boss-bar.siege.omega b:only-child{margin:auto}
+#battle-stack .boss-bar.siege.omega small{color:#c0ebff}
+#battle-stack .boss-bar.siege.omega em{background:linear-gradient(90deg,#7a59ff,#c692ff 70%,#86faff);box-shadow:0 0 7px #af79ff}
 #battle-stack .boss-bar.siege.mending small,#battle-stack .boss-bar.siege.mending b{color:#a1ffd2}
 #battle-stack .boss-bar.siege.mending em{background:linear-gradient(90deg,#ff8069 calc(100% - 20px),#56efac);box-shadow:inset -3px 0 #caffeb}
 @media (orientation:landscape) {
