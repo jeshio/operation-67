@@ -18,7 +18,7 @@ try{
     await page.goto(base+(touch?'':'&desktop=1'));
     await page.waitForFunction(()=>document.querySelector('#layout-report')?.textContent);
     const camera=page.locator('#battle-camera');
-    for(let i=0;i<2;i++)await (touch?camera.tap():page.keyboard.press('c'));
+    if(touch)await camera.tap();else await page.keyboard.press('c');
     assert.equal(await camera.getAttribute('data-mode'),'chase');
     const read=(frames=2)=>page.evaluate(async frames=>{
       while(frames-->0)await new Promise(requestAnimationFrame);
@@ -30,6 +30,13 @@ try{
       el.dispatchEvent(new PointerEvent('pointer'+type,{pointerType:'touch',pointerId:id==='move'?10:11,
         button:0,bubbles:true,clientX:r.x+r.width*(.5+x/2),clientY:r.y+r.height*(.5+y/2)}));
     },{type,id,x,y});
+    const field=(type,x,y=.46)=>page.evaluate(({type,x,y})=>{
+      const clientX=innerWidth*x,clientY=innerHeight*y;
+      const target=document.elementFromPoint(clientX,clientY);
+      if(type==='down'&&!target.matches('#arena canvas'))throw Error('Field blocked by '+target.tagName+'#'+target.id);
+      target.dispatchEvent(new PointerEvent('pointer'+type,{pointerType:'touch',pointerId:12,
+        button:0,bubbles:true,clientX,clientY}));
+    },{type,x,y});
     const angle=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
     const heading=({hull})=>hull.angle;
     const aligned=sample=>{
@@ -48,6 +55,8 @@ try{
       assert(Math.hypot(input.x,input.z)>.98,'full stick speed even during a direction change');
     };
     if(touch){
+      assert(await page.locator('#aim-stick').isHidden());
+      assert(!initial.input.fire);
       let previous=initial;
       for(const [x,y] of [[1,0],[0,1],[-.4,.92],[.4,.92],[0,-1]]){
         await stick('move',previous===initial?'down':'move',x,y);
@@ -59,7 +68,7 @@ try{
         assert(Math.abs(angle(heading(moving),Math.atan2(moving.input.x,moving.input.z)))<.003,'no reversing');
         previous=moving;
       }
-      await stick('aim','down',0,-1);
+      await field('down',.18);
     }else{
       await page.keyboard.down('d');
       const pivot=await read(8);
@@ -87,23 +96,23 @@ try{
     const start=await read(4);
     aligned(start);
     assert(start.input.fire&&Math.hypot(start.input.x,start.input.z)>.9);
-    if(touch)await stick('aim','move',1,0);
+    if(touch)await field('move',.43);
     else await page.mouse.move(780,330,{steps:4});
     const right=await read(6);
     aligned(right);
     assert(angle(start.cameraYaw,right.cameraYaw)>.02,'right must rotate the view clockwise');
     if(touch){
       followsStick(right,0,-1);
-      await stick('aim','move',0,-1);
+      assert(right.input.fire);
     }else assert(Math.abs(angle(heading(start),heading(right)))<1e-6,'mouse aim must not steer');
     const stopped=await read(2),still=await read(10);
     aligned(still);
-    assert(Math.abs(angle(stopped.bearing,still.bearing))<1e-6,'no turn on a stationary mouse or centred stick');
+    assert(Math.abs(angle(stopped.bearing,still.bearing))<1e-6,'no turn with a stationary mouse or finger');
     if(touch){
       followsStick(still,0,-1);
       await stick('move','move',.8,.6);
       followsStick(await read(2),.8,.6);
-      await stick('aim','move',-1,0);
+      await field('move',.29);
     }else{
       await page.keyboard.down('d');
       await page.mouse.move(500,330,{steps:4});
@@ -114,7 +123,7 @@ try{
     if(touch)followsStick(counter,.8,.6);
     else assert(angle(heading(still),heading(counter))>.01,'steering right must turn the body clockwise');
     assert(angle(still.cameraYaw,counter.cameraYaw)<-.01,'the gun and camera must turn left while steering right');
-    if(touch)await stick('aim','up',0,0);
+    if(touch)await field('up',.29);
     else await page.mouse.up();
     const released=await read(),held=await read(8);
     aligned(held);
@@ -122,9 +131,26 @@ try{
     assert(Math.abs(angle(released.cameraYaw,held.cameraYaw))<.06,'hull steering must not drag the view');
     if(touch){
       followsStick(held,.8,.6);
+      assert(!released.input.fire&&!held.input.fire,'lifting the aiming finger stops fire immediately');
       await stick('move','up',0,0);
       const stopped=await read();
       assert.equal(Math.hypot(stopped.input.x,stopped.input.z),0);
+      await field('down',.83);
+      const resumed=await read();
+      assert(resumed.input.fire&&Math.abs(angle(resumed.cameraYaw,held.cameraYaw))<1e-6,'re-touch must not jump');
+      await field('cancel',.83);
+      assert(!(await read()).input.fire);
+      await field('down',.65);
+      await camera.tap();
+      assert.equal(await camera.getAttribute('data-mode'),'classic');
+      assert(await page.locator('#aim-stick').isVisible());
+      assert(!(await read()).input.fire,'switching from a held swipe must stop firing');
+      await field('up',.65);
+      await stick('aim','down',0,-1);
+      assert((await read()).input.fire,'classic stick still fires');
+      await camera.tap();
+      assert(!(await read()).input.fire,'switching from a held stick must stop firing');
+      await stick('aim','up',0,0);
     }else{
       await page.keyboard.press('c');
       await read();

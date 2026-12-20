@@ -48,6 +48,14 @@ export class TouchState {
     return true;
   }
   action(pointer: number) { return [...this.owners].find(([, owner]) => owner === pointer)?.[0]; }
+  // Switching cameras replaces only the aiming surface. Keep movement and skills held.
+  clearAim(){
+    const pointer=this.owners.get('aim');
+    this.owners.delete('aim');
+    this.aim={x:0,y:0};this.lastAim={x:0,y:0};
+    this.fireUntil=0;this.firePressed=false;
+    return pointer;
+  }
   update(pointer: number, x: number, y: number, radius: number) {
     const action = this.action(pointer);
     if (action === 'move' || action === 'aim') {

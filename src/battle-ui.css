@@ -654,12 +654,26 @@ body[data-controls=active]:not(.battle-menu-open,.launch-overview) #battle-camer
 #battle-camera:hover {background:#25495b}
 #battle-camera .ui-icon {width:21px;height:21px;margin-bottom:4px}
 #battle-camera i {
-  position:absolute;bottom:5px;width:6px;height:3px;border-radius:2px;background:#57777f;
-  box-shadow:-8px 0 #57777f,8px 0 #57777f;
+  position:absolute;bottom:5px;width:8px;height:3px;border-radius:2px;background:#57777f;
+  transform:translateX(-5px);box-shadow:10px 0 #a7f8ed;
 }
-#battle-camera[data-mode=classic] i {box-shadow:-8px 0 #a7f8ed,8px 0 #57777f}
-#battle-camera[data-mode=dynamic] i {background:#a7f8ed}
-#battle-camera[data-mode=chase] i {box-shadow:-8px 0 #57777f,8px 0 #a7f8ed}
+#battle-camera[data-mode=classic] i {background:#a7f8ed;box-shadow:10px 0 #57777f}
+.touch-mode:has(#battle-camera[data-mode=chase]) #aim-stick {display:none}
+/* With field aiming there is no stick to wrap around. Keep the swipe area open. */
+.touch-mode:has(#battle-camera[data-mode=chase]) #touch-controls .touch-abilities {
+  inset:auto var(--safe-right) calc(var(--safe-bottom) + 12px) auto;
+  display:flex;gap:clamp(5px,2vw,10px);width:auto;height:auto;transform:none;
+}
+.touch-mode:has(#battle-camera[data-mode=chase]) #touch-controls .touch-abilities button {
+  position:relative;inset:auto;rotate:none;clip-path:none;transform-origin:center;
+  width:clamp(48px,15vw,58px);height:clamp(48px,15vw,58px);border-radius:16px;
+}
+.touch-mode:has(#battle-camera[data-mode=chase]) #touch-controls .touch-abilities button::before {border-radius:inherit}
+.touch-mode:has(#battle-camera[data-mode=chase]) #touch-controls .action-face {rotate:none}
+.touch-mode:has(#battle-camera[data-mode=chase]) #touch-controls :is(.action-halo,.action-pulse) {display:none}
+.touch-mode:has(#battle-camera[data-mode=chase]) #touch-controls :is(#skill-tip,#combo-note) {
+  inset:auto 0 calc(100% + 10px) auto;transform:none;
+}
 /* The barrel stays on the centre line, even when the mouse cursor is hidden. */
 body[data-controls=active]:not(.battle-menu-open,.launch-overview):has(#battle-camera[data-mode=chase]) #arena::after {
   content:"";position:absolute;pointer-events:none;left:50%;top:43%;

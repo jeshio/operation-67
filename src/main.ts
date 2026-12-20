@@ -137,7 +137,7 @@ try {
     if(frameReset){previous=now;accumulator=0;sampleTime=now;frameCount=0;frameReset=false;}
     network?.recordFrame(now-previous);
     const dt = Math.min((now - previous) / 1000, 0.1); previous = now;
-    const input = qaInput?.() ?? controls.read(simulation.player,dt);
+    const input = qaInput?.() ?? controls.read(simulation.player);
     renderer.setAim(simulation.player,input);
     // A render frame can be shorter than a simulation tick. Keep the point from release.
     if(input.skill)queuedSkill??=input.skillAim??input.aim;

@@ -4,7 +4,7 @@ import type { Point, Phase } from './simulation';
 import type { Obstacle } from './config';
 import { obstacleHitTime } from './tank-shape';
 
-export const cameraModes = ['classic', 'dynamic', 'chase'] as const;
+export const cameraModes = ['classic', 'chase'] as const;
 export type CameraMode = typeof cameraModes[number];
 export type BattleCamera = THREE.OrthographicCamera | THREE.PerspectiveCamera;
 
@@ -35,7 +35,7 @@ export function viewWidth(camera:BattleCamera,point:Point,height=.75){
   return 2*Math.max(camera.near,depth)/camera.projectionMatrix.elements[0];
 }
 
-// Both perspectives place the tank on the optical axis, shifting only the framing.
+// The chase lens places the tank on the optical axis, shifting only the framing.
 // Undo the foreshortening along that axis before rotating into world coordinates.
 export function stickDirection(camera:BattleCamera, _layout:ArenaLayout, stick:ScreenPoint):Point {
   const m=camera.matrixWorld.elements;
@@ -58,16 +58,14 @@ export function cameraFrame(camera:BattleCamera):CameraFrame{
 }
 
 interface FollowView {
-  mode:'dynamic'|'chase';
   player:Point;
   angle:number;
   zoom:number;
-  pressure:number;
   obstacles:readonly Obstacle[];
 }
 
 /** Lift the sightline over the nearest wall behind the tank. */
-function coverPitch(player:Point,yaw:number,obstacles:readonly Obstacle[],normal:number,chase:boolean){
+function coverPitch(player:Point,yaw:number,obstacles:readonly Obstacle[],normal:number){
   const backX=-Math.sin(yaw),backZ=-Math.cos(yaw);
   const rear={x:player.x+4*backX,z:player.z+4*backZ};
   const limit=Math.PI/3,margin=.15,slope=Math.tan(normal);
@@ -80,7 +78,6 @@ function coverPitch(player:Point,yaw:number,obstacles:readonly Obstacle[],normal
     const hit=obstacleHitTime(player,rear,o,margin);
     if(hit!==undefined)pitch=Math.max(pitch,Math.atan2(rise,hit*4));
     if(pitch>=limit)return limit;
-    if(!chase)continue;
     // A ray starts hitting a corner at a non-zero elevation. Ease into that
     // elevation as the view turns past it, keeping the direct hit as a floor.
     const c=Math.cos(o.yaw??0),s=Math.sin(o.yaw??0);
@@ -115,34 +112,29 @@ export class ArenaCamera {
     if(mode!==this.lastMode)this.reset();
     this.lastMode=mode;
   }
-  perspective({mode,player,angle,zoom,pressure,obstacles}:FollowView,dt:number,still=false){
-    const fresh=this.lastMode!==mode;
-    this.select(mode);
+  perspective({player,angle:yaw,zoom,obstacles}:FollowView,dt:number,still=false){
+    const fresh=this.lastMode!=='chase';
+    this.select('chase');
     const {width,height,free,portrait,phoneLandscape}=this.layout, lens=this.lens;
-    const chase=mode==='chase';
     // The turret already has its heading for this frame. A second turn filter
     // would leave the sight trailing the barrel after the player stops aiming.
-    const yaw=chase?angle:Math.atan2(-29,-34);
-
-    const normal=THREE.MathUtils.degToRad(chase?(portrait?30:26):33);
-    const pitch=coverPitch(player,yaw,obstacles,normal,chase);
+    const normal=THREE.MathUtils.degToRad(portrait?30:26);
+    const pitch=coverPitch(player,yaw,obstacles,normal);
     if(fresh||still)this.pitch=pitch;
     else this.pitch+=(pitch-this.pitch)*(1-Math.exp(-dt/(pitch>this.pitch?.08:.3)));
-    const base=chase?(portrait?11:8.5):(portrait?26:22);
-    const pull=chase?0:still?2:pressure*6;
-    const targetDistance=(base+pull)/clamp(zoom,chase?.8:.62,1);
+    const targetDistance=(portrait?11:8.5)/clamp(zoom,.8,1);
     if(fresh||still)this.distance=targetDistance;
     else this.distance+=(targetDistance-this.distance)*(1-Math.exp(-dt/.42));
     const back=this.distance*Math.cos(this.pitch);
     lens.position.set(player.x-Math.sin(yaw)*back,.75+this.distance*Math.sin(this.pitch),player.z-Math.cos(yaw)*back);
     lens.lookAt(player.x,.75,player.z);
-    lens.fov=portrait?65:chase?56:50;
+    lens.fov=portrait?65:56;
     // Remove foreground scenery close to the lens without cutting the visible floor.
     lens.near=this.distance*.43;
     lens.zoom=1;
-    // In landscape the centre lane extends between the two sticks.
+    // In landscape the controls leave the centre of the field clear.
     const bottom=phoneLandscape?height-32:free.bottom;
-    const anchor=clamp(height*(chase?(portrait?.61:.66):.54),free.top+24,bottom-24);
+    const anchor=clamp(height*(portrait?.61:.66),free.top+24,bottom-24);
     lens.setViewOffset(width,height,0,height/2-anchor,width,height);
     lens.updateMatrixWorld(true);
     return lens;

@@ -282,7 +282,7 @@ export class GameRenderer {
     this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 1.15;
     if(this.host){
-      this.renderer.domElement.setAttribute('aria-label', 'Снежная танковая арена. Управление: два стика или WASD, мышь и пробел.');
+      this.renderer.domElement.setAttribute('aria-label', 'Снежная танковая арена. На компьютере используйте WASD и мышь.');
       this.host.append(this.renderer.domElement);
       this.insetProbe=document.createElement('div'); this.insetProbe.setAttribute('aria-hidden','true');
       this.insetProbe.style.cssText='position:absolute;visibility:hidden;pointer-events:none;padding:var(--safe-top,8px) var(--safe-right,16px) var(--safe-bottom,14px) var(--safe-left,16px)';
@@ -1443,13 +1443,9 @@ export class GameRenderer {
         this.cameraRig.update(center,sim.phase,delta,this.reducedMotion,sim.previousPhase,
           sim.pvp||district!==undefined?sim.arenaBounds:undefined,district!==undefined);
       }else{
-        let nearby=0;
-        if(mode==='dynamic')for(const enemy of sim.enemies){
-          if(enemy.hp>0)nearby+=clamp01((15-Math.hypot(enemy.x-focus.x,enemy.z-focus.z))/6);
-        }
         const angle='angle' in focus&&typeof focus.angle==='number'?focus.angle:sim.player.angle;
         this.camera=this.cameraRig.perspective({
-          mode,player:focus,angle,zoom:framingZoom,pressure:clamp01(nearby/4),
+          player:focus,angle,zoom:framingZoom,
           obstacles:sim.obstacles,
         },delta,this.reducedMotion);
       }

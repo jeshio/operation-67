@@ -39,12 +39,11 @@ async function checkIndependentViews(browser){
   const modes=async()=>Promise.all([host,guest].map(p=>p.locator('#battle-camera').getAttribute('data-mode')));
   assert.deepEqual(await modes(),['classic','classic']);
   await guest.locator('#battle-camera').tap();
-  assert.deepEqual(await modes(),['classic','dynamic']);
+  assert.deepEqual(await modes(),['classic','chase']);
   await host.keyboard.press('c');
+  assert.deepEqual(await modes(),['chase','chase']);
   await guest.locator('#battle-camera').tap();
-  assert.deepEqual(await modes(),['dynamic','chase']);
-  await guest.locator('#battle-camera').tap();
-  assert.deepEqual(await modes(),['dynamic','classic']);
+  assert.deepEqual(await modes(),['chase','classic']);
   assert.deepEqual(errors,[]);
   await Promise.all([guest.close(),host.close()]);
   console.log('PASS independent cameras for a fresh host and a first-time guest joining by code');
@@ -82,8 +81,7 @@ try{
       assert.equal(hit,true,width+' '+mode+' '+JSON.stringify(hit));
     };
     await check('classic');
-    if(touch)await press(button);
-    else{
+    if(!touch){
       await page.keyboard.down('w');
       await page.mouse.move(width*.57,height*.45);
       await page.mouse.down();
@@ -91,7 +89,6 @@ try{
       await page.keyboard.down('c'); // auto-repeat must not advance twice
       await page.keyboard.up('c');
     }
-    await check('dynamic');
     if(touch){
       // A finger on each stick, then a third finger switches the camera.
       const session=await page.context().newCDPSession(page);
@@ -100,19 +97,26 @@ try{
         const r=await page.locator(selector).boundingBox();
         points.push({id,x:r.x+r.width/2+dx,y:r.y+r.height/2+dy});
         await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:points});
+        if(id===2)assert.equal(await page.locator('.stick.engaged').count(),2);
       }
-      assert.equal(await page.locator('.stick.engaged').count(),2);
       await check('chase');
+      assert.equal(await page.locator('.stick.engaged').count(),1);
+      assert(await page.locator('#aim-stick').isHidden());
+      await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      const move=points[0],aim={id:4,x:width*.25,y:height*.48};
+      await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[move,aim]});
+      await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[move,{...aim,x:width*.73}]});
+      assert.equal(await page.locator('#move-stick.engaged').count(),1);
       await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
       await session.detach();
     }else{
-      await page.keyboard.press('c');
       await check('chase');
       await page.mouse.up();
       await page.keyboard.up('w');
     }
     await press(button);
     await page.locator('#battle-camera[data-mode=classic]').waitFor();
+    if(touch)assert(await page.locator('#aim-stick').isVisible());
     await press(page.locator('#pause'));
     await page.locator('#net-overlay').waitFor();
     await page.keyboard.press('c');
@@ -121,7 +125,7 @@ try{
     await press(page.locator('#net-back'));
     await button.waitFor();
     assert.deepEqual(errors,[]);
-    console.log('PASS',width,height,'classic → dynamic → chase → classic, held controls, menu and resume');
+    console.log('PASS',width,height,'classic → chase → classic, held controls, menu and resume');
     await page.close();
   }
 }finally{
