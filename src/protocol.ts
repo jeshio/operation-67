@@ -28,6 +28,7 @@ export interface BattleCheckpoint extends Envelope {
 export interface HostAssignment extends Envelope {yard?:YardSetup;battleMode?:BattleMode;host:number; checkpoint:BattleCheckpoint|null; players:Participant[]; nonce:string;}
 export interface LinkStats {peerId:number; directRtt:number|null; relayRtt:number|null; loss:number; route:'relay'|'direct';}
 export interface HealthReport {
+  timing?:(number|null)[];
   foreground:boolean; stepP95:number|null; serverRtt:number|null; frameP95Ms?:number|null; fps?:number|null; links:LinkStats[];
   capacityBps?:number|null; queuePeakBytes?:number; frameBps?:number; checkpointBps?:number;
 }

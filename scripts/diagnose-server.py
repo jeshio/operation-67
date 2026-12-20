@@ -16,9 +16,10 @@ import tempfile
 
 KEYS = set('format type at release runtime rooms transport history ref stage round hostEpoch reason hostSlot wave checkpointAgeMs players slot connected foreground stale reportAgeMs rttMs stepP95Ms frameP95Ms fps links route directRttMs relayRttMs unansweredDirectProbes loopP95Ms loopP99Ms loopMaxMs cpuPercent rssBytes heapUsedBytes uptimeSeconds commit dirty connections bufferedBytes maxBufferedBytes hostRttMs hostStepP95Ms hostFrameP95Ms maxRttMs direct relay ok maxRooms draining version'.split())
 KEYS.update('events event cause peerSlot closeCode leaseRemainingMs player capacityBps queuePeakBytes hostQueuePeakBytes frameBps checkpointBps'.split())
+KEYS.update('timing beforeDrop timerGapMs frameGapMs workerGapMs workerDeliveryMs snapshotGapMs snapshotAgeMs healthGapMs receiptGapMs replyGapMs rttPeakMs upExcessMs downExcessMs wsQueueBytes loopWindowMaxMs'.split())
 ENUMS = {'stage': set('waiting preparing running handoff recovering closed'.split()),
-         'event': set('route disconnect leave return recovery handoff host-ready client-drop'.split()),
-         'cause': set('ready channel send-pressure probe-timeout bandwidth degraded pong-timeout'.split()),
+         'event': set('route disconnect leave return recovery handoff host-ready client-drop stall'.split()),
+         'cause': set('ready channel send-pressure probe-timeout bandwidth degraded pong-timeout socket-closed'.split()),
          'route': {'relay', 'direct', 'unknown'}, 'type': {'operation67-diagnostics'},
          'reason': set('created host-disconnected host-background no-active-players new-round lease-expired host-stalled no-host candidate-timeout candidate-unavailable better-host other'.split())}
 
