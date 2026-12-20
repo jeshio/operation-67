@@ -7,6 +7,7 @@ import {POINTS} from '../src/config';
 import {HostSimulation} from '../src/net/host';
 import {validCheckpoint,validSnapshot} from '../src/net/validation';
 import {MobileQuality} from '../src/mobile-quality';
+import {TankShadows} from '../src/tank-shadows';
 import {batchRigid,ParticleBatches} from '../src/render-batches';
 import type {Commit} from '../src/protocol';
 
@@ -90,17 +91,64 @@ test('invalid saved kit cannot bypass level locks, blocked storage keeps the car
   const memory=new Career({getItem(){throw Error();},setItem(){throw Error();}},'slot');
   assert(memory.equip(1));assert.equal(memory.equipped,1);
 });
-test('mobile quality ignores isolated stalls, scales down under sustained load and restores slowly',()=>{
+function play(quality:MobileQuality,fps:number,seconds:number){
+  const transitions:number[]=[];
+  for(let i=0;i<fps*seconds;i++)if(quality.sample(1/fps))transitions.push(quality.level);
+  return transitions;
+}
+test('mobile quality sheds shadows before pixels and keeps a clear image at 30 FPS',()=>{
   const quality=new MobileQuality();
-  quality.sample(.09);
-  for(let i=0;i<120;i++)quality.sample(1/60);
+  for(const dt of [0,-1,NaN,Infinity,.2,.09])assert.equal(quality.sample(dt),false);
+  assert.deepEqual(play(quality,60,3),[]);
+  assert.equal(quality.simplified,false);
+  assert.deepEqual(play(quality,40,5),[1]);
+  assert.equal(quality.scale,1.25);assert.equal(quality.particles,96);
+  assert.equal(quality.simplified,true);
+  assert.deepEqual(play(quality,30,30),[2]);
+  assert.equal(quality.scale,1);assert.equal(quality.particles,64);
+  assert.deepEqual(play(quality,50,4),[1]);
   assert.equal(quality.scale,1.25);
-  for(let i=0;i<145;i++)quality.sample(1/30);
-  assert.equal(quality.scale,.85);assert.equal(quality.particles,64);
-  for(let i=0;i<350;i++)quality.sample(1/60);
-  assert.equal(quality.scale,.85);
-  for(let i=0;i<700;i++)quality.sample(1/60);
+  assert.deepEqual(play(quality,60,9),[]);
+  assert.deepEqual(play(quality,60,1),[0]);
+  assert.equal(quality.simplified,false);
+});
+test('emergency resolution recovers even with a 30 FPS cap and resists repeated failed upgrades',()=>{
+  const quality=new MobileQuality();
+  assert.deepEqual(play(quality,24,6),[1,2,3]);
+  assert.equal(quality.scale,.85);assert.equal(quality.particles,48);
+  assert.deepEqual(play(quality,30,3),[]);
+  assert.deepEqual(play(quality,30,1),[2]);
+  assert.equal(quality.scale,1);
+  assert.deepEqual(play(quality,25,2),[3]);
+  assert.deepEqual(play(quality,30,29),[]);
+  assert.deepEqual(play(quality,30,1),[2]);
+  assert.deepEqual(play(quality,50,4),[1]);
   assert.equal(quality.scale,1.25);
+});
+test('mobile quality ignores isolated stalls and resets partial samples between battles',()=>{
+  const quality=new MobileQuality();
+  play(quality,25,1);
+  quality.resetSamples();
+  for(let i=0;i<5;i++){
+    assert.deepEqual(play(quality,25,1),[]);
+    assert.deepEqual(play(quality,60,1),[]);
+  }
+  assert.equal(quality.level,0);
+});
+test('tank shadows reuse a bounded batch and clear stale vehicles between frames',()=>{
+  const shadows=new TankShadows(),mesh=shadows.mesh,buffer=mesh.instanceMatrix;
+  assert.equal(mesh.visible,false);
+  shadows.add({x:2,z:3},0,1);shadows.flush();
+  assert.equal(mesh.count,1);assert.equal(mesh.visible,true);
+  assert.equal(mesh.material.depthWrite,false);assert(mesh.renderOrder<0);
+  const m=new THREE.Matrix4();mesh.getMatrixAt(0,m);
+  assert(Math.abs(m.elements[12]-2.26)<.001&&Math.abs(m.elements[14]-2.84)<.001);
+  shadows.clear();
+  for(let i=0;i<buffer.count+2;i++)shadows.add({x:i,z:0},1,2);
+  shadows.flush();
+  assert.equal(mesh.count,buffer.count);assert.equal(mesh.instanceMatrix,buffer);
+  shadows.clear();shadows.flush();
+  assert.equal(mesh.count,0);assert.equal(mesh.visible,false);
 });
 test('rigid batches preserve local poses and moving subtrees, particle buffers reuse their peak',()=>{
   const group=new THREE.Group(),arm=new THREE.Group(),base=new THREE.Group();

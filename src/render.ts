@@ -63,7 +63,7 @@ import { EclipseShots } from './eclipse-shots';
 import type { Member } from './coop';
 import { EclipseDarkness } from './eclipse-darkness';
 import { EclipseWorld } from './eclipse-world';
-import { COUNTDOWN, darkness, INTRO, MIRRORS, seconds, SHADES } from './eclipse';
+import { COUNTDOWN, darkness, INTRO, isHidden, MIRRORS, seconds, SHADES } from './eclipse';
 import { shadeModel } from './shade-model';
 import { ELITES } from './expedition';
 
@@ -73,6 +73,7 @@ import { canShift } from './tempest';
 import { BlastMarks } from './blast-marks';
 import { NorthWorld } from './north-world';
 import { MobileQuality } from './mobile-quality';
+import { TankShadows } from './tank-shadows';
 import { TankCondition } from './tank-condition';
 import { MODULES } from './modules';
 import { placeLootLabels, type LabelRect, type LootLabel } from './loot-labels';
@@ -238,6 +239,8 @@ export class GameRenderer {
   private sky=new THREE.HemisphereLight(0xccefff,0x678493,2.4);
   private festive=new THREE.Group();
   private quality=new MobileQuality();
+  private tankShadows?:TankShadows;
+  private get simplified(){return this.mobile&&this.quality.simplified;}
   private previewTime=1;
   private idleTime=1;
   private effects=new ParticleBatches(this.scene,C.limits.particles);
@@ -249,7 +252,8 @@ export class GameRenderer {
   readonly hudExclusions:LabelRect[]=[];
   constructor(private host: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.mobile ? 1.25 : 1.75)); this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.updatePixelRatio();
+    this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 1.15;
     this.renderer.domElement.setAttribute('aria-label', 'Снежная танковая арена. Управление: два стика или WASD, мышь и пробел.');
     host.append(this.renderer.domElement);this.scene.add(this.supportView.root,this.streets.root);
@@ -444,7 +448,9 @@ export class GameRenderer {
     this.scene.add(root); const view = { machine,form,animateShade,kind,kit,vents,condition:new TankCondition(root,chassis,turret), root, body, turret, gun, powerGuns, shield, health, warning, label: tag,appearance:`${info?.skin}:${info?.displayName}:${info?.role??''}:${info?.modules?.join(',')??''}` }; if(register)this.tanks.set(id, view); return view;
   }
   hangar(skin:number,rect?:DOMRect,role?:Role){
+    const changed=!!rect!==!!this.previewRect;
     this.previewRect=rect;
+    if(changed)this.updatePixelRatio();
     if(!rect || skin===this.previewSkin&&this.kit===this.previewKit&&role===this.previewRole)return;
     this.previewRole=role;
     this.previewKit=this.kit;
@@ -456,14 +462,32 @@ export class GameRenderer {
     this.previewSkin=skin;this.previewTime=1;
   }
   setMobile(enabled: boolean) {
-    if (this.mobile === enabled) return;
     this.mobile = enabled;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, enabled ? this.quality.scale : 1.75));
-    const size=enabled?(this.quality.level===2?512:1024):2048;
-    this.sunlight.shadow.mapSize.set(size,size);
-    this.sunlight.shadow.map?.dispose(); this.sunlight.shadow.map = null;
-    while (this.particles.length > (enabled ? this.quality.particles : C.limits.particles)) { const p = this.particles.pop()!; this.scene.remove(p.mesh); this.particlePool.push(p.mesh); }
+    this.quality.resetSamples();
+    this.applyQuality();
     this.resize();
+  }
+  private updatePixelRatio(){
+    const cap=this.mobile?(this.previewRect?1.25:this.quality.scale):1.75;
+    const ratio=Math.min(devicePixelRatio,cap);
+    if(this.renderer.getPixelRatio()!==ratio)this.renderer.setPixelRatio(ratio);
+  }
+  private applyQuality(){
+    this.updatePixelRatio();
+    // Only the arena light changes. The hangar has its own light and shadow map.
+    this.sunlight.castShadow=!this.simplified;
+    const shadow=this.sunlight.shadow,size=this.mobile?1024:2048;
+    if(this.simplified||shadow.mapSize.x!==size){
+      shadow.map?.dispose();shadow.map=null;
+      shadow.mapSize.set(size,size);
+    }
+    if(this.simplified&&!this.tankShadows){
+      this.tankShadows=new TankShadows();
+      this.scene.add(this.tankShadows.mesh);
+    }
+    this.tankShadows?.clear();
+    const limit=this.mobile?this.quality.particles:C.limits.particles;
+    while(this.particles.length>limit)this.particlePool.push(this.particles.pop()!.mesh);
   }
   aimDirection(player: Point, screenDirection: { x: number; y: number }): Point {
     const center = projectPoint(this.camera,this.layout,player), rect = this.renderer.domElement.getBoundingClientRect();
@@ -497,6 +521,8 @@ export class GameRenderer {
   captureMotion(sim: Simulation) { this.motion.capture([...(sim.allies??[sim.player,sim.lev]),...sim.enemies,...sim.bullets]); }
   movement(x: number, y: number): Point { const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0); const up = new THREE.Vector3(-right.z, 0, right.x); return { x: right.x * x - up.x * y, z: right.z * x - up.z * y }; }
   reset() {
+    this.quality.resetSamples();
+    this.tankShadows?.clear();
     this.hudExclusions.length=0;
     this.fortressWaves.reset();this.roleEffects.reset();this.blindness?.reset();this.eclipseShots.reset();this.eclipseHazards.reset();
     this.damagePulse.reset();
@@ -557,9 +583,9 @@ export class GameRenderer {
     if((at.y??0)<1.4)this.marks.add(at,scale);
     this.particle(at, 'fire', scale * 0.8, 0.3);
     if(!quick)this.particle({x:at.x,z:at.z}, 'ring', scale, 0.65);
-    for (let i = 0; i < (this.reducedMotion?0:this.mobile?4:7); i++) this.particle(at, 'debris', scale * (0.08 + Math.random() * 0.16), 0.8 + Math.random() * 0.5);
+    for (let i = 0; i < (this.reducedMotion?0:this.simplified?2:this.mobile?4:7); i++) this.particle(at, 'debris', scale * (0.08 + Math.random() * 0.16), 0.8 + Math.random() * 0.5);
     // Keep the shot and the exposed plate visible through impact debris.
-    for (let i = 0; i < (this.reducedMotion?1:quick?2:this.mobile?3:5); i++)
+    for (let i = 0; i < (this.reducedMotion?1:quick||this.simplified?2:this.mobile?3:5); i++)
       this.particle({ x: at.x + (Math.random() - 0.5) * scale, y:at.y, z: at.z + (Math.random() - 0.5) * scale },
         'smoke',scale*(quick ? 0.24 : 0.4),quick ? 0.32+Math.random()*0.16 : 1+Math.random());
   }
@@ -567,7 +593,7 @@ export class GameRenderer {
     this.marks.impact(p,scale);
     this.blast(p,scale*.86,!thunder||this.reducedMotion);
     if(this.reducedMotion)return;
-    const count=this.mobile?6:12;
+    const count=this.simplified?3:this.mobile?6:12;
     for(let i=0;i<count;i++){
       const a=i*Math.PI*2/count+Math.random()*.23,dx=Math.sin(a),dz=Math.cos(a);
       const dirt=this.particle({x:p.x+dx*.44,z:p.z+dz*.44,y:.18},'debris',.12+.12*Math.random(),.95);
@@ -925,7 +951,7 @@ export class GameRenderer {
     }else if(this.mineView)this.mineView.root.visible=false;
     if(op?.polar){
       if(!this.polarView){this.polarView=new PolarView();this.scene.add(this.polarView.root);}
-      this.polarView.update(sim,this.reducedMotion,this.quality.level===2);
+      this.polarView.update(sim,this.reducedMotion,this.simplified);
     }else if(this.polarView)this.polarView.root.visible=false;
     if(op?.foundry){
       if(!this.foundryView){this.foundryView=new FoundryView();this.scene.add(this.foundryView.root);}
@@ -1069,15 +1095,7 @@ export class GameRenderer {
       if(this.idleTime<1/12)return;
       dt=Math.min(.1,this.idleTime);this.idleTime=0;
     }else this.idleTime=1;
-    if(this.mobile&&sim.phase==='playing'&&this.quality.sample(dt)){
-      this.renderer.setPixelRatio(Math.min(devicePixelRatio,this.quality.scale));
-      const size=this.quality.level===2?512:1024;
-      if(this.sunlight.shadow.mapSize.x!==size){
-        this.sunlight.shadow.mapSize.set(size,size);
-        this.sunlight.shadow.map?.dispose();this.sunlight.shadow.map=null;
-      }
-      while(this.particles.length>this.quality.particles)this.particlePool.push(this.particles.pop()!.mesh);
-    }
+    if(this.mobile&&sim.phase==='playing'&&this.quality.sample(dt))this.applyQuality();
     const moving = sim.phase !== 'paused' && sim.phase !== 'over'; const delta = moving ? dt : 0; this.clock += delta;
     for(const t of sim.allies??[])this.motion.sample(t,alpha,!moving);
     const playerPose=this.motion.sample(sim.player,alpha,!moving);
@@ -1186,7 +1204,7 @@ export class GameRenderer {
     this.holidayView.root.visible=!night||intro<4;
     const blackout=!!night&&intro>=3;
     this.festive.visible=!blackout;
-    this.holidayView.update(holiday,sim.elapsed,night&&intro>2?0:delta,focus,this.camera,drivers,sim.race,this.mobile,this.reducedMotion);
+    this.holidayView.update(holiday,sim.elapsed,night&&intro>2?0:delta,focus,this.camera,drivers,sim.race,this.mobile,this.reducedMotion,this.simplified);
     if(sim.race&&raceOnField){
       if(!this.raceView){this.raceView=new RaceView(decal);this.scene.add(this.raceView.root);}
       this.raceView.render(sim.race,sim.elapsed,sim.hazards,sim.enemies,dt,this.reducedMotion,sim.localId);
@@ -1268,7 +1286,7 @@ export class GameRenderer {
       if(!this.arsenalSmoke){
         this.arsenalSmoke=new ArsenalSmoke();this.scene.add(this.arsenalSmoke.mesh);
       }
-      this.arsenalSmoke.update(operation,boss,sim.player,delta,this.mobile||this.quality.level===2);
+      this.arsenalSmoke.update(operation,boss,sim.player,delta,this.mobile);
       const base=finale??boss,rate=finale||(a?.boost??0)>operation.tick?15:6;
       if(base&&Math.floor(this.clock*rate)!==Math.floor((this.clock-delta)*rate)){
         const angle=finale?.angle??boss!.bodyAngle;
@@ -1378,6 +1396,8 @@ export class GameRenderer {
       }
       this.disposeGroup(view.root);this.tanks.delete(id);
     }
+    const shadows=this.simplified?this.tankShadows:undefined;
+    shadows?.clear();
     const updateTank = (t: Tank, kind: EnemyKind = 'light') => {
       const pose=this.motion.sample(t,alpha,!moving);
       const kit=t.id===sim.localId?this.kit:0;
@@ -1454,6 +1474,10 @@ export class GameRenderer {
         if(e.role==='scout'&&e.shade?.power)v.root.visible=this.reducedMotion||Math.cos(this.clock*4)>.15;
       }
       v.shield.rotation.y = this.clock * 0.5; v.health.visible = (t.id > 1 || sim.pvp && t.id!==sim.localId) && t.hp > 0 && t.hp < t.maxHp && !(t as Enemy).excavator?.buried; v.health.scale.x = 1.3 * t.hp / t.maxHp;
+      if(shadows&&v.root.visible&&!isHidden(t as Enemy)&&kind!=='citadel'){
+        const scale=v.machine&&principalKind(kind)?principalSize(kind,sim.wave).radius:v.root.scale.x;
+        shadows.add(v.root.position,v.body.rotation.y,scale);
+      }
       return v;
     };
     const mode=sim.intercept??sim.race??sim.sector;
@@ -1482,7 +1506,9 @@ export class GameRenderer {
       const pose=this.motion.sample(enemy,alpha,!moving);
       view.root.visible=true;
       view.update(enemy,{x:pose.x,z:pose.z,bodyAngle:pose.bodyAngle??enemy.bodyAngle},delta,this.clock,this.reducedMotion);
+      shadows?.add(pose,pose.bodyAngle??enemy.bodyAngle,enemyModelScale(enemy.kind));
     }
+    shadows?.flush();
     for(const [id,view] of this.raceBossViews)if(!bossIds.has(id)){
       this.disposeGroup(view.root);
       this.raceBossViews.delete(id);

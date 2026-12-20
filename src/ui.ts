@@ -513,9 +513,6 @@ export class GameUI {
     if(sim.phase==='menu'&&this.lastPhase!=='menu'){this.refreshRecords();this.paintProfile();}
     if(sim.phase==='playing')for(const [id,time] of this.shots){if(time<=dt)this.shots.delete(id);else this.shots.set(id,time-dt);}
 
-    const playerScreen=renderer.screen(sim.player);
-    const noticeY=Math.max(renderer.layout.free.top+10,Math.min(renderer.layout.free.bottom-70,playerScreen.y-112));
-    document.body.style.setProperty('--notice-y',`${noticeY}px`);
     const playing = sim.phase === 'playing', intro = sim.phase === 'intro';
     const alive=sim.player.hp>0;document.body.classList.toggle('tank-dead', !alive);
     if(this.lastPhase!==sim.phase){
@@ -538,7 +535,8 @@ export class GameUI {
     }
     this.districtMap?.update(sim);
     if(this.pickupTime>0)this.pickupTime=Math.max(0,this.pickupTime-dt);
-    const collected=touch&&playing&&alive&&this.pickupTime>0&&playerScreen.y-70>renderer.layout.free.top;
+    const playerScreen=touch&&playing&&alive&&this.pickupTime>0?renderer.screen(sim.player):undefined;
+    const collected=playerScreen!==undefined&&playerScreen.y-70>renderer.layout.free.top;
     this.show('pickup-note',collected);
     if(collected){
       const style=this.el['pickup-note'].style;

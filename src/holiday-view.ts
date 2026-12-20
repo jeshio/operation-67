@@ -133,10 +133,10 @@ export class HolidayView {
     this.root.add(snow,this.santa.rig,this.trail,this.effects.root);
   }
 
-  update(event:HolidayEvent|undefined,time:number,delta:number,focus:Point,camera:THREE.OrthographicCamera,drivers:readonly Tank[],race:RaceState|undefined,mobile:boolean,reducedMotion:boolean){
+  update(event:HolidayEvent|undefined,time:number,delta:number,focus:Point,camera:THREE.OrthographicCamera,drivers:readonly Tank[],race:RaceState|undefined,mobile:boolean,reducedMotion:boolean,simplified=false){
     this.effects.update(event,time,race,drivers,mobile,reducedMotion);
     const storm=event?.effect==='blizzard'?holidayStrength(event,time):0;
-    const count=Math.round(reducedMotion?175+90*storm:mobile?380+200*storm:530+(flakeCount-530)*storm);
+    const count=Math.round(reducedMotion||simplified?175+90*storm:mobile?380+200*storm:530+(flakeCount-530)*storm);
     const dt=reducedMotion?0:delta;
     this.snowTime+=dt;
     this.snowX+=dt*(.61+5.25*storm);
@@ -152,7 +152,10 @@ export class HolidayView {
     this.snowMaterial.size=3.4+(mobile?2.5:3.5)*storm;
     this.snowMaterial.opacity=.79+.17*storm;
     this.snowGeometry.setDrawRange(0,count);
-    this.snowGeometry.attributes.position.needsUpdate=true;
+    const positions=this.snowGeometry.attributes.position as THREE.BufferAttribute;
+    positions.clearUpdateRanges();
+    positions.addUpdateRange(0,count*3);
+    positions.needsUpdate=true;
 
     const age=event?time-event.from:Infinity, fly=age<HOLIDAY.flyover;
     this.santa.rig.visible=fly;
