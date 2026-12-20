@@ -3,7 +3,7 @@ import { eastPillar } from './mine-shape';
 import { incident } from './living-world';
 import { seconds } from './eclipse';
 import type { Simulation } from './simulation';
-import { launchField, arenaObstacles, type Field, type ArenaId } from './arenas';
+import { launchField, arenaObstacles, arrivalAt, fieldFor, type Field, type ArenaId } from './arenas';
 import { launchSequence, stroke } from './launch-sequence';
 import { beamClock } from './walker-shape';
 import { gateLift, localAngle, mechanism } from './siege-shape';
@@ -24,14 +24,78 @@ const lit=new THREE.MeshBasicMaterial({toneMapped:false,vertexColors:true});
 const unlit=new THREE.MeshBasicMaterial({color:0x101324});
 const cloud=new THREE.IcosahedronGeometry(1,0);
 
+// Keep the seeded paint and model sequence identical on a cold start and on
+// arrival. Each step owns its resources until the district goes live.
+class DistrictBuild {
+  private seed:number;
+  readonly surfaces:ReturnType<typeof ground>[]=[];
+  readonly walls:Obstacle[];
+  readonly random=()=>((this.seed=Math.imul(this.seed,1664525)+1013904223>>>0)/4294967296);
+
+  constructor(readonly id:ArenaId,readonly field:Field,obstacles:readonly Obstacle[],readonly blackout=false,readonly eastPass=false){
+    this.seed=1267+id;
+    const standing=new Set(obstacles.filter(o=>o.kind==='cover').map(o=>o.id));
+    this.walls=field===launchField?obstacles.filter(o=>o.kind==='cover'&&o.id<plinthId):
+      arenaObstacles(id).filter(o=>o.kind==='cover'&&standing.has(o.id));
+    if(eastPass)for(const o of this.walls)if(o.id===706)Object.assign(o,eastPillar);
+  }
+  paint(){
+    this.surfaces.push(ground(this.id,!this.surfaces.length,this.blackout,this.random,this.walls,this.field));
+  }
+  dispose(){
+    for(const mesh of this.surfaces){mesh.material.map?.dispose();mesh.material.dispose();}
+  }
+}
+
+/** Only predict a fresh campaign district. Boss layouts and surviving cover
+ * in the current district must come from the host's actual wave state. */
+export class DistrictPreview {
+  private build?:DistrictBuild;
+  private world?:NorthWorld;
+  private uploaded=0;
+
+  step(wave:number,renderer:THREE.WebGLRenderer){
+    const stop=arrivalAt(wave+1);
+    if(this.build&&this.build.id!==stop?.arena)this.clear();
+    if(!stop||this.world)return;
+    const id=stop.arena;
+    const build=this.build??=new DistrictBuild(id,fieldFor(id,stop.first),arenaObstacles(id));
+    if(build.surfaces.length<2)build.paint();
+    else if(this.uploaded<2)renderer.initTexture(build.surfaces[this.uploaded++].material.map!);
+    else this.world=new NorthWorld(build);
+  }
+  take(id:ArenaId,field:Field,obstacles:readonly Obstacle[],blackout:boolean,eastPass:boolean,launchPad:boolean,alteredCover:boolean){
+    const build=this.build;
+    if(build&&id===build.id&&field===build.field&&!blackout&&!eastPass&&!launchPad&&!alteredCover&&
+       build.walls.every(w=>obstacles.some(o=>o.id===w.id&&o.kind==='cover'))){
+      const world=this.world??new NorthWorld(build);
+      this.build=this.world=undefined;
+      this.uploaded=0;
+      return world;
+    }
+    this.clear();
+    return new NorthWorld(new DistrictBuild(id,field,obstacles,blackout,eastPass),launchPad,alteredCover);
+  }
+  clear(){
+    if(!this.build)return;
+    if(this.world)this.world.dispose();
+    else this.build.dispose();
+    this.build=this.world=undefined;
+    this.uploaded=0;
+  }
+}
+
 // Each district owns two painted surfaces, a combined solid model and a
 // separate light circuit. Changing districts releases all arena-specific buffers.
 export class NorthWorld {
   root=new THREE.Group();
   readonly sun:THREE.Color;
   readonly background:THREE.Color;
-  private surfaces:ReturnType<typeof ground>[];
-  get floor(){return this.surfaces[1];}
+  readonly id:ArenaId;
+  readonly field:Field;
+  readonly blackout:boolean;
+  readonly eastPass:boolean;
+  get floor(){return this.build.surfaces[1];}
   private solids:THREE.Mesh[]=[];
   private vents:THREE.Vector3[]=[];
   private mist?:THREE.InstancedMesh<typeof cloud,THREE.MeshBasicMaterial>;
@@ -50,16 +114,12 @@ export class NorthWorld {
   private obj=new THREE.Object3D();
   private fort?:ReturnType<typeof launchFort>;
   private siege?:SiegeView;
-  constructor(readonly id:ArenaId,readonly blackout:boolean,obstacles:readonly Obstacle[],readonly field:Field,readonly eastPass=false,readonly launchPad=false,readonly alteredCover=false){
+  constructor(private build:DistrictBuild,readonly launchPad=false,readonly alteredCover=false){
+    const {id,field,blackout,eastPass,random,walls}=build;
+    this.id=id;this.field=field;this.blackout=blackout;this.eastPass=eastPass;
     this.sun=new THREE.Color(sun[id]);this.background=new THREE.Color(sky[id]);
-    let seed=1267+id;
-    const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-    const standing=new Set(obstacles.filter(o=>o.kind==='cover').map(o=>o.id));
-    const walls=field===launchField?obstacles.filter(o=>o.kind==='cover'&&o.id<plinthId):
-      arenaObstacles(id).filter(o=>o.kind==='cover'&&standing.has(o.id));
-    if(eastPass)for(const o of walls)if(o.id===706)Object.assign(o,eastPillar);
-    this.surfaces=[ground(id,true,blackout,random,walls,field),ground(id,false,blackout,random,walls,field)];
-    this.root.add(...this.surfaces);
+    while(build.surfaces.length<2)build.paint();
+    this.root.add(...build.surfaces);
     const m=new Miniature(),l=new Miniature();
     const {halfWidth:w,halfDepth:h,sides,water}=field;
     const glow=[0xffba57,0xff728e,0xffac32,0xff6b23,0x54fcd4,0xffba57,0xffda73,0xd9a1ff,0x66e8ff][id];
@@ -357,7 +417,7 @@ export class NorthWorld {
     this.root.removeFromParent();
     this.fort?.dispose();
     this.siege?.dispose();
-    for(const mesh of this.surfaces){mesh.material.map?.dispose();mesh.material.dispose();}
+    this.build.dispose();
     for(const mesh of this.solids)mesh.geometry.dispose();
     this.snow?.geometry.dispose();this.snow?.material.dispose();
     this.mist?.dispose();this.mist?.material.dispose();

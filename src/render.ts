@@ -71,7 +71,7 @@ import { StreetView } from './street-view';
 import { aimArea } from './skill-view';
 import { canShift } from './tempest';
 import { BlastMarks } from './blast-marks';
-import { NorthWorld } from './north-world';
+import { DistrictPreview, type NorthWorld } from './north-world';
 import { MobileQuality } from './mobile-quality';
 import { TankShadows } from './tank-shadows';
 import { TankCondition } from './tank-condition';
@@ -227,6 +227,10 @@ export class GameRenderer {
   private marks=new BlastMarks();
   private streets=new StreetView();
   private north?:NorthWorld;
+  private districtPreview=new DistrictPreview();
+  private shaderQueue:THREE.Mesh[]=[];
+  private pendingPrograms:THREE.WebGLProgram[]=[];
+  private shaderScene?:'lobby'|'battle';
   private activeDistrict?:NorthWorld['id'];
   private hangarBuilding=depot();
   private floodlights:THREE.Mesh[]=[];
@@ -463,6 +467,7 @@ export class GameRenderer {
   }
   setMobile(enabled: boolean) {
     this.mobile = enabled;
+    if(!enabled)this.clearPreparation();
     this.quality.resetSamples();
     this.applyQuality();
     this.resize();
@@ -481,13 +486,66 @@ export class GameRenderer {
       shadow.map?.dispose();shadow.map=null;
       shadow.mapSize.set(size,size);
     }
-    if(this.simplified&&!this.tankShadows){
-      this.tankShadows=new TankShadows();
-      this.scene.add(this.tankShadows.mesh);
-    }
+    if(this.simplified)this.contactShadows();
     this.tankShadows?.clear();
     const limit=this.mobile?this.quality.particles:C.limits.particles;
     while(this.particles.length>limit)this.particlePool.push(this.particles.pop()!.mesh);
+  }
+  private contactShadows(){
+    if(!this.tankShadows){
+      this.tankShadows=new TankShadows();
+      this.scene.add(this.tankShadows.mesh);
+    }
+    return this.tankShadows;
+  }
+  private clearPreparation(){
+    this.districtPreview.clear();
+    this.shaderQueue.length=0;
+    this.pendingPrograms.length=0;
+    this.shaderScene=undefined;
+  }
+  // Pre-link one shadowless variant per frame. The lobby already contains
+  // tanks and scenery. The first battle adds the district floor and props.
+  private prepareShaders(stage:'lobby'|'battle'){
+    if(this.shaderScene!==stage){
+      this.shaderScene=stage;
+      const meshes=new Map<string,THREE.Mesh>();
+      this.scene.traverseVisible(o=>{
+        if(!(o instanceof THREE.Mesh)||o.children.length)return;
+        const m=o.material;
+        if(!(m instanceof THREE.MeshStandardMaterial)||m.transparent)return;
+        const instance=o instanceof THREE.InstancedMesh?(o.instanceColor?'color':'plain'):'single';
+        meshes.set([instance,m.side,m.vertexColors,!!m.map,m.alphaTest].join('/'),o);
+      });
+      this.shaderQueue=[this.contactShadows().mesh,...meshes.values()];
+    }
+    const mesh=this.shaderQueue.pop();
+    if(!mesh){
+      // Three defers looking up uniforms/attributes until the first draw.
+      // Resolve at most one linked program per frame, never a disposed one.
+      const program=this.pendingPrograms[0];
+      if(!program)return;
+      if(this.renderer.info.programs?.includes(program)){
+        const gl=this.renderer.getContext(),ext=gl.getExtension('KHR_parallel_shader_compile');
+        if(ext&&!gl.getProgramParameter(program.program,ext.COMPLETION_STATUS_KHR))return;
+        program.getUniforms();
+      }
+      this.pendingPrograms.shift();
+      return;
+    }
+    // A roster or loadout change can retire a tank between queued frames.
+    let root:THREE.Object3D=mesh;
+    while(root.parent)root=root.parent;
+    if(root!==this.scene)return;
+    const shadow=this.sunlight.castShadow;
+    try{
+      this.sunlight.castShadow=false;
+      const programs=this.renderer.info.programs,before=programs?.length??0;
+      this.renderer.compile(mesh,this.camera,this.scene);
+      if(programs)this.pendingPrograms.push(...programs.slice(before));
+    }finally{
+      this.sunlight.castShadow=shadow;
+    }
   }
   aimDirection(player: Point, screenDirection: { x: number; y: number }): Point {
     const center = projectPoint(this.camera,this.layout,player), rect = this.renderer.domElement.getBoundingClientRect();
@@ -521,6 +579,7 @@ export class GameRenderer {
   captureMotion(sim: Simulation) { this.motion.capture([...(sim.allies??[sim.player,sim.lev]),...sim.enemies,...sim.bullets]); }
   movement(x: number, y: number): Point { const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0); const up = new THREE.Vector3(-right.z, 0, right.x); return { x: right.x * x - up.x * y, z: right.z * x - up.z * y }; }
   reset() {
+    this.clearPreparation();
     this.quality.resetSamples();
     this.tankShadows?.clear();
     this.hudExclusions.length=0;
@@ -1225,7 +1284,7 @@ export class GameRenderer {
     const alteredCover=!!sim.expedition?.operation&&(sim.wave===9||sim.wave===15||sim.wave===18||sim.wave===20||sim.wave===25||sim.wave===27||sim.wave===30||sim.wave===35||sim.wave===45||sim.wave===50||sim.wave===55);
     if(arena!==undefined&&field&&(this.north?.id!==arena||this.north.blackout!==blackout||this.north.launchPad!==launchPad||this.north.eastPass!==eastPass||this.north.alteredCover!==alteredCover||this.north.field!==field)){
       this.north?.dispose();
-      this.north=new NorthWorld(arena,blackout,sim.obstacles,field,eastPass,launchPad,alteredCover);
+      this.north=this.districtPreview.take(arena,field,sim.obstacles,blackout,eastPass,launchPad,alteredCover);
       this.scene.add(this.north.root);
     }
     if(this.north){
@@ -1699,6 +1758,12 @@ export class GameRenderer {
     }
     this.renderer.render(this.scene,this.camera);
     this.camera.position.set(x,y,z);this.camera.updateMatrixWorld();
+    if(this.mobile&&sim.network){
+      if(sim.phase==='playing'&&sim.breakTime>0&&operation)this.districtPreview.step(sim.wave,this.renderer);
+      else this.districtPreview.clear();
+      if(!this.simplified&&!sim.pvp&&(sim.phase==='menu'||sim.phase==='playing'))
+        this.prepareShaders(sim.phase==='menu'?'lobby':'battle');
+    }
   }
   stats() { return { pixelRatio:this.renderer.getPixelRatio(),friendlySkins:[...this.tanks.entries()].filter(([id])=>id<2).map(([id,v])=>({id,appearance:v.appearance,color:((v.body.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHexString()})),drawCalls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures, trails:this.shotTrails.stats(),laser:this.aimSector.root.visible,particles: this.particles.length, tanks: this.tanks.size+this.raceBossViews.size, bullets: this.bulletViews.size+this.squallRounds.count+this.eclipseShots.bullets, portals: this.portalViews.size, hazards: this.hazardViews.size+this.eclipseHazards.count+this.sniperEffects.count, pickups: this.pickupViews.size, particlePool: this.particlePool.length, pickupNotices: this.pickupNotices.length }; }
 }

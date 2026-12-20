@@ -2,12 +2,34 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sprite } from 'three';
 import { Simulation, type Pickup } from '../src/simulation.ts';
-import { nearbyModule, phoneStatus, pickupCaption, rescueName } from '../src/phone-hud.ts';
+import { PhoneHudClock, nearbyModule, phoneStatus, pickupCaption, rescueName } from '../src/phone-hud.ts';
 import { makePickup, updatePickup } from '../src/pickup-view.ts';
 import { placeNames } from '../src/view.ts';
 import { EdgeMarkers, setLabel, setText } from '../src/hud-dom.ts';
 
 const idle={boss:false,warning:false,upgrade:false,lastStand:false,hint:''};
+
+test('phone readouts keep a 15 Hz cadence across frame rates and never miss state changes',()=>{
+  for(const fps of [24,30,45,60,90,120]){
+    const sim=new Simulation(),clock=new PhoneHudClock();
+    sim.start(false);
+    assert.ok(clock.due(sim,1/fps));
+    let updates=0;
+    for(let i=0;i<fps*2;i++)if(clock.due(sim,1/fps))updates++;
+    assert.equal(updates,30);
+    assert.equal(clock.due(sim,.001),false);
+    sim.player.hp--;assert.ok(clock.due(sim,.001));
+    sim.charge++;assert.ok(clock.due(sim,.001));
+    sim.dashCooldown=4;assert.ok(clock.due(sim,.001));
+    sim.dashCooldown=3.9;assert.equal(clock.due(sim,.001),false);
+    sim.dashCooldown=0;assert.ok(clock.due(sim,.001));
+    sim.capture={x:0,z:0,name:'A',progress:0,hold:0,duration:5,status:'away'};
+    assert.ok(clock.due(sim,.001));
+    sim.capture.status='contested';assert.ok(clock.due(sim,.001));
+    sim.wave++;assert.ok(clock.due(sim,.001));
+    clock.reset();assert.ok(clock.due(sim,.001));
+  }
+});
 
 test('moving edge arrows stay visible until their threat disappears, then can be reused',()=>{
   const arrows=new EdgeMarkers();

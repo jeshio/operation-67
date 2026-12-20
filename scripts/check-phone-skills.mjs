@@ -14,6 +14,8 @@ try{
   page.on('pageerror',err=>errors.push(err.message));
   const buttons={assault:'Пробой',guardian:'Стена',engineer:'Ремонт',scout:'Копия',artillery:'Гроза'};
   const shot=async label=>page.screenshot({path:'test-artifacts/skill-'+engine.name()+'-'+label+'.png'});
+  // This scenario selects all five specialists. A fresh recruit can only preview them.
+  await page.addInitScript(()=>localStorage.setItem('roma-online-qa',JSON.stringify({clearedWave:55})));
   await page.goto(url+'/?qa&touch');
   await page.addStyleTag({content:'#qa-multiplayer,#qa-panel{display:none!important}'});
   await page.locator('#hangar-role').waitFor();

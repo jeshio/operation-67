@@ -4,6 +4,34 @@ import { rescueFlight } from './workshop';
 import { MODULES } from './modules';
 import type { HolidayEffect } from './holiday';
 
+/** Pace routine readouts at 15 Hz. Changes to health, dash availability,
+ * wave or an objective always refresh immediately, even between ticks. */
+export class PhoneHudClock {
+  private remaining=0;
+  private hp=0;
+  private wave=0;
+  private charge=0;
+  private dash=false;
+  private objective?:string;
+
+  reset(){this.remaining=0;}
+
+  due(s:Simulation,dt:number){
+    const dash=s.dashTime>0||s.dashCooldown>0&&!s.player.extraDash;
+    this.remaining-=dt;
+    if(this.hp!==s.player.hp||this.wave!==s.wave||this.charge!==s.charge||
+       this.dash!==dash||this.objective!==s.capture?.status||dt<=0){
+      this.hp=s.player.hp;this.wave=s.wave;this.charge=s.charge;
+      this.dash=dash;this.objective=s.capture?.status;
+      this.remaining=1/15;
+      return true;
+    }
+    if(this.remaining>1e-8)return false;
+    this.remaining=Math.max(0,this.remaining+1/15);
+    return true;
+  }
+}
+
 export const bonusLabel:Record<HolidayEffect,string>={
   rapid:'×2',repair:'Щит',blizzard:'−25%',tailwind:'+30%',express:'+65%',
 };
