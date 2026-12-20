@@ -175,11 +175,11 @@ export class GameRenderer {
   skillPreview?:{x:number;z:number};
   private skillAim?:Point;
   private chaseYaw?:number;
-  setAim(player:Point,input:Pick<Input,'aim'|'tankDrive'>){
+  setAim(player:Point,input:Pick<Input,'aim'>){
     this.skillAim=input.aim;
     // Measure from the same position used to build the target, before driving
     // or network reconciliation changes it during this frame.
-    this.chaseYaw=input.tankDrive?Math.atan2(input.aim.x-player.x,input.aim.z-player.z):undefined;
+    this.chaseYaw=this.cameraMode==='chase'?Math.atan2(input.aim.x-player.x,input.aim.z-player.z):undefined;
   }
   private readonly squallRounds=new SquallRounds();
   private aimSector = new AimSector(); private shotTrails=new ShotTrails(); aiming=false; aimAllowed=false;

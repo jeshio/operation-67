@@ -39,35 +39,41 @@ try{
         'camera must use this frame’s input without waiting for the next simulation step');
     };
     const initial=await read();
-    let pivot;
+    const followsStick=(sample,x,y)=>{
+      aligned(sample);
+      const {input,cameraYaw}=sample;
+      assert(!input.tankDrive,'touch must send a movement vector without a reverse gear');
+      const course=Math.atan2(input.x,input.z);
+      assert(Math.abs(angle(cameraYaw-course,Math.atan2(x,-y)))<.003,'movement follows the current camera');
+      assert(Math.hypot(input.x,input.z)>.98,'full stick speed even during a direction change');
+    };
     if(touch){
-      await stick('move','down',1,0);
-      await page.waitForFunction(()=>{
-        const {input}=JSON.parse(document.querySelector('#layout-report').textContent);
-        return input.tankDrive&&input.x===0&&input.z>.99;
-      });
-      pivot=await read();
-      assert(Math.abs(angle(initial.cameraYaw,heading(pivot))-Math.PI/2)<.01,'held right settles on a 90° turn');
+      let previous=initial;
+      for(const [x,y] of [[1,0],[0,1],[-.4,.92],[.4,.92],[0,-1]]){
+        await stick('move',previous===initial?'down':'move',x,y);
+        const moving=await read(2);
+        followsStick(moving,x,y);
+        assert(Math.abs(angle(moving.cameraYaw,initial.cameraYaw))<1e-6,'left stick does not rotate the camera');
+        const dx=moving.hull.x-previous.hull.x,dz=moving.hull.z-previous.hull.z;
+        assert(dx*moving.input.x+dz*moving.input.z>0,'the tank moves without waiting to face the target');
+        assert(Math.abs(angle(heading(moving),Math.atan2(moving.input.x,moving.input.z)))<.003,'no reversing');
+        previous=moving;
+      }
+      await stick('aim','down',0,-1);
     }else{
       await page.keyboard.down('d');
-      pivot=await read(8);
+      const pivot=await read(8);
       assert(Math.hypot(pivot.hull.x-initial.hull.x,pivot.hull.z-initial.hull.z)<1e-6,'pivot must not translate the tank');
       assert(angle(heading(initial),heading(pivot))>.02,'right alone turns in place');
       await page.keyboard.up('d');await page.keyboard.down('w');
-    }
-    assert(Math.abs(angle(initial.cameraYaw,pivot.cameraYaw))<1e-6,'pivot must not steer the turret');
-    const forward=await read(5);
-    const travel=(a,b)=>(b.hull.x-a.hull.x)*Math.sin(a.hull.angle)+(b.hull.z-a.hull.z)*Math.cos(a.hull.angle);
-    assert(travel(pivot,forward)>0,'forward follows the new heading');
-    if(touch)await stick('move','move',Math.sin(24*Math.PI/180),Math.cos(24*Math.PI/180));
-    else{await page.keyboard.up('w');await page.keyboard.down('s');}
-    const backing=await read(2),reverse=await read(5);
-    assert(travel(backing,reverse)<0,'reverse drives backwards');
-    assert(Math.abs(angle(heading(forward),heading(reverse)))<1e-6,'reverse keeps the nose pointing forward');
-    if(touch){
-      await stick('move','move',1,0);
-      await stick('aim','down',0,-1);
-    }else{
+      assert(Math.abs(angle(initial.cameraYaw,pivot.cameraYaw))<1e-6,'pivot must not steer the turret');
+      const forward=await read(5);
+      const travel=(a,b)=>(b.hull.x-a.hull.x)*Math.sin(a.hull.angle)+(b.hull.z-a.hull.z)*Math.cos(a.hull.angle);
+      assert(travel(pivot,forward)>0,'forward follows the new heading');
+      await page.keyboard.up('w');await page.keyboard.down('s');
+      const backing=await read(2),reverse=await read(5);
+      assert(travel(backing,reverse)<0,'reverse drives backwards');
+      assert(Math.abs(angle(heading(forward),heading(reverse)))<1e-6,'reverse keeps the nose pointing forward');
       await page.keyboard.up('s');await page.keyboard.down('w');
       await page.mouse.move(640,330);
       const before=await read();
@@ -86,13 +92,17 @@ try{
     const right=await read(6);
     aligned(right);
     assert(angle(start.cameraYaw,right.cameraYaw)>.02,'right must rotate the view clockwise');
-    assert(Math.abs(angle(heading(start),heading(right)))<1e-6,'aim must not steer');
-    if(touch)await stick('aim','move',0,-1);
+    if(touch){
+      followsStick(right,0,-1);
+      await stick('aim','move',0,-1);
+    }else assert(Math.abs(angle(heading(start),heading(right)))<1e-6,'mouse aim must not steer');
     const stopped=await read(2),still=await read(10);
     aligned(still);
     assert(Math.abs(angle(stopped.bearing,still.bearing))<1e-6,'no turn on a stationary mouse or centred stick');
     if(touch){
-      await stick('move','move',Math.sin(26*Math.PI/180),Math.cos(26*Math.PI/180));
+      followsStick(still,0,-1);
+      await stick('move','move',.8,.6);
+      followsStick(await read(2),.8,.6);
       await stick('aim','move',-1,0);
     }else{
       await page.keyboard.down('d');
@@ -101,8 +111,8 @@ try{
     const counter=await read(7);
     aligned(counter);
     assert(counter.input.fire);
-    if(touch)assert(counter.input.z>=0,'26° from down must turn toward the diagonal without reversing');
-    assert(angle(heading(still),heading(counter))>.01,'steering right must turn the body clockwise');
+    if(touch)followsStick(counter,.8,.6);
+    else assert(angle(heading(still),heading(counter))>.01,'steering right must turn the body clockwise');
     assert(angle(still.cameraYaw,counter.cameraYaw)<-.01,'the gun and camera must turn left while steering right');
     if(touch)await stick('aim','up',0,0);
     else await page.mouse.up();
@@ -110,14 +120,19 @@ try{
     aligned(held);
     assert(Math.abs(angle(released.bearing,held.bearing))<1e-6,'release must stop rotating');
     assert(Math.abs(angle(released.cameraYaw,held.cameraYaw))<.06,'hull steering must not drag the view');
-    if(!touch){
+    if(touch){
+      followsStick(held,.8,.6);
+      await stick('move','up',0,0);
+      const stopped=await read();
+      assert.equal(Math.hypot(stopped.input.x,stopped.input.z),0);
+    }else{
       await page.keyboard.press('c');
       await read();
       assert(await page.evaluate(()=>document.pointerLockElement===null));
     }
     assert.deepEqual(errors,[]);
-    console.log('PASS',engine.name(),width,height,touch?'directional drive, 24° reverse, 26° turn':'pivot, forward, reverse',
-      'camera on barrel, independent steering, release');
+    console.log('PASS',engine.name(),width,height,touch?'instant camera-relative movement':'pivot, forward, reverse',
+      'camera on barrel, simultaneous controls, release');
     await page.close();
   }
 }finally{
