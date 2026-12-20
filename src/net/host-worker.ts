@@ -65,7 +65,7 @@ export class HostRunner {
     const raw=this.peers.length?this.encoder.encode(snapshot):undefined;
     const keyframe=!!raw&&this.encoder.isBase(raw);
     const bytes=keyframe?this.blocks.encode('keyframe',snapshot,raw):raw;
-    this.send({type:'snapshot',snapshot,bytes,keyframe});
+    this.send({type:'snapshot',snapshot,bytes,keyframe,producedAt:this.now()});
   }
   private checkpoint(type:'checkpoint'|'stopped'){
     const cp=this.engine.checkpoint();

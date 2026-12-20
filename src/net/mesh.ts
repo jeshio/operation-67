@@ -4,6 +4,7 @@ import { NET } from './config';
 import type { GamePacket, LinkStats, Participant } from '../protocol';
 interface PeerLink {
   relayProbeAt:number;
+  lastFallbackAt?:number; directRetryAt?:number;
   worseAt?:number; capacityAt?:number; capacityBps?:number; measuredAt?:number; measuring?:boolean;
   sessionId?:string;pc:RTCPeerConnection; reliable?:RTCDataChannel; fast?:RTCDataChannel; assembler:Assembler;
   direct:{at:number;rtt:number}[];relay:{at:number;rtt:number}[];pending:Map<number,number>;
@@ -68,7 +69,13 @@ export class RouteMesh {
   private setRoute(id:number,link:PeerLink,route:'relay'|'direct',cause=route==='direct'?'ready':'channel'){
     link.routeRequest=undefined;
     if(link.route===route)return;
-    if(route==='direct')this.promotedAt=this.now();
+    const now=this.now();
+    if(route==='direct')this.promotedAt=now;
+    else{
+      // Keep probing, but avoid bouncing back after consecutive failures.
+      if(now-(link.lastFallbackAt??-Infinity)<30_000)link.directRetryAt=now+15_000;
+      link.lastFallbackAt=now;
+    }
     link.route=route;link.betterAt=0;link.worseAt=undefined;this.onRoute(id,route,cause);
   }
   // Rates in bits/s. A relay upload fans out at the server, while each
@@ -135,7 +142,10 @@ export class RouteMesh {
     if(link?.route==='direct'&&this.now()-link.lastAck<NET.directTimeoutMs&&this.sendDirect(link,bytes,reliable)){
       if(packet.kind==='input'||packet.kind==='snapshot')this.onGamePacket(id,'direct','sent',packet.kind,bytes.length);return true;
     }
-    if(link)this.setRoute(id,link,'relay');const sent=this.relay(id,bytes);
+    // Inputs continue over the relay while route-ready is in flight. Sending
+    // one must not cancel the handshake when RTT exceeds an input interval.
+    if(link?.route==='direct')this.setRoute(id,link,'relay',this.now()-link.lastAck>=NET.directTimeoutMs?'probe-timeout':'channel');
+    const sent=this.relay(id,bytes);
     if(sent&&(packet.kind==='input'||packet.kind==='snapshot'))this.onGamePacket(id,'relay','sent',packet.kind,bytes.length);return sent;
   }
   receiveRelay(id:number,bytes:Uint8Array){try{this.packet(id,unpackGame(bytes),'relay',bytes);}catch{/* Invalid frame. */}}
@@ -198,12 +208,12 @@ export class RouteMesh {
         // Allow a few ms of browser scheduling noise even on a very short LAN path.
         }else if(d<=r+Math.min(8,Math.max(3,r*.1))&&lost===0&&this.eligible(id,l)){
           l.betterAt ||= now;
-          if(this.promotionDue()&&now-l.betterAt>=NET.sampleWindowMs&&(!l.routeRequest||now-l.routeRequest.at>=NET.directTimeoutMs)){
+          if(now>=(l.directRetryAt??0)&&this.promotionDue()&&now-l.betterAt>=NET.sampleWindowMs&&(!l.routeRequest||now-l.routeRequest.at>=NET.directTimeoutMs)){
             l.routeRequest={id:++this.serial,at:now};
             this.sendDirect(l,pack({kind:'route-request',id:l.routeRequest.id}),true);
           }
         }else{l.betterAt=0;l.routeRequest=undefined;}
-      }else l.betterAt=0;
+      }else{l.betterAt=0;l.routeRequest=undefined;}
     }
   }
   stats():LinkStats[]{const now=this.now();return [...this.links].map(([peerId,l])=>({peerId,directRtt:p95(l.direct.map(s=>s.rtt)),relayRtt:p95(l.relay.map(s=>s.rtt)),loss:[...l.pending.values()].filter(at=>now-at>NET.directTimeoutMs).length/Math.max(1,l.direct.length+l.pending.size),route:l.route}));}

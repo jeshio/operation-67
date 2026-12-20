@@ -10,6 +10,7 @@ import { release } from '../server/release';
 import { diagnosticSocket } from '../server/diagnostics';
 import { createGameServer } from '../server/index';
 import { FrameMetrics } from '../src/net/frame-metrics';
+import { StallMetrics } from '../src/net/stall-metrics';
 
 function fixture(){
  let now=10000;const c=new BattleCoordinator('secret-room','CODE67',false,{send(){},broadcast(){},changed(){},closed(){}},()=>now);
@@ -50,6 +51,58 @@ test('network events are immediate, anonymous, bounded and reserve room for disc
   assert(!/secret-|private-name|guest-key|sessionId/.test(JSON.stringify(logs)));
  }finally{recorder.close();}
  assert.equal(registry.onNetworkEvent,undefined);
+});
+
+test('stall reports distinguish the arrival gap and delayed pong, deduplicate peaks and keep reconnect evidence private',()=>{
+ const {registry,c}=fixture(),logs:any[]=[];
+ const recorder=operatorRecorder(registry,()=>({connections:2,bufferedBytes:40,maxBufferedBytes:30}),release,row=>logs.push(row));
+ try{
+  const room=registry.rooms.get('secret-room'),metrics=new StallMetrics();
+  const report=(receiptGapMs:number,timing=metrics.report(12000))=>{
+    c.health(-1,{foreground:true,stepP95:2,serverRtt:40,links:[],timing});
+    registry.onNetworkEvent(room,{event:'stall',id:-1,receiptGapMs,timing});
+  };
+  metrics.mark('healthGapMs',10000);metrics.mark('healthGapMs',11000);
+  metrics.pong(10000,120,10040);report(1000);
+  assert.equal(logs.length,0);
+  for(let i=0;i<100;i++)report(2330);
+  assert.equal(logs.length,1);
+  assert.equal(logs[0].receiptGapMs,2330);assert.equal(logs[0].player.timing.healthGapMs,1000);
+  metrics.pong(11000,2450,12370);
+  for(let i=0;i<100;i++)report(40);
+  assert.equal(logs.length,2);
+  assert.equal(logs[1].player.timing.upExcessMs,1330);assert.equal(logs[1].player.timing.downExcessMs,0);
+  registry.onNetworkEvent(room,{event:'client-drop',id:-1,cause:'socket-closed',timing:metrics.report(12370,true)});
+  const malicious=metrics.report(12370) as any[];malicious[0]='secret-name';
+  report(2000,malicious);
+  registry.onNetworkEvent(room,{event:'client-drop',id:-1,cause:'pong-timeout',timing:malicious});
+  const events=recorder.snapshot().events as any[];
+  assert.equal(events.length,4);assert.equal(events[0].event,'stall');assert.equal(events[0].transport.bufferedBytes,40);
+  assert.equal(events[2].beforeDrop.upExcessMs,1330);assert.equal(events[3].beforeDrop,undefined);
+  assert.equal(events[3].player.timing,undefined);
+  assert(!/secret-|receivedAt|private-name/.test(JSON.stringify([logs,events])));
+ }finally{recorder.close();}
+});
+
+test('a timer firing before queued Worker messages preserves both halves of a browser pause',()=>{
+ const {registry,c}=fixture(),logs:any[]=[];
+ const recorder=operatorRecorder(registry,()=>({connections:1,bufferedBytes:0,maxBufferedBytes:0}),release,row=>logs.push(row));
+ try{
+  const room=registry.rooms.get('secret-room'),m=new StallMetrics();
+  const report=(at:number)=>{
+    const timing=m.report(at);
+    c.health(-1,{foreground:true,stepP95:2,serverRtt:40,links:[],timing});
+    registry.onNetworkEvent(room,{event:'stall',id:-1,receiptGapMs:1050,timing});
+    m.sent(at);
+  };
+  m.mark('snapshotGapMs',10000);m.peak('timerGapMs',900);report(10850);
+  m.peak('workerDeliveryMs',820);m.mark('snapshotGapMs',10851);report(11900);
+  m.peak('workerDeliveryMs',810);report(12900);
+  assert.equal(logs.length,2);
+  assert.equal(logs[0].player.timing.snapshotAgeMs,850);
+  assert.equal(logs[1].player.timing.workerDeliveryMs,820);
+  assert.equal(logs[1].player.timing.snapshotGapMs,851);
+ }finally{recorder.close();}
 });
 
 function request(path:string,method='GET',route='/snapshot'){

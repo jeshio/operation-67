@@ -5,6 +5,7 @@ import { RoomState } from './state';
 import { rankRooms } from './matchmaking';
 import { BattleCoordinator } from './coordinator';
 import { NET } from '../src/net/config';
+import { readTiming } from '../src/net/stall-metrics';
 import { isBattleMode, type BattleMode } from '../src/battle-mode';
 import { pack } from '../src/net/codec';
 import { unpackGame } from '../src/net/input-codec';
@@ -15,7 +16,8 @@ import { normalizeRoomCode, ROOM_CODE_LENGTH, validMatchId } from '../src/room-c
 import { object, validSignal } from './security';
 type ReturnMode='resume'|'rejoin';
 export type NetworkEvent={
-  event:'route'|'disconnect'|'leave'|'return'|'recovery'|'handoff'|'host-ready'|'client-drop';
+  event:'route'|'disconnect'|'leave'|'return'|'recovery'|'handoff'|'host-ready'|'client-drop'|'stall';
+  timing?:unknown;receiptGapMs?:number;
   id:number;peerId?:number;route?:'relay'|'direct';cause?:unknown;closeCode?:number;
 };
 interface JoinOptions {role?:Pilot;unlockedRoles?:Role[];identity:string;name:string;skin:number;foreground:boolean;public:boolean;battleMode?:BattleMode;returnMode?:ReturnMode;version:number;registry:RoomRegistry;}
@@ -65,11 +67,13 @@ export class BattleRoom extends Room<{state:RoomState}> {
     this.setMetadata({code,public:options.public,version:NET.version});
     this.clock.setInterval(()=>this.coordinator.tick(),50);
     this.onMessage('hello',(client,data)=>{
-      if(!this.limit(client,32))return;const id=this.id(client);if(id===undefined)return;
+      if(!this.limit(client,data?.timing===undefined?32:128))return;const id=this.id(client);if(id===undefined)return;
       client.send('joined',{id,info:this.coordinator.info});
-      if(data?.cause==='send-pressure'||data?.cause==='pong-timeout')this.registry.onNetworkEvent?.(this,{event:'client-drop',id,cause:data.cause});
+      if(data?.cause==='send-pressure'||data?.cause==='pong-timeout'||data?.cause==='socket-closed'){
+        this.registry.onNetworkEvent?.(this,{event:'client-drop',id,cause:data.cause,timing:data.timing});
+      }
     });
-    this.onMessage('ping',(client,data)=>{if(this.limit(client,32)&&Number.isFinite(data?.at))client.send('pong',{at:data.at});});
+    this.onMessage('ping',(client,data)=>{if(this.limit(client,32)&&Number.isFinite(data?.at))client.send('pong',{at:data.at,receivedAt:Math.round(performance.now())});});
     this.onMessage('start',client=>{if(this.limit(client,32)){const id=this.id(client);if(id!==undefined)this.coordinator.start(id);}});
     this.onMessage('yard-choice',(client,data)=>{if(this.limit(client,96)){const id=this.id(client);if(id!==undefined)this.coordinator.chooseYard(id,data);}});
     this.onMessage('eclipse-plan',(client,data)=>{if(this.limit(client,96)){const id=this.id(client);if(id!==undefined)this.coordinator.selectPlan(id,data);}});
@@ -96,7 +100,12 @@ export class BattleRoom extends Room<{state:RoomState}> {
       if(![data.queuePeakBytes,data.frameBps,data.checkpointBps,data.capacityBps??undefined]
         .every(n=>n===undefined||typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=1e12))return;
       if(!data.links.every(l=>l.route==='direct'||l.route==='relay'))return;
+      const seat=this.coordinator.seats.get(id);
+      const receiptGapMs=data.foreground&&seat?.foreground&&seat.healthAt!==undefined
+        ?this.coordinator.operatorNow()-seat.healthAt:undefined;
+      if(!data.foreground||!readTiming(data.timing))delete data.timing;
       this.coordinator.health(id,data);
+      if(data.foreground)this.registry.onNetworkEvent?.(this,{event:'stall',id,receiptGapMs,timing:data.timing});
     });
     this.onMessage('relay',(client,data)=>{
       const id=this.id(client);if(id===undefined||!Array.isArray(data?.targets)||data.targets.length>3||!(data.bytes instanceof Uint8Array)||!this.limit(client,data.bytes.length))return;

@@ -15,6 +15,9 @@ assert value['rooms'][0]['links'][0]['directRttMs'] is None
 assert len(ops.sanitize({'history':[{}]*1000})['history'])==64
 event=ops.sanitize({'event':'recovery','cause':'secret-data','reason':'host-stalled','player':{'queuePeakBytes':15000,'identity':'secret'}})
 assert event=={'event':'recovery','cause':'unknown','reason':'host-stalled','player':{'queuePeakBytes':15000}}
+stall=ops.sanitize({'event':'stall','receiptGapMs':1900,'loopWindowMaxMs':12,'player':{'timing':{'timerGapMs':51,'upExcessMs':1234,'downExcessMs':1,'receivedAt':555,'identity':'secret'}}})
+assert stall=={'event':'stall','receiptGapMs':1900,'loopWindowMaxMs':12,'player':{'timing':{'timerGapMs':51,'upExcessMs':1234,'downExcessMs':1}}}
+assert ops.sanitize({'event':'client-drop','cause':'socket-closed','beforeDrop':{'replyGapMs':3481,'token':'secret'}})['beforeDrop']=={'replyGapMs':3481}
 ops.run=lambda *args,**kwargs: json.dumps([{'State':{'Running':False,'StartedAt':'synthetic','OOMKilled':False},'HostConfig':{},'RestartCount':0}]).encode()
 ops.host_snapshot=lambda: {}
 ops.diagnostic_logs=lambda _: [{'format':1}]

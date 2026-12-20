@@ -34,7 +34,7 @@ export async function multiplayer({lag=0,fps=60,count=2,clearedWave=55}={}) {
       if(type==='start')coordinator.start(this.id);
       if(type==='squad-role')coordinator.selectRole(this.id,data);
       if(type==='battle-mode')coordinator.selectMode(this.id,data);
-      if(type==='ping')this.receive('pong',data);
+      if(type==='ping')this.receive('pong',{...data,receivedAt:now-9000});
       if(type==='relay')for(const target of data.targets)links.find(l=>l.id===target)?.receive('relay',{sender:this.id,bytes:data.bytes});
       if(type==='leave')coordinator.disconnect(this.id,true);
     },this.delayUp);}

@@ -4,6 +4,37 @@ import { RouteMesh } from '../src/net/mesh';
 import { Assembler,unpack } from '../src/net/codec';
 import type { GamePacket } from '../src/protocol';
 import { NET } from '../src/net/config';
+import { emptyInput } from '../src/simulation';
+test('ongoing inputs preserve a pending handshake and repeated WebRTC failures slow down retries',()=>{
+ const original=globalThis.RTCPeerConnection;let now=10000;
+ globalThis.RTCPeerConnection=class {connectionState='connected';close(){}} as any;
+ const mesh=new RouteMesh(-2,()=>{},()=>true,()=>{},()=>now);
+ try{
+  mesh.setPeers([{id:-1,name:'host',skin:0,present:true,foreground:true,connected:true}],-1);
+  const link=(mesh as any).links.get(-1);
+  const channels:string[]=[];
+  link.fast={readyState:'open',bufferedAmount:0,send(){}};
+  link.reliable={readyState:'open',bufferedAmount:0,send(){}};
+  mesh.onGamePacket=(_id,route)=>channels.push(route);
+  const env={matchId:'match',round:1,hostEpoch:1};
+  function advance(ms:number){
+   for(let i=0;i<ms;i+=50){
+    now+=50;link.lastAck=now;link.pending.clear();
+    link.direct=Array(6).fill({at:now,rtt:100});link.relay=Array(4).fill({at:now,rtt:140});
+    mesh.tick();
+    mesh.send(-1,{kind:'input',...env,frames:[{...env,playerId:-2,seq:now,controlEpoch:0,input:emptyInput()}]});
+    const request=link.routeRequest;
+    if(request&&now-request.at>=100)(mesh as any).packet(-1,{kind:'route-ready',id:request.id},'direct');
+   }
+  }
+  advance(5500);assert(mesh.isDirect(-1));assert(channels.includes('relay'));assert(channels.includes('direct'));
+  now+=501;mesh.tick();assert(!mesh.isDirect(-1));
+  advance(5500);assert(mesh.isDirect(-1));
+  now+=501;mesh.tick();assert(!mesh.isDirect(-1));
+  advance(14000);assert(!mesh.isDirect(-1));
+  advance(1500);assert(mesh.isDirect(-1));
+ }finally{mesh.close();globalThis.RTCPeerConnection=original;}
+});
 test('standby probes slow down between guests and speed up again on host change',()=>{
  const original=globalThis.RTCPeerConnection;let now=10000;
  globalThis.RTCPeerConnection=class {connectionState='connected';close(){}} as any;

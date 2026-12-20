@@ -18,7 +18,7 @@ export class BattleCoordinator {
   readonly seats=new Map<number,Seat>();readonly checkpoints:BattleCheckpoint[]=[];
   readonly info:RoomInfo; private nextId=-1;private presence=0;
   leaseUntil=0;private inactiveAt:number|null=null;private recoveringAt:number|null=null;
-  private prepareAt=0;private prepareNonce='';private handoffTarget=0;private nextRound:number|null=null;
+  private prepareAt=0;private prepareNonce='';private soloRetry=false;private handoffTarget=0;private nextRound:number|null=null;
   private victors?:number[];
   private countdownAt:number|null=null;private bestSince=0;private bestId=0;private lastHostChange=-Infinity;
   private currentYard?:YardSetup;
@@ -169,10 +169,11 @@ export class BattleCoordinator {
   }
   private best(exclude=0){const all=this.active().filter(p=>p.id!==exclude&&this.now()-p.failedAt>5000);return all.sort((a,b)=>this.score(a)-this.score(b)||b.id-a.id).find(p=>Number.isFinite(this.score(p)));}
   private recover(reason:string){if(this.info.stage==='closed'||this.info.stage==='recovering'&&this.lastReason===reason)return;this.lastReason=reason;this.info.stage='recovering';this.recoveringAt??=this.now();this.publish();}
-  private prepare(target=0){
+  private prepare(target=0,soloRetry=false){
     if(this.now()<this.leaseUntil)return;
     const candidate=this.active().find(p=>p.id===target&&this.now()-p.failedAt>5000&&Number.isFinite(this.score(p)))??this.best();
     if(!candidate){this.recover('no-host');return;}
+    this.soloRetry=soloRetry&&candidate.id===this.info.host;
     this.info.host=candidate.id;this.info.hostEpoch++;
     if(this.nextRound!==null){
       const mode=this.info.nextMode??this.info.battleMode;
@@ -326,10 +327,25 @@ export class BattleCoordinator {
     if(this.countdownAt!==null){const remaining=Math.max(0,Math.ceil((this.countdownAt-now)/1000));if(this.info.countdown!==remaining){this.info.countdown=remaining;this.publish();}
       if(!remaining&&this.info.stage==='running'){this.countdownAt=null;this.info.countdown=null;if(this.canPlay(this.info.nextMode??this.info.battleMode)){this.nextRound=this.info.round+1;this.handoff(this.info.host,'new-round');}else this.publish();}}
     if(this.info.stage==='waiting')this.prepare();
-    else if(this.info.stage==='preparing'&&now-this.prepareAt>=(this.info.hostEpoch===1?NET.initialPrepareMs:NET.prepareMs)){const p=this.seats.get(this.info.host);if(p)p.failedAt=now;this.recover('candidate-timeout');}
+    else if(this.info.stage==='preparing'){
+      const solo=this.soloRetry&&active.length===1&&active[0].id===this.info.host;
+      const deadline=this.info.hostEpoch===1||solo?NET.initialPrepareMs:NET.prepareMs;
+      if(now-this.prepareAt>=deadline){
+        const p=this.seats.get(this.info.host);if(p)p.failedAt=now;
+        this.recover('candidate-timeout');
+      }
+    }
     else if(['handoff','recovering'].includes(this.info.stage)&&now>=this.leaseUntil)this.prepare(this.handoffTarget);
     else if(this.info.stage==='running'){
-      if(now>=this.leaseUntil&&now-this.lastHostChange>=NET.leaseMs){const failed=this.seats.get(this.info.host);if(failed)failed.failedAt=now;this.recover('lease-expired');this.prepare();}
+      if(now>=this.leaseUntil&&now-this.lastHostChange>=NET.leaseMs){
+        const failed=this.seats.get(this.info.host);
+        // Without a substitute, allow one fresh assignment after a proven
+        // working epoch. A failed prepare or an epoch with no progress still
+        // gets the normal cooldown. Never extend the expired grant.
+        const retry=active.length===1&&active[0]===failed&&matches(this.checkpoints.at(-1),this.context);
+        if(failed&&!retry)failed.failedAt=now;
+        this.recover('lease-expired');this.prepare(0,retry);
+      }
       // A responsive socket can keep renewing after the simulation has stopped.
       // Only a validated, advancing checkpoint proves progress. Do not let the
       // next epoch start until the outstanding grant has actually expired.

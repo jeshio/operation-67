@@ -25,6 +25,26 @@ test('failed backup is skipped and emergency preparation continues with the next
  const f=fixture();f.activate();const old=f.c.info.host;f.c.disconnect(old);f.advance(1501);const failed=f.c.info.host;
  f.advance(1001);assert.equal(f.c.info.stage,'recovering');f.advance(50);assert.notEqual(f.c.info.host,failed);f.activate();assert.equal(f.c.info.stage,'running');
 });
+test('solo lease recovery uses a new assignment, keeps the checkpoint and yields to a new guest',()=>{
+ const f=fixture(1),h=f.activate(),c=f.c,prior=c.context;
+ h.step(0);assert(c.checkpoint(-1,h.checkpoint()));
+ f.advance(1501);assert.equal(c.info.stage,'preparing');assert.equal(c.info.hostEpoch,prior.hostEpoch+1);
+ const next=f.messages.filter(m=>m.type==='prepare').at(-1)!.data;
+ assert.equal(next.checkpoint.tick,1);
+ c.renew(-1,{...prior,nonce:5});assert(!c.authorized(-1));
+ f.advance(1200);assert.equal(c.info.stage,'preparing');
+ const guest=c.join('guest','Гость',1);
+ f.advance(50);f.advance(50);
+ assert.equal(c.info.host,guest);
+ c.ready(-1,next.nonce);assert.equal(c.info.stage,'preparing');assert(!c.authorized(-1));
+});
+test('solo retry cannot loop through epochs without a committed checkpoint',()=>{
+ const f=fixture(1),h=f.activate(),c=f.c;
+ h.step(0);assert(c.checkpoint(-1,h.checkpoint()));
+ f.advance(1501);f.activate();const epoch=c.info.hostEpoch;
+ f.advance(1501);f.advance(2000);
+ assert.equal(c.info.stage,'recovering');assert.equal(c.info.hostEpoch,epoch);
+});
 test('graceful transfer commits final state before assignment and keeps room owner',()=>{
  const f=fixture();const h=f.activate(),old=f.c.info.host,owner=f.c.info.owner;
  h.sim.score=450;h.step(1);f.c.health(old,{foreground:false,stepP95:1,serverRtt:10,links:[]});assert.equal(f.c.info.stage,'handoff');
