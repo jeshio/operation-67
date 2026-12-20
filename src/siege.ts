@@ -1,5 +1,7 @@
 import type { Enemy, Point, Simulation, Tank } from './simulation';
 import type { Operation } from './operation';
+import { advanceWalker, damageFloor, engage, walkerImpact } from './walker';
+import { centerAt } from './walker-shape';
 import { launchField, onField } from './arenas';
 import { actions, BAY, bayClose, bayRelease, droneCenter, exitPose, FAN, fanPorts, fanShift,
   firingPoint, firingWindow, guardBatch, guardLimit, guardTypes, gunCenter, localAngle,
@@ -149,10 +151,12 @@ export function driveOut(e:Enemy,op:Operation){
   e.x=p.x;e.z=p.z;e.angle=e.bodyAngle=p.angle;
   return true;
 }
-function service(s:Simulation,v:Siege,t:number){
+function service(s:Simulation,v:Siege,t:number,e:Enemy){
   for(const [i,u] of v.units.entries()){
     if(!u.shield&&u.recharge&&t>=u.recharge){
-      u.shield=v.armor;u.recharge=0;sound(s,shieldCenter(i),'siege-charge');
+      u.shield=v.armor;u.recharge=0;
+      const p=shieldCenter(i);
+      sound(s,{x:p.x+e.x,z:p.z+e.z},'siege-charge');
     }
   }
   const drone=v.drone;
@@ -170,7 +174,9 @@ export function advanceSiege(s:Simulation,e:Enemy,op:Operation){
   if(v.done)return;
   const crew=s.targetPlayers();
   if(!crew.length)return;
-  sample(v,crew);service(s,v,t);guide(s,v,crew);dispatch(s,op,v,crew);
+  sample(v,crew);service(s,v,t,e);
+  if(v.walk)return advanceWalker(s,e,op,crew);
+  guide(s,v,crew);dispatch(s,op,v,crew);
   if(!v.order&&t>=v.next)start(s,op,v,crew);
   const a=v.order;
   if(!a)return;
@@ -211,14 +217,21 @@ export function advanceSiege(s:Simulation,e:Enemy,op:Operation){
 export function siegeImpact(s:Simulation,op:Operation,p:Point,damage:number){
   const v=op.siege!,t=op.tick;
   if(v.done||t<SIEGE.entry)return 0;
-  const angle=heading(p),i=sector(angle),unit=v.units[i],joint=mechanism(v,t);
+  let contact=p;
+  if(v.walk){
+    const impact=walkerImpact(s,v,t,p,damage);
+    if(impact!==undefined)return impact;
+    const center=centerAt(v.walk,t);
+    contact={x:p.x-center.x,z:p.z-center.z};
+  }
+  const angle=heading(contact),i=sector(angle),unit=v.units[i],joint=mechanism(v,t);
   if(v.drone&&dist(p,droneCenter(v.drone.gun))<1.32){
     v.drone.hp-=damage;
     if(v.drone.hp<=0){delete v.drone;sound(s,p,'siege-break');}
     else s.emit('hit',p,undefined,'enemy',{weapon:'siege-drone'});
     return 0;
   }
-  if(radial(p)<8)return damage;
+  if(radial(contact)<8)return damage;
   if(joint.open&&Math.abs(localAngle(angle-joint.yaw))<=SIEGE.driveArc){
     if(!v.order!.jam){v.order!.jam=t;sound(s,p,'siege-jam');}
     v.driveHit=t;
@@ -245,10 +258,20 @@ export function siegeImpact(s:Simulation,op:Operation,p:Point,damage:number){
 }
 export function finishSiege(s:Simulation,e:Enemy,op:Operation){
   const v=op.siege!;
-  e.hp=e.maxHp*SIEGE.stop;
-  v.yaw=localAngle(mechanism(v,op.tick).yaw);v.done=op.tick;
-  delete v.order;delete v.drone;delete v.bay;v.locks=[];
-  s.bullets=[];s.hazards=[];s.portals=[];s.enemies=[e];
+  e.hp=e.maxHp*damageFloor(op);
+  v.yaw=localAngle(mechanism(v,op.tick).yaw);
+  delete v.order;delete v.drone;v.locks=[];
+  s.bullets=[];s.hazards=[];s.portals=[];
   e.state='move';e.stateTime=0;
+  if(v.full&&op.phase!==3){
+    // Guards already off the ramp stay in play. Retract the rest with the ramp.
+    const b=v.bay;
+    if(b)s.enemies=s.enemies.filter(q=>!b.ids.includes(q.id)||op.tick-bayRelease(b,b.ids.indexOf(q.id))>=BAY.roll);
+    delete v.bay;
+    engage(op,e,op.phase===1?2:3);
+    sound(s,e,op.phase===2?'siege-rise':'siege-overheat');
+    return;
+  }
+  delete v.bay;v.done=op.tick;s.enemies=[e];
   sound(s,e,'siege-stop');
 }

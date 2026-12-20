@@ -163,6 +163,7 @@
 #app{overflow:clip}
 @media(max-height:550px){.touch-mode .upgrade-copy b:before{content:'✓ ';color:var(--module-color)}}
 
+#battle-stack .boss-bar.siege.ground i::after{inset:0 35% 0 30%;border-left:2px solid #fff8cb;background:none}
 .intercept-mode.network-mode .brand b:after{content:'ОПЕРАЦИЯ 67 · ПЕРЕХВАТ'}
 .pvp-mode:not(.race-mode) #power-panel,.pvp-mode:not(.race-mode) #touch-power,.pvp-mode .streak-stat,.pvp-mode .run-stats>div:first-child{display:none!important}
 .pvp-mode #time{display:block;padding-left:8px;font-size:13px;font-weight:700;white-space:nowrap}

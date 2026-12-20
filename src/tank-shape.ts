@@ -1,4 +1,5 @@
 import { azimuth, port } from './citadel-shape';
+import { cylinder, loaded, WALK } from './walker-shape';
 import { droneCenter, SIEGE } from './siege-shape';
 import { boiler, hot } from './works-shape';
 import { BASTION, chassis, furnace, socket, barrel, mounted } from './foundry-shape';
@@ -142,6 +143,11 @@ export function enemyHitTime(from: Point, to: Point, e: Pick<Enemy,'x'|'z'|'body
   if(op?.fort&&e.kind==='citadel'){
     if(op.siege){
       const hull=segmentCircle(from,to,e,SIEGE.rim);
+      const w=op.siege.walk;
+      if(w&&loaded(w,op.tick)){
+        const ram=segmentCircle(from,to,cylinder(w),WALK.ram+PROJECTILE.radius);
+        if(ram!==undefined)return Math.min(ram,hull??1);
+      }
       const d=op.siege.drone;
       const drone=d&&segmentCircle(from,to,droneCenter(d.gun),SIEGE.droneRadius+PROJECTILE.radius);
       return drone===undefined?hull:hull===undefined?drone:Math.min(drone,hull);

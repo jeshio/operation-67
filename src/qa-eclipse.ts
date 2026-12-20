@@ -16,7 +16,7 @@ import { CONFIG } from './config';
 import { tankStats } from './modules';
 import { NET } from './net/config';
 import { GameProfile } from './profile';
-import { practiceCampaign, practiceBattle, practiceDistrict, practiceLoadout, practiceStarts } from './qa-eclipse-scenario';
+import { practiceCampaign, practiceBattle, practiceDistrict, practiceLoadout, practiceStarts, type Rehearsal } from './qa-eclipse-scenario';
 import { BattleRecords } from './records';
 import { GameRenderer } from './render';
 import { bindRoles, paintRole, rolePicker } from './role-picker';
@@ -27,7 +27,7 @@ import { GameStorage } from './storage';
 import { GameUI } from './ui';
 import { guardGameGestures, measureViewport } from './viewport';
 
-type Start=keyof typeof practiceStarts|'day'|'campaign'|'table'|'quiet'|'siege';
+type Start=keyof typeof practiceStarts|'day'|'campaign'|'table'|'quiet'|Rehearsal;
 let overview=false;
 type Battle=ReturnType<typeof practiceBattle|typeof practiceDistrict>;
 const app=document.querySelector<HTMLElement>('#app')!;
@@ -54,7 +54,12 @@ dialog.innerHTML=`
   <label id="practice-disabled" hidden>Вне строя
     <select aria-label="Системы вне строя">${Array.from({length:8},(_,mask)=>'<option value="'+mask+'">'+(['Радар','Генератор','Цех'].filter((_,i)=>mask&(1<<i)).join(' + ')||'Все работают')+'</option>').join('')}</select>
   </label>
-  <button data-start="siege" hidden>Осада Цитадели<small>100–65% · Сбивай пушки и бей по жёлтому приводу</small></button>
+  <button data-start="ground" hidden>Цитадель · первая жизнь<small>100–0% · Осада, ходьба и аварийный режим</small></button>
+  <div id="practice-fort" class="practice-jumps" hidden>
+    <button data-start="siege">Осада<small>100–65%</small></button>
+    <button data-start="walk">Ходьба<small>65–0%</small></button>
+    <button data-start="emergency">Авария<small>30–0%</small></button>
+  </div>
   <button data-start="table" hidden><span>Осмотр Цитадели</span><small>Новая площадка · без обстрела</small></button>
   <button data-start="quiet" hidden>Пробуждение без охраны<small>Общий план · пульты и диверсия работают</small></button>
   <button data-start="campaign">Отряд · по номеру волны<small>Без модулей · все 67 волн</small></button>
@@ -73,12 +78,13 @@ const preset=new URLSearchParams(location.search).get('wave');
 if(preset&&campaign.some(row=>String(row.wave)===preset))pickerWave.value=preset;
 const table=dialog.querySelector<HTMLButtonElement>('[data-start=table]')!;
 const quiet=dialog.querySelector<HTMLButtonElement>('[data-start=quiet]')!;
-const siege=dialog.querySelector<HTMLButtonElement>('[data-start=siege]')!;
+const ground=dialog.querySelector<HTMLButtonElement>('[data-start=ground]')!;
+const fort=dialog.querySelector<HTMLElement>('#practice-fort')!;
 const showDefense=()=>{
   const wave=Number(pickerWave.value);
   disabledSystems.hidden=wave<66;
   quiet.hidden=wave<61||wave>66;
-  siege.hidden=wave!==67;
+  ground.hidden=fort.hidden=wave!==67;
   table.hidden=wave<61;
   table.querySelector('span')!.textContent=wave===67?'Осмотр Цитадели':'Подступы к Цитадели';
   table.querySelector('small')!.textContent=wave===67?'Новая площадка · без обстрела':'Бой до 66-й волны · затем осмотр площадки';
@@ -119,7 +125,7 @@ function showMenu(){
   if(!battle||dialog.open)return;
   const {sim,run,offset}=battle;
   const result=sim.expedition?.operation?.siege;
-  const cleared=!!result?.done;
+  const cleared=!!result?.done&&sim.targetPlayers().length>0;
   const done=sim.phase==='over'||cleared;
   if(!done)sim.pause();
   if(sim.districtField===launchField){
@@ -133,7 +139,7 @@ function showMenu(){
   eclipse.update(undefined,-1,false);
   resume.hidden=done;
   const duration=clockText(result?.done?result.done/NET.tickRate:run?seconds(run)-Math.max(0,offset):sim.elapsed);
-  dialog.querySelector('h1')!.textContent=cleared?'Осада пройдена · 65%':done?'Итоги тренировки':'Пауза';
+  dialog.querySelector('h1')!.textContent=cleared?result.full?'Корпус разрушен · 0%':'Осада пройдена · 65%':done?'Итоги тренировки':'Пауза';
   const score=result?'Орудия сбиты '+result.units.filter(u=>!u.hp).length+'/4 · Броня '+Math.ceil(Math.max(0,battle.driver.tank.hp)) :
     run?'Уничтожено '+run.kills+' · Боссов '+run.bosses:'Волна '+sim.wave+' · Уничтожено '+battle.driver.kills;
   dialog.querySelector('p')!.textContent=duration+' в бою · '+score;
@@ -151,8 +157,9 @@ function start(mode:Start){
   const selection=(w:number):Side=>dialog.querySelector<HTMLSelectElement>('#practice-'+w)?.value==='1'?1:0;
   const build={spec:selection(10),mods:{15:selection(15),30:selection(30),50:selection(50)}};
   overview=mode==='quiet';
-  battle=mode==='campaign'||mode==='table'||mode==='quiet'||mode==='siege'?
-    practiceCampaign(role,wave,build,Number(disabledSystems.querySelector('select')!.value),mode==='quiet'||mode==='siege'?mode:mode==='table')
+  const rehearsal=mode==='siege'||mode==='ground'||mode==='walk'||mode==='emergency'||mode==='quiet';
+  battle=mode==='campaign'||mode==='table'||rehearsal?
+    practiceCampaign(role,wave,build,Number(disabledSystems.querySelector('select')!.value),rehearsal?mode:mode==='table')
     :mode==='day'?practiceDistrict(role,arena,wave,build):practiceBattle(role,mode,arena,build);
   renderer.reset();ui.reset();audio.reset();
   play();

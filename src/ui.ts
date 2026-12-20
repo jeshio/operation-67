@@ -666,7 +666,8 @@ export class GameUI {
       if(op?.siege&&e.kind==='citadel'){
         const active=op.siege.units.filter(u=>u.hp>0).length;
         const title='ЦИТАДЕЛЬ';
-        return `<div class="boss-bar boss citadel siege${warning?' danger':''}"><div><b>${title} · ${percent}%</b><span>${coreHint(op)}</span></div><i><em style="width:${percent}%"></em></i><small>Орудия ${active}/4　·　Цель 65%</small></div>`;
+        const stage=!op.siege.full?'Цель 65%':op.phase===1?'Осада':op.phase===2?'Ходьба':'Аварийный режим';
+        return `<div class="boss-bar boss citadel siege${op.siege.full?' ground':''}${warning?' danger':''}"><div><b>${title} · ${percent}%</b><span>${coreHint(op)}</span></div><i><em style="width:${percent}%"></em></i><small>Орудия ${active}/4　·　${stage}</small></div>`;
       }
       const full=eclipseTitle(e);
       const name=compact&&e.shade?.type==='crimson'?'ЦИТАДЕЛЬ':full;

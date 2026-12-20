@@ -9,6 +9,7 @@ import { SOUND_WAVE, isHidden, echoWaiting, type Mutation, type Shade } from './
 import { citadelVolley, evolution, windup } from './boss-patterns';
 import { arrivalAt,fieldFor,FIELDS,launchField,onField,onPad,polarFreight } from './arenas';
 import { plinthId } from './launch-table';
+import { damageFloor } from './walker';
 import { finishSiege, siegeImpact } from './siege';
 import { SIEGE } from './siege-shape';
 import type { Elite, Expedition } from './expedition';
@@ -1263,7 +1264,7 @@ export class Simulation {
     // Only shots into the exposed rear reach the engine.
     const rear=(from.x-e.x)*Math.sin(e.bodyAngle)+(from.z-e.z)*Math.cos(e.bodyAngle)<0;
     const bonus=radiatorOpen(op,e.id,e.kind)?1.75:e.excavator?.vent==='engine'&&this.wave!==5&&!rear?1:vulnerability(e);
-    const available=siege?Math.max(0,e.hp-e.maxHp*SIEGE.stop):e.hp;
+    const available=siege?Math.max(0,e.hp-e.maxHp*damageFloor(op)):e.hp;
     const damage=Math.min(available,amount*bonus*this.squadDamage(e,source,direct&&weapon!=='copy',b,weapon==='breaker'?from:undefined));e.hp-=damage;
     if(siege&&damage>=available)finishSiege(this,e,op);
     if(e.kind==='factory'&&op?.arsenal)recordAttack(this,source,damage);
@@ -1276,7 +1277,7 @@ export class Simulation {
       if(direct&&b)this.creditHit(b,damage);else this.creditDamage(source,damage);
     }
     this.emit('hit',siege?from:e,undefined,owner,{source,target:e.id,damage,weapon});
-    if(e.hp<=0)this.killEnemy(e,owner,source);return true;
+    if(e.hp<=0&&!siege)this.killEnemy(e,owner,source);return true;
   }
   burstBullet(b:Bullet) {
     if(!b.splash||b.owner==='enemy')return;
@@ -1296,16 +1297,17 @@ export class Simulation {
 
   protected blockProjectile(_b:Bullet,_end:Point,_before:number){return false;}
   updateBullets(dt: number) {
-    const keep: Bullet[] = [];
-    for (const b of this.bullets) {
-      if (this.phase !== 'playing'||this.expedition?.operation?.siege?.done) break;
+    const keep: Bullet[] = [],active=this.bullets,siege=this.expedition?.operation?.siege;
+    // Crossing a hull threshold retires the entire previous salvo, including
+    // shots already visited in this pass. Never put them back into the world.
+    for (const b of active) {
+      if (this.phase !== 'playing'||siege&&(siege.done||active!==this.bullets)) break;
       b.life-=dt;
       const rotary=b.owner==='enemy'&&b.weapon==='squall'&&this.expedition?.operation
         ?rotarySpec(this.expedition.operation.variant):undefined;
       // Sweep the falling round through the guardian's curved wall in 3D.
       const elevation=b.owner==='enemy'&&b.weapon==='factory'&&this.expedition?.operation?.boiler?3.42:b.owner==='enemy'&&b.weapon==='factory'&&this.expedition?.operation?.arsenal?(b.barrel===2?4.36:2.68):rotary?rotary.height+rotary.drumRadius:
         b.owner==='enemy'&&b.weapon==='barrier'&&this.expedition?.operation?.vise?viseSpec(this.expedition.operation.variant).height:undefined;
-      const siege=this.expedition?.operation?.siege;
       const outgoing=siege&&b.owner==='enemy'&&b.source===siege.source;
       const high=outgoing&&b.weapon==='citadel-shell';
       const height=high?Math.max(2.9,(b.y??4.58)-8*dt):
@@ -1390,7 +1392,7 @@ export class Simulation {
       }
       if (!hit && b.life > 0 && Math.abs(b.x) < this.arenaBounds.halfWidth + 3 && Math.abs(b.z) < this.arenaBounds.halfDepth + 3) keep.push(b);
     }
-    this.bullets = this.expedition?.operation?.siege?.done?[]:keep;
+    if(!siege||this.bullets===active)this.bullets=keep;
   }
 }
 

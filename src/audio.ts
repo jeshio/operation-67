@@ -317,7 +317,25 @@ export class GameAudio {
         const w=e.weapon;
         if(w?.startsWith('siege-')){
           const gain=.47+.53*volume;
-          if(w==='siege-roll'){
+          if(w==='siege-rise'||w==='siege-stride'){
+            this.tone(39,1.3,'sawtooth',.16*gain,128,0,pan);
+            this.burst(.17*gain,.72,pan,.14);
+          }else if(w==='siege-stamp'||w==='siege-collapse'||w==='siege-shed'||w==='siege-clamp'){
+            const small=w==='siege-clamp';
+            this.weaponReport('plate',.73*gain,pan,small?1.07:.51);
+            this.tone(small?154:93,small?.24:.87,'triangle',.82*gain,28,.04,pan);
+            this.burst(.58*gain,small?.19:.62,pan,.05);
+          }else if(w==='siege-beam'||w==='siege-flash'){
+            const sweep=w==='siege-beam';
+            this.tone(sweep?216:877,sweep?1.29:.23,'sawtooth',.11*gain,sweep?687:229,0,pan);
+            this.burst(.23*gain,sweep?1.18:.18,pan);
+          }else if(w==='siege-low'||w==='siege-high'||w==='siege-overheat'){
+            this.tone(156,.99,'triangle',.34*gain,w==='siege-low'?467:864,0,pan);
+          }else if(w==='siege-pulse'||w==='siege-out'||w==='siege-back'){
+            const back=w==='siege-back';
+            this.tone(back?540:78,1.25,'sine',.43*gain,back?78:540,0,pan);
+            if(w==='siege-pulse')this.burst(.37*gain,.72,pan);
+          }else if(w==='siege-roll'){
             this.tone(48,.72,'sawtooth',.12*gain,97,0,pan);
             for(let i=0;i<5;i++)this.burst(.074*gain,.09,pan,.12*i);
           }else if(w==='siege-fan'){

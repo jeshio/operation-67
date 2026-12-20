@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { miniature, circle, corners, type Miniature } from './miniature';
+import { at, centerAt, chassisHeight, footPose } from './walker-shape';
+import { stroke } from './launch-sequence';
 import { TABLE } from './launch-table';
 import type { LaunchPose } from './launch-sequence';
 import type { Siege } from './siege-shape';
@@ -305,7 +307,8 @@ export function launchFort(distant=false){
   });
   const legs=Array.from({length:4},(_,i)=>{
     const arm=pivot(root,(i+.5)*quarter);
-    part(arm,'foot',m=>{
+    const pad=pivot(root,(i+.5)*quarter);
+    const foot=part(pad,'foot',m=>{
       m.block(tar,0,1.05,8.48,4.38,.76,3.4,.56,.21);
       m.block(steel,0,1.59,8.65,3.8,.59,3.12,.47,.14);
       m.block(brass,0,1.91,9.67,3.32,.14,.48,.09);
@@ -314,7 +317,7 @@ export function launchFort(distant=false){
         m.drum(edge,s*1.42,3.25,8.7,.26,1.13);
       }
     });
-    const hinge=pivot(arm,0);hinge.position.set(0,3.23,8.49);
+    const hinge=pivot(pad,0);hinge.position.set(0,3.23,8.49);
     part(hinge,'knee',m=>{
       m.block(gunmetal,0,.04,-.89,3.55,1.44,3.12,.48,.18);
       m.drum(tar,0,0,.53,.95,3.92,'x',12);
@@ -342,7 +345,19 @@ export function launchFort(distant=false){
       for(const s of [-1,1])m.block(ice,s*1.4,1.47,10.19,.54,.21,.05);
       m.block(0xff9033,0,4.91,7.39,2.49,.11,.07);
     },true);
-    return hinge;
+    const strut=distant?undefined:part(root,'hydraulics',m=>{
+      m.block(tar,0,0,.46,1.64,1.43,.92,.09,.12);
+      m.block(steel,0,.43,.3,2.2,1.22,.6,.11,.12);
+      m.block(ceramic,0,1.09,.3,1.53,.26,.52,.08,.06);
+      for(const side of [-1,1]){
+        m.drum(tar,side*1.22,.16,.25,.44,.5,'z',10);
+        m.drum(brass,side*1.22,.16,.49,.47,.12,'z',10);
+        m.drum(edge,side*1.22,.16,.74,.31,.5,'z',10);
+        m.drum(gunmetal,side*1.22,.16,.94,.39,.13,'z',10);
+        for(let j=0;j<4;j++)m.block(brass,side*.37,1.23,.13+j*.08,.52,.08,.038);
+      }
+    });
+    return {pad,foot,hinge,strut};
   });
   // Keep the dish visible from the approach with the shutters fully open.
   const bracket=pivot(tier,-quarter/2);
@@ -428,6 +443,11 @@ export function launchFort(distant=false){
   });
   function update(pose:LaunchPose,tank?:Point,siege?:Siege,tick=0){
     const {t,down,energized,turn,lift,alert,deploy,still}=pose;
+    const walk=siege?.walk,age=walk?tick-walk.since:0;
+    const height=walk?chassisHeight(walk,tick,siege?.done):0;
+    const center=walk?centerAt(walk,tick):{x:0,z:0};
+    if(!distant)assembly.position.set(center.x,height,center.z);
+    const shed=walk?.move==='shed'?stroke(age,7,58):walk&&['out','back','barrage'].includes(walk.move)?1:0;
     if(tank)driver.set(tank.x,.78,tank.z);
     lit.color.setScalar(.018+.982*energized);
     beacon.color.setScalar(.7+.3*Math.cos(t*4));
@@ -463,16 +483,44 @@ export function launchFort(distant=false){
     for(const {bridge,lock,side} of bridges){
       const release=Math.max(0,Math.min(1,alert*2+(side<0?0:-1)));
       lock.rotation.x=-1.48*release;
+      lock.visible=!walk||walk.move==='rise'&&age<(side<0?12:36);
       bridge.position.set(0,.79,11.53-2.05*deploy);
       bridge.visible=deploy<1;
       bridge.scale.z=bridge.visible?1-deploy*.96:0;
     }
     if(!distant){
       rotor.rotation.y=t*.075;crown.rotation.y=-t*.11;
-      core.scale.setScalar(.97+.055*Math.sin(t*2.65));
-      if(halo)halo.position.y=tier.position.y+crownLift+8.74+.14*Math.sin(t*2.65);
-      petals.forEach((leaf,i)=>leaf.rotation.x=.37+.23*Math.sin(t*2*Math.PI/TABLE.ventPeriod+(i%2)*.48));
-      legs.forEach((leg,i)=>leg.rotation.x=.13+.032*Math.sin(t*1.3+i));
+      core.scale.set(1+.52*shed,1+2.15*shed,1+.52*shed).multiplyScalar(.97+.055*Math.sin(t*(2.65+5*shed)));
+      if(halo){
+        halo.position.y=tier.position.y+crownLift+8.74+1.75*shed+.14*Math.sin(t*2.65);
+        halo.scale.setScalar(1+shed*.87);
+      }
+      petals.forEach((leaf,i)=>{
+        leaf.rotation.x=.37+.23*Math.sin(t*2*Math.PI/TABLE.ventPeriod+(i%2)*.48)+shed*5.7;
+        leaf.position.set(0,6.24+6*Math.sin(Math.PI*shed)-shed*17,2.69+12*shed);
+        leaf.visible=shed<1;
+      });
+      legs.forEach(({pad,foot,hinge,strut},i)=>{
+        const a=(i+.5)*quarter;
+        hinge.rotation.x=.13+.032*Math.sin(t*1.3+i);
+        if(!strut)return;
+        if(!walk){
+          strut.visible=false;strut.position.set(0,3,0);strut.scale.z=1;strut.rotation.set(0,0,0);
+          pad.position.set(0,0,0);pad.rotation.y=a;foot.position.y=0;return;
+        }
+        const p=footPose(walk,tick,i),q=at(center,a,8.15);
+        const yaw=Math.atan2(p.x-center.x,p.z-center.z);
+        pad.rotation.y=yaw;
+        const deploy=walk.move==='rise'?stroke(age,12+i*12,56):1;
+        pad.position.set(p.x-center.x-Math.sin(yaw)*8.5,p.y-height,p.z-center.z-Math.cos(yaw)*8.5);
+        foot.position.y=-.67*deploy;
+        hinge.rotation.x+=.13*p.y;
+        const dx=p.x-q.x,dz=p.z-q.z,dy=p.y+3.23-height-3.12;
+        strut.position.set(q.x-center.x,3.12,q.z-center.z);
+        strut.rotation.set(-Math.atan2(dy,Math.hypot(dx,dz)),Math.atan2(dx,dz),0,'YXZ');
+        strut.scale.z=Math.hypot(dx,dy,dz);
+        strut.visible=deploy>0;
+      });
     }
     turrets.forEach(({turret,gun,lamps,wreck},i)=>{
       const aim=[.33,-1.09,-.77,1.09][i];

@@ -4,7 +4,9 @@ import { operation } from './operation';
 import { launchField, type ArenaId } from './arenas';
 import { TABLE, tableObstacles } from './launch-table';
 import { testInterval } from './launch-sequence';
-import { siegeState } from './siege-shape';
+import { engage } from './walker';
+import { WALK } from './walker-shape';
+import { SIEGE, siegeState } from './siege-shape';
 import { CoopSimulation } from './coop';
 import { CONFIG, FINALE } from './config';
 import { COUNTDOWN, INTRO, MIRRORS, PULSE, shadeKind } from './eclipse';
@@ -58,9 +60,10 @@ export function practiceDistrict(role:Role,arena:ArenaId,wave=6,build=defaultBui
   return {sim,driver,run:undefined,offset:0};
 }
 
+export type Rehearsal='siege'|'ground'|'walk'|'emergency';
 class TableTour extends CoopSimulation {
   quiet=false;
-  siege=false;
+  siege?:Rehearsal;
   override get districtField(){return this.wave===67?launchField:super.districtField;}
   override updateAll(...args:Parameters<CoopSimulation['updateAll']>){
     if(this.quiet&&this.wave<67&&this.phase==='playing'&&!this.breakTime){
@@ -88,17 +91,24 @@ class TableTour extends CoopSimulation {
       Object.assign(p,this.landingSpot({x:0,z:TABLE.entry},2,0));
     if(this.siege){
       const boss=this.createEnemy('citadel',{x:0,z:0});
-      this.expedition!.operation!.siege=siegeState(boss.id,this.peak);
+      const op=this.expedition!.operation!;
+      op.siege=siegeState(boss.id,this.peak);
+      if(this.siege!=='siege')op.siege.full=true;
+      if(this.siege==='walk'||this.siege==='emergency'){
+        boss.hp=boss.maxHp*(this.siege==='walk'?SIEGE.stop:WALK.critical);
+        engage(op,boss,this.siege==='walk'?2:3);
+      }
       this.enemies=[boss];this.portals=[];this.remainingToSpawn=0;this.spawnIndex=1;
     }
   }
 }
 
-export function practiceCampaign(role:Role,wave:number,build=defaultBuild,down=0,tour:boolean|'quiet'|'siege'=false){
+export function practiceCampaign(role:Role,wave:number,build=defaultBuild,down=0,tour:boolean|'quiet'|Rehearsal=false){
   const {arena}=mission(wave);
   const {sim,driver}=practiceCrew(role,arena,tour&&arena===8?new TableTour(6702,6702,arena):undefined);
   if(sim instanceof TableTour){
-    sim.quiet=tour==='quiet';sim.siege=tour==='siege';
+    sim.quiet=tour==='quiet';
+    if(typeof tour==='string'&&tour!=='quiet')sim.siege=tour;
   }
   // Leave empty slots for testing the actual module offers and delivery rights.
   driver.tank.modules=[];

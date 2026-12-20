@@ -685,6 +685,12 @@ export class GameRenderer {
           this.blast({...e,y:2.3},e.weapon==='siege-break'?1.52:.94,true);
           if(!this.reducedMotion)this.shake=Math.max(this.shake,.13);
         }
+        if(!this.reducedMotion){
+          const force=e.weapon==='siege-stamp'?.23:e.weapon==='siege-collapse'?.3:e.weapon==='siege-shed'?.18:
+            e.weapon==='siege-pulse'?.11:e.weapon==='siege-clamp'?.074:0;
+          this.shake=Math.max(this.shake,force);
+          if(e.weapon==='siege-collapse'||e.weapon==='siege-clamp')this.blast({...e,y:2.05},force*6,true);
+        }
         if(!this.reducedMotion&&e.weapon==='siege-fan')this.shake=Math.max(this.shake,.117);
         if(!this.reducedMotion&&e.weapon==='siege-fire'){
           for(let j=0;j<4;j++)this.particle({...e,y:4.45},'smoke',1.14,.4);
@@ -1097,15 +1103,17 @@ export class GameRenderer {
     if(field===launchField){
       const u=this.reducedMotion?1:clamp01((sim.elapsed-sim.expedition!.started)/2.25);
       const pan=u*u*(3-2*u);
-      const d=Math.max(1,Math.hypot(focus.x,focus.z));
+      const keep=operation?.siege?.walk&&sim.enemies.find(e=>e.id===operation.siege?.source);
+      const dx=focus.x-(keep?.x??0),dz=focus.z-(keep?.z??0);
+      const d=Math.max(1,Math.hypot(dx,dz));
       const look=Math.min(this.layout.portrait ? .71 : .57,(this.layout.portrait?12:10)/d);
       // Frame the crown along the camera's depth axis independently of the
       // lateral follow. Limit the lead so the driver stays above the controls.
-      const depth=focus.x*.65+focus.z*.76;
+      const depth=dx*.65+dz*.76;
       const lift=this.layout.portrait?2:this.layout.phoneLandscape?9:6.7;
       const lead=Math.max(-12,Math.min(this.layout.phoneLandscape?19.1:17.8,.7*depth+lift));
       const shift=(lead-depth*look)*pan;
-      center={x:focus.x*(1-look*pan)-shift*.65,z:focus.z*(1-look*pan)-shift*.76+3*(1-pan)};
+      center={x:focus.x-dx*look*pan-shift*.65,z:focus.z-dz*look*pan-shift*.76+3*(1-pan)};
       const zoom=this.layout.portrait ? .68 : this.layout.phoneLandscape ? .51 : .96;
       this.camera.zoom*=zoom*(.68+.32*pan);
     }else if(operation?.base&&!operation.fort&&(overview||(enteringPort||sim.breakTime>0)&&!this.reducedMotion)){

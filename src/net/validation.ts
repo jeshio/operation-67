@@ -14,7 +14,9 @@ import { SUPPORT } from '../squad-support';
 import { FIELDS, isArena, launchField, onField, onLand, withinOutline, type ArenaId } from '../arenas';
 import { campaignPlan, mission } from '../campaign';
 import { BASE, systems } from '../launch-shape';
-import { plinthId, tableObstacles } from '../launch-table';
+import { centerAt, duration, WALK, type Walker } from '../walker-shape';
+import { obstacleClearance } from '../tank-shape';
+import { plinthId, tableObstacles, TABLE } from '../launch-table';
 import { actions, BAY, bayClose, guardBatch, guardLimit, guardTypes, localAngle, schedule, siegeDurability, SIEGE, type Bay, type SiegeOrder } from '../siege-shape';
 import { CORE, pattern, spans, warnings, azimuth, type Strike } from '../citadel-shape';
 import { POLE, ORBIT, FLARE, flareShots, flareDelay, lockTime, hunterMode, orderAt, poleTiming, warheads, hasPack, minimumFire, packSize, packStep, type PoleOrder } from '../pole-shape';
@@ -548,19 +550,60 @@ function validBase(v:Data,op:Data,round:number){
    &&[1,-1].includes(f.direction)&&finite(f.angle)&&Math.abs(f.angle)<=1.51*Math.PI
    &&op.settled===!!v.expedition.won&&(!op.settled||!v.enemies.length&&!v.portals.length);
 }
+function validWalk(world:Data,op:Data,boss:Data){
+ const v=op.siege,w=v.walk,critical=op.phase===3,t=v.done||op.tick;
+ if(v.full!==true||v.bay!==undefined||v.order!==undefined||v.drone!==undefined||v.locks.length||
+    !obj(w)||typeof w.move!=='string'||!Object.hasOwn(duration,w.move))return false;
+ const move=(w as Walker).move,change=move==='rise'||move==='shed',age=t-w.since;
+ if(!integer(w.since)||w.since<SIEGE.entry||age>=duration[move]||age<0&&(!change||w.since!==SIEGE.entry)||
+    !integer(w.cycle)||w.cycle<0||change!==(w.cycle===0)||
+    w.cycle>0&&w.since<SIEGE.entry+(critical?duration.shed:duration.rise)+(w.cycle-1)*duration.barrage||
+    (change?w.target!==0:!playerId(w.target))||!integer(w.leg)||w.leg<0||w.leg>3||
+    !finite(w.angle)||Math.abs(w.angle)>Math.PI||!time(w.stress)||w.stress>1||
+    !list(w.hit,playerId,world.peak)||w.hit.length!==new Set(w.hit).size||
+    !list(w.gaps,a=>finite(a)&&Math.abs(a)<=Math.PI,world.peak)||
+    !!w.gaps.length!==(move==='out'||move==='back'))return false;
+ const sequence=critical?['out','barrage','back','barrage']:['stride','low','stride','high'];
+ if(change?move!==(critical?'shed':'rise'):sequence[(w.cycle-1)%4]!==(move==='fault'?'stride':move))return false;
+ if(!point(w.origin)||!point(w.goal)||!point(w.stamp)||
+    !onField(launchField,w.origin.x,w.origin.z,16)||!onField(launchField,w.goal.x,w.goal.z,16)||
+    !onField(launchField,w.stamp.x,w.stamp.z,2)||move==='rise'&&(w.origin.x||w.origin.z))return false;
+ const d=Math.hypot(w.goal.x-w.origin.x,w.goal.z-w.origin.z);
+ const r=Math.hypot(w.stamp.x-w.origin.x,w.stamp.z-w.origin.z);
+ if(move==='stride'||move==='fault'){
+   if(d>WALK.travel+1e-6||r<12.99||r>19.81||
+      Math.abs(localAngle(Math.atan2(w.stamp.x-w.origin.x,w.stamp.z-w.origin.z)-w.angle))>1e-6)return false;
+ }else if(d||r||w.stress)return false;
+ if(move==='fault'?w.stress!==1||!integer(w.broken)||w.broken<0||w.broken>=WALK.stomp:
+    w.broken!==undefined||w.stress===1)return false;
+ if(w.halt!==undefined&&(move!=='stride'||!integer(w.halt)||w.halt>t||w.halt<w.since+WALK.stomp||
+    w.halt>=w.since+WALK.stomp+66))return false;
+ if(!optional(w.landing,b=>move==='shed'&&obj(b)&&time(b.height)&&b.height<=WALK.lift&&
+    list(b.feet,p=>point(p)&&time(p.y)&&p.y<=4.16&&onField(launchField,p.x,p.z,1)&&
+      Math.hypot(p.x-boss.x,p.z-boss.z)<=24.01,4)&&b.feet.length===4))return false;
+ if(w.hit.length&&(move==='stride'?age<WALK.stomp:move==='low'?age<64:move==='high'?age<61:
+     move==='out'||move==='back'?age<WALK.pulse:true))return false;
+ const p=centerAt(w as Walker,t);
+ if(boss.x!==p.x||boss.z!==p.z||world.obstacles.some((o:Data)=>o.id<plinthId&&o.kind==='cover'&&
+     obstacleClearance(p.x,p.z,o as Parameters<typeof obstacleClearance>[2])<TABLE.radius))return false;
+ if(critical){
+   if(boss.hp>boss.maxHp*WALK.critical+1e-6||v.units.some((u:Data)=>u.shield||u.recharge))return false;
+ }else if(boss.hp>boss.maxHp*SIEGE.stop+1e-6||boss.hp<boss.maxHp*WALK.critical-1e-6)return false;
+ return v.done?critical&&boss.hp===0&&!world.hazards.length&&world.enemies.length===1:boss.hp>0;
+}
 function validSiege(world:Data,op:Data){
  const v=op.siege,t=op.tick;
  if(v===undefined)return world.wave!==67||!world.obstacles.some((o:Data)=>o?.id===plinthId);
  // The separate rehearsal is never a valid battle in a release client.
- if(import.meta.env?.PROD||world.wave!==67||!obj(v)||op.phase!==1||op.issued||op.settled||op.pending||
-    op.attack!==undefined||!crewSize(world.peak)||!matchesLayout(world.obstacles,tableObstacles()))return false;
+ if(import.meta.env?.PROD||world.wave!==67||!obj(v)||op.issued||op.settled||op.pending||
+    op.attack!==undefined||!crewSize(world.peak)||v.full!==undefined&&v.full!==true)return false;
  const boss=world.enemies.find((e:Data)=>e.kind==='citadel'),down=op.base.down;
  const {hp,armor}=siegeDurability(world.peak);
  const tick=(x:number,max=t)=>integer(x)&&x>=0&&x<=max;
  const gun=(x:number)=>tick(x,3);
  const radians=(x:number)=>finite(x)&&Math.abs(x)<=Math.PI*2+.1;
- if(!boss||!integer(v.source)||v.source<=0||boss.id!==v.source||boss.x!==0||boss.z!==0||
-    !nums(boss,'hp maxHp')||boss.maxHp<=0||boss.hp>boss.maxHp||boss.hp<boss.maxHp*SIEGE.stop-1e-6||
+ if(!boss||!integer(v.source)||v.source<=0||boss.id!==v.source||!point(boss)||
+    !nums(boss,'hp maxHp')||boss.maxHp<=0||boss.hp>boss.maxHp||boss.hp<0||
     v.hp!==hp||v.armor!==armor||!radians(v.yaw)||Math.abs(v.yaw)>Math.PI||
     !tick(v.sequence)||!tick(v.next,t+SIEGE.entry)||!tick(v.driveHit)||!tick(v.done)||
     !list(v.units,u=>obj(u)&&time(u.hp)&&u.hp<=hp&&time(u.shield)&&u.shield<=armor&&
@@ -575,6 +618,11 @@ function validSiege(world:Data,op:Data){
  if(!tick(v.nextBay,t+BAY.period)||v.nextBay<BAY.first||world.portals.length||
     world.enemies.length>1+guardLimit(world.peak)||world.enemies.some((e:Data)=>e!==boss&&!guardTypes.includes(e.kind))||
     down&4&&(world.enemies.length!==1||v.bay!==undefined||v.nextBay!==BAY.first))return false;
+ const layout=tableObstacles();
+ if(op.phase!==1)for(const o of layout)if(o.id>=plinthId){o.x=boss.x;o.z=boss.z;}
+ if(!matchesLayout(world.obstacles,layout))return false;
+ if(op.phase!==1)return validWalk(world,op,boss);
+ if(v.walk!==undefined||v.full&&v.done||boss.x!==0||boss.z!==0||boss.hp<boss.maxHp*SIEGE.stop-1e-6)return false;
  const b=v.bay;
  if(b!==undefined){
    if(!obj(b)||v.done||!tick(b.start)||b.start<BAY.first||v.nextBay!==b.start+BAY.period||

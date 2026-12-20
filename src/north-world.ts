@@ -4,8 +4,9 @@ import { incident } from './living-world';
 import { seconds } from './eclipse';
 import type { Simulation } from './simulation';
 import { launchField, arenaObstacles, type Field, type ArenaId } from './arenas';
-import { launchSequence } from './launch-sequence';
-import { gateLift, mechanism } from './siege-shape';
+import { launchSequence, stroke } from './launch-sequence';
+import { beamClock } from './walker-shape';
+import { gateLift, localAngle, mechanism } from './siege-shape';
 import { SiegeView } from './siege-view';
 import { launchFort } from './launch-fort';
 import { gantry, serviceHall } from './launch-yard';
@@ -284,6 +285,17 @@ export class NorthWorld {
         pose.turn=(drive.yaw-Math.PI/4)/(Math.PI*2);
         pose.lift=drive.lift;
         pose.gate=v.bay?gateLift(v.bay,op.tick):0;
+        const w=v.walk;
+        if(w){
+          const high=w.move==='high',laser=high||w.move==='low';
+          const age=op.tick-w.since;
+          const deploy=stroke(age,0,29)-stroke(age,high?130:141,27);
+          if(laser){
+            const target=beamClock(w,op.tick).yaw;
+            pose.turn+=localAngle(target-v.yaw)*deploy/(Math.PI*2);
+          }
+          pose.lift=high?deploy:0;
+        }
       }else if(this.siege)this.siege.root.visible=false;
       this.fort.update(pose,sim.focus??sim.player,v,op.tick);
     }

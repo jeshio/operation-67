@@ -4,6 +4,8 @@ import type { Point, Simulation } from './simulation';
 import { coverHitTime } from './tank-shape';
 import { plinthId } from './launch-table';
 import { StreetMeshes } from './street-models';
+import { WalkerView } from './walker-view';
+import { centerAt, chassisHeight } from './walker-shape';
 import { miniature } from './miniature';
 import { BAY, bayRelease, droneCenter, FAN, fanPorts, fanShift, firingPoint, firingWindow, gateLift, gunCenter, mechanism, mount, muzzle, polar, schedule,
   SIEGE, type Siege, type SiegeOrder } from './siege-shape';
@@ -45,17 +47,18 @@ export class SiegeView extends StreetMeshes {
   private obj=new THREE.Object3D();
   private tint=new THREE.Color();
   private mounts:THREE.InstancedMesh;
+  private walker=new WalkerView((c,p,a,w,d)=>this.mark(c,{x:p.x-this.root.position.x,z:p.z-this.root.position.z},a,w,d));
   constructor(armor:THREE.Material){
     super();
     this.mounts=fanMounts(armor);
-    this.root.add(this.mounts);
+    this.root.add(this.mounts,this.walker.root);
     this.marks.renderOrder=6;this.marks.frustumCulled=false;
     this.root.add(this.marks);
   }
   private mark(color:number,p:Point,angle:number,w:number,d:number){
     const m=this.marks,o=this.obj;
     if(m.count>=m.instanceMatrix.count)return;
-    o.position.set(p.x,.18,p.z);o.scale.set(w,.04,d);o.rotation.y=angle;
+    o.position.set(p.x,.18-this.root.position.y,p.z);o.scale.set(w,.04,d);o.rotation.y=angle;
     o.updateMatrix();m.setMatrixAt(m.count,o.matrix);m.setColorAt(m.count++,this.tint.setHex(color));
   }
   private arc(angle:number,r:number,span:number,color:number,thick:number,n=10){
@@ -179,9 +182,16 @@ export class SiegeView extends StreetMeshes {
   }
   update(s:Simulation,op:Operation,still:boolean){
     this.begin();this.marks.count=0;this.mounts.count=0;
-    const v=op.siege!,t=op.tick,a=v.order;
+    const v=op.siege!,t=op.tick,a=v.order,w=v.walk;
+    this.walker.root.visible=!!w&&!v.done;
+    if(w){
+      const p=centerAt(w,t);
+      this.root.position.set(p.x,chassisHeight(w,t,v.done),p.z);
+      if(!v.done)this.walker.update(s,v,t,still);
+    }else this.root.position.set(0,0,0);
     for(let i=0;i<4;i++){
-      this.panel(v,i,t,still);this.gun(v,i,t,still);
+      if(w?.move!=='fault')this.panel(v,i,t,still);
+      this.gun(v,i,t,still);
     }
     this.garage(v,t,still,!!(op.base!.down&4));
     if(a){

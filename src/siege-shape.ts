@@ -1,5 +1,6 @@
 import type { Point } from './simulation';
 import type { Operation } from './operation';
+import { walkerHint, type Walker } from './walker-shape';
 import { TABLE } from './launch-table';
 import { stroke } from './launch-sequence';
 
@@ -44,6 +45,7 @@ export interface Battery {
 export interface Siege {
   source:number; units:Battery[]; hp:number; armor:number; yaw:number;
   next:number; sequence:number; done:number; driveHit:number;
+  full?:true; walk?:Walker;
   nextBay:number; bay?:Bay;
   order?:SiegeOrder;
   drone?:{gun:number;hp:number;start:number};
@@ -103,8 +105,9 @@ export function firingPoint(a:SiegeOrder,angle:number,barrel:number){
 }
 export function siegeHint(op:Operation){
   const v=op.siege!,t=op.tick,a=v.order;
-  if(v.done)return '65% · ОСАДА ПРОЙДЕНА';
+  if(v.done)return v.full?'КОРПУС РАЗРУШЕН':'65% · ОСАДА ПРОЙДЕНА';
   if(t<SIEGE.entry)return 'ВЪЕЗД · БРОНЯ ЗАКРЫТА';
+  if(v.walk)return walkerHint(v.walk,t);
   const garage=v.bay?'ВЫХОД ОХРАНЫ':v.drone?'СБЕЙ РЕМОНТНЫЙ ДРОН':'';
   if(!a)return garage||'БЕЙ ПО ПУШКАМ ИЛИ В ЗАЗОРЫ';
   const {lock,fire,end,index}=firingWindow(a,t);
