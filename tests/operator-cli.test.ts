@@ -13,6 +13,8 @@ assert all(s not in text for s in ['secret-room','secret-code','private-name','g
 assert value['rooms'][0]['ref']=='unknown'
 assert value['rooms'][0]['links'][0]['directRttMs'] is None
 assert len(ops.sanitize({'history':[{}]*1000})['history'])==64
+event=ops.sanitize({'event':'recovery','cause':'secret-data','reason':'host-stalled','player':{'queuePeakBytes':15000,'identity':'secret'}})
+assert event=={'event':'recovery','cause':'unknown','reason':'host-stalled','player':{'queuePeakBytes':15000}}
 ops.run=lambda *args,**kwargs: json.dumps([{'State':{'Running':False,'StartedAt':'synthetic','OOMKilled':False},'HostConfig':{},'RestartCount':0}]).encode()
 ops.host_snapshot=lambda: {}
 ops.diagnostic_logs=lambda _: [{'format':1}]

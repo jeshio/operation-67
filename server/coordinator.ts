@@ -13,7 +13,7 @@ export interface CoordinatorHooks {
   changed(info:RoomInfo):void;
   closed():void;
 }
-interface Seat extends Participant {unlockedRoles:Role[]; campaignRole:Pilot; identity:string; disconnectedAt:number|null; health:HealthReport; healthAt?:number; failedAt:number;}
+interface Seat extends Participant {unlockedRoles:Role[]; campaignRole:Pilot; identity:string; disconnectedAt:number|null; health:HealthReport; healthAt?:number; failedAt:number; benchmarkAt?:number; jitterMs?:number;}
 export class BattleCoordinator {
   readonly seats=new Map<number,Seat>();readonly checkpoints:BattleCheckpoint[]=[];
   readonly info:RoomInfo; private nextId=-1;private presence=0;
@@ -22,7 +22,6 @@ export class BattleCoordinator {
   private victors?:number[];
   private countdownAt:number|null=null;private bestSince=0;private bestId=0;private lastHostChange=-Infinity;
   private currentYard?:YardSetup;
-  private benchmarkAt=-Infinity;
   checkpointAt=0;lastReason='created';
   constructor(matchId:string,code:string,isPublic:boolean,private hooks:CoordinatorHooks,private now=()=>performance.now(),battleMode:BattleMode='coop'){
     const autoCountdown=isPublic&&battleMode==='coop';
@@ -47,6 +46,8 @@ export class BattleCoordinator {
     if(!returning&&this.info.battleMode==='eclipse'&&this.countdownAt!==null&&this.countdownAt-this.now()>3000){
       this.countdownAt=this.now()+60000;this.info.countdown=60;
     }
+    delete p.benchmarkAt;delete p.healthAt;delete p.jitterMs;
+    p.health={foreground,stepP95:null,serverRtt:null,links:[]};
     this.inactiveAt=null;this.publish();this.announce(p,returning?'returned':'joined');
     return p.id;
   }
@@ -62,6 +63,10 @@ export class BattleCoordinator {
     if(this.info.owner===id)this.info.owner=[...this.seats.values()].find(q=>q.connected&&q.present)?.id??id;
     this.announce(p,leave?'left':'lost');this.publish();if(this.info.host===id)this.recover('host-disconnected');}
   health(id:number,report:HealthReport){const p=this.seats.get(id);if(!p||!p.connected)return;
+    const prev=p.health.serverRtt;
+    if(prev!==null&&report.serverRtt!==null&&p.healthAt!==undefined&&this.now()-p.healthAt<=NET.sampleWindowMs){
+      p.jitterMs=.7*(p.jitterMs??0)+.3*Math.abs(report.serverRtt-prev);
+    }else delete p.jitterMs;
     const changed=p.foreground!==report.foreground;p.health=report;p.healthAt=this.now();p.foreground=report.foreground;
     if(changed){this.publish();if(!p.foreground&&this.info.host===id)this.handoff(0,'host-background');}
   }
@@ -139,12 +144,28 @@ export class BattleCoordinator {
   }
   private active(){return [...this.seats.values()].filter(p=>p.present&&p.connected&&p.foreground);}
   private score(p:Seat){
-    if(p.health.stepP95!==null&&p.health.stepP95>1000/NET.tickRate)return Infinity;
-    const values=this.active().filter(q=>q.id!==p.id).map(q=>{
-      const link=p.health.links.find(l=>l.peerId===q.id);
-      const relay=(p.health.serverRtt??150)+(q.health.serverRtt??150);
-      return link&&link.loss<=.05?Math.min(link.directRtt??Infinity,link.relayRtt??relay):relay;
-    });return Math.max(0,...values)+(p.health.stepP95??0);
+    const h=p.health;
+    if(h.stepP95!==null&&h.stepP95>1000/NET.tickRate)return Infinity;
+    let worst=0,direct=0,relay=false;
+    for(const q of this.active()){
+      if(q.id===p.id)continue;
+      const link=h.links.find(l=>l.peerId===q.id);
+      const viaServer=link?.relayRtt??((h.serverRtt??150)+(q.health.serverRtt??150));
+      if(link?.route==='direct'&&link.directRtt!==null&&link.loss<=.05){
+        direct++;worst=Math.max(worst,link.directRtt+link.loss*500);
+      }else{
+        relay=true;worst=Math.max(worst,viaServer);
+      }
+    }
+    // Millisecond-equivalent penalties are advisory. Missing WebRTC throughput
+    // is normal on some browsers and must never disqualify a candidate.
+    const host=this.seats.get(this.info.host)?.health;
+    const required=(host?.frameBps??0)*(direct+Number(relay))+(host?.checkpointBps??0);
+    const bandwidth=h.capacityBps?Math.min(300,Math.max(0,required/h.capacityBps-.75)*250):0;
+    const frames=Math.min(180,Math.max(0,(h.frameP95Ms??0)-25)*1.5);
+    const queue=Math.min(250,(h.queuePeakBytes??0)/NET.snapshotQueueBytes*25);
+    const stale=p.healthAt===undefined||this.now()-p.healthAt>NET.sampleWindowMs?100:0;
+    return worst+(h.stepP95??0)+frames+queue+bandwidth+Math.min(200,p.jitterMs??0)+stale;
   }
   private best(exclude=0){const all=this.active().filter(p=>p.id!==exclude&&this.now()-p.failedAt>5000);return all.sort((a,b)=>this.score(a)-this.score(b)||b.id-a.id).find(p=>Number.isFinite(this.score(p)));}
   private recover(reason:string){if(this.info.stage==='closed'||this.info.stage==='recovering'&&this.lastReason===reason)return;this.lastReason=reason;this.info.stage='recovering';this.recoveringAt??=this.now();this.publish();}
@@ -263,8 +284,13 @@ export class BattleCoordinator {
       if(night)commit.eclipse={ticks:night.ticks,size:night.size};
       this.hooks.broadcast('commit',commit);
       const backup=this.best(this.info.host)?.id??0;if(this.info.backup!==backup){this.info.backup=backup;this.publish();}
-      if(backup)this.hooks.send(backup,'backup',cp);
-      if(this.now()-this.benchmarkAt>=NET.sampleWindowMs){this.benchmarkAt=this.now();for(const candidate of this.active())if(candidate.id!==id&&candidate.id!==backup)this.hooks.send(candidate.id,'candidate-check',cp);}
+      // On handoff prepare() sends the most recent committed state. Copies to
+      // peers during play are only needed to warm the Worker and time its steps.
+      if(!stopped)for(const candidate of this.active()){
+        if(candidate.id===id||this.checkpointAt-(candidate.benchmarkAt??-Infinity)<NET.sampleWindowMs)continue;
+        candidate.benchmarkAt=this.checkpointAt;
+        this.hooks.send(candidate.id,candidate.id===backup?'backup':'candidate-check',cp);
+      }
     }
     if(stopped){this.leaseUntil=0;const target=this.handoffTarget;this.handoffTarget=0;this.prepare(target);}
     return true;
@@ -304,6 +330,13 @@ export class BattleCoordinator {
     else if(['handoff','recovering'].includes(this.info.stage)&&now>=this.leaseUntil)this.prepare(this.handoffTarget);
     else if(this.info.stage==='running'){
       if(now>=this.leaseUntil&&now-this.lastHostChange>=NET.leaseMs){const failed=this.seats.get(this.info.host);if(failed)failed.failedAt=now;this.recover('lease-expired');this.prepare();}
+      // A responsive socket can keep renewing after the simulation has stopped.
+      // Only a validated, advancing checkpoint proves progress. Do not let the
+      // next epoch start until the outstanding grant has actually expired.
+      else if(now-Math.max(this.lastHostChange,this.checkpointAt)>=NET.stalledHostMs){
+        const failed=this.seats.get(this.info.host);if(failed)failed.failedAt=now;
+        this.recover('host-stalled');
+      }
       else if(active.length>1&&now-this.lastHostChange>=NET.hostCooldownMs){
         const current=this.seats.get(this.info.host),best=this.best();const old=current?this.score(current):Infinity,next=best?this.score(best):Infinity;
         if(best&&best.id!==this.info.host&&old-next>=NET.improvementMs&&next<=old*(1-NET.improvementRatio)){

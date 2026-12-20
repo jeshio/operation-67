@@ -12,6 +12,7 @@ import type { BattleState, Member } from './coop';
 import { matches, validBatch, type Participant, type Envelope, type GamePacket, type RoomInfo, type JoinRequest, type PresenceEvent, type InputFrame, type InputBatch, type HostAssignment, type BattleCheckpoint, type WorldSnapshot, type Commit, type GameError } from './protocol';
 import { NET } from './net/config';
 import { pack, unpack } from './net/codec';
+import { SnapshotDecoder, SnapshotEncoder } from './net/snapshot-stream';
 import { RouteMesh } from './net/mesh';
 import { validSnapshot } from './net/validation';
 import { ClientPrediction } from './net/prediction';
@@ -52,14 +53,17 @@ export class NetworkGame {
   private stopped=false;private leaving=false;private joining=false;private background=false;private retry?:ReturnType<typeof setTimeout>;private timer:ReturnType<typeof setInterval>;
   private commandTimes=new Map<number,number>();private acknowledgementMs:number[]=[];private pauseMs:number[]=[];private commitReceivedAt=0;private benchmarkAt=-Infinity;
   private blockedAt=0;private pongAt=0;private lastCommit=-1;
+  private lastDrop?:'send-pressure'|'pong-timeout';
   private webrtcSessions=new Set<string>();
   private signalInbox:{sessionId:string;data:any}[]=[];
   private mesh?:RouteMesh;private host?:HostPort;private hostPending?:Promise<HostPort>;private portGeneration=0;private hostSerial=0;private assignment?:HostAssignment;private leaseUntil=0;private authorityUntil=0;
   private leaseRequests=new Map<number,number>();private leaseSerial=0;private heartbeatAt=0;private reportAt=0;private serverRtt:number|null=warmRtt;private stepP95:number|null=null;
   private outgoing:InputFrame[]=[];private sentAt=0;private sequence=0;private ack=-1;private ackAt=0;private snapshotAt=0;private pendingAt=0;
   private prediction=new ClientPrediction();private predicted?:Member;private previousPosition?:{x:number;z:number};private offset={x:0,z:0};
+  private encoder=new SnapshotEncoder();private decoder=new SnapshotDecoder();
+  private frameBytes=0;private checkpointBytes=0;private queuePeak=0;
   private frames:{at:number;state:BattleState}[]=[];private ownShots=new OwnShots();private bootstrap=true;private appliedBattle='';private lastEvent=0;private lastPresence=0;private lastTick=-1;
-  private checkpoint?:BattleCheckpoint;private connectGeneration=0;private recoveryAt=0;private receivedBytes=0;private sentBytes=0;private transitions:{at:number;reason:string}[]=[];
+  private connectGeneration=0;private recoveryAt=0;private receivedBytes=0;private sentBytes=0;private transitions:{at:number;reason:string}[]=[];
   constructor(private storage:Storage|null,private key:string,private now=()=>performance.timeOrigin+performance.now(),private options:NetworkOptions={}){
     this.endpoint=options.endpoint??networkEndpoint();this.client=new Client(this.endpoint);this.view.network=true;
     try{this.token=storage?.getItem(key)??'';}catch{}
@@ -78,7 +82,7 @@ export class NetworkGame {
       const channel=await this.client.consumeSeatReservation(result.reservation);
       if(generation!==this.connectGeneration||this.stopped){void channel.leave();return;}
       this.bind(channel);this.connected=true;this.joining=false;this.pongAt=this.now();this.blockedAt=0;this.status='Сервер на связи';this.serverRtt??=warmRtt;
-      channel.send('hello');
+      channel.send('hello',this.lastDrop?{cause:this.lastDrop}:undefined);this.lastDrop=undefined;
     }catch(error){
       if(generation!==this.connectGeneration||this.stopped)return;this.joining=false;const e=error as Error&{code?:string};
       if((request.mode==='resume'||request.mode==='rejoin')&&request.matchId){
@@ -119,10 +123,14 @@ export class NetworkGame {
     on<any>('lease',m=>{if(!this.room||!matches(m,this.room)||this.room.host!==this.id)return;const sent=this.leaseRequests.get(m.nonce);if(sent===undefined)return;this.leaseRequests.delete(m.nonce);this.leaseUntil=sent+NET.leaseMs;if(this.leaseUntil>this.now())this.host?.postMessage({type:'lease',until:this.leaseUntil});});
     on<any>('authority',m=>{if(this.room&&matches(m,this.room))this.authorityUntil=this.now()+Math.max(0,m.remaining-(this.serverRtt??0));});
     on<any>('stop-host',m=>{if(this.room&&matches(m,this.room))this.host?.postMessage({type:'stop',checkpoint:true});});
-    on<Uint8Array>('backup',bytes=>{try{const cp=unpack<BattleCheckpoint>(bytes);this.checkpoint=cp;void this.benchmark(cp);}catch{}});
-    on<Uint8Array>('candidate-check',bytes=>{try{void this.benchmark(unpack<BattleCheckpoint>(bytes));}catch{}});
+    for(const type of ['backup','candidate-check'])on<Uint8Array>(type,bytes=>{
+      try{
+        const cp=unpack<BattleCheckpoint>(bytes);
+        if(matches(cp,this.room))void this.benchmark(cp);
+      }catch{/* An unusable timing sample does not affect battle state. */}
+    });
     on<Commit>('commit',commit=>{if(this.room&&matches(commit,this.room)&&commit.tick>this.lastCommit){this.lastCommit=commit.tick;this.commitReceivedAt=this.now();this.onCommit(commit);}});
-    on<{sender:number;bytes:Uint8Array}>('relay',m=>{if(this.mesh)this.mesh.receiveRelay(m.sender,m.bytes);else{try{this.packet(m.sender,unpack<GamePacket>(m.bytes));}catch{}}});
+    on<{sender:number;bytes:Uint8Array}>('relay',m=>{if(this.mesh)this.mesh.receiveRelay(m.sender,m.bytes);else{try{this.packet(m.sender,unpack<GamePacket>(m.bytes),m.bytes);}catch{}}});
     for(const type of ['webrtc:offer','webrtc:answer','webrtc:ice-candidate'])on<any>(type,m=>{this.signalInbox.push({sessionId:m.peerId,data:m.sdp?{description:m.sdp}:{candidate:m.candidate}});if(this.signalInbox.length>96)this.signalInbox.shift();this.flushSignals();});
     on<string[]>('webrtc:peers',sessions=>{this.webrtcSessions=new Set(sessions);this.updateMeshPeers();});
     on<string>('webrtc:peer-joined',session=>{this.webrtcSessions.add(session);this.updateMeshPeers();});
@@ -141,10 +149,10 @@ export class NetworkGame {
     channel.onLeave(dropped);channel.onDrop(dropped);
   }
   private setupMesh(){
-    if(this.mesh){this.updateMeshPeers();return;}this.mesh=new RouteMesh(this.id,(peer,data)=>this.signal(peer,data),(peer,bytes)=>this.send('relay',{targets:[peer],bytes}), (peer,packet)=>this.packet(peer,packet),this.now);
+    if(this.mesh){this.updateMeshPeers();return;}this.mesh=new RouteMesh(this.id,(peer,data)=>this.signal(peer,data),(peer,bytes)=>this.send('relay',{targets:[peer],bytes}), (peer,packet,bytes)=>this.packet(peer,packet,bytes),this.now);
     this.mesh.onBytes=(direction,size)=>{if(direction==='sent')this.sentBytes+=size;else this.receivedBytes+=size;};
     this.mesh.onGamePacket=(...sample)=>this.onGamePacket?.(...sample);
-    this.mesh.onRoute=(id,route)=>{this.transition({at:this.now(),reason:`route:${id}:${route}`});this.send('route',{peerId:id,route});};
+    this.mesh.onRoute=(id,route,cause)=>{this.transition({at:this.now(),reason:`route:${id}:${route}`});this.send('route',{peerId:id,route,cause});};
     if(this.options.webrtc!==false){this.send('webrtc:join');this.updateMeshPeers();}
   }
   private updateMeshPeers(){if(this.options.webrtc!==false){this.mesh?.setPeers((this.room?.players??[]).filter(p=>p.sessionId&&this.webrtcSessions.has(p.sessionId)));this.flushSignals();}}
@@ -161,6 +169,8 @@ export class NetworkGame {
     // Colyseus has already authenticated this connection; bind its stable player id now.
     if(!this.id&&this.channel){const own=info.players.find(p=>p.sessionId===this.channel!.sessionId);if(own){this.id=own.id;this.view.localId=own.id;}}
     const changed=!this.room||!matches(info,this.room);const oldHost=this.room?.host;
+    if(changed)this.decoder.reset();
+    if(changed||info.players.some(p=>p.connected&&p.foreground&&!this.room?.players.some(q=>q.id===p.id&&q.sessionId===p.sessionId&&q.connected&&q.foreground)))this.encoder.reset();
     if(this.room?.round!==info.round)this.unlockedRole=undefined;
     this.room=info;
     if(changed){this.bootstrap=true;this.lastTick=-1;this.leaseUntil=0;this.authorityUntil=0;this.resetPrediction();this.sequence=0;this.ack=-1;this.lastCommit=-1;this.commitReceivedAt=0;this.ackAt=this.now();this.pendingAt=0;this.transition({at:this.now(),reason:`host:${info.host}:${info.hostEpoch}`});}
@@ -198,23 +208,41 @@ export class NetworkGame {
     if(!this.room)return;
     if(m.type==='snapshot'){
       const snapshot=m.snapshot as WorldSnapshot;if(!matches(snapshot,this.room)||this.room.host!==this.id)return;
-      this.applySnapshot(snapshot);const relay:number[]=[];
-      for(const p of this.room.players)if(p.id!==this.id&&p.connected){if(this.mesh?.isDirect(p.id))this.mesh.send(p.id,snapshot);else relay.push(p.id);}
-      if(relay.length){const bytes=pack(snapshot);if(this.send('relay',{targets:relay,bytes}))for(const id of relay)this.onGamePacket?.(id,'relay','sent','snapshot',bytes.length);}
+      this.applySnapshot(snapshot);
+      const peers=this.room.players.filter(p=>p.id!==this.id&&p.connected&&p.foreground);
+      if(!peers.length)return;
+      const bytes=this.encoder.encode(snapshot);
+      this.frameBytes+=bytes.length;
+      const keyframe=this.encoder.isBase(bytes);
+      const relay=peers.filter(p=>!this.mesh?.sendSnapshot(p.id,bytes,keyframe)).map(p=>p.id);
+      if(relay.length){
+        if(this.send('relay',{targets:relay,bytes},NET.snapshotQueueBytes)){
+          for(const id of relay)this.onGamePacket?.(id,'relay','sent','snapshot',bytes.length);
+        }else this.encoder.reset();
+      }
     }else if(m.type==='checkpoint'||m.type==='stopped'){
-      const cp=m.checkpoint as BattleCheckpoint;if(!matches(cp,this.room)||this.room.host!==this.id)return;this.checkpoint=cp;
+      const cp=m.checkpoint as BattleCheckpoint;if(!matches(cp,this.room)||this.room.host!==this.id)return;
       if(m.stepP95!==undefined)this.stepP95=m.stepP95;
-      const bytes=pack(cp);this.send(m.type==='stopped'?'host-stopped':'checkpoint',bytes);
+      const bytes=pack(cp);this.checkpointBytes+=bytes.length;
+      this.send(m.type==='stopped'?'host-stopped':'checkpoint',bytes);
     }
   }
   private renew(){if(!this.room||this.room.host!==this.id||this.background||this.room.stage!=='running')return;
+    // A stopped Worker must not be kept in charge by its live WebSocket.
+    // An already in-flight, still valid grant can resume it. Otherwise the
+    // coordinator drains the existing lease and elects a new host.
+    if(this.leaseUntil>0&&this.now()>=this.leaseUntil)return;
     const nonce=++this.leaseSerial;this.leaseRequests.set(nonce,this.now());for(const [n,t] of this.leaseRequests)if(this.now()-t>NET.leaseMs)this.leaseRequests.delete(n);
-    this.heartbeatAt=this.now();this.send('lease-request',{hostEpoch:this.room.hostEpoch,round:this.room.round,nonce});
+    this.heartbeatAt=this.now();if(!this.send('lease-request',{hostEpoch:this.room.hostEpoch,round:this.room.round,nonce}))this.leaseRequests.delete(nonce);
   }
-  private packet(sender:number,packet:GamePacket){
+  private packet(sender:number,packet:GamePacket,bytes?:Uint8Array){
     if(!this.room||this.stopped)return;
     if(packet.kind==='input'&&this.room.host===this.id&&this.now()<this.leaseUntil&&validBatch(packet,sender,this.room))this.host?.postMessage({type:'input',batch:packet,sender});
-    else if(packet.kind==='snapshot'&&sender===this.room.host&&this.now()<this.authorityUntil)this.applySnapshot(packet);
+    else if((packet.kind==='snapshot'||packet.kind==='delta')&&sender===this.room.host&&this.now()<this.authorityUntil
+      &&matches(packet,this.room)&&packet.tick>this.lastTick&&!this.background){
+      const frame=packet.kind==='delta'?this.decoder.restore(packet):packet;
+      if(frame&&this.applySnapshot(frame)&&packet.kind==='snapshot'&&bytes)this.decoder.remember(frame,bytes);
+    }
     else if(packet.kind==='ping')this.send('relay',{targets:[sender],bytes:pack({kind:'pong',id:packet.id,at:packet.at})});
   }
   private applySnapshot(snapshot:WorldSnapshot){
@@ -239,12 +267,22 @@ export class NetworkGame {
     else for(const e of snapshot.events)if((e.eventId??0)>this.lastEvent){this.lastEvent=e.eventId!;if(!this.prediction.suppress(e)){const actor=snapshot.state.players.find(p=>p.id===e.actorId);this.events.push({...e,target:e.target===this.id?0:e.target,callout:e.type==='lastStand'&&e.actorId!==this.id?undefined:e.callout,text:e.type==='lastStand'?(e.actorId===this.id?'ВСЯ НАДЕЖДА НА ТЕБЯ!':`Вся надежда на ${actor?.name??'напарника'}!`):e.type==='achievement'&&actor?`${actor.name} — ${e.text}`:e.text});}}
     this.ownShots.confirm(snapshot.events,this.id);this.onSnapshot(state,this.room);
     if(newRound)this.onRound();else if(restoring)this.onRestore();
+    return true;
   }
-  private send(type:string,payload?:unknown){
+  private buffered(){
+    return (this.channel?.connection?.transport as {ws?:{bufferedAmount:number}})?.ws?.bufferedAmount??0;
+  }
+  private send(type:string,payload?:unknown,limit?:number){
     if(!this.channel||!this.connected||this.stopped)return false;
-    const buffered=(this.channel.connection?.transport as {ws?:{bufferedAmount:number}})?.ws?.bufferedAmount??0;
+    const buffered=this.buffered();
+    this.queuePeak=Math.max(this.queuePeak,buffered);
     if(buffered>NET.maxBufferedBytes){this.blockedAt ||= this.now();return false;}
-    this.blockedAt=0;try{this.channel.send(type,payload);return true;}catch{return false;}
+    this.blockedAt=0;
+    // Bytes already in the WebSocket cannot be overtaken. Shed replaceable
+    // updates early and leave room for leases, pings and handoff messages.
+    const control=type==='lease-request'||type==='ping'||type==='host-stopped'||type==='ready'||type==='leave';
+    if(!control&&buffered>(limit??(type==='checkpoint'?NET.checkpointQueueBytes:NET.maxBufferedBytes-NET.controlReserveBytes)))return false;
+    try{this.channel.send(type,payload);return true;}catch{return false;}
   }
   private flush(force=false){
     if(!this.room||!this.outgoing.length||(!force&&this.now()-this.sentAt+.1<1000/NET.inputRate))return;
@@ -299,13 +337,26 @@ export class NetworkGame {
   selectMode(battleMode:BattleMode){if(this.room)this.send('battle-mode',{...this.envelope,battleMode});}
   nextWatch(){const alive=this.state?.players.filter(p=>p.tank.hp>0)??[];this.watched=alive[(alive.findIndex(p=>p.id===this.watched)+1)%Math.max(1,alive.length)]?.id;}
   private resetPrediction(){this.choice=undefined;this.commandTimes.clear();this.prediction.reset();this.predicted=undefined;this.previousPosition=undefined;this.offset={x:0,z:0};this.frames=[];this.outgoing=[];this.ownShots.reset();this.events=[];}
-  private report(){this.reportAt=this.now();this.send('health',{foreground:!this.background,stepP95:this.stepP95,serverRtt:this.serverRtt,...this.frameMetrics.read(this.now()),links:this.mesh?.stats()??[]});}
+  private report(){
+    const now=this.now(),scale=8000/Math.max(500,now-this.reportAt);
+    const peers=this.room?.host===this.id?this.room.players.filter(p=>p.connected&&p.foreground&&p.id!==this.id).map(p=>p.id):[];
+    const frameBps=Math.round(this.frameBytes*scale),checkpointBps=Math.round(this.checkpointBytes*scale);
+    const queuePeakBytes=Math.max(this.queuePeak,this.buffered(),this.mesh?.bufferedBytes()??0);
+    this.mesh?.updateLoad(peers,frameBps,checkpointBps,queuePeakBytes);
+    this.reportAt=now;this.frameBytes=this.checkpointBytes=this.queuePeak=0;
+    this.send('health',{foreground:!this.background,stepP95:this.stepP95,serverRtt:this.serverRtt,...this.frameMetrics.read(now),links:this.mesh?.stats()??[],
+      capacityBps:this.mesh?.capacityBps()??null,queuePeakBytes,frameBps,checkpointBps});
+  }
   recordFrame(ms:number){if(!this.background)this.frameMetrics.record(ms,this.now());}
   private maintenance(){if(this.stopped)return;this.mesh?.tick();if(this.now()-this.heartbeatAt>=NET.heartbeatMs)this.renew();if(this.now()-this.reportAt>=NET.probeMs){this.report();this.send('ping',{at:this.now()});}this.checkConnection();}
   private checkConnection(){
     if(this.stopped||!this.room||this.background)return;
     if(this.room.host!==this.id&&this.authorityUntil>0&&this.now()>=this.authorityUntil){this.recovering=true;this.recoveryAt ||= this.now();}
-    if(this.connected&&((this.blockedAt&&this.now()-this.blockedAt>2000)||(this.pongAt&&this.now()-this.pongAt>3000))){this.channel?.connection.close(1000,'Connection stalled');return;}
+    if(this.blockedAt&&this.buffered()<=NET.maxBufferedBytes)this.blockedAt=0;
+    if(this.connected&&((this.blockedAt&&this.now()-this.blockedAt>2000)||(this.pongAt&&this.now()-this.pongAt>3000))){
+      this.lastDrop=this.blockedAt&&this.now()-this.blockedAt>2000?'send-pressure':'pong-timeout';
+      this.channel?.connection.close(1000,'Connection stalled');return;
+    }
     if(this.recoveryAt&&this.now()-this.recoveryAt>=NET.reconnectMs)this.finish('Не удалось восстановить бой. Попробуй вернуться в комнату из ангара.');
   }
   get connectionNotice(){if(this.recovering)return 'Восстанавливаем бой…';if(!this.connected)return this.status;return this.snapshotAt&&this.now()-this.snapshotAt>750?'Команды задерживаются…':'';}

@@ -1,12 +1,15 @@
 import { monitorEventLoopDelay } from 'node:perf_hooks';
-import type { RoomRegistry } from './rooms';
+import type { BattleRoom, RoomRegistry } from './rooms';
 import type { release as Release } from './release';
 
 const metric=(n:unknown,max=60_000)=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=max?Math.round(n*10)/10:null;
 const reasons=new Set(['created','host-disconnected','host-background','no-active-players','new-round',
-  'lease-expired','no-host','candidate-timeout','candidate-unavailable','better-host']);
+  'lease-expired','host-stalled','no-host','candidate-timeout','candidate-unavailable','better-host']);
+const causes=new Set(['ready','channel','send-pressure','probe-timeout','bandwidth','degraded','pong-timeout']);
 export function operatorRooms(registry:RoomRegistry,reference:(room:object)=>string){
-  return [...registry.rooms.values()].slice(0,64).map(room=>{
+  return [...registry.rooms.values()].slice(0,64).map(room=>operatorRoom(room,reference));
+}
+function operatorRoom(room:BattleRoom,reference:(room:object)=>string){
     const c=room.coordinator,seats=c.operatorSeats(),info=c.info,slot=(id:number)=>seats.some(p=>p.id===id)?-id:null;
     return{ref:reference(room),stage:info.stage,round:info.round,hostEpoch:info.hostEpoch,
       reason:reasons.has(c.lastReason)?c.lastReason:'other',hostSlot:slot(info.host),
@@ -16,11 +19,12 @@ export function operatorRooms(registry:RoomRegistry,reference:(room:object)=>str
         stale:!p.connected||!p.foreground||p.age===null||p.age>5000,
         reportAgeMs:metric(p.age),rttMs:metric(p.health.serverRtt),stepP95Ms:metric(p.health.stepP95),
         frameP95Ms:metric(p.health.frameP95Ms),fps:metric(p.health.fps,1000),
+        capacityBps:metric(p.health.capacityBps,1e12),queuePeakBytes:metric(p.health.queuePeakBytes,1e12),
+        frameBps:metric(p.health.frameBps,1e12),checkpointBps:metric(p.health.checkpointBps,1e12),
         links:p.health.links.slice(0,3).filter(l=>slot(l.peerId)!==null).map(l=>({slot:slot(l.peerId),
           route:l.route==='direct'?'direct':l.route==='relay'?'relay':'unknown',directRttMs:metric(l.directRtt),relayRttMs:metric(l.relayRtt),
           unansweredDirectProbes:metric(l.loss,1)}))})),
     };
-  });
 }
 type Rooms=ReturnType<typeof operatorRooms>;
 type Runtime={loopP95Ms:number|null;loopP99Ms:number|null;loopMaxMs:number|null;cpuPercent:number;rssBytes:number;heapUsedBytes:number;uptimeSeconds:number};
@@ -29,6 +33,7 @@ export class OperatorHistory {
   summary(rooms:Rooms){return rooms.map(r=>{
     const host=r.players.find(p=>p.slot===r.hostSlot&&!p.stale),active=r.players.filter(p=>!p.stale),max=(v:(number|null)[])=>v.some(n=>n!==null)?Math.max(...v.filter((n):n is number=>n!==null)):null;
     return{ref:r.ref,stage:r.stage,players:r.players.length,hostSlot:r.hostSlot,hostEpoch:r.hostEpoch,reason:r.reason,
+      checkpointAgeMs:r.checkpointAgeMs,hostQueuePeakBytes:host?.queuePeakBytes??null,
       hostRttMs:host?.rttMs??null,hostStepP95Ms:host?.stepP95Ms??null,hostFrameP95Ms:host?.frameP95Ms??null,
       maxRttMs:max(active.map(p=>p.rttMs)),direct:active.flatMap(p=>p.links).filter(l=>l.route==='direct').length,
       relay:active.flatMap(p=>p.links).filter(l=>l.route==='relay').length};});}
@@ -45,6 +50,27 @@ export function operatorRecorder(registry:RoomRegistry,queue:()=>{connections:nu
   const rooms=()=>operatorRooms(registry,reference),history=new OperatorHistory();
   let previousCpu=process.cpuUsage(),previousAt=performance.now(),seconds=0;
   let runtime:Runtime={loopP95Ms:null,loopP99Ms:null,loopMaxMs:null,cpuPercent:0,rssBytes:0,heapUsedBytes:0,uptimeSeconds:0};
+  const events:{at:string;event:string}[]=[];
+  const budgets=new WeakMap<BattleRoom,{at:number;client:number;server:number}>();
+  registry.onNetworkEvent=(room,e)=>{
+    const now=Date.now();
+    let budget=budgets.get(room);
+    if(!budget||now-budget.at>=5000){budget={at:now,client:0,server:0};budgets.set(room,budget);}
+    // Reserve space for disconnects and authority changes even during route churn.
+    const source=e.event==='route'||e.event==='client-drop'?'client':'server';
+    if(++budget[source]>16)return;
+    const row=operatorRoom(room,reference);
+    const player=row.players.find(p=>p.slot===-e.id);
+    const cause=typeof e.cause==='string'&&causes.has(e.cause)?e.cause:undefined;
+    const detail={at:new Date(now).toISOString(),event:e.event,ref:row.ref,slot:player?.slot??null,
+      peerSlot:row.players.find(p=>p.slot===-(e.peerId??0))?.slot,
+      route:e.route==='relay'||e.route==='direct'?e.route:undefined,cause,
+      closeCode:metric(e.closeCode),round:row.round,hostEpoch:row.hostEpoch,hostSlot:row.hostSlot,reason:row.reason,
+      checkpointAgeMs:row.checkpointAgeMs,leaseRemainingMs:metric(Math.max(0,room.coordinator.leaseUntil-room.coordinator.operatorNow())),
+      player};
+    events.push(detail);if(events.length>64)events.shift();
+    log({type:'operation67-diagnostics',format:1,...detail,release,runtime,rooms:history.summary([row]),transport:queue()});
+  };
   const timer=setInterval(()=>{
     const now=performance.now(),cpu=process.cpuUsage(),memory=process.memoryUsage(),elapsed=now-previousAt;
     runtime={loopP95Ms:lag.count?metric(lag.percentile(95)/1e6):null,loopP99Ms:lag.count?metric(lag.percentile(99)/1e6):null,
@@ -57,5 +83,6 @@ export function operatorRecorder(registry:RoomRegistry,queue:()=>{connections:nu
   },1000);timer.unref();
   return{snapshot:()=>({format:1,at:new Date().toISOString(),release,runtime:{...runtime},
     note:'Client timings are self-reported. WebRTC probe loss is not overall packet loss. Loop timing resolution is 10 ms.',
-    rooms:rooms(),transport:queue(),history:history.read()}),close:()=>{clearInterval(timer);lag.disable();}};
+    rooms:rooms(),transport:queue(),history:history.read(),events:structuredClone(events.filter(e=>Date.parse(e.at)>=Date.now()-300000))}),
+    close:()=>{registry.onNetworkEvent=undefined;clearInterval(timer);lag.disable();}};
 }

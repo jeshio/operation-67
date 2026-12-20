@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import http from 'node:http';
 import { BattleCoordinator } from '../server/coordinator';
-import { operatorRooms,OperatorHistory } from '../server/operator-snapshot';
+import { operatorRooms,OperatorHistory,operatorRecorder } from '../server/operator-snapshot';
+import { release } from '../server/release';
 import { diagnosticSocket } from '../server/diagnostics';
 import { createGameServer } from '../server/index';
 import { FrameMetrics } from '../src/net/frame-metrics';
@@ -28,6 +29,27 @@ test('operator snapshot whitelists fields, anonymizes rooms/players and marks ol
  assert.equal(history.read().length,60);assert.equal(history.read()[0].rooms[0].hostRttMs,null,'stale client values excluded from summaries');
  const copy=history.read();copy[0].runtime.cpuPercent=100;assert.equal(history.read()[0].runtime.cpuPercent,5);
  f.c.disconnect(-1,true);assert.equal(operatorRooms(f.registry,()=> 'room-1')[0].players[0].slot,2,'remaining player aliases never shift');
+});
+
+test('network events are immediate, anonymous, bounded and reserve room for disconnects',()=>{
+ const {registry,c}=fixture(),logs:any[]=[];
+ const recorder=operatorRecorder(registry,()=>({connections:2,bufferedBytes:0,maxBufferedBytes:0}),release,row=>logs.push(row));
+ try{
+  c.health(-1,{foreground:true,stepP95:3,serverRtt:90,queuePeakBytes:12345,capacityBps:12345678,links:[]});
+  const room=registry.rooms.get('secret-room');
+  registry.onNetworkEvent(room,{event:'route',id:-1,peerId:-2,route:'relay',cause:'probe-timeout'});
+  assert.equal(logs[0].cause,'probe-timeout');assert.equal(logs[0].peerSlot,2);
+  assert.equal(logs[0].rooms[0].hostQueuePeakBytes,12345);
+  for(let i=0;i<50;i++)registry.onNetworkEvent(room,{event:'route',id:-1,peerId:-2,route:'relay',cause:'secret-cause'});
+  assert.equal(logs.length,16);
+  c.disconnect(-1);registry.onNetworkEvent(room,{event:'disconnect',id:-1,closeCode:1006});
+  const last=logs.at(-1);assert.equal(last.reason,'host-disconnected');
+  assert.equal(last.player.connected,false);assert.equal(last.closeCode,1006);
+  assert.equal(last.player.queuePeakBytes,12345);assert.equal(last.player.capacityBps,12345678);
+  assert.equal(recorder.snapshot().events.length,17);
+  assert(!/secret-|private-name|guest-key|sessionId/.test(JSON.stringify(logs)));
+ }finally{recorder.close();}
+ assert.equal(registry.onNetworkEvent,undefined);
 });
 
 function request(path:string,method='GET',route='/snapshot'){

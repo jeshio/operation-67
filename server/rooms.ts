@@ -7,11 +7,16 @@ import { BattleCoordinator } from './coordinator';
 import { NET } from '../src/net/config';
 import { isBattleMode, type BattleMode } from '../src/battle-mode';
 import { pack, unpack } from '../src/net/codec';
+import { validDelta } from '../src/net/snapshot-stream';
 import { matches, validBatch, type BattleCheckpoint, type GamePacket, type HealthReport, type RoomInfo, type JoinRequest } from '../src/protocol';
 import { randomBytes, randomInt } from 'node:crypto';
 import { normalizeRoomCode, ROOM_CODE_LENGTH, validMatchId } from '../src/room-code';
 import { object, validSignal } from './security';
 type ReturnMode='resume'|'rejoin';
+export type NetworkEvent={
+  event:'route'|'disconnect'|'leave'|'return'|'recovery'|'handoff'|'host-ready'|'client-drop';
+  id:number;peerId?:number;route?:'relay'|'direct';cause?:unknown;closeCode?:number;
+};
 interface JoinOptions {role?:Pilot;unlockedRoles?:Role[];identity:string;name:string;skin:number;foreground:boolean;public:boolean;battleMode?:BattleMode;returnMode?:ReturnMode;version:number;registry:RoomRegistry;}
 class CheckedWebRTCPlugin extends WebRTCPlugin {
   constructor(gate:(client:Client,size:number,target?:string)=>boolean){super();
@@ -33,24 +38,43 @@ export class BattleRoom extends Room<{state:RoomState}> {
   onCreate(options:JoinOptions){
     this.registry=options.registry;this.maxClients=NET.players;this.autoDispose=false;this.setPatchRate(100);
     const code=this.registry.code();
+    const samples=new WeakMap<object,Uint8Array>();
+    let previousStage='',previousReason='';
     this.coordinator=new BattleCoordinator(this.roomId,code,options.public,{
-      send:(id,type,value)=>{const peer=this.peers.get(id);if(peer)peer.send(type,['backup','candidate-check'].includes(type)?pack(value):value);},
+      send:(id,type,value)=>{
+        const peer=this.peers.get(id);if(!peer)return;
+        if((type==='backup'||type==='candidate-check')&&object(value)){
+          const bytes=samples.get(value)??pack(value);
+          samples.set(value,bytes);peer.send(type,bytes);
+        }else peer.send(type,value);
+      },
       broadcast:(type,value)=>this.broadcast(type,value),
-      changed:info=>{this.state.update(info);this.broadcast('info',info);},
+      changed:info=>{
+        this.state.update(info);this.broadcast('info',info);
+        if(info.stage!==previousStage||info.reason!==previousReason){
+          previousStage=info.stage;previousReason=info.reason;
+          const event=info.stage==='running'?'host-ready':info.stage==='recovering'?'recovery':info.stage==='handoff'?'handoff':null;
+          if(event)this.registry.onNetworkEvent?.(this,{event,id:info.host});
+        }
+      },
       closed:()=>{void this.disconnect();},
     },undefined,options.battleMode);
     this.registry.rooms.set(this.roomId,this);
     this.setPrivate(!options.public);
     this.setMetadata({code,public:options.public,version:NET.version});
     this.clock.setInterval(()=>this.coordinator.tick(),50);
-    this.onMessage('hello',client=>{if(!this.limit(client,32))return;const id=this.id(client);if(id!==undefined){client.send('joined',{id,info:this.coordinator.info});const cp=this.coordinator.checkpoints.at(-1);if(cp)client.send('backup',pack(cp));}});
+    this.onMessage('hello',(client,data)=>{
+      if(!this.limit(client,32))return;const id=this.id(client);if(id===undefined)return;
+      client.send('joined',{id,info:this.coordinator.info});
+      if(data?.cause==='send-pressure'||data?.cause==='pong-timeout')this.registry.onNetworkEvent?.(this,{event:'client-drop',id,cause:data.cause});
+    });
     this.onMessage('ping',(client,data)=>{if(this.limit(client,32)&&Number.isFinite(data?.at))client.send('pong',{at:data.at});});
     this.onMessage('start',client=>{if(this.limit(client,32)){const id=this.id(client);if(id!==undefined)this.coordinator.start(id);}});
     this.onMessage('yard-choice',(client,data)=>{if(this.limit(client,96)){const id=this.id(client);if(id!==undefined)this.coordinator.chooseYard(id,data);}});
     this.onMessage('eclipse-plan',(client,data)=>{if(this.limit(client,96)){const id=this.id(client);if(id!==undefined)this.coordinator.selectPlan(id,data);}});
     this.onMessage('squad-role',(client,data)=>{if(this.limit(client,96)){const id=this.id(client);if(id!==undefined)this.coordinator.selectRole(id,data);}});
     this.onMessage('battle-mode',(client,data)=>{if(this.limit(client,96)){const id=this.id(client);if(id!==undefined)this.coordinator.selectMode(id,data);}});
-    this.onMessage('leave',client=>{const id=this.id(client);if(id!==undefined){this.coordinator.disconnect(id,true);this.peers.delete(id);}void client.leave();});
+    this.onMessage('leave',client=>{const id=this.id(client);if(id!==undefined){this.registry.onNetworkEvent?.(this,{event:'leave',id});this.coordinator.disconnect(id,true);this.peers.delete(id);}void client.leave();});
     this.onMessage('ready',(client,data)=>{if(!this.limit(client,64))return;const id=this.id(client);if(id!==undefined&&typeof data?.nonce==='string')this.coordinator.ready(id,data.nonce);});
     this.onMessage('lease-request',(client,data)=>{const id=this.id(client);if(id!==undefined&&this.limit(client,64)&&Number.isSafeInteger(data?.nonce))this.coordinator.renew(id,data);});
     for(const type of ['checkpoint','host-stopped'])this.onMessage(type,(client,data)=>{
@@ -62,19 +86,30 @@ export class BattleRoom extends Room<{state:RoomState}> {
       const metric=(n:unknown)=>n===null||typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=10000;
       if(!metric(data.stepP95)||!metric(data.serverRtt)||!data.links.every(l=>l&&Number.isSafeInteger(l.peerId)&&metric(l.directRtt)&&metric(l.relayRtt)&&Number.isFinite(l.loss)&&l.loss>=0&&l.loss<=1))return;
       if(data.frameP95Ms!==undefined&&!metric(data.frameP95Ms)||data.fps!==undefined&&(data.fps!==null&&(!Number.isFinite(data.fps)||data.fps<0||data.fps>1000)))return;
+      if(![data.queuePeakBytes,data.frameBps,data.checkpointBps,data.capacityBps??undefined]
+        .every(n=>n===undefined||typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=1e12))return;
+      if(!data.links.every(l=>l.route==='direct'||l.route==='relay'))return;
       this.coordinator.health(id,data);
     });
     this.onMessage('relay',(client,data)=>{
       const id=this.id(client);if(id===undefined||!Array.isArray(data?.targets)||data.targets.length>3||!(data.bytes instanceof Uint8Array)||!this.limit(client,data.bytes.length))return;
       let packet:GamePacket;try{packet=unpack<GamePacket>(data.bytes);}catch{return this.invalid(client);}
       if(!packet||typeof packet!=='object')return;
-      if(packet.kind==='snapshot'){if(!this.coordinator.authorized(id)||!matches(packet,this.coordinator.context)||!Number.isSafeInteger(packet.tick))return;}
+      if(packet.kind==='snapshot'||packet.kind==='delta'){
+        if(!this.coordinator.authorized(id)||!matches(packet,this.coordinator.context)||!Number.isSafeInteger(packet.tick))return;
+        if(packet.kind==='delta'&&!validDelta(packet))return;
+      }
       else if(packet.kind==='input'){if(!validBatch(packet,id,this.coordinator.context)||data.targets.some((n:number)=>n!==this.coordinator.info.host))return;}
       else if(!['ping','pong'].includes(packet.kind)||!Number.isSafeInteger((packet as any).id)||!Number.isFinite((packet as any).at)||data.bytes.length>256)return;
       for(const target of new Set<number>(data.targets)){if(target===id)continue;const peer=this.peers.get(target);if(peer){const buffered=(peer.ref as {bufferedAmount?:number}).bufferedAmount??0;if(buffered>NET.maxBufferedBytes)continue;peer.send('relay',{sender:id,bytes:data.bytes});this.registry.metrics.bytesOut+=data.bytes.length;}}
       this.registry.metrics.bytesIn+=data.bytes.length;
     });
-    this.onMessage('route',(client,data)=>{const id=this.id(client);if(id!==undefined&&this.limit(client,64)&&['relay','direct'].includes(data?.route)&&Number.isSafeInteger(data?.peerId)&&data.peerId!==id&&this.peers.has(data.peerId))this.registry.log({matchId:this.roomId,hostEpoch:this.coordinator.info.hostEpoch,playerId:id,route:data.route,peerId:data.peerId});});
+    this.onMessage('route',(client,data)=>{
+      const id=this.id(client);
+      if(id===undefined||!this.limit(client,64)||!['relay','direct'].includes(data?.route)||!Number.isSafeInteger(data?.peerId)||data.peerId===id||!this.peers.has(data.peerId))return;
+      this.registry.log({matchId:this.roomId,hostEpoch:this.coordinator.info.hostEpoch,playerId:id,route:data.route,peerId:data.peerId});
+      this.registry.onNetworkEvent?.(this,{event:'route',id,peerId:data.peerId,route:data.route,cause:data.cause});
+    });
   }
   onAuth(_client:Client,options:JoinOptions){
     if(this.registry.draining)throw Error('BUSY');
@@ -88,6 +123,7 @@ export class BattleRoom extends Room<{state:RoomState}> {
     if(old){const previous=this.peers.get(old.id);if(previous){this.identities.delete(previous.sessionId);previous.send('game-error',{code:'SESSION_REPLACED',message:'Игра открыта в другой вкладке.'});void previous.leave();}}
     const id=this.coordinator.join(options.identity,options.name,options.skin,options.foreground,client.sessionId,options.role,options.unlockedRoles);
     this.peers.set(id,client);this.identities.set(client.sessionId,id);
+    if(old)this.registry.onNetworkEvent?.(this,{event:'return',id});
   }
   checkSeat(identity:string,mode?:ReturnMode){
     if(this.coordinator.info.stage==='closed')throw Error('NOT_FOUND');
@@ -105,7 +141,13 @@ export class BattleRoom extends Room<{state:RoomState}> {
     const until=performance.now()+1000;
     while(this.clients.includes(previous)&&performance.now()<until)await new Promise(resolve=>setTimeout(resolve,5));
   }
-  onLeave(client:Client){const id=this.id(client);this.identities.delete(client.sessionId);this.rates.delete(client.sessionId);if(id!==undefined&&this.peers.get(id)===client){this.peers.delete(id);this.coordinator.disconnect(id);}}
+  onLeave(client:Client,code?:number){
+    const id=this.id(client);this.identities.delete(client.sessionId);this.rates.delete(client.sessionId);
+    if(id!==undefined&&this.peers.get(id)===client){
+      this.peers.delete(id);this.coordinator.disconnect(id);
+      this.registry.onNetworkEvent?.(this,{event:'disconnect',id,closeCode:code});
+    }
+  }
   onDispose(){this.registry.rooms.delete(this.roomId);}
   private id(client:Client){return this.identities.get(client.sessionId);}
   private invalid(client:Client){client.send('game-error',{code:'INVALID',message:'Неверные сетевые данные.'});}
@@ -115,6 +157,7 @@ export class BattleRoom extends Room<{state:RoomState}> {
   }
 }
 export class RoomRegistry {
+  onNetworkEvent?:(room:BattleRoom,event:NetworkEvent)=>void;
   rooms=new Map<string,BattleRoom>();private guests=new Map<string,number>();private serial:Promise<unknown>=Promise.resolve();
   draining=false;private pending=0;
   metrics={bytesIn:0,bytesOut:0,wireBytesIn:0,wireBytesOut:0};private events:unknown[]=[];

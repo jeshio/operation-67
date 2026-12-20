@@ -39,9 +39,10 @@ test('two checkpoints only, detached copies, monotonic commits and excluded depa
  f.c.disconnect(-4,true);f.c.disconnect(-1);f.advance(1501);const restored=f.activate();assert(!restored.sim.members.get(-4)!.present);assert.equal(restored.sim.score,200);
 });
 test('disconnect preserves identity for 30 seconds and no active players closes at 30 seconds',()=>{
- const f=fixture(2);f.activate();
+ const f=fixture(2),h=f.activate();
  const advanceWithHost=(ms:number)=>{
   for(let elapsed=0;elapsed<ms;elapsed+=1000){
+   h.step(f.now());assert(f.c.checkpoint(-1,h.checkpoint()));
    f.c.renew(-1,{...f.c.context,nonce:f.now()});f.advance(Math.min(1000,ms-elapsed));
   }
  };
@@ -52,10 +53,41 @@ test('disconnect preserves identity for 30 seconds and no active players closes 
 test('best host uses worst peer latency, waits five seconds and a wave boundary, then applies cooldown',()=>{
  const f=fixture(3),h=f.activate();h.sim.start(false);h.sim.breakTime=0;h.step(0);f.c.checkpoint(-1,h.checkpoint());
  for(const id of [-1,-2,-3])f.c.health(id,{foreground:true,stepP95:1,serverRtt:100,links:[-1,-2,-3].filter(n=>n!==id).map(peerId=>({peerId,directRtt:id===-2?30:120,relayRtt:200,loss:0,route:'direct'}))});
- for(let i=0;i<141;i++){f.c.renew(-1,{...f.c.context,nonce:i});f.advance(250);}
+ for(let i=0;i<141;i++){f.c.renew(-1,{...f.c.context,nonce:i});h.step(f.now());assert(f.c.checkpoint(-1,h.checkpoint()));f.advance(250);}
  assert.equal(f.c.info.host,-1);assert.equal(f.c.info.stage,'running','no planned switch mid wave');
  h.sim.finishWave();h.sim.breakTime=3;h.step(1);f.c.checkpoint(-1,h.checkpoint());f.advance(50);assert.equal(f.c.info.stage,'handoff');f.c.checkpoint(-1,h.checkpoint(),true);assert.equal(f.c.info.host,-2);f.activate();
  f.advance(500);assert.equal(f.c.info.host,-2);
+});
+test('host migration weighs frame stalls, jitter, send pressure, capacity and actual routes',()=>{
+ for(const reason of ['frames','jitter','queue','capacity','route','stale','unknown']){
+  const f=fixture(3),h=f.activate(),c=f.c;
+  const healthy={foreground:true,stepP95:1,serverRtt:50,links:[],frameP95Ms:17,queuePeakBytes:0,capacityBps:null};
+  c.health(-1,{...healthy,frameBps:500000,checkpointBps:200000});
+  if(reason==='jitter')c.health(-2,{...healthy,serverRtt:400});
+  c.health(-2,{...healthy,serverRtt:40,
+   ...(reason==='frames'&&{frameP95Ms:82}),...(reason==='queue'&&{queuePeakBytes:60000}),
+   ...(reason==='capacity'&&{capacityBps:600000}),
+   ...(reason==='route'&&{links:[{peerId:-3,directRtt:5,relayRtt:200,loss:0,route:'relay' as const}]})});
+  if(reason==='stale')for(let i=0;i<5;i++){
+   c.renew(-1,{...c.context,nonce:i});h.step(f.now());assert(c.checkpoint(-1,h.checkpoint()));f.advance(1000);
+  }
+  c.health(-3,{...healthy,capacityBps:5000000});
+  c.disconnect(-1);f.advance(1501);
+  assert.equal(c.info.host,reason==='unknown'?-2:-3,reason);
+ }
+});
+test('benchmark copies are sparse even if backup rotates, migration uses the last accepted tick',()=>{
+ const f=fixture(4),h=f.activate(),c=f.c;
+ for(let i=0;i<48;i++){
+  for(const id of [-2,-3,-4])c.health(id,{foreground:true,stepP95:id===-2-i%3?1:10,serverRtt:20,links:[]});
+  c.renew(-1,{...c.context,nonce:i});h.step(f.now());assert(c.checkpoint(-1,h.checkpoint()));f.advance(250);
+ }
+ const samples=f.messages.filter(m=>m.type==='backup'||m.type==='candidate-check');
+ for(const id of [-2,-3,-4])assert.equal(samples.filter(m=>m.id===id).length,3);
+ assert.equal(c.checkpoints.at(-1)?.tick,48);
+ assert.equal(c.checkpoints.length,2);
+ c.disconnect(-1);f.advance(1501);
+ assert.equal(f.activate().tick,48);
 });
 test('unchanged recovery does not flood room state updates',()=>{
  const f=fixture(1);f.activate();f.c.disconnect(-1);f.advance(1501);const revision=f.c.info.revision;for(let i=0;i<20;i++)f.advance(50);assert.equal(f.c.info.revision,revision);
@@ -84,7 +116,7 @@ test('a private Intercept room starts its first round in the chosen mode when th
 
 test('a public Intercept room waits for two ready players and restarts the full countdown after a departure',()=>{
  const f=fixture(1,true,'intercept'),h=f.activate(),owner=f.c.info.owner;
- const advance=(ms:number)=>{f.c.renew(owner,{...f.c.context,nonce:f.now()});f.advance(ms);};
+ const advance=(ms:number)=>{f.c.renew(owner,{...f.c.context,nonce:f.now()});h.syncMembers(f.c.info.players);h.step(f.now());assert(f.c.checkpoint(owner,h.checkpoint()));f.advance(ms);};
  for(let i=0;i<4;i++)advance(1000);
  assert.equal(f.c.info.round,0);assert.equal(f.c.info.countdown,null);
  const guest=f.c.join('guest','Гость',1,false);
