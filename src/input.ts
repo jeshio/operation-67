@@ -148,7 +148,6 @@ export class Controls {
           if(!cancelled)this.released=g;
         }
       }
-      if(this.touch.action(e.pointerId)==='move')this.chase.releaseMove();
       this.touch.end(e.pointerId, e.type !== 'pointerup'); this.release(e.pointerId,cancelled); this.paintSticks();
       if (e.pointerId === this.mouseId) { this.mouseId = null; this.mouseButtons = 0; }
     };
@@ -281,7 +280,7 @@ export class Controls {
     }
     const x = Number(this.keys.has('KeyD') || this.keys.has('ArrowRight')) - Number(this.keys.has('KeyA') || this.keys.has('ArrowLeft'));
     const y = Number(this.keys.has('KeyW') || this.keys.has('ArrowUp')) - Number(this.keys.has('KeyS') || this.keys.has('ArrowDown'));
-    const drive=chase?this.chase.read(player,x,y,undefined,dt)
+    const drive=chase?this.chase.readKeyboard(player,x,y)
       :{...this.renderer.movement(x,y),aim:this.renderer.aim(this.pointer.x,this.pointer.y)};
     return { ...drive, fire: this.firing, power, dash, skill };
   }

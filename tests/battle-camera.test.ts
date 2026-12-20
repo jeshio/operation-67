@@ -125,36 +125,42 @@ test('local sight leaves motion interpolation, paused poses and other tanks inta
 test('mouse displacement turns the gun exactly once without steering, even when the body moves',()=>{
   const chase=new ChaseControls();
   chase.mouse(145,0);chase.mouse(230,0);
-  const first=chase.read(tank,0,1,undefined,1/60);
+  const first=chase.readKeyboard(tank,0,1);
   assert(first.tankDrive);
   close(first.x,0);close(first.z,1);close(bearing(first.aim),Math.PI/2);
   for(let i=0;i<60;i++){
-    const moving=chase.read({...tank,angle:0},-.54,1,undefined,1/60);
+    const moving=chase.readKeyboard({...tank,angle:0},-.54,1);
     close(bearing(moving.aim),Math.PI/2);
     assert(moving.x<0);
   }
   chase.mouse(-375,40);
-  const back=chase.read(tank,0,-1,undefined,1/30);
+  const back=chase.readKeyboard(tank,0,-1);
   close(back.aim.x,player.x);assert(back.aim.z<player.z);
   close(back.x,0);close(back.z,-1);
   chase.mouse(500,0);chase.reset();
-  close(bearing(chase.read({...tank,angle:.27},0,0,undefined,1/60).aim),.27);
+  close(bearing(chase.readKeyboard({...tank,angle:.27},0,0).aim),.27);
 });
 
-test('left and right sticks can turn in opposite directions at 30, 60 and 120 FPS',()=>{
+test('the left stick follows the live chase camera through a full turret turn, including angle wrap',()=>{
+  const rig=new ArenaCamera(new OrthographicCamera());
+  rig.configure(calculateLayout(390,844,true));
   for(const fps of [30,60,120])for(const side of [-1,1]){
     const chase=new ChaseControls();
-    for(let f=0;f<fps/2;f++){
-      const turn=chase.readTouch(tank,{x:-side,y:0},{x:side,y:0},1/fps);
-      close(turn.x,-side);close(turn.z,0);
+    for(let frame=0;frame<fps*3;frame++){
+      const a=frame<fps?0:(frame-fps)*Math.PI/fps;
+      const move={x:Math.sin(a),y:-Math.cos(a)};
+      const input=chase.readTouch(tank,move,{x:side,y:0},1/fps);
+      const angle=bearing(input.aim);
+      const lens=rig.perspective({...view,angle},1/fps);
+      const m=lens.matrixWorld.elements;
+      close(input.x*m[0]+input.z*m[2],move.x);
+      close(input.x*m[2]-input.z*m[0],-move.y);
     }
     const held=chase.readTouch(tank,{x:0,y:-1},{x:.04,y:-1},1/fps);
-    close(held.x,0);close(held.z,1);
-    const expected=side*105*Math.PI/180;
-    close(bearing(held.aim),expected);
-    const reverse=chase.readTouch(tank,{x:.04,y:1},undefined,1/fps);
-    close(reverse.x,0);close(reverse.z,-1);
-    close(bearing(reverse.aim),expected);
+    close(bearing(held.aim),side*Math.PI/2);
+    close(held.x,side);close(held.z,0);
+    const released=chase.readTouch(tank,{x:0,y:0},undefined,1/fps);
+    close(released.x,0);close(released.z,0);close(bearing(released.aim),bearing(held.aim));
   }
 });
 

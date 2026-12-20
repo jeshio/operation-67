@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Simulation, emptyInput } from '../src/simulation';
+import { Simulation, emptyInput, type Input } from '../src/simulation';
 import { ChaseControls } from '../src/chase-controls';
 import { HostSimulation } from '../src/net/host';
 import { ClientPrediction } from '../src/net/prediction';
@@ -10,60 +10,43 @@ import { validCheckpoint,validSnapshot } from '../src/net/validation';
 const close=(a:number,b:number)=>assert(Math.abs(a-b)<1e-7,`${a} != ${b}`);
 const drive=(x:number,z:number)=>({...emptyInput(),tankDrive:true as const,x,z});
 
-test('only the 25° sector on either side of straight down reverses on touch',()=>{
-  const chase=new ChaseControls(),tank={x:0,z:0,bodyAngle:1.2,angle:-2};
-  for(const strength of [.2,.7,1])for(const side of [-1,1])for(const degrees of [0,24.99,25,25.01,45,90,135,180]){
-    const a=degrees*Math.PI/180;
-    const input=chase.readTouch(tank,{x:side*strength*Math.sin(a),y:strength*Math.cos(a)},undefined,1/60);
-    assert(input.tankDrive);
-    assert.equal(input.z<0,degrees<=25);
-    if(degrees<=25)close(input.x,0);
-    assert(Math.abs(input.x)<=1&&Math.abs(input.z)<=1);
-  }
-  const idle=chase.readTouch(tank,{x:0,y:0},undefined,1/60);
-  close(idle.x,0);close(idle.z,0);
-});
-
-test('a held side or diagonal stick turns once and drives along the chosen course while aiming',()=>{
-  for(const fps of [30,60,120])for(const degrees of [-154,-135,-90,-45,0,45,90,135,154]){
-    const chase=new ChaseControls(),s=new Simulation();
-    s.start(false);s.obstacles=[];
-    const tank=s.player;
-    Object.assign(tank,{x:0,z:0,bodyAngle:Math.PI,angle:Math.PI});
-    const a=degrees*Math.PI/180,move={x:Math.sin(a),y:-Math.cos(a)};
-    let ticks=0;
-    for(let i=0;i<fps*2;i++){
-      const input=chase.readTouch(tank,move,{x:1,y:0},1/fps);
-      assert(input.z>=0);
-      ticks+=60/fps;
-      while(ticks>=1){
-        s.updateControlled(1/60,{...emptyInput(),...input});
-        ticks--;
-      }
-    }
-    const final=chase.readTouch(tank,move,undefined,1/fps);
-    close(final.x,0);assert(final.z>.99);
-    assert(Math.cos(tank.bodyAngle-(Math.PI-a))>.99999);
+test('touch moves on the first tick in every direction at the requested speed, including straight down',()=>{
+  const chase=new ChaseControls(),s=new Simulation();
+  s.start(false);s.obstacles=[];
+  const tank=s.player;
+  Object.assign(tank,{x:0,z:0,bodyAngle:1.2,angle:Math.PI});
+  let fullStep=0;
+  for(const strength of [1,.7,.2])for(const side of [1,-1])for(const degrees of [0,180,90,45,135,155,154.99,155.01]){
+    const a=degrees*Math.PI/180,move={x:side*strength*Math.sin(a),y:-strength*Math.cos(a)};
+    const input=chase.readTouch(tank,move,undefined,1/60);
+    assert(!('tankDrive' in input));
     const {x,z}=tank;
-    s.updateControlled(1/60,{...emptyInput(),...final});
-    assert((tank.x-x)*move.x+(tank.z-z)*move.y>0);
+    s.updateControlled(1/60,{...emptyInput(),...input});
+    const dx=tank.x-x,dz=tank.z-z;
+    if(!fullStep)fullStep=Math.hypot(dx,dz);
+    assert(fullStep>0);
+    close(dx,move.x*fullStep);close(dz,move.y*fullStep);
+    close(Math.sin(tank.bodyAngle),move.x/strength);
+    close(Math.cos(tank.bodyAngle),move.y/strength);
   }
 });
 
-test('letting go, centering or resetting lets the next gesture follow the new camera direction',()=>{
-  const tank={x:0,z:0,bodyAngle:Math.PI,angle:Math.PI},forward={x:0,y:-1};
-  for(const end of ['lift','center','reset']){
-    const chase=new ChaseControls();
-    for(let i=0;i<36;i++){
-      const input=chase.readTouch(tank,forward,{x:1,y:0},1/60);
-      close(input.x,0);close(input.z,1);
-    }
-    if(end==='lift')chase.releaseMove();
-    if(end==='center')chase.readTouch(tank,{x:0,y:0},undefined,1/60);
-    if(end==='reset')chase.reset();
-    const next=chase.readTouch({...tank,angle:Math.PI/2},forward,undefined,1/60);
-    close(next.x,1);close(next.z,0);
+test('a held stick tracks a 90° turret turn and changes direction without lifting the finger',()=>{
+  const chase=new ChaseControls(),tank={x:0,z:0,angle:Math.PI};
+  for(let i=1;i<=36;i++){
+    const drive=chase.readTouch(tank,{x:0,y:-1},{x:1,y:0},1/60);
+    const yaw=Math.PI-i*Math.PI/72;
+    close(drive.x,Math.sin(yaw));close(drive.z,Math.cos(yaw));
   }
+  const right=chase.readTouch(tank,{x:1,y:0},undefined,1/60);
+  close(right.x,0);close(right.z,1);
+  const down=chase.readTouch(tank,{x:0,y:1},undefined,1/60);
+  close(down.x,-1);close(down.z,0);
+  const still=chase.readTouch(tank,{x:0,y:0},{x:-1,y:0},1/60);
+  close(still.x,0);close(still.z,0);
+  chase.reset();
+  const fresh=chase.readTouch(tank,{x:0,y:-1},undefined,1/60);
+  close(fresh.x,0);close(fresh.z,-1);
 });
 
 test('pivot, drive forward and back along the new heading without turning the gun',()=>{
@@ -95,25 +78,43 @@ test('world-space controls still steer the hull along the movement vector',()=>{
   close(s.player.bodyAngle,0);
 });
 
-test('a network pivot, forward and reverse agree on the host, in prediction, and after handoff',()=>{
+function networkDrive(){
   const host=new HostSimulation(),prediction=new ClientPrediction();
   const assignment={matchId:'turn',round:1,hostEpoch:1,host:-1,nonce:'turn',checkpoint:null,
     players:[{id:-1,name:'Test',skin:0,present:true,connected:true,foreground:true}]};
   host.load(assignment);
   prediction.reconcile(host.snapshot().state,-1,0,0);
   const tank=host.sim.members.get(-1)!.tank;
-  const {x,z}=tank;
   let seq=0;
-  function step(steer:number,speed:number){
-    const frame={...host.context,playerId:-1,seq:++seq,controlEpoch:0,input:drive(steer,speed)};
+  function send(input:Input){
+    const {x,z}=input;
+    const frame={...host.context,playerId:-1,seq:++seq,controlEpoch:0,input};
     const packet=unpackGame(packInput({...host.context,kind:'input',frames:[frame]}));
     const now=seq*1000/60;
     assert(packet.kind==='input'&&host.accept(packet,-1,now));
     prediction.step(frame,now);host.step(now);
     const local=prediction.member!.tank;
     close(tank.bodyAngle,local.bodyAngle);close(tank.x,local.x);close(tank.z,local.z);
-    assert.equal(frame.input.x,steer);assert.equal(frame.input.z,speed);
+    assert.equal(frame.input.x,x);assert.equal(frame.input.z,z);
   }
+  return {tank,host,assignment,send};
+}
+
+test('touch changes course on the same tick for the host and local prediction',()=>{
+  const {tank,send}=networkDrive(),chase=new ChaseControls();
+  for(const move of [{x:1,y:0},{x:0,y:1},{x:-.6,y:.8},{x:0,y:-1}]){
+    const {x,z}=tank;
+    const input=chase.readTouch(tank,move,{x:1,y:0},1/60);
+    send({...emptyInput(),...input});
+    assert((tank.x-x)*input.x+(tank.z-z)*input.z>0);
+    close(Math.sin(tank.bodyAngle),input.x);close(Math.cos(tank.bodyAngle),input.z);
+  }
+});
+
+test('a network pivot, forward and reverse agree on the host, in prediction, and after handoff',()=>{
+  const {host,tank,assignment,send}=networkDrive();
+  const {x,z}=tank;
+  const step=(steer:number,speed:number)=>send(drive(steer,speed));
   for(let i=0;i<30;i++)step(1,0);
   close(tank.x,x);close(tank.z,z);close(tank.bodyAngle,Math.PI*2/3);
   const turned=host.snapshot();
