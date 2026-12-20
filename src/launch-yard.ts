@@ -1,9 +1,10 @@
+import { type TextureContext } from './texture-canvas';
 import type { Miniature } from './miniature';
 import { TABLE } from './launch-table';
 
 const ink=0x18273e,steel=0x3b516c,trim=0xcad9df,rust=0xab3c29,gold=0xf4a639,cyan=0x71f5ff;
 const tau=2*Math.PI;
-type Ctx=CanvasRenderingContext2D;
+type Ctx=TextureContext;
 
 // Both sides of the same service track, with the cables outside the rails.
 export function serviceTrack(c:Ctx,z:number,d:number){

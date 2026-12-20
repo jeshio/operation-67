@@ -10,6 +10,8 @@ import './phone-hud.css';
 import { GameProfile } from './profile';
 import { Simulation, type Input } from './simulation';
 import { GameRenderer } from './render';
+import { ArenaThread } from './arena-thread';
+import { SquadHudSchedule } from './phone-hud';
 import { Controls } from './input';
 import { GameAudio } from './audio';
 import { GameStorage } from './storage';
@@ -45,7 +47,9 @@ let soloBattle = '';
 const recordSolo = () => soloRecords.observe({score:solo.score,wave:solo.wave,time:solo.elapsed,battleId:soloBattle},solo.phase);
 
 try {
-  const renderer = new GameRenderer(document.querySelector('#arena')!);
+  const renderer = new GameRenderer(document.querySelector<HTMLElement>('#arena')!);
+  renderer.thread=new ArenaThread(renderer.renderer.domElement,
+    ()=>new Worker(new URL('./arena-worker.ts',import.meta.url),{type:'module'}));
   let controls: Controls;
   let network:NetworkGame|undefined,onlineUI:OnlineUI|undefined;
   let qaInput:(()=>ReturnType<typeof controls.read>|undefined)|undefined;
@@ -74,7 +78,7 @@ try {
   mountAccount(client,profile,backend,()=>snapshot(profile,storage,onlineStorage));
   guide = new GuideView(app,backend,qaMode?'roma-guide-qa-v2':'roma-guide-v2');
   const suspend = () => { saveProgress();if(network)onlineUI?.toggle(true);else simulation.pause(); clearInput(); audio.pause();frameReset=true; };
-  const hide=()=>{if(backgrounded)return;backgrounded=true;suspend();void client.flush();network?.sleep();};
+  const hide=()=>{if(backgrounded)return;backgrounded=true;renderer.thread?.stop();suspend();void client.flush();network?.sleep();};
   const wake=()=>{if(!backgrounded)return;backgrounded=false;frameReset=true;network?.wake();layoutPending=true;};
   let viewport = measureViewport(document.documentElement.clientWidth,window.innerHeight,window.visualViewport);
   let layoutPending = true;
@@ -116,6 +120,7 @@ try {
   window.addEventListener('orientationchange', () => { if (controls.touchMode) suspend(); });
   let graphicsNotice:HTMLElement|undefined;
   renderer.renderer.domElement.addEventListener('webglcontextlost',e=>{
+    renderer.thread?.stop();
     e.preventDefault();graphicsLost=true;suspend();if(graphicsNotice)return;
     graphicsNotice=document.createElement('section');graphicsNotice.className='error-card';graphicsNotice.id='graphics-recovery';
     graphicsNotice.innerHTML='<h2>Восстанавливаем графику…</h2><p>Если арена не вернулась, обнови страницу.</p><button class="primary-button">Обновить игру</button>';
@@ -124,6 +129,7 @@ try {
   renderer.renderer.domElement.addEventListener('webglcontextrestored',()=>{graphicsLost=false;graphicsNotice?.remove();graphicsNotice=undefined;resetPresentation();renderer.resize();});
   const resetPresentation=()=>{clearInput();audio.reset();ui.reset();guide.reset();renderer.reset();frameReset=true;};
   let networkAudioBlocked=true;
+  const hudSchedule=new SquadHudSchedule();
   let previous = performance.now(), accumulator = 0, frameCount = 0, sampleTime = previous, fps = 60;
   renderer.renderer.setAnimationLoop(now => {
     if(backgrounded||document.hidden){previous=now;accumulator=0;return;}
@@ -164,13 +170,20 @@ try {
     const controllable=simulation.phase==='playing'&&!simulation.opening&&alive&&!ui.settingsOpen&&(!network||!onlineUI?.controlsBlocked);
     renderer.aimAllowed=controllable;renderer.aiming=controllable&&(controls.aiming||!!input.firePressed);
     if(!graphicsLost)renderer.render(simulation, dt, network?1:accumulator*60,network?.state?.players);
-    ui.update(simulation, dt, renderer);onlineUI?.update(events,renderer);
+    const layout=controls.touchMode&&controllable?renderer.layout:undefined;
+    const pass=hudSchedule.advance(simulation,dt,events,layout,!!(input.skill||input.power||input.dash||renderer.skillPreview));
+    if(pass.hud)ui.update(simulation,pass.elapsed,renderer,!!layout);
+    else ui.updateActions(simulation,renderer);
+    if(pass.online)onlineUI?.update(events,renderer);
     ui.audioRecovery(inBattle()&&audio.needsAction);
     const state=controllable?'active':'inactive';
     if(document.body.dataset.controls!==state)document.body.dataset.controls=state;
-    guide.update(simulation,dt,renderer,controllable&&!ui.noticeBusy);
-    ui.arrange(simulation,renderer);
-    frameCount++; if (now - sampleTime > 1000) { fps = frameCount * 1000 / (now - sampleTime); frameCount = 0; sampleTime = now; }
+    if(pass.hud){
+      guide.update(simulation,pass.elapsed,renderer,controllable&&!ui.noticeBusy);
+      ui.arrange(simulation,renderer);
+    }
+    frameCount+=renderer.thread?.active?renderer.thread.takeCompleted():1;
+    if (now - sampleTime > 1000) { fps = frameCount * 1000 / (now - sampleTime); frameCount = 0; sampleTime = now; }
   });
   const onlineButton=document.querySelector<HTMLButtonElement>('#online-entry')!;
   const eclipseButton=document.querySelector<HTMLButtonElement>('#eclipse-entry')!;

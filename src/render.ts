@@ -61,6 +61,8 @@ import { buildTankModel,specializationModel, ventWarm, ventHot } from './tank-mo
 import { PROJECTILE, enemyModelScale } from './tank-shape';
 import { ShotTrails, type TrailShot } from './shot-trails';
 import { SupportView } from './support-view';
+import { textureCanvas } from './texture-canvas';
+import type { ArenaFrame, ArenaMessage, ArenaThread } from './arena-thread';
 import { ArenaScene, batchRigid, ParticleBatches } from './render-batches';
 import { EclipseHazards } from './eclipse-hazards';
 import { EclipseShots } from './eclipse-shots';
@@ -146,7 +148,7 @@ function cylinder(r: number, h: number, material: THREE.Material, x = 0, y = 0, 
   const m = new THREE.Mesh(cylinderGeometry, material); m.scale.set(r, h, r); m.position.set(x, y, z); m.castShadow = true; return m;
 }
 function label(text: string, color = '#f0f8ef', bg = '#152735', width = 3.2, height = 0.75) {
-  const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 128;
+  const canvas = textureCanvas(); canvas.width = 512; canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(3, 3, 506, 122, 20); ctx.fill();
   ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.globalAlpha = 0.5; ctx.stroke(); ctx.globalAlpha = 1;
@@ -156,7 +158,7 @@ function label(text: string, color = '#f0f8ef', bg = '#152735', width = 3.2, hei
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, transparent: true })); sprite.scale.set(width, height, 1); sprite.renderOrder = 5; return sprite;
 }
 function decal(text: string, w: number, d: number, color = '#728e96') {
-  const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 128;
+  const canvas = textureCanvas(); canvas.width = 512; canvas.height = 128;
   const ctx = canvas.getContext('2d')!; ctx.fillStyle = color; ctx.font = '900 95px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, 256, 67, 480);
   const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false })); mesh.rotation.x = -Math.PI / 2; mesh.position.y = 0.018; return mesh;
@@ -225,10 +227,10 @@ export class GameRenderer {
   private flag?: THREE.Mesh; private flagCloth = this.makeFlagMaterial(); private pickupNotices: PickupNotice[] = [];
   private zone?: THREE.Group; private zoneName = ''; private shake = 0;
   private delayedBlasts: { at: Point; delay: number }[] = [];
-  private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private reducedMotion = typeof window!=='undefined'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   private damagePulse=new DamagePulse();
   get damageOpacity(){return this.damagePulse.edge * (this.reducedMotion ? 0.5 : 1);}
-  private mobile = window.matchMedia('(pointer: coarse)').matches;
+  private mobile = typeof window==='undefined'||window.matchMedia('(pointer: coarse)').matches;
   private marks=new BlastMarks();
   private streets=new StreetView();
   private north?:NorthWorld;
@@ -256,18 +258,29 @@ export class GameRenderer {
   private sunlight!: THREE.DirectionalLight;
   private cameraRig!: ArenaCamera;
   private motion = new MotionFrames();
-  private insetProbe: HTMLDivElement;
+  private insetProbe?: HTMLDivElement;
+  private host?:HTMLElement;
+  private remoteRatio=1;
+  private remoteCamera?:ArenaFrame['camera'];
+  thread?:ArenaThread;
   layout: ArenaLayout = calculateLayout(1,1,false);
   readonly hudExclusions:LabelRect[]=[];
-  constructor(private host: HTMLElement) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+  constructor(target:HTMLElement|OffscreenCanvas) {
+    const canvas='append' in target?undefined:target;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+    if('append' in target)this.host=target;
+    else this.quality.level=1;
     this.updatePixelRatio();
     this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 1.15;
-    this.renderer.domElement.setAttribute('aria-label', 'Снежная танковая арена. Управление: два стика или WASD, мышь и пробел.');
-    host.append(this.renderer.domElement);this.scene.add(this.supportView.root,this.streets.root);
-    this.insetProbe=document.createElement('div'); this.insetProbe.setAttribute('aria-hidden','true');
-    this.insetProbe.style.cssText='position:absolute;visibility:hidden;pointer-events:none;padding:var(--safe-top,8px) var(--safe-right,16px) var(--safe-bottom,14px) var(--safe-left,16px)';host.append(this.insetProbe);
+    if(this.host){
+      this.renderer.domElement.setAttribute('aria-label', 'Снежная танковая арена. Управление: два стика или WASD, мышь и пробел.');
+      this.host.append(this.renderer.domElement);
+      this.insetProbe=document.createElement('div'); this.insetProbe.setAttribute('aria-hidden','true');
+      this.insetProbe.style.cssText='position:absolute;visibility:hidden;pointer-events:none;padding:var(--safe-top,8px) var(--safe-right,16px) var(--safe-bottom,14px) var(--safe-left,16px)';
+      this.host.append(this.insetProbe);
+    }
+    this.scene.add(this.supportView.root,this.streets.root);
     this.camera = new THREE.OrthographicCamera(-35, 35, 20, -20, 0.1, 180); this.camera.position.set(29, 43, 34); this.camera.lookAt(0, 0, 0); this.cameraRig = new ArenaCamera(this.camera);
     this.scene.add(this.sky);
     const light = new THREE.DirectionalLight(0xffedd3, 3.1); light.position.set(-15, 28, 9); light.castShadow = true;
@@ -292,6 +305,7 @@ export class GameRenderer {
     buildHolidayScenery(this.sectorWorld,'sector');
     this.holidayView=new HolidayView();
     this.scene.add(this.holidayView.root);
+    if(!this.host)this.applyQuality();
     this.resize();
   }
   clearTracks() { this.trackMesh.count=0;this.trackIndex=0; }
@@ -471,6 +485,7 @@ export class GameRenderer {
     this.previewSkin=skin;this.previewTime=1;
   }
   setMobile(enabled: boolean) {
+    if(!enabled)this.thread?.stop();
     this.mobile = enabled;
     if(!enabled)this.clearPreparation();
     this.quality.resetSamples();
@@ -479,7 +494,7 @@ export class GameRenderer {
   }
   private updatePixelRatio(){
     const cap=this.mobile?(this.previewRect?1.25:this.quality.scale):1.75;
-    const ratio=Math.min(devicePixelRatio,cap);
+    const ratio=Math.min(this.host?devicePixelRatio:this.remoteRatio,cap);
     if(this.renderer.getPixelRatio()!==ratio)this.renderer.setPixelRatio(ratio);
   }
   private applyQuality(){
@@ -559,6 +574,7 @@ export class GameRenderer {
     return { x: x / length, z: z / length };
   }
   resize() {
+    if(!this.host||!this.insetProbe)return;
     const w = this.host.clientWidth, h = this.host.clientHeight, style=getComputedStyle(this.insetProbe);
     const layout=calculateLayout(w,h,this.mobile,{top:parseFloat(style.paddingTop)||8,right:parseFloat(style.paddingRight)||16,bottom:parseFloat(style.paddingBottom)||14,left:parseFloat(style.paddingLeft)||16});
 
@@ -616,6 +632,7 @@ export class GameRenderer {
     fill.scale.set(width*job.progress,height*.14,1);
   }
   reset() {
+    this.thread?.stop();
     this.clearPreparation();
     this.updateRepairTag();
     this.quality.resetSamples();
@@ -650,7 +667,7 @@ export class GameRenderer {
   }
   private disposeGroup(g: THREE.Object3D) { for(const m of g.userData.ownedMaterials??[])m.dispose();g.traverse(o => { if(o instanceof THREE.InstancedMesh)o.dispose(); if (o instanceof THREE.Sprite) { o.material.map?.dispose(); o.material.dispose(); } }); g.removeFromParent(); }
   private makeFlagMaterial() {
-    const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 160;
+    const canvas = textureCanvas(); canvas.width = 256; canvas.height = 160;
     const ctx = canvas.getContext('2d')!; ctx.fillStyle = '#188fc0'; ctx.fillRect(0, 0, 256, 160); ctx.fillStyle = '#ffbd58'; ctx.fillRect(0, 0, 25, 160);
     ctx.fillStyle = '#fffbe8'; ctx.font = '900 110px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('67', 144, 88);
     const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
@@ -752,6 +769,13 @@ export class GameRenderer {
     }
   }
   handle(events: GameEvent[], sim?:Simulation) {
+    if(this.thread&&events.length){
+      this.thread.capture(events);
+      if(this.thread.active){
+        for(const e of events)if(armorHit(e))this.damagePulse.strike(hitFeedback(e,sim?.player.hp,sim?.player.maxHp).opacity);
+        return;
+      }
+    }
     this.streets.handle(events);
     const night=sim?.expedition?.eclipse;
     if(night&&events.length&&!this.reducedMotion)this.eclipseShots.handle(events,this.clock);
@@ -1222,6 +1246,22 @@ export class GameRenderer {
       const direction=tag.position.clone().sub(start);line.position.copy(start);line.scale.set(1,direction.length(),1);line.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction.normalize());
     }
   }
+  drawRemote(view:Simulation,frame:Extract<ArenaMessage,{type:'frame'}>){
+    const {width,height}=frame.layout;
+    if(this.layout.width!==width||this.layout.height!==height)this.renderer.setSize(width,height,false);
+    if(this.remoteRatio!==frame.ratio){
+      this.remoteRatio=frame.ratio;
+      this.updatePixelRatio();
+    }
+    this.layout=frame.layout;
+    this.hudExclusions.length=0;
+    this.hudExclusions.push(...frame.exclusions);
+    this.remoteCamera=frame.camera;
+    this.reducedMotion=frame.reducedMotion;
+    Object.assign(this,frame.controls);
+    this.handle(frame.events,view);
+    this.render(view,frame.dt,1,frame.members);
+  }
   render(sim: Simulation, dt: number, alpha=1, members:readonly Member[]=[], overview=false) {
     if(this.previewRect&&this.preview){
       this.previewTime+=dt;
@@ -1238,7 +1278,10 @@ export class GameRenderer {
     }else this.idleTime=1;
     const mobileSquad=this.mobile&&sim.network&&!sim.pvp&&!sim.expedition?.eclipse;
     this.scene.visibleOnly=mobileSquad&&sim.phase==='playing';
-    if(this.mobile&&sim.phase==='playing'&&this.quality.sample(dt,mobileSquad?devicePixelRatio:undefined))this.applyQuality();
+    const ratio=this.host?devicePixelRatio:this.remoteRatio;
+    if(!this.thread?.active&&this.mobile&&sim.phase==='playing'&&this.quality.sample(dt,mobileSquad?ratio:undefined))this.applyQuality();
+    const threaded=this.thread?.available&&this.scene.visibleOnly&&!overview&&this.simplified;
+    if(!threaded)this.thread?.stop();
     const moving = sim.phase !== 'paused' && sim.phase !== 'over'; const delta = moving ? dt : 0; this.clock += delta;
     for(const t of sim.allies??[])this.motion.sample(t,alpha,!moving);
     const playerPose=this.motion.sample(sim.player,alpha,!moving);
@@ -1356,8 +1399,31 @@ export class GameRenderer {
       for(const group of this.obstacleViews.values())this.disposeGroup(group);
       this.obstacleViews.clear();this.obstacleSignature='';
     }
-    this.cameraRig.update(center,sim.phase,delta,this.reducedMotion,sim.previousPhase,
-      sim.pvp||district!==undefined?sim.arenaBounds:undefined,district!==undefined);
+    if(this.remoteCamera){
+      // Match the exact projection used by touch aiming and screen-space markers.
+      const {x,y,z,rotation,...projection}=this.remoteCamera;
+      Object.assign(this.camera,projection);
+      this.camera.position.set(x,y,z);
+      this.camera.quaternion.fromArray(rotation);
+      this.camera.updateProjectionMatrix();
+      this.camera.updateMatrixWorld(true);
+    }else{
+      this.cameraRig.update(center,sim.phase,delta,this.reducedMotion,sim.previousPhase,
+        sim.pvp||district!==undefined?sim.arenaBounds:undefined,district!==undefined);
+      if(this.thread&&threaded){
+        const {position:{x,y,z},left,right,top,bottom,zoom}=this.camera;
+        const {aiming,aimAllowed,skillAim,skillPreview,kit}=this;
+        if(this.thread.submit(dt,{view:sim,members,layout:this.layout,ratio,reducedMotion:this.reducedMotion,
+          exclusions:this.hudExclusions,camera:{x,y,z,rotation:this.camera.quaternion.toArray(),left,right,top,bottom,zoom},
+          controls:{aiming,aimAllowed,skillAim,skillPreview,kit}})){
+          // Network poses are already interpolated. Project HUD markers
+          // directly from them, without retaining the previous local draw.
+          this.motion.reset();
+          this.damagePulse.advance(dt);
+          return;
+        }
+      }
+    }
     const raceOnField=!!sim.race&&sim.phase!=='menu';
     this.yardWorld.visible=!!sim.intercept;this.sectorWorld.visible=sim.sector?.map===0;this.coopWorld.visible=(!sim.pvp&&district===undefined)||!!sim.race&&!raceOnField;
     const holiday=sim.phase==='playing'?activeHoliday(sim.holiday,sim.elapsed):undefined;
@@ -1877,5 +1943,5 @@ export class GameRenderer {
         this.prepareShaders(sim.phase==='menu'?'lobby':'battle');
     }
   }
-  stats() { return { pixelRatio:this.renderer.getPixelRatio(),friendlySkins:[...this.tanks.entries()].filter(([id])=>id<2).map(([id,v])=>({id,appearance:v.appearance,color:((v.body.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHexString()})),drawCalls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures, trails:this.shotTrails.stats(),laser:this.aimSector.root.visible,particles: this.particles.length, tanks: this.tanks.size+this.raceBossViews.size, bullets: this.bulletViews.size+this.squallRounds.count+this.eclipseShots.bullets, portals: this.portalViews.size, hazards: this.hazardViews.size+this.eclipseHazards.count+this.sniperEffects.count, pickups: this.pickupViews.size, particlePool: this.particlePool.length, pickupNotices: this.pickupNotices.length }; }
+  stats() { const frame=this.thread?.frame;return { threaded:!!frame,pixelRatio:frame?.pixelRatio??this.renderer.getPixelRatio(),friendlySkins:[...this.tanks.entries()].filter(([id])=>id<2).map(([id,v])=>({id,appearance:v.appearance,color:((v.body.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHexString()})),drawCalls:frame?.drawCalls??this.renderer.info.render.calls, triangles:frame?.triangles??this.renderer.info.render.triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures, trails:this.shotTrails.stats(),laser:this.aimSector.root.visible,particles: this.particles.length, tanks: this.tanks.size+this.raceBossViews.size, bullets: this.bulletViews.size+this.squallRounds.count+this.eclipseShots.bullets, portals: this.portalViews.size, hazards: this.hazardViews.size+this.eclipseHazards.count+this.sniperEffects.count, pickups: this.pickupViews.size, particlePool: this.particlePool.length, pickupNotices: this.pickupNotices.length }; }
 }

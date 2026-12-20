@@ -32,7 +32,7 @@ type Start=keyof typeof practiceStarts|'day'|'campaign'|'table'|'quiet'|Rehearsa
 let overview=false;
 type Battle=ReturnType<typeof practiceBattle|typeof practiceDistrict>;
 const app=document.querySelector<HTMLElement>('#app')!;
-const renderer=new GameRenderer(document.querySelector('#arena')!);
+const renderer=new GameRenderer(document.querySelector<HTMLElement>('#arena')!);
 // No room, network identity, persistent profile, career or leaderboard.
 const storage=new GameStorage(null),profile=new GameProfile(null);
 const audio=new GameAudio(storage),records=new BattleRecords(storage);

@@ -1,3 +1,4 @@
+import { textureCanvas } from './texture-canvas';
 import * as THREE from 'three';
 import type { BattleMode } from './battle-mode';
 import { cargoYardCover, INTERCEPT, type Yard } from './intercept';
@@ -25,7 +26,7 @@ const topper=new THREE.ExtrudeGeometry(star,{depth:.19,bevelEnabled:false});
 const poolPlane=new THREE.PlaneGeometry(1,1);
 
 function warmPool(){
-  const canvas=document.createElement('canvas');
+  const canvas=textureCanvas();
   canvas.width=canvas.height=64;
   const ctx=canvas.getContext('2d')!;
   const glow=ctx.createRadialGradient(32,32,1,32,32,31);

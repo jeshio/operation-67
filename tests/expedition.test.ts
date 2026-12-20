@@ -145,6 +145,33 @@ test('solo final vote shortens the wait, while late votes never extend it and a 
   assert.equal(two.phase,'over');assert(!two.expedition!.eclipse);
 });
 
+test('prediction shares read-only scenery but isolates a ram during live input and replay',()=>{
+  const {s,host,players:[driver,ally]}=crew(3);
+  Object.assign(driver.tank,{x:0,z:0,modules:['ram'],cooldown:0});
+  Object.assign(ally.tank,{x:.4,z:1});
+  s.obstacles=[];
+  s.enemies=[s.createEnemy('shooter',{x:0,z:1.5})];
+  const state=host.snapshot().state,before=structuredClone(state);
+  const local=new ClientPrediction();
+  const frame={...host.context,playerId:driver.id,controlEpoch:driver.tank.controlEpoch!,seq:1,
+    input:{...emptyInput(),z:1,fire:true,aim:{x:0,z:5}}};
+  local.reconcile(state,driver.id,0,0);
+  local.step(frame,17);
+  const world=(local as any).sim as CoopSimulation;
+  assert.equal(world.enemies,state.enemies);
+  assert.equal(world.obstacles,state.obstacles);
+  assert.notEqual(local.member!.tank,state.players[0].tank);
+  assert.deepEqual(state,before);
+  local.step({...frame,seq:2,input:{...frame.input,dash:true}},34);
+  assert.notEqual(world.enemies,state.enemies);
+  assert(world.enemies[0].hp<state.enemies[0].hp);
+  assert(world.members.get(ally.id)!.tank.knockback);
+  const predicted=structuredClone(local.member);
+  local.reconcile(state,driver.id,0,40);
+  assert.deepEqual(local.member,predicted);
+  assert.deepEqual(state,before);
+});
+
 test('port transition, remote driving, and Eclipse checkpoints share the same quays and open water',()=>{
   const {s,host,assignment,players}=crew(),[driver]=players;
   s.wave=20;s.finishWave();

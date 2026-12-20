@@ -77,8 +77,44 @@ try{
     web.render(trails.root,r.camera);
     check(web.info.render.calls===1&&web.info.render.triangles===6,'expected three traces in one draw');
     check(web.getContext().getError()===0,'WebGL error drawing traces');
-    return {districts:CAMPAIGN.length-1,disposed};
+    // Force the mobile quality threshold, but use the real canvas transfer,
+    // module worker, projection and WebGL renderer for the second surface.
+    const {ArenaThread}=await import('/src/arena-thread.ts');
+    const input=web.domElement,host=input.parentElement;
+    let worker;
+    r.reset();r.quality.level=1;r.applyQuality();
+    r.thread=new ArenaThread(input,()=>worker=new Worker('/src/arena-worker.ts',{type:'module'}));
+    draw();
+    check(input.style.opacity!=='0','input hidden before first worker frame');
+    const waitForDraw=async()=>{
+      const before=r.thread.frame;
+      const until=performance.now()+18000;
+      while(r.thread.available&&r.thread.frame===before&&performance.now()<until){
+        await frame();draw();
+      }
+      return r.thread.active&&r.thread.frame!==before;
+    };
+    const threaded=await waitForDraw();
+    if(threaded){
+      const overlay=input.nextElementSibling;
+      check(overlay.tagName==='CANVAS'&&overlay.style.pointerEvents==='none'&&input.style.opacity==='0','touch surface replaced');
+      const stats=r.stats();
+      check(stats.threaded&&stats.drawCalls>0&&stats.triangles>0&&stats.pixelRatio===1.25,'no worker WebGL frame');
+      host.style.width='740px';host.style.height='360px';r.resize();
+      for(let i=0;i<3;i++)check(await waitForDraw(),'worker stalled after rotation');
+      check(overlay.width===925&&overlay.height===450,'worker canvas size after rotation');
+      worker.dispatchEvent(new MessageEvent('messageerror'));
+    }
+    draw();
+    check(!r.thread.active&&input.style.opacity!=='0','input surface not restored');
+    check(web.info.render.calls>0,'missing recovery draw');
+    check(host.querySelectorAll('canvas').length===1,'extra canvas after fallback');
+    r.thread=new ArenaThread(input,()=>{throw Error('worker unavailable');});
+    draw();
+    check(!r.thread.available&&!r.thread.active&&input.style.opacity!=='0','worker creation failure');
+    return {districts:CAMPAIGN.length-1,disposed,threaded};
   });
+  if(engine===chromium)assert.equal(result.threaded,true,'expected Chromium to use the arena worker');
   await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/qa-interface.html?arena=0&case=clutter&help&build');
   await page.locator('#crew-mates #net-team').waitFor();
   await page.evaluate(async()=>{

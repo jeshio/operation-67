@@ -1,3 +1,4 @@
+import { textureCanvas } from './texture-canvas';
 import * as THREE from 'three';
 import { holidayStrength, HOLIDAY, type HolidayEvent } from './holiday';
 import { HolidayEffects } from './holiday-effects';
@@ -90,7 +91,7 @@ function sleigh(){
 }
 
 function flakeTexture(){
-  const canvas=document.createElement('canvas');
+  const canvas=textureCanvas();
   canvas.width=canvas.height=32;
   const ctx=canvas.getContext('2d')!, glow=ctx.createRadialGradient(16,16,1,16,16,16);
   glow.addColorStop(0,'rgba(255,255,255,1)');

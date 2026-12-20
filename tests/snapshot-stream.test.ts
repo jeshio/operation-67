@@ -2,12 +2,49 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SnapshotEncoder,SnapshotDecoder } from '../src/net/snapshot-stream';
 import { HostSimulation } from '../src/net/host';
-import { validSnapshot } from '../src/net/validation';
+import { HostRunner } from '../src/net/host-worker';
+import { validCheckpoint, validSnapshot } from '../src/net/validation';
 import { pack,unpack } from '../src/net/codec';
 import type { SnapshotDelta,WorldSnapshot } from '../src/protocol';
 
 const players=Array.from({length:4},(_,i)=>({id:-1-i,name:'Игрок '+i,skin:i,present:true,connected:true,foreground:true,role:'recruit' as const}));
 const context={matchId:'stream',hostEpoch:1,round:1,players,battleMode:'coop' as const};
+test('host worker packs deltas, rejoins and the final checkpoint without detaching the base',()=>{
+  let now=1000;
+  const messages:any[]=[];
+  const runner=new HostRunner(m=>{
+    const transfer=m.bytes&&!m.keyframe?[m.bytes.buffer]:[];
+    messages.push(structuredClone(m,{transfer}));
+  },()=>now);
+  runner.receive({type:'load',assignment:{...context,checkpoint:null,host:-1,nonce:'a'}});
+  runner.receive({type:'lease',until:now+5000});
+  clearInterval((runner as any).timer);
+  const next=()=>{
+    now+=51;
+    (runner as any).advance();
+    const m=messages.findLast(m=>m.type==='snapshot');
+    assert.equal(m.snapshot.tick,runner.engine.tick);
+    return m;
+  };
+  const base=next(),decoder=new SnapshotDecoder();
+  assert(base.keyframe);
+  decoder.remember(base.snapshot,base.bytes);
+  const delta=next();
+  assert.equal(delta.keyframe,false);
+  assert.deepEqual(decoder.restore(unpack(delta.bytes)),unpack(pack(delta.snapshot)));
+  runner.receive({type:'keyframe'});
+  assert(next().keyframe);
+  runner.receive({type:'members',players:players.map(p=>({...p,foreground:p.id===-1}))});
+  assert.equal(next().bytes,undefined);
+  runner.receive({type:'members',players});
+  assert(next().keyframe);
+  runner.receive({type:'stop',checkpoint:true});
+  for(const type of ['checkpoint','stopped']){
+    const m=messages.findLast(m=>m.type===type);
+    assert.deepEqual(m.context,runner.engine.context);
+    assert(validCheckpoint(unpack(m.bytes),context));
+  }
+});
 function fixture(){
  const h=new HostSimulation();h.load({...context,checkpoint:null,host:-1,nonce:'a'});
  const encoder=new SnapshotEncoder(),decoder=new SnapshotDecoder();

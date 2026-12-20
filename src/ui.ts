@@ -597,7 +597,11 @@ export class GameUI {
       }else this.text('skill-state',[sim.wave>60?'Финальная форма':branch(sim.player),name,action].filter(Boolean).join(' · '));
     }
   }
-  update(sim: Simulation, dt: number, renderer: GameRenderer) {
+  updateActions(sim:Simulation,renderer:GameRenderer){
+    this.el['damage-flash'].style.opacity=String(renderer.damageOpacity);
+    this.updateSkill(sim,true,true,true,true);
+  }
+  update(sim: Simulation, dt: number, renderer: GameRenderer, scheduled=false) {
     if(sim.phase==='menu'&&this.lastPhase!=='menu'){this.refreshRecords();this.paintProfile();}
     if(sim.phase==='playing')for(const [id,time] of this.shots){if(time<=dt)this.shots.delete(id);else this.shots.set(id,time-dt);}
 
@@ -684,9 +688,8 @@ export class GameUI {
       const target=renderer.screen(point), origin=renderer.screen(sim.player);
       this.el['point-arrow'].style.transform = `rotate(${Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2}rad)`;
     }
-    // The sticks, skill, reticle, moving labels and damage flashes run at
-    // frame rate. Keep urgent notices and active powers on that path too.
-    const quiet=compactCrew&&alive&&!sim.expedition?.eclipse&&!sim.breakTime&&!sim.powerTime&&
+    // An externally paced pass has already waited for the readout clock.
+    const quiet=!scheduled&&compactCrew&&alive&&!sim.expedition?.eclipse&&!sim.breakTime&&!sim.powerTime&&
       !lastStand&&!this.upgrades.waiting&&!sim.rescueSites.length&&!this.bossMarkup&&
       !sim.enemies.some(e=>ENEMY_META[e.kind].tier!=='regular')&&
       !sim.portals.some(p=>ENEMY_META[p.kind].tier!=='regular');

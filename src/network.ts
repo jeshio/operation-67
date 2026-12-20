@@ -12,7 +12,7 @@ import type { BattleState, Member } from './coop';
 import { matches, validBatch, type Participant, type Envelope, type GamePacket, type RoomInfo, type JoinRequest, type PresenceEvent, type InputFrame, type InputBatch, type HostAssignment, type BattleCheckpoint, type WorldSnapshot, type Commit, type GameError } from './protocol';
 import { NET } from './net/config';
 import { pack, unpack } from './net/codec';
-import { SnapshotDecoder, SnapshotEncoder } from './net/snapshot-stream';
+import { SnapshotDecoder } from './net/snapshot-stream';
 import { RouteMesh } from './net/mesh';
 import { validSnapshot } from './net/validation';
 import { ClientPrediction } from './net/prediction';
@@ -60,7 +60,7 @@ export class NetworkGame {
   private leaseRequests=new Map<number,number>();private leaseSerial=0;private heartbeatAt=0;private reportAt=0;private serverRtt:number|null=warmRtt;private stepP95:number|null=null;
   private outgoing:InputFrame[]=[];private sentAt=0;private sequence=0;private ack=-1;private ackAt=0;private snapshotAt=0;private pendingAt=0;
   private prediction=new ClientPrediction();private predicted?:Member;private previousPosition?:{x:number;z:number};private offset={x:0,z:0};
-  private encoder=new SnapshotEncoder();private decoder=new SnapshotDecoder();
+  private decoder=new SnapshotDecoder();
   private frameBytes=0;private checkpointBytes=0;private queuePeak=0;
   private frames:{at:number;state:BattleState}[]=[];private ownShots=new OwnShots();private bootstrap=true;private appliedBattle='';private lastEvent=0;private lastPresence=0;private lastTick=-1;
   private connectGeneration=0;private recoveryAt=0;private receivedBytes=0;private sentBytes=0;private transitions:{at:number;reason:string}[]=[];
@@ -170,7 +170,6 @@ export class NetworkGame {
     if(!this.id&&this.channel){const own=info.players.find(p=>p.sessionId===this.channel!.sessionId);if(own){this.id=own.id;this.view.localId=own.id;}}
     const changed=!this.room||!matches(info,this.room);const oldHost=this.room?.host;
     if(changed)this.decoder.reset();
-    if(changed||info.players.some(p=>p.connected&&p.foreground&&!this.room?.players.some(q=>q.id===p.id&&q.sessionId===p.sessionId&&q.connected&&q.foreground)))this.encoder.reset();
     if(this.room?.round!==info.round)this.unlockedRole=undefined;
     this.room=info;
     if(changed){this.bootstrap=true;this.lastTick=-1;this.leaseUntil=0;this.authorityUntil=0;this.resetPrediction();this.sequence=0;this.ack=-1;this.lastCommit=-1;this.commitReceivedAt=0;this.ackAt=this.now();this.pendingAt=0;this.transition({at:this.now(),reason:`host:${info.host}:${info.hostEpoch}`});}
@@ -210,20 +209,20 @@ export class NetworkGame {
       const snapshot=m.snapshot as WorldSnapshot;if(!matches(snapshot,this.room)||this.room.host!==this.id)return;
       this.applySnapshot(snapshot);
       const peers=this.room.players.filter(p=>p.id!==this.id&&p.connected&&p.foreground);
-      if(!peers.length)return;
-      const bytes=this.encoder.encode(snapshot);
+      if(!peers.length||!m.bytes)return;
+      const bytes=m.bytes as Uint8Array;
       this.frameBytes+=bytes.length;
-      const keyframe=this.encoder.isBase(bytes);
+      const keyframe=m.keyframe as boolean;
       const relay=peers.filter(p=>!this.mesh?.sendSnapshot(p.id,bytes,keyframe)).map(p=>p.id);
       if(relay.length){
         if(this.send('relay',{targets:relay,bytes},NET.snapshotQueueBytes)){
           for(const id of relay)this.onGamePacket?.(id,'relay','sent','snapshot',bytes.length);
-        }else this.encoder.reset();
+        }else this.host?.postMessage({type:'keyframe'});
       }
     }else if(m.type==='checkpoint'||m.type==='stopped'){
-      const cp=m.checkpoint as BattleCheckpoint;if(!matches(cp,this.room)||this.room.host!==this.id)return;
+      if(!matches(m.context,this.room)||this.room.host!==this.id)return;
       if(m.stepP95!==undefined)this.stepP95=m.stepP95;
-      const bytes=pack(cp);this.checkpointBytes+=bytes.length;
+      const bytes=m.bytes as Uint8Array;this.checkpointBytes+=bytes.length;
       this.send(m.type==='stopped'?'host-stopped':'checkpoint',bytes);
     }
   }
