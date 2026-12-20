@@ -7,7 +7,7 @@ import { workStrike } from './works';
 import { strikeArsenal } from './arsenal';
 import { chassis } from './foundry-shape';
 import { dockHull } from './arsenal-shape';
-import { obstacleClearance } from './tank-shape';
+import { enemyHitTime, obstacleClearance } from './tank-shape';
 import { shopHull } from './factory-shape';
 import { hitHinge } from './factory';
 import { SHOP,canDispatch,dispatch,type Delivery,type Airlift } from './workshop';
@@ -128,6 +128,11 @@ function strike(s:Simulation,t:Tank,p:Point,r:number,value:number,shell?:'primar
   const guided=seekersOf(s.expedition?.operation);
   if(guided)for(let i=guided.length-1;i>=0;i--)if(canIntercept(guided[i],s.expedition!.operation!.tick)&&dist(guided[i],p)<=r)interceptSeeker(s,i,t.id);
   const targets=enemies(s,p,r);
+  // A precision shot at an outboard drone can land beyond the hull's splash radius.
+  if(primary&&op?.siege){
+    const boss=s.enemies.find(e=>e.kind==='citadel'&&e.hp>0);
+    if(boss&&!targets.includes(boss)&&enemyHitTime(p,p,boss,op)!==undefined)targets.push(boss);
+  }
   if(rig&&rig.hp>0&&!joint&&!targets.includes(rig)&&obstacleClearance(p.x,p.z,op?.foundry?chassis(rig):op?.boiler?shopHull(rig):dockHull(rig))<=r)targets.push(rig);
   let critical:typeof targets[number]|undefined,shattered=false;
   if(shell==='primary'&&t.role==='artillery'&&s.expedition&&!s.pvp){

@@ -6,7 +6,8 @@ import type { CoopSimulation } from '../src/coop';
 import { plinthId, TABLE } from '../src/launch-table';
 import { gunCenter, SIEGE } from '../src/siege-shape';
 import { enemyHitTime, obstacleClearance } from '../src/tank-shape';
-import { at, bearing, centerAt, chassisHeight, cylinder, duration, footPose, lane, safeGap, WALK } from '../src/walker-shape';
+import { at, beamClock, bearing, centerAt, chassisHeight, cylinder, duration, footPose, lane, pulseLight, pulsePass, safeGap, shotPose, WALK } from '../src/walker-shape';
+import { tankStats } from '../src/modules';
 import { validSnapshot,validCheckpoint } from '../src/net/validation';
 import { packets,transfer } from './campaign-packets';
 
@@ -26,6 +27,77 @@ function until(s:CoopSimulation,t:number,input?:Partial<Input>){
   }
   assert.equal(state(s).tick,t);
 }
+
+test('the skirt scales direct and central hits, but a fault and an overheated reactor bypass it',()=>{
+  for(const [mode,percent] of [['ground',70],['walk',55],['emergency',35]] as const){
+    const s=setup(mode),e=boss(s);
+    member(s).shield=55;
+    until(s,SIEGE.entry+(mode==='ground'?0:mode==='walk'?duration.rise:duration.shed));
+    function check(p:Point,value:number,kind:string){
+      const hp=e.hp;
+      hit(s,p,100);
+      assert.equal(hp-e.hp,value);
+      const event=s.drainEvents().find(a=>a.type==='hit'&&a.target===e.id)!;
+      assert.equal(event.siegeHit,kind);
+      assert.ok(Math.abs(event.damage!-value)<1e-6);
+    }
+    check(e,percent,'plate');
+    check(at(e,.38,10.8),percent,'plate');
+    if(mode==='walk'){
+      check(cylinder(walk(s)),100,'breach');
+      check(e,200,'breach');
+    }
+    if(mode==='emergency'){
+      until(s,SIEGE.entry+duration.shed+duration.out+127);
+      check(e,150,'breach');
+    }
+    packets(s);
+  }
+});
+
+test('each real transition repairs up to 25 once per survivor, without revives or replay on transfer',()=>{
+  let s=setup('ground',7);
+  for(const id of [-2,-3,-4])s.assignRole(s.addMember(id,'Танк '+(-id),-id-1),'assault');
+  until(s,SIEGE.entry);
+  const hp=()=>[...s.members.values()].map(m=>m.tank.hp);
+  pilot(s).hp=30;
+  s.members.get(-2)!.tank.hp=91;
+  const fallen=s.members.get(-3)!.tank;
+  Object.assign(fallen,{x:0,z:-19});
+  s.damageTank(fallen,1000,boss(s).id,'citadel');
+  hit(s,boss(s));hit(s,boss(s));
+  assert.deepEqual(hp(),[55,100,0,100]);
+  assert.deepEqual(s.drainEvents().filter(e=>e.type==='zoneRepair').map(e=>[e.target,e.amount]),[[-1,25],[-2,9]]);
+  s=transfer(s);
+  until(s,start);
+  assert.deepEqual(hp(),[55,100,0,100]);
+  hit(s,boss(s));hit(s,boss(s));
+  assert.deepEqual(hp(),[80,100,0,100]);
+  s=transfer(s);
+  until(s,start+duration.shed);
+  hit(s,boss(s));
+  assert.deepEqual(hp(),[80,100,0,100]);
+  assert.ok(siege(s).done);
+});
+
+test('repeat salvos close from the sides, and laser rotations stay fixed if a coil trips mid-pass',()=>{
+  const s=setup('emergency');
+  member(s).shield=55;
+  const t=SIEGE.entry+duration.shed+duration.out;
+  until(s,t);
+  assert.equal(shotPose(walk(s),0,0,0).angle,0);
+  until(s,t+duration.barrage+duration.back+31);
+  const w=walk(transfer(s));
+  assert.equal(w.move,'barrage');
+  assert.deepEqual([0,1,2].map(i=>shotPose(w,0,0,i).angle),[-.29,.29,0]);
+  const low={...w,move:'low' as const,cycle:6};
+  const before=beamClock(low,w.since+70);
+  low.grid.coils[0]={until:0,trip:w.since+70,bank:0};
+  assert.deepEqual(beamClock(low,w.since+70),before);
+  const next={...low,since:w.since+400,cycle:10};
+  assert.ok(Math.abs(beamClock(next,next.since).sweep)<Math.abs(before.sweep));
+  assert.equal(beamClock({...low,move:'high',cycle:8},low.since+117).shift,-Math.PI/12);
+});
 
 test('a lethal volley cannot skip either transition and a broken battery stays broken for all eight sabotage masks',()=>{
   for(let mask=0;mask<8;mask++){
@@ -167,10 +239,12 @@ test('a reachable gap for each driver, a reverse pulse and working silos even af
   assert.equal(w.gaps.length,4);
   assert.ok(!safeGap(w,pilot(s)));
   for(const [i,p] of s.targetPlayers().entries()){
-    const d=Math.hypot(p.x,p.z),q=at(w.origin,w.gaps[i],d);
+    const q=at(w.origin,w.gaps[i],w.entryRadii![i]);
     assert.ok(safeGap(w,q));
     const travel=Math.hypot(q.x-p.x,q.z-p.z);
-    assert.ok(travel<5);
+    assert.ok(travel>=6-1e-6&&travel<=9+1e-6);
+    assert.ok(travel<tankStats(p,true).speed*(WALK.pulse/60-.27));
+    assert.ok(s.walkable(q.x,q.z,.64)&&s.canDrive(p,q,.64));
     if(i===0)Object.assign(p,q);
   }
   const copy=transfer(s);
@@ -182,6 +256,75 @@ test('a reachable gap for each driver, a reverse pulse and working silos even af
   assert.equal(walk(copy).move,'back');
   assert.ok(!copy.bullets.some(b=>b.weapon==='citadel-shell'));
   packets(copy);
+});
+
+test('each class can drive to the marked entry without a dash after 20 ticks of reaction time',()=>{
+  for(const role of ['guardian','artillery','assault','engineer','scout'] as const){
+    for(const [x,z] of [[0,19],[37,18],[11,2],[14,12],[-2,-11],[-30,20]]){
+      const {sim:s,driver}=practiceCampaign(role,67,undefined,0,'emergency');
+      const p=driver.tank;
+      Object.assign(p,{x,z});
+      const t=SIEGE.entry+duration.shed;
+      until(s,t+20);
+      const w=walk(s),angle=w.gaps[0],q=at(w.origin,angle,w.entryRadii![0]);
+      assert.equal(w.move,'out');
+      assert.ok(!safeGap(w,p));
+      if(!x)assert.ok(Math.hypot(q.x-x,q.z-z)>=6);
+      while(state(s).tick<t+WALK.pulse){
+        const dx=q.x-p.x,dz=q.z-p.z,d=Math.max(.16,Math.hypot(dx,dz));
+        until(s,state(s).tick+1,{x:dx/d,z:dz/d});
+      }
+      assert.ok(safeGap(w,p),role+' from '+x+','+z);
+      assert.equal(w.gaps[0],angle);
+      until(s,t+WALK.pulse+WALK.sweep);
+      assert.equal(p.hp,p.maxHp);
+      assert.deepEqual(w.hit,[]);
+    }
+  }
+});
+
+test('a barrage preserves the previous corridor across transfer, then moves the return lane',()=>{
+  const s=setup('emergency'),t=SIEGE.entry+duration.shed;
+  member(s).shield=30;
+  until(s,t);
+  const w=walk(s);
+  const {snap,context}=packets(s);
+  snap.state.expedition!.operation!.siege!.walk!.entryRadii=[99];
+  assert.equal(validSnapshot(snap,context),false);
+  until(s,t+duration.out+39);
+  assert.deepEqual(walk(s).lastGaps,w.gaps);
+  const copy=transfer(s),back=t+duration.out+duration.barrage;
+  until(copy,back);until(s,back);
+  assert.deepEqual(walk(copy),walk(s));
+  assert.ok(Math.abs(walk(s).gaps[0]-w.gaps[0])>.5);
+  assert.ok(!pilot(s).knockback);
+  const {cp}=packets(copy);
+  cp.simulation.core.expedition!.operation!.siege!.walk!.lastGaps=[0];
+  assert.equal(validCheckpoint(cp,context),false);
+});
+
+test('the front shakes locally, hits once and pushes along its travel, with a final reactor flash',()=>{
+  for(const incoming of [false,true]){
+    const s=setup('emergency'),t=SIEGE.entry+duration.shed+(incoming?duration.out+duration.barrage:0);
+    member(s).shield=30;
+    until(s,t+WALK.pulse-1);
+    member(s).shield=0;
+    const w=walk(s),p=pilot(s);
+    assert.equal(pulsePass(w,state(s).tick,p),0);
+    assert.equal(pulseLight(w,t+WALK.pulse+(incoming?WALK.sweep:0)),1);
+    const last=t+WALK.pulse+WALK.sweep;
+    while(!w.hit.length&&state(s).tick<last)until(s,state(s).tick+1);
+    assert.ok(pulsePass(w,state(s).tick,p)>.85);
+    assert.equal(p.knockback!.source,boss(s).id);
+    assert.ok(incoming?p.knockback!.z<0:p.knockback!.z>0);
+    const hp=p.hp;
+    assert.ok(hp<p.maxHp);
+    const copy=transfer(s);
+    until(copy,last);
+    assert.equal(pilot(copy).hp,hp);
+    assert.deepEqual(walk(copy).hit,[-1]);
+    assert.equal(pulseLight(w,last+27),0);
+  }
 });
 
 test('holding fire from the old safe distance loses. A lethal stomp ends the rehearsal as a defeat',()=>{

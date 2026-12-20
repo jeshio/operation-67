@@ -628,6 +628,8 @@ details[name=battle-info] summary::-webkit-details-marker,.yard-rules summary::-
 #battle-stack .boss-bar.citadel i::after{content:"";position:absolute;inset:0 33.333%;border-inline:2px solid #281622}
 #battle-stack .boss-bar.siege i::after{inset:0 35% 0 0;border:0;border-right:2px solid #fff8cb;background:#19152996}
 #battle-stack .boss-bar.siege small{display:block;text-align:center;font-size:11px;color:#ffe1ac;line-height:1.25;margin-top:3px}
+#battle-stack .boss-bar.siege.mending small,#battle-stack .boss-bar.siege.mending b{color:#a1ffd2}
+#battle-stack .boss-bar.siege.mending em{background:linear-gradient(90deg,#ff8069 calc(100% - 20px),#56efac);box-shadow:inset -3px 0 #caffeb}
 @media (orientation:landscape) {
   #battle-stack:has(#boss-bars:not([hidden]) .siege):not(:has(#net-team:not([hidden]))){
     left:var(--safe-left,16px);width:min(405px,39vw);transform:none;display:flex;margin:0;

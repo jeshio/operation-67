@@ -118,6 +118,7 @@ function geometry(kind:Shape){
 
 /** Fixed instance budgets shared by all maps. Shards, lights and dust never create per-frame meshes. */
 export class StreetMeshes{
+  constructor(private capacity:Partial<Record<Shape,number>>={}){}
   readonly root=new THREE.Group();
   private pool=new Map<Shape,THREE.InstancedMesh>();
   private pose=new THREE.Object3D();
@@ -126,7 +127,7 @@ export class StreetMeshes{
   put(kind:Shape,color:number,x:number,y:number,z:number,w=1,h=1,d=1,yaw=0,tilt=0,roll=0){
     let mesh=this.pool.get(kind);
     if(!mesh){
-      const size=kind==='lit'||kind==='box'?480:kind==='stone'?180:kind==='ring'?40:64;
+      const size=this.capacity[kind]??(kind==='lit'||kind==='box'?480:kind==='stone'?180:kind==='ring'?40:64);
       const paint=kind==='holo'?ghost:kind==='dome'?veil:kind==='lit'||kind==='ring'?lit:kind==='box'||kind==='stone'||kind==='pad'?matte:material;
       mesh=new THREE.InstancedMesh(geometry(kind),paint,size);
       mesh.castShadow=paint===material;mesh.receiveShadow=paint===material||paint===matte;

@@ -31,6 +31,7 @@ import type { GameRenderer } from './render';
 import { campaignPlan, mission, nextBoss } from './campaign';
 import { baseGuide, baseHint } from './launch-shape';
 import { coreHint } from './citadel-shape';
+import { repairStatus, siegeStatus } from './siege-shape';
 import { mineHint, mineTarget } from './mine-shape';
 import { polarGuide, polarHint, POLAR, lightCooldown } from './polar-shape';
 import { worksHint, worksTarget } from './works-shape';
@@ -762,10 +763,9 @@ export class GameUI {
       bossWarning||=warning;
       const percent=Math.max(0,Math.ceil(hp/maxHp*100));
       if(op?.siege&&e.kind==='citadel'){
-        const active=op.siege.units.filter(u=>u.hp>0).length;
-        const title='ЦИТАДЕЛЬ';
-        const stage=!op.siege.full?'Цель 65%':op.phase===1?'Осада':op.phase===2?'Ходьба':'Аварийный режим';
-        return `<div class="boss-bar boss citadel siege${op.siege.full?' ground':''}${warning?' danger':''}"><div><b>${title} · ${percent}%</b><span>${coreHint(op)}</span></div><i><em style="width:${percent}%"></em></i><small>Орудия ${active}/4　·　${stage}</small></div>`;
+        const job=repairStatus(op.siege,op.tick,e);
+        const title=job?.hull?'✚ ЦИТАДЕЛЬ':'ЦИТАДЕЛЬ';
+        return `<div class="boss-bar boss citadel siege${op.siege.full?' ground':''}${warning?' danger':''}${job?.hull?' mending':''}"><div><b>${title} · ${percent}%</b><span>${coreHint(op)}</span></div><i><em style="width:${percent}%"></em></i><small>${siegeStatus(op.siege,op.tick,job)}</small></div>`;
       }
       const full=eclipseTitle(e);
       const name=compact&&e.shade?.type==='crimson'?'ЦИТАДЕЛЬ':full;

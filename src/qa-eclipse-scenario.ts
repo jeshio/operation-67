@@ -91,6 +91,8 @@ class TableTour extends CoopSimulation {
       Object.assign(p,this.landingSpot({x:0,z:TABLE.entry},2,0));
     if(this.siege){
       const boss=this.createEnemy('citadel',{x:0,z:0});
+      boss.maxHp*=SIEGE.health;
+      boss.hp=boss.maxHp;
       const op=this.expedition!.operation!;
       op.siege=siegeState(boss.id,this.peak);
       if(this.siege!=='siege')op.siege.full=true;

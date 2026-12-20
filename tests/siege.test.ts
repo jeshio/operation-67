@@ -4,7 +4,7 @@ import { practiceCampaign } from '../src/qa-eclipse-scenario';
 import { emptyInput, type Input, type Point } from '../src/simulation';
 import type { CoopSimulation } from '../src/coop';
 import { launchField } from '../src/arenas';
-import { actions, BAY, bayRelease, droneCenter, FAN, fanPorts, firingWindow, gateLift, guardLimit, gunCenter, localAngle, mechanism, polar, schedule, shieldCenter, SIEGE, siegeDurability } from '../src/siege-shape';
+import { actions, BAY, bayRelease, droneCenter, FAN, fanPorts, firingWindow, gateLift, guardLimit, gunCenter, localAngle, mechanism, polar, repairStatus, schedule, shieldCenter, SIEGE, siegeDurability } from '../src/siege-shape';
 import { validSnapshot, validCheckpoint } from '../src/net/validation';
 import { packets, transfer } from './campaign-packets';
 
@@ -22,6 +22,38 @@ function until(s:CoopSimulation,t:number){
   step(s,t-state(s).tick);
   assert.equal(state(s).tick,t);
 }
+
+test('all first-life starts scale only the hull, including late arrivals',()=>{
+  const base=practiceCampaign('guardian',67).sim;
+  for(const mode of ['siege','ground','walk','emergency'] as const){
+    const s=practiceCampaign('guardian',67,undefined,0,mode).sim;
+    const e=boss(s),fraction=mode==='walk'?.65:mode==='emergency'?.30:1;
+    for(let n=1;n<=4;n++){
+      if(n>1)s.assignRole(s.addMember(-n,'Танк '+n,n-1),'assault');
+      const normal=base.createEnemy('citadel',{x:0,z:0});
+      const expected=normal.maxHp*base.multiplier('citadel',n)/base.multiplier('citadel',1)*1.5;
+      assert.ok(Math.abs(e.maxHp-expected)<1e-6);
+      assert.ok(Math.abs(e.hp-e.maxHp*fraction)<1e-6);
+      const {hp,armor}=siegeDurability(n);
+      assert.ok(siege(s).units.every(u=>u.hp===hp&&u.shield===(mode==='emergency'?0:armor)));
+      packets(s);
+    }
+  }
+});
+
+test('after the opening rotation a damaged battery hands a slot to the roof without replacing broken guns',()=>{
+  for(const guns of [2,4]){
+    const s=setup(7),v=siege(s);
+    v.sequence=6;
+    for(let i=guns;i<4;i++)v.units[i].hp=0;
+    until(s,SIEGE.entry);
+    assert.equal(v.order!.kind,guns===2?'rockets':'salvo');
+    const copy=transfer(s);
+    until(copy,SIEGE.entry+22);
+    assert.equal(siege(copy).units.filter(u=>u.hp).length,guns);
+    assert.equal(copy.hazards.length,guns===2?1:0);
+  }
+});
 
 test('only the separate siege uses the armed table, with a protected arrival and a locked first salvo',()=>{
   const campaign=practiceCampaign('assault',67).sim,tour=practiceCampaign('assault',67,undefined,0,true).sim;
@@ -50,6 +82,81 @@ test('only the separate siege uses the armed table, with a protected arrival and
   until(s,fire+45);until(still,fire+45);
   assert.equal(p.hp,p.maxHp);
   assert.ok(pilot(still).hp<p.hp);
+});
+
+test('adjacent batteries cover the same diagonal, keep separate locks and fire from both bores after transfer',()=>{
+  for(const sector of [0,1,2,3]){
+    const s=setup(),p=pilot(s);
+    Object.assign(p,polar((sector+.5)*SIEGE.side,19));
+    until(s,SIEGE.entry);
+    const first=schedule(siege(s).order!,SIEGE.entry);
+    until(s,first.lock);
+    const v=siege(s),a=v.order!,pair=[a.gun,a.support!];
+    assert.deepEqual(new Set(pair),new Set([sector,(sector+1)%4]));
+    const angles=pair.map(i=>v.units[i].aim);
+    const copy=transfer(s);
+    step(s,first.fire-first.lock,{x:1});
+    const shots=s.bullets.filter(b=>b.weapon==='citadel-shell');
+    assert.equal(shots.length,2);
+    for(const [i,shot] of shots.entries()){
+      assert.ok(Math.abs(localAngle(Math.atan2(shot.vx,shot.vz)-angles[i]))<1e-6);
+      assert.equal(v.units[pair[i]].fired,first.fire);
+      assert.equal(shot.damage,32);
+    }
+    const second=firingWindow(a,first.fire+1);
+    until(copy,second.fire);
+    assert.equal(copy.bullets.filter(b=>b.weapon==='citadel-shell'&&b.barrel===1).length,2);
+    for(const gun of pair)assert.equal(siege(copy).units[gun].fired,second.fire);
+    packets(copy);
+  }
+});
+
+test('one gun outside the overlap, two in close defence, and only the surviving gun after a locked shot is interrupted',()=>{
+  const s=setup();
+  until(s,SIEGE.entry);
+  const {lock,fire}=schedule(siege(s).order!,SIEGE.entry);
+  until(s,fire);
+  assert.equal(siege(s).order!.support,undefined);
+  assert.equal(s.bullets.length,1);
+  const close=setup();
+  Object.assign(pilot(close),polar(Math.PI/4,12.94));
+  until(close,SIEGE.entry);
+  const burst=siege(close).order!;
+  assert.equal(burst.kind,'burst');
+  until(close,schedule(burst,SIEGE.entry).fire);
+  assert.equal(close.bullets.filter(b=>b.weapon==='siege-mg').length,2);
+  for(const primary of [false,true]){
+    const diag=setup();
+    Object.assign(pilot(diag),polar(Math.PI/4,19));
+    until(diag,lock);
+    const a=siege(diag).order!,gun=primary?a.gun:a.support!,other=primary?a.support!:a.gun;
+    const angle=siege(diag).units[other].aim;
+    hit(diag,gunCenter(gun),500);
+    const copy=transfer(diag);
+    until(copy,fire);
+    assert.equal(copy.bullets.length,1);
+    assert.equal(siege(copy).units[gun].fired,0);
+    assert.equal(siege(copy).units[other].fired,fire);
+    assert.ok(Math.abs(localAngle(Math.atan2(copy.bullets[0].vx,copy.bullets[0].vz)-angle))<1e-6);
+  }
+});
+
+test('a support gun must be live, adjacent, inside its traverse and attached to a battery attack',()=>{
+  const s=setup();
+  until(s,SIEGE.entry+3);
+  const {snap,cp,context}=packets(s);
+  for(const patch of [{support:0},{support:2},{support:4},{support:'1'},{support:1,kind:'rockets'}]){
+    const a=structuredClone(snap),b=structuredClone(cp);
+    Object.assign(a.state.expedition!.operation!.siege!.order!,patch);
+    Object.assign(b.simulation.core.expedition!.operation!.siege!.order!,patch);
+    assert.equal(validSnapshot(a,context),false);
+    assert.equal(validCheckpoint(b,context),false);
+  }
+  const v=snap.state.expedition!.operation!.siege!;
+  v.order!.support=1;v.units[1].hp=0;
+  assert.equal(validSnapshot(snap,context),false);
+  v.units[1].hp=v.hp;v.units[1].aim=Math.PI;
+  assert.equal(validSnapshot(snap,context),false);
 });
 
 test('close defence fires nine physical rounds even when the barrel swings over the plinth',()=>{
@@ -90,7 +197,7 @@ test('a piercing splash round against the wall hits one component once and can s
   assert.equal(pilot(copy).hp,p.maxHp);
   const before=boss(copy).hp;
   hit(copy,gunCenter(0),30);
-  assert.equal(before-boss(copy).hp,30);
+  assert.equal(before-boss(copy).hp,21);
 });
 
 test('heavy fire clears crates and barricades, while low machine gun fire stops at both',()=>{
@@ -240,7 +347,8 @@ test('each sabotage combination affects its own system across checkpoint and sna
     assert.equal(!!siege(s).drone,!(mask&4));
     assert.equal(s.portals.length,0);
     until(s,BAY.first+BAY.open+60);
-    assert.equal(siege(s).units[0].hp,SIEGE.gun-100+(mask&4?0:21));
+    assert.equal(siege(s).units[0].hp,SIEGE.gun-100+(mask&4?0:62));
+    assert.equal(boss(s).hp,boss(s).maxHp-(mask&4?48:0));
     if(!(mask&4)){
       const h=boss(s).hp;
       hit(s,droneCenter(0),100);
@@ -307,7 +415,7 @@ test('invalid siege snapshots and checkpoints cannot change the table, drive, cr
   const s=setup(7);
   until(s,540);
   const {snap,cp,context}=packets(s);
-  for(const patch of [{units:[]},{hp:1},{yaw:Infinity},{source:99},{done:540},
+  for(const patch of [{units:[]},{hp:1},{yaw:Infinity},{source:99},{done:540},{kits:5},{kits:-1},{kits:2.5},
       {order:{...siege(s).order,turn:42}},{order:{...siege(s).order,kind:'toString'}},
       {drone:{gun:0,start:530,hp:80}},{locks:[{id:3,target:-1,lead:.84}]}]){
     const a=structuredClone(snap),b=structuredClone(cp);
@@ -322,18 +430,24 @@ test('invalid siege snapshots and checkpoints cannot change the table, drive, cr
   assert.equal(validCheckpoint(cp,context),false);
 });
 
-test('standing fire and a fixed orbit lose, but a course change after the warning works without a dash',()=>{
-  for(const mode of ['still','orbit','turn']){
+test('changing course and using power wins without a dash, and targeting visible drones shortens the siege',()=>{
+  let ignored=0;
+  for(const mode of ['still','orbit','turn-only','turn','turn-intercept']){
     const {sim:s,driver}=practiceCampaign('assault',67,undefined,0,'siege');
     const p=driver.tank,v=siege(s);
     let dir=1;
-    for(let j=0;j<3600&&s.phase==='playing'&&!v.done;j++){
+    for(let j=0;j<5400&&s.phase==='playing'&&!v.done;j++){
       const a=Math.atan2(p.x,p.z),err=(13.58-Math.hypot(p.x,p.z))*.66,order=v.order;
-      if(mode==='turn'&&order&&j===schedule(order,j).lock+(order.kind==='rockets'?41:0))dir*=-1;
+      if(mode.startsWith('turn')&&order&&j===schedule(order,j).lock+(order.kind==='rockets'?41:0))dir*=-1;
       const move=mode==='still'?{}:{x:dir*Math.cos(a)+err*Math.sin(a),z:-dir*Math.sin(a)+err*Math.cos(a)};
-      step(s,1,{...move,fire:j>=150,aim:{x:0,z:0}});
+      const job=mode==='turn-intercept'&&repairStatus(v,j,boss(s));
+      const aim=job&&job.working&&s.lineOfSight(p,job.p)?job.p:{x:0,z:0};
+      step(s,1,{...move,fire:j>=150,power:mode!=='turn-only',aim});
     }
-    assert.equal(!!v.done,mode==='turn',mode);
-    assert.equal(p.hp>0,mode==='turn',mode);
+    const won=mode==='turn'||mode==='turn-intercept';
+    assert.equal(!!v.done,won,mode);
+    assert.equal(p.hp>0,won,mode);
+    if(mode==='turn')ignored=v.done;
+    if(mode==='turn-intercept')assert.ok(v.done<ignored);
   }
 });

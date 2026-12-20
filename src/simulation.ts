@@ -70,7 +70,7 @@ export interface Hazard extends Point { pole?:import("./pole").Warhead; echo?:'s
 export interface Pickup extends Point { id: number; kind: 'heal' | 'charge' | 'rapid' | 'module'; life: number; module?: ModuleId; flight?: { from: Point; remaining: number; delay: number }; landedAt?: number; batchId?: number; deliveryId?:number; reward?:'mini'|'boss'|'emergency'; }
 export interface LootBatch { id:number; eligible:number[]; claimed:number[]; }
 export interface Capture extends Point { name: string; progress: number; hold: number; duration: number; status: 'capture' | 'hold' | 'contested' | 'away' | 'complete'; }
-export interface GameEvent extends Point { armorSide?:HullSide; surface?:Obstacle['kind']; shotId?: string; type: 'scenery' | 'shot' | 'launch' | 'hit' | 'explode' | 'heal' | 'power' | 'ready' | 'holiday' | 'wave' | 'over' | 'line' | 'crate' | 'shield' | 'dash' | 'pickup' | 'capture' | 'warning' | 'phase' | 'achievement' | 'lastStand' | 'landing' | 'upgrade' | 'supply' | 'supplyLand' | 'zoneRepair' | 'knockback' | 'rescue' | 'evade'; owner?: string; text?: string; source?: number; target?: number; weapon?: string; damage?: number; hpAfter?: number; maxHp?: number; tier?: 'regular' | 'mini' | 'boss'; module?: ModuleId; pickupKind?: Pickup['kind']; amount?: number; callout?: Callout; actorId?: number; eventId?: number; tick?: number; powered?: boolean; y?:number; artillery?:ArtilleryKind; holiday?:HolidayEffect; blastRadius?:number; impacts?:Point[]; muzzles?: (Muzzle & { bulletId: number; vx: number; vz: number })[]; }
+export interface GameEvent extends Point { armorSide?:HullSide; siegeHit?:'plate'|'breach'; surface?:Obstacle['kind']; shotId?: string; type: 'scenery' | 'shot' | 'launch' | 'hit' | 'explode' | 'heal' | 'power' | 'ready' | 'holiday' | 'wave' | 'over' | 'line' | 'crate' | 'shield' | 'dash' | 'pickup' | 'capture' | 'warning' | 'phase' | 'achievement' | 'lastStand' | 'landing' | 'upgrade' | 'supply' | 'supplyLand' | 'zoneRepair' | 'knockback' | 'rescue' | 'evade'; owner?: string; text?: string; source?: number; target?: number; weapon?: string; damage?: number; hpAfter?: number; maxHp?: number; tier?: 'regular' | 'mini' | 'boss'; module?: ModuleId; pickupKind?: Pickup['kind']; amount?: number; callout?: Callout; actorId?: number; eventId?: number; tick?: number; powered?: boolean; y?:number; artillery?:ArtilleryKind; holiday?:HolidayEffect; blastRadius?:number; impacts?:Point[]; muzzles?: (Muzzle & { bulletId: number; vx: number; vz: number })[]; }
 export const emptyInput = (): Input => ({ x: 0, z: 0, aim: { x: 0, z: -4 }, fire: false, power: false, dash: false });
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const tank = (id: number, x: number, z: number, hp: number): Tank => ({ id, x, z, hp, maxHp: hp, angle: Math.PI, bodyAngle: Math.PI, cooldown: 0, recoil: 0 });
@@ -1256,9 +1256,12 @@ export class Simulation {
       else amount*=huntArmor(op);
     }
     const siege=op?.siege&&e.kind==='citadel';
+    let siegeHit:GameEvent['siegeHit'];
     if(siege){
-      amount=siegeImpact(this,op,from,amount);
-      if(amount<=0)return false;
+      const impact=siegeImpact(this,op,from,amount);
+      if(!impact||impact.damage<=0)return false;
+      amount=impact.damage;
+      siegeHit=impact.siegeHit;
     }else if(op?.fort&&e.kind==='citadel')amount*=protection(op,e,from);
     const previous=!op&&e.kind==='citadel'&&!e.shade?evolution(this.wave,e):0;
     // Only shots into the exposed rear reach the engine.
@@ -1276,7 +1279,7 @@ export class Simulation {
     if(!e.rebuilt){
       if(direct&&b)this.creditHit(b,damage);else this.creditDamage(source,damage);
     }
-    this.emit('hit',siege?from:e,undefined,owner,{source,target:e.id,damage,weapon});
+    this.emit('hit',siege?from:e,undefined,owner,{source,target:e.id,damage,weapon,...(siegeHit&&{siegeHit})});
     if(e.hp<=0&&!siege)this.killEnemy(e,owner,source);return true;
   }
   burstBullet(b:Bullet) {

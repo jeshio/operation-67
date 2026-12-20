@@ -1,6 +1,6 @@
 import { azimuth, port } from './citadel-shape';
-import { cylinder, loaded, WALK } from './walker-shape';
-import { droneCenter, SIEGE } from './siege-shape';
+import { cylinder, GRID, loaded, repairActive, repairPoint, WALK } from './walker-shape';
+import { gunDronePoint, SIEGE } from './siege-shape';
 import { boiler, hot } from './works-shape';
 import { BASTION, chassis, furnace, socket, barrel, mounted } from './foundry-shape';
 import { dockHull, fixtures } from './arsenal-shape';
@@ -144,12 +144,13 @@ export function enemyHitTime(from: Point, to: Point, e: Pick<Enemy,'x'|'z'|'body
     if(op.siege){
       const hull=segmentCircle(from,to,e,SIEGE.rim);
       const w=op.siege.walk;
-      if(w&&loaded(w,op.tick)){
-        const ram=segmentCircle(from,to,cylinder(w),WALK.ram+PROJECTILE.radius);
+      if(w&&(loaded(w,op.tick)||repairActive(w,op.tick))){
+        const repair=w.move==='fault';
+        const ram=segmentCircle(from,to,repair?repairPoint(w):cylinder(w),(repair?GRID.droneRadius:WALK.ram)+PROJECTILE.radius);
         if(ram!==undefined)return Math.min(ram,hull??1);
       }
       const d=op.siege.drone;
-      const drone=d&&segmentCircle(from,to,droneCenter(d.gun),SIEGE.droneRadius+PROJECTILE.radius);
+      const drone=d&&segmentCircle(from,to,gunDronePoint(d,op.tick),SIEGE.droneRadius+PROJECTILE.radius);
       return drone===undefined?hull:hull===undefined?drone:Math.min(drone,hull);
     }
     let best=segmentCircle(from,to,e,sizes.citadel.radius+PROJECTILE.radius);

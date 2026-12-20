@@ -1,11 +1,11 @@
-import type { Enemy, Point, Simulation, Tank } from './simulation';
+import type { Enemy, GameEvent, Point, Simulation, Tank } from './simulation';
 import type { Operation } from './operation';
 import { advanceWalker, damageFloor, engage, walkerImpact } from './walker';
 import { centerAt } from './walker-shape';
 import { launchField, onField } from './arenas';
-import { actions, BAY, bayClose, bayRelease, droneCenter, exitPose, FAN, fanPorts, fanShift,
+import { actions, BAY, bayClose, bayRelease, gunDronePoint, exitPose, FAN, fanPorts, fanShift,
   firingPoint, firingWindow, guardBatch, guardLimit, guardTypes, gunCenter, localAngle,
-  mechanism, mount, polar, schedule, sector, shieldCenter, SIEGE, type Action, type Siege, type SiegeOrder } from './siege-shape';
+  hullRepair, mechanism, mount, polar, schedule, sector, SERVICE, shieldCenter, SIEGE, supportingOrder, type Action, type Siege, type SiegeOrder } from './siege-shape';
 
 const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z);
 const heading=(p:Point)=>Math.atan2(p.x,p.z);
@@ -34,33 +34,50 @@ function predict(v:Siege,p:Tank,seconds:number){
   }
   return {x:p.x,z:p.z};
 }
+const opening:Action[]=['salvo','rockets','sweep','salvo','rockets'];
+const crossfire:Action[]=['sweep','salvo','rockets','salvo','rockets'];
+const silos:Action[]=['sweep','rockets','salvo','sweep','rockets'];
 function start(s:Simulation,op:Operation,v:Siege,crew:Tank[]){
   const n=v.sequence++;
-  const cycle:Action[]=['salvo','rockets','sweep','salvo','rockets'];
+  const turnNumber=Math.floor(n/opening.length);
+  // Keep the first pass predictable. With half the turrets down the roof
+  // takes over one battery slot, exposing the drive a second time.
+  const cycle=turnNumber%2===0?opening:v.units.filter(u=>u.hp).length>=3?crossfire:silos;
   // Rotate the opening driver too, so even-sized crews take turns
   // baiting the fan rather than drawing the same job for the whole fight.
-  const p=crew[(n+Math.floor(n/cycle.length))%crew.length],index=sector(heading(p));
+  const p=crew[(n+turnNumber)%crew.length],index=sector(heading(p));
   let kind=cycle[n%cycle.length];
-  const unit=v.units[index];
-  if(kind==='salvo'){
-    if(!unit.hp){v.next=op.tick+32;return;}
-    if(radial(p)<(n===0?13:15.7))kind='burst';
-  }
-  const angle=kind==='sweep'?heading(p):unit.aim;
+  if(kind==='salvo'&&radial(p)<(n===0?13:15.7))kind='burst';
+  const angle=kind==='sweep'?heading(p):v.units[index].aim;
   const turn=localAngle(angle-v.yaw);
   v.order={kind,start:op.tick,target:p.id,gun:index,from:v.yaw,angle,
     turn:kind==='sweep'?(Math.abs(turn)<1.15?turn+(turn>0?-1:1)*Math.PI*2:turn):0,jam:0};
-  sound(s,gunCenter(index),'siege-'+kind);
+  if((kind==='salvo'||kind==='burst')&&!v.units[index].hp){
+    const other=partner(v,v.order,p,!(op.base!.down&1),0,actions[kind].aim);
+    if(other===undefined){delete v.order;v.next=op.tick+32;return;}
+    v.order.gun=other;v.order.angle=v.units[other].aim;
+  }
+  sound(s,gunCenter(v.order.gun),'siege-'+kind);
 }
-function aim(v:Siege,a:SiegeOrder,p:Tank,radar:boolean,index:number){
-  const origin=mount(a.gun),burst=a.kind==='burst',axis=a.gun*SIEGE.side;
+function deflection(v:Siege,a:SiegeOrder,p:Tank,radar:boolean,index:number,gun:number){
+  const origin=mount(gun),burst=a.kind==='burst',axis=gun*SIEGE.side;
   const eta=Math.max(0,dist(origin,p)-(burst?3.94:SIEGE.barrel))/(burst?33:SIEGE.shellSpeed);
   const lead=burst ? .6 : ((index?21:actions.salvo.warning)/60+eta);
   const at=predict(v,p,radar?lead:0);
   const dx=at.x-origin.x,dz=at.z-origin.z;
   // Offset the aim so each of the two bores crosses the intended point.
   const offset=burst?0:(index?-1:1)*Math.atan2(SIEGE.bore,Math.hypot(dx,dz));
-  return axis+clamp(localAngle(Math.atan2(dx,dz)+offset-axis),1.31);
+  return localAngle(Math.atan2(dx,dz)+offset-axis);
+}
+function partner(v:Siege,a:SiegeOrder,p:Tank,radar:boolean,index:number,remaining:number){
+  for(const gun of [(a.gun+1)%4,(a.gun+3)%4]){
+    const u=v.units[gun];
+    if(!u.hp)continue;
+    const turn=deflection(v,a,p,radar,index,gun);
+    if(Math.abs(turn)>SIEGE.traverse)continue;
+    const delta=localAngle(gun*SIEGE.side+turn-u.aim);
+    if(Math.abs(delta)<=remaining*SIEGE.slew+.025)return gun;
+  }
 }
 function steerFan(v:Siege,a:SiegeOrder,p:Tank,t:number,radar:boolean){
   const {lock,fire}=schedule(a,t);
@@ -133,9 +150,12 @@ function dispatch(s:Simulation,op:Operation,v:Siege,crew:Tank[]){
     unit.cooldown=.48;
     b.ids.push(unit.id);s.enemies.push(unit);
     sound(s,p,'siege-roll');
-    if(i===0){
+    if(i===0&&v.kits>0){
       const gun=v.units.reduce((best,u,j)=>u.hp&&(!v.units[best].hp||u.hp<v.units[best].hp)?j:best,0);
-      if(v.units[gun].hp)v.drone={gun,start:t,hp:SIEGE.drone};
+      if(v.units[gun].hp){
+        v.kits--;
+        v.drone={gun,start:t,hp:SIEGE.drone};
+      }
     }
   }
   if(t>=bayClose(b)+BAY.close)delete v.bay;
@@ -162,10 +182,25 @@ function service(s:Simulation,v:Siege,t:number,e:Enemy){
   const drone=v.drone;
   if(!drone)return;
   const u=v.units[drone.gun],age=t-drone.start;
-  if(!u.hp||age>=315){delete v.drone;return;}
-  if(age>0&&age%60===0&&u.hp<v.hp){
-    u.hp=Math.min(v.hp,u.hp+21);
-    sound(s,gunCenter(drone.gun),'siege-weld');
+  if(!u.hp||age>SERVICE.period*SERVICE.pulses){delete v.drone;return;}
+  if(drone.flight){
+    if(t-drone.flight.start<SIEGE.flight)return;
+    delete drone.flight;
+  }
+  if(u.hp===v.hp){
+    const damaged=v.units.findIndex(q=>q.hp&&q.hp<v.hp);
+    if(damaged>=0){
+      drone.flight={from:drone.gun,start:t};
+      drone.gun=damaged;
+      return;
+    }
+    if(e.hp>=e.maxHp)return;
+  }
+  if(age>0&&age%SERVICE.period===0){
+    const amount=hullRepair(e,false);
+    e.hp+=amount;
+    u.hp=Math.min(v.hp,u.hp+Math.ceil(v.hp*SERVICE.gun));
+    s.emit('scenery',gunCenter(drone.gun),undefined,'citadel',{weapon:'siege-weld',amount,target:e.id});
   }
 }
 export function advanceSiege(s:Simulation,e:Enemy,op:Operation){
@@ -184,17 +219,31 @@ export function advanceSiege(s:Simulation,e:Enemy,op:Operation){
   const radar=!(op.base!.down&1);
   if(a.kind==='sweep')steerFan(v,a,target,t,radar);
   const battery=a.kind==='burst'||a.kind==='salvo',cannon=battery||a.kind==='sweep';
+  // Reconsider the overlap only while the yellow guides are moving.
+  // Once locked, both rounds follow their red lines even if the tank turns.
+  if(battery&&t<lock){
+    const other=partner(v,a,target,radar,index,lock-t);
+    if(other===undefined)delete a.support;
+    else if(Math.abs(deflection(v,a,target,radar,index,a.gun))>SIEGE.traverse){
+      // A crossing target can leave the original traverse before the lock.
+      a.gun=other;delete a.support;
+    }
+    else a.support=other;
+  }
   e.state=t<fire?'windup':t<end?'execute':'move';
   e.stateTime=Math.max(0,(t<fire?fire-t:end-t)/60);
   for(const [i,u] of v.units.entries()){
     if(!u.hp)continue;
     const axis=i*SIEGE.side;
-    if(battery&&i===a.gun){
-      if(t<lock)u.aim+=clamp(localAngle(aim(v,a,target,radar,index)-u.aim),.092);
-      if(t<=lock)a.angle=u.aim;
+    if(battery&&(i===a.gun||i===a.support)){
+      if(t<lock){
+        const goal=axis+clamp(deflection(v,a,target,radar,index,i),SIEGE.traverse);
+        u.aim+=clamp(localAngle(goal-u.aim),SIEGE.slew);
+      }
+      if(i===a.gun&&t<=lock)a.angle=u.aim;
     }else{
       const closest=crew.find(p=>sector(heading(p))===i);
-      const goal=closest?aim(v,{...a,gun:i},closest,false,0):axis;
+      const goal=closest?axis+clamp(deflection(v,a,closest,false,0,i),SIEGE.traverse):axis;
       u.aim+=clamp(localAngle(goal-u.aim),.026);
     }
   }
@@ -203,10 +252,16 @@ export function advanceSiege(s:Simulation,e:Enemy,op:Operation){
   }
   if(cannon&&t===lock)sound(s,a.kind==='sweep'?polar(a.angle,11):gunCenter(a.gun),'target-lock');
   if(t>=fire&&t<end){
-    if(cannon)volley(s,e,v,a,t);
+    if(cannon){
+      volley(s,e,v,a,t);
+      const other=supportingOrder(v,a);
+      if(other)volley(s,e,v,other,t);
+    }
     else if(t===fire)rockets(s,e,op,v,crew,target);
   }
-  if(t>=end+actions[a.kind].rest){
+  // Shorter reloads never shorten the lock warning of the next salvo.
+  const recovery=battery?Math.min(15,v.units.filter(u=>!u.hp).length*7):0;
+  if(t>=end+actions[a.kind].rest-recovery){
     if(a.kind==='sweep')v.yaw=localAngle(mechanism(v,t).yaw);
     delete v.order;v.next=t+1;
   }
@@ -214,47 +269,59 @@ export function advanceSiege(s:Simulation,e:Enemy,op:Operation){
 
 // One surface owns each impact. A piercing round cannot score both a
 // disabled attachment and another hull hit on the back of the same table.
-export function siegeImpact(s:Simulation,op:Operation,p:Point,damage:number){
+export function siegeImpact(s:Simulation,op:Operation,p:Point,damage:number):{damage:number;siegeHit?:GameEvent['siegeHit']}|undefined{
   const v=op.siege!,t=op.tick;
-  if(v.done||t<SIEGE.entry)return 0;
+  if(v.done||t<SIEGE.entry)return;
   let contact=p;
   if(v.walk){
     const impact=walkerImpact(s,v,t,p,damage);
-    if(impact!==undefined)return impact;
+    if(impact!==undefined)return impact>0?{damage:impact,siegeHit:'breach'}:undefined;
     const center=centerAt(v.walk,t);
     contact={x:p.x-center.x,z:p.z-center.z};
   }
   const angle=heading(contact),i=sector(angle),unit=v.units[i],joint=mechanism(v,t);
-  if(v.drone&&dist(p,droneCenter(v.drone.gun))<1.32){
+  if(v.drone&&dist(p,gunDronePoint(v.drone,t))<1.32){
     v.drone.hp-=damage;
     if(v.drone.hp<=0){delete v.drone;sound(s,p,'siege-break');}
     else s.emit('hit',p,undefined,'enemy',{weapon:'siege-drone'});
-    return 0;
+    return;
   }
-  if(radial(contact)<8)return damage;
+  // Exposed machinery and disabled shield sectors bypass the skirt.
+  const scale=op.phase===1?SIEGE.hull.siege:op.phase===2?SIEGE.hull.walk:SIEGE.hull.emergency;
+  if(radial(contact)<8)return {damage:damage*scale,siegeHit:'plate'};
   if(joint.open&&Math.abs(localAngle(angle-joint.yaw))<=SIEGE.driveArc){
     if(!v.order!.jam){v.order!.jam=t;sound(s,p,'siege-jam');}
     v.driveHit=t;
-    return damage*1.8;
+    return {damage:damage*1.8,siegeHit:'breach'};
   }
   if(unit.hp&&Math.abs(localAngle(angle-i*SIEGE.side))<=SIEGE.gunArc){
     unit.hit=t;unit.hp=Math.max(0,unit.hp-damage);
     if(!unit.hp){
       if(v.drone?.gun===i)delete v.drone;
+      const a=v.order;
+      if(a?.support!==undefined){
+        if(a.support===i)delete a.support;
+        else if(a.gun===i){
+          a.gun=a.support;a.angle=v.units[a.gun].aim;
+          delete a.support;
+        }
+      }
       sound(s,p,'siege-break');
     }
-    return damage*.48;
+    return {damage:damage*.48};
   }
   const side=sector(angle-SIEGE.side/2),panel=v.units[side];
-  if(panel.shield&&Math.abs(localAngle(angle-(side+.5)*SIEGE.side))<=SIEGE.shieldArc){
+  const onPanel=Math.abs(localAngle(angle-(side+.5)*SIEGE.side))<=SIEGE.shieldArc;
+  if(panel.shield&&onPanel){
     panel.shield=Math.max(0,panel.shield-damage);
     if(!panel.shield){
       panel.recharge=op.base!.down&2?0:t+SIEGE.recharge;
       sound(s,p,'siege-shatter');
     }else s.emit('shield',p,undefined,'enemy',{target:v.source,weapon:'citadel'});
-    return 0;
+    return;
   }
-  return damage;
+  if(onPanel&&v.walk?.grid.cuts[side])return {damage,siegeHit:'breach'};
+  return {damage:damage*scale,siegeHit:'plate'};
 }
 export function finishSiege(s:Simulation,e:Enemy,op:Operation){
   const v=op.siege!;
@@ -269,6 +336,13 @@ export function finishSiege(s:Simulation,e:Enemy,op:Operation){
     if(b)s.enemies=s.enemies.filter(q=>!b.ids.includes(q.id)||op.tick-bayRelease(b,b.ids.indexOf(q.id))>=BAY.roll);
     delete v.bay;
     engage(op,e,op.phase===1?2:3);
+    // Grant once on crossing the threshold, never on a phase preview or host restore.
+    for(const p of s.targetPlayers()){
+      const amount=Math.min(SIEGE.repair,p.maxHp-p.hp);
+      if(p.hp<=0||amount<=0)continue;
+      p.hp+=amount;
+      s.emit('zoneRepair',p,`+${Math.round(amount*10)/10} К БРОНЕ`,'roma',{actorId:p.id,target:p.id,amount});
+    }
     sound(s,e,op.phase===2?'siege-rise':'siege-overheat');
     return;
   }

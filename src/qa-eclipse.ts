@@ -60,6 +60,15 @@ dialog.innerHTML=`
     <button data-start="walk">Ходьба<small>65–0%</small></button>
     <button data-start="emergency">Авария<small>30–0%</small></button>
   </div>
+  <details id="practice-tactics" hidden>
+    <summary>Как вывести из строя системы Цитадели</summary>
+    <p><b>Броня.</b> Холодные искры означают, что броня гасит удар. Бей в золотые секции и по открытому приводу. Когда засветится весь обод, стреляй в корпус.</p>
+    <p><b>Передышка.</b> На переходах при 65% и 30% у Цитадели каждый уцелевший танк восстанавливает до 25 ед. брони.</p>
+    <p><b>✚ Дрон цеха.</b> Пока горит зелёный луч, дрон каждую секунду возвращает Цитадели до 1% здоровья и чинит пушку. Сбей его до пятого импульса. У цеха четыре дрона.</p>
+    <p><b>Цилиндр.</b> Бей по нему до удара ноги. Когда Цитадель просядет, корпус получит двойной урон. Сбей дрон до заполнения шкалы, чтобы сломать опору навсегда и сорвать лечение корпуса до 5%.</p>
+    <p><b>Жёлтая плита.</b> Встань на неё до замаха и уходи, как только появится круг. Удар сломает ногу и щит. Берегись разрядов на плите.</p>
+    <p><b>Фиолетовая катушка.</b> Проедь по ней перед лазером и отойди. Если луч попадёт в заряженную катушку, один блок лазеров сгорит.</p>
+  </details>
   <button data-start="table" hidden><span>Осмотр Цитадели</span><small>Новая площадка · без обстрела</small></button>
   <button data-start="quiet" hidden>Пробуждение без охраны<small>Общий план · пульты и диверсия работают</small></button>
   <button data-start="campaign">Отряд · по номеру волны<small>Без модулей · все 67 волн</small></button>
@@ -80,11 +89,12 @@ const table=dialog.querySelector<HTMLButtonElement>('[data-start=table]')!;
 const quiet=dialog.querySelector<HTMLButtonElement>('[data-start=quiet]')!;
 const ground=dialog.querySelector<HTMLButtonElement>('[data-start=ground]')!;
 const fort=dialog.querySelector<HTMLElement>('#practice-fort')!;
+const tactics=dialog.querySelector<HTMLElement>('#practice-tactics')!;
 const showDefense=()=>{
   const wave=Number(pickerWave.value);
   disabledSystems.hidden=wave<66;
   quiet.hidden=wave<61||wave>66;
-  ground.hidden=fort.hidden=wave!==67;
+  ground.hidden=fort.hidden=tactics.hidden=wave!==67;
   table.hidden=wave<61;
   table.querySelector('span')!.textContent=wave===67?'Осмотр Цитадели':'Подступы к Цитадели';
   table.querySelector('small')!.textContent=wave===67?'Новая площадка · без обстрела':'Бой до 66-й волны · затем осмотр площадки';

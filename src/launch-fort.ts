@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { miniature, circle, corners, type Miniature } from './miniature';
-import { at, centerAt, chassisHeight, footPose } from './walker-shape';
+import { at, centerAt, chassisHeight, footPose, pulseLight } from './walker-shape';
 import { stroke } from './launch-sequence';
 import { TABLE } from './launch-table';
 import type { LaunchPose } from './launch-sequence';
@@ -38,24 +38,28 @@ const haloPlane=new THREE.PlaneGeometry(2,2);
 function reactorLight(driver:THREE.Vector3){
   const halo=new THREE.Mesh(haloPlane,new THREE.ShaderMaterial({
     transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false,
-    uniforms:{pilot:{value:driver}},
+    uniforms:{pilot:{value:driver},surge:{value:0}},
     vertexShader:`varying vec2 p;
       varying vec2 offset;
       uniform vec3 pilot;
       void main(){
         p=position.xy;
         vec4 q=modelViewMatrix*vec4(0.,0.,0.,1.);
-        q.xy+=p*4.8;
+        q.xy+=p*4.8*length(modelViewMatrix[0].xyz);
         offset=q.xy-(viewMatrix*vec4(pilot,1.)).xy;
         gl_Position=projectionMatrix*q;
       }`,
     fragmentShader:`varying vec2 p;
       varying vec2 offset;
+      uniform float surge;
       void main(){
         float d=length(p);
         float glow=1.-smoothstep(.02,1.,d);
         float flare=exp(-42.*abs(p.y))*glow;
-        gl_FragColor=vec4(1.,.32,.065,(.57*glow*glow+.43*flare)*smoothstep(1.35,4.,length(offset)));
+        vec3 tint=surge<0.?vec3(.84,.32,1.):vec3(1.,.32,.065);
+        tint=mix(tint,vec3(1.),abs(surge)*glow);
+        float alpha=(.57*glow*glow+.43*flare)*(1.+1.6*abs(surge));
+        gl_FragColor=vec4(tint,alpha*smoothstep(1.35,4.,length(offset)));
       }`,
   }));
   halo.renderOrder=2;
@@ -489,11 +493,22 @@ export function launchFort(distant=false){
       bridge.scale.z=bridge.visible?1-deploy*.96:0;
     }
     if(!distant){
+      let pitch=0,roll=0;
+      if(walk)walk.grid.legs.forEach((broken,i)=>{
+        if(!broken)return;
+        const a=(i+.5)*quarter;
+        const limp=walk.move==='stride'&&!still?Math.sin(age*.063)*.022:0;
+        const k=stroke(tick,broken,40)*(.063+limp);
+        pitch+=Math.cos(a)*k;roll-=Math.sin(a)*k;
+      });
+      tier.rotation.order='XYZ';tier.rotation.x=pitch;tier.rotation.z=roll;
       rotor.rotation.y=t*.075;crown.rotation.y=-t*.11;
-      core.scale.set(1+.52*shed,1+2.15*shed,1+.52*shed).multiplyScalar(.97+.055*Math.sin(t*(2.65+5*shed)));
+      const charge=walk&&!siege?.done&&!still?pulseLight(walk,tick):0;
+      core.scale.set(1+.52*shed,1+2.15*shed,1+.52*shed).multiplyScalar(.97+.055*Math.sin(t*(2.65+5*shed))+.21*charge);
       if(halo){
+        halo.material.uniforms.surge.value=walk?.move==='back'?-charge:charge;
         halo.position.y=tier.position.y+crownLift+8.74+1.75*shed+.14*Math.sin(t*2.65);
-        halo.scale.setScalar(1+shed*.87);
+        halo.scale.setScalar(1+charge*1.35);
       }
       petals.forEach((leaf,i)=>{
         leaf.rotation.x=.37+.23*Math.sin(t*2*Math.PI/TABLE.ventPeriod+(i%2)*.48)+shed*5.7;
@@ -502,6 +517,9 @@ export function launchFort(distant=false){
       });
       legs.forEach(({pad,foot,hinge,strut},i)=>{
         const a=(i+.5)*quarter;
+        const broken=walk?.grid.legs[i],bend=broken?stroke(tick,broken,42):0;
+        hinge.rotation.z=(i%2?1:-1)*.41*bend;
+        foot.rotation.z=(i%2?1:-1)*.22*bend;
         hinge.rotation.x=.13+.032*Math.sin(t*1.3+i);
         if(!strut)return;
         if(!walk){
@@ -514,7 +532,7 @@ export function launchFort(distant=false){
         const deploy=walk.move==='rise'?stroke(age,12+i*12,56):1;
         pad.position.set(p.x-center.x-Math.sin(yaw)*8.5,p.y-height,p.z-center.z-Math.cos(yaw)*8.5);
         foot.position.y=-.67*deploy;
-        hinge.rotation.x+=.13*p.y;
+        hinge.rotation.x+=.13*p.y+.68*bend;
         const dx=p.x-q.x,dz=p.z-q.z,dy=p.y+3.23-height-3.12;
         strut.position.set(q.x-center.x,3.12,q.z-center.z);
         strut.rotation.set(-Math.atan2(dy,Math.hypot(dx,dz)),Math.atan2(dx,dz),0,'YXZ');
