@@ -55,7 +55,7 @@ export class NetworkGame {
   private channel?:ClientRoom<any,any>;private client:Client;private endpoint:string;private token='';private join?:JoinRequest;
   private stopped=false;private leaving=false;private joining=false;private background=false;private retry?:ReturnType<typeof setTimeout>;private timer:ReturnType<typeof setInterval>;
   private commandTimes=new Map<number,number>();private acknowledgementMs:number[]=[];private pauseMs:number[]=[];private commitReceivedAt=0;private benchmarkAt=-Infinity;
-  private blockedAt=0;private pongAt=0;private lastCommit=-1;
+  private blockedAt=0;private lastReplyAt=0;private lastCommit=-1;
   private lastDrop?:'send-pressure'|'pong-timeout';
   private webrtcSessions=new Set<string>();
   private signalInbox:{sessionId:string;data:any}[]=[];
@@ -86,7 +86,7 @@ export class NetworkGame {
       this.token=result.token;try{this.storage?.setItem(this.key,this.token);}catch{}
       const channel=await this.client.consumeSeatReservation(result.reservation);
       if(generation!==this.connectGeneration||this.stopped){void channel.leave();return;}
-      this.bind(channel);this.connected=true;this.joining=false;this.pongAt=this.now();this.blockedAt=0;this.status='Сервер на связи';this.serverRtt??=warmRtt;
+      this.bind(channel);this.connected=true;this.joining=false;this.lastReplyAt=this.now();this.blockedAt=0;this.status='Сервер на связи';this.serverRtt??=warmRtt;
       channel.send('hello',this.lastDrop?{cause:this.lastDrop}:undefined);this.lastDrop=undefined;
     }catch(error){
       if(generation!==this.connectGeneration||this.stopped)return;this.joining=false;const e=error as Error&{code?:string};
@@ -125,7 +125,19 @@ export class NetworkGame {
     on<PresenceEvent>('presence',event=>{if(event.id>this.lastPresence){this.lastPresence=event.id;if(!this.background)this.presence.push(event);}});
     on<HostAssignment>('prepare',assignment=>void this.prepare(assignment));
     on<{hostEpoch:number}>('activate',m=>{if(m.hostEpoch===this.room?.hostEpoch)this.renew();});
-    on<any>('lease',m=>{if(!this.room||!matches(m,this.room)||this.room.host!==this.id)return;const sent=this.leaseRequests.get(m.nonce);if(sent===undefined)return;this.leaseRequests.delete(m.nonce);this.leaseUntil=sent+NET.leaseMs;if(this.leaseUntil>this.now())this.host?.postMessage({type:'lease',until:this.leaseUntil});});
+    on<Envelope & {nonce:number}>('lease',m=>{
+      if(!this.room||!matches(m,this.room)||this.room.host!==this.id||this.room.stage!=='running'||this.background)return;
+      const sent=this.leaseRequests.get(m.nonce);if(sent===undefined)return;
+      this.leaseRequests.delete(m.nonce);
+      const until=sent+NET.leaseMs;
+      if(until<=this.leaseUntil)return;
+      this.leaseUntil=until;
+      const now=this.now();if(until<=now)return;
+      // A timely response to our own nonce proves both directions work.
+      // Ordinary room broadcasts cannot prove the uplink is alive.
+      this.lastReplyAt=now;
+      this.host?.postMessage({type:'lease',until});
+    });
     on<any>('authority',m=>{if(this.room&&matches(m,this.room))this.authorityUntil=this.now()+Math.max(0,m.remaining-(this.serverRtt??0));});
     on<any>('stop-host',m=>{if(this.room&&matches(m,this.room))this.host?.postMessage({type:'stop',checkpoint:true});});
     for(const type of ['backup','candidate-check'])on<Uint8Array>(type,bytes=>{
@@ -141,7 +153,7 @@ export class NetworkGame {
     on<string>('webrtc:peer-joined',session=>{this.webrtcSessions.add(session);this.updateMeshPeers();});
     on<string>('webrtc:peer-left',session=>{this.webrtcSessions.delete(session);this.updateMeshPeers();});
     channel.onStateChange((state:any)=>{if(this.channel===channel&&state.matchId){const info=state.toJSON();this.receiveInfo({...info,countdown:info.countdown<0?null:info.countdown,nextMode:info.nextMode||null,players:Object.values<Participant>(info.players).map(unpackSeat)} as RoomInfo);}});
-    on<{nonce:number;at:number}>('pong',m=>{const rtt=this.now()-m.at;if(rtt>=0&&rtt<10000){this.serverRtt=rtt;this.pongAt=this.now();}});
+    on<{at:number}>('pong',m=>{const now=this.now(),rtt=now-m.at;if(rtt>=0&&rtt<10000){this.serverRtt=rtt;this.lastReplyAt=now;}});
     on<GameError>('game-error',e=>{
       if(e.code==='RECOVERY_TIMEOUT'||e.code==='CLOSED'){
         if(this.room)forgetRoom(this.storage,this.key,this.room.matchId);
@@ -174,7 +186,7 @@ export class NetworkGame {
     // Colyseus has already authenticated this connection; bind its stable player id now.
     if(!this.id&&this.channel){const own=info.players.find(p=>p.sessionId===this.channel!.sessionId);if(own){this.id=own.id;this.view.localId=own.id;}}
     const changed=!this.room||!matches(info,this.room);const oldHost=this.room?.host;
-    if(changed)this.decoder.reset();
+    if(changed){this.decoder.reset();this.leaseRequests.clear();}
     if(this.room?.round!==info.round)this.unlockedRole=undefined;
     this.room=info;
     if(changed){this.bootstrap=true;this.lastTick=-1;this.leaseUntil=0;this.authorityUntil=0;this.resetPrediction();this.sequence=0;this.ack=-1;this.lastCommit=-1;this.commitReceivedAt=0;this.ackAt=this.now();this.pendingAt=0;this.transition({at:this.now(),reason:`host:${info.host}:${info.hostEpoch}`});}
@@ -351,7 +363,7 @@ export class NetworkGame {
   }
   releaseInput(){this.outgoing=[];if(this.room&&this.connected&&!this.background&&!this.recovering){this.step({...emptyInput(),aim:{x:this.view.player.x,z:this.view.player.z-1}});this.flush(true);}}
   sleep(){if(this.background)return;this.frameMetrics.clear();this.awayPhase=this.state?.phase;this.releaseInput();this.background=true;this.needsResume=!!this.room;this.resetPrediction();this.report();if(this.room?.host===this.id)this.host?.postMessage({type:'stop',checkpoint:true});}
-  wake(){if(!this.background)return;this.background=false;this.bootstrap=true;this.recovering=!!this.room;this.pongAt=this.now();this.report();if(this.connected)this.send('hello');else this.scheduleReconnect();}
+  wake(){if(!this.background)return;this.background=false;this.bootstrap=true;this.recovering=!!this.room;this.lastReplyAt=this.now();this.report();if(this.connected)this.send('hello');else this.scheduleReconnect();}
   continue(){this.needsResume=false;this.awayMessage='';this.releaseInput();}
   start(){this.send('start');}
   chooseYard(choice:import('./intercept').YardChoice){if(this.room)this.send('yard-choice',{...this.envelope,...choice});}
@@ -374,13 +386,20 @@ export class NetworkGame {
   private maintenance(){if(this.stopped)return;this.mesh?.tick();if(this.now()-this.heartbeatAt>=NET.heartbeatMs)this.renew();if(this.now()-this.reportAt>=NET.probeMs){this.report();this.send('ping',{at:this.now()});}this.checkConnection();}
   private checkConnection(){
     if(this.stopped||!this.room||this.background)return;
-    if(this.room.host!==this.id&&this.authorityUntil>0&&this.now()>=this.authorityUntil){this.recovering=true;this.recoveryAt ||= this.now();}
+    const now=this.now();
+    if(this.room.host!==this.id&&this.authorityUntil>0&&now>=this.authorityUntil){this.recovering=true;this.recoveryAt ||= now;}
     if(this.blockedAt&&this.buffered()<=NET.maxBufferedBytes)this.blockedAt=0;
-    if(this.connected&&((this.blockedAt&&this.now()-this.blockedAt>2000)||(this.pongAt&&this.now()-this.pongAt>3000))){
-      this.lastDrop=this.blockedAt&&this.now()-this.blockedAt>2000?'send-pressure':'pong-timeout';
+    const blocked=this.blockedAt>0&&now-this.blockedAt>2000;
+    const silent=this.lastReplyAt>0&&now-this.lastReplyAt>NET.replyTimeoutMs;
+    // A solo WebSocket may outlive the grant while a new epoch is being prepared.
+    // Do not change the simulation deadline or delay failover to a live guest.
+    const waitForSolo=silent&&now-this.lastReplyAt<=NET.soloReplyTimeoutMs&&this.room.host===this.id&&
+      !this.room.players.some(p=>p.id!==this.id&&p.connected&&p.foreground&&p.present);
+    if(this.connected&&(blocked||silent&&!waitForSolo)){
+      this.lastDrop=blocked?'send-pressure':'pong-timeout';
       this.channel?.connection.close(1000,'Connection stalled');return;
     }
-    if(this.recoveryAt&&this.now()-this.recoveryAt>=NET.reconnectMs)this.finish('Не удалось восстановить бой. Попробуй вернуться в комнату из ангара.');
+    if(this.recoveryAt&&now-this.recoveryAt>=NET.reconnectMs)this.finish('Не удалось восстановить бой. Попробуй вернуться в комнату из ангара.');
   }
   get connectionNotice(){if(this.recovering)return 'Восстанавливаем бой…';if(!this.connected)return this.status;return this.snapshotAt&&this.now()-this.snapshotAt>750?'Команды задерживаются…':'';}
   private scheduleReconnect(){if(this.retry||this.stopped)return;this.status='Восстанавливаем связь…';this.retry=setTimeout(()=>{this.retry=undefined;void this.connect();},500);}

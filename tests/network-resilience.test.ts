@@ -4,6 +4,50 @@ import { multiplayer } from './helpers/multiplayer';
 import { NET } from '../src/net/config';
 import { unpackGame } from '../src/net/input-codec';
 
+for(const [direction,duration] of [['up',1700],['both',3300],['both',4100]] as const){
+ test(`solo room resumes after a ${duration} ms ${direction} stall without closing the socket`,async()=>{
+  const lag=30,f=await multiplayer({count:1,lag});
+  try{
+   await f.start();
+   const [link]=f.links,[game]=f.clients,c=f.coordinator;
+   const epoch=c.info.hostEpoch,checkpoint=c.checkpoints.at(-1)!,grant=c.leaseUntil;
+   const start=f.now(),end=start+duration;
+   let last=start,largestGap=0;
+   game.onSnapshot=()=>{largestGap=Math.max(largestGap,f.now()-last);last=f.now();};
+   // Keep ordered messages queued until the link recovers, as on a stalled WebSocket.
+   const send=link.send.bind(link),receive=link.receive.bind(link);
+   link.send=(type,data)=>{link.delayUp=lag+Math.max(0,end-f.now());send(type,data);};
+   if(direction==='both')link.receive=(type,data)=>{link.delayDown=lag+Math.max(0,end-f.now());receive(type,data);};
+   for(let i=0;i<720;i++){
+    f.run(1/120);await Promise.resolve();
+    if(f.now()<grant)assert.equal(c.info.hostEpoch,epoch);
+    if(f.now()<end&&f.now()>=grant)assert(!c.authorized(game.id));
+   }
+   assert(link.open&&game.connected&&!game.recovering&&!game.needsResume);
+   assert.equal(c.info.hostEpoch,epoch+1);assert.equal(c.info.stage,'running');
+   assert(!c.checkpoint(game.id,checkpoint),'previous epoch must stay fenced');
+   assert(c.checkpoints.at(-1)!.tick>checkpoint.tick);
+   assert(largestGap<duration-850,`gap ${largestGap} ms`);
+   assert(last>f.now()-100);
+  }finally{f.cleanup();}
+ });
+}
+
+test('solo recovery accepts live lease responses but never relies on broadcasts alone',async()=>{
+ const f=await multiplayer({count:1,lag:30});
+ try{
+  await f.start();
+  const [link]=f.links,[game]=f.clients,c=f.coordinator;
+  link.handlers.delete('pong');
+  await f.settle(6);assert(game.connected&&!game.recovering);
+  const tick=f.host().tick,info=structuredClone(c.info);
+  link.up=false;
+  for(let i=0;i<55;i++){link.receive('info',info);await f.settle(.1);}
+  assert(!link.open);assert(!game.connected);
+  assert(f.host().tick-tick<=90,'the longer socket timeout must not extend the lease');
+ }finally{f.cleanup();}
+});
+
 test('congestion sheds deltas without forcing a stream of repeated keyframes',async()=>{
  const f=await multiplayer({count:4,lag:60});
  try{

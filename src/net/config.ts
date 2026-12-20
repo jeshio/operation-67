@@ -5,6 +5,7 @@ export const NET = {
   aimLimit: 256,
   checkpointMs: 250, heartbeatMs: 250, leaseMs: 1500, reconnectMs: 30_000,
   initialPrepareMs: 5000, prepareMs: 1000,
+  replyTimeoutMs: 3000, soloReplyTimeoutMs: 5000,
   probeMs: 1000, sampleWindowMs: 5000, directTimeoutMs: 500,
   improvementMs: 20, improvementRatio: .2, hostCooldownMs: 30_000,
   inputExpiryMs: 300, predictionMs: 500, queueFrames: 30,
