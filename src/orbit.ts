@@ -1,4 +1,5 @@
 import type { CoopSimulation } from './coop';
+import type { Pair } from './omega-shape';
 import type { Operation } from './operation';
 import type { Enemy, Point } from './simulation';
 import { CONFIG } from './config';
@@ -11,7 +12,7 @@ export const ORBIT={
   recover:72,shadow:145,entry:226,brake:324,dock:438,lock:512,
   split:588,ignite:738,ready:840,health:1.4,
 };
-export type Omega={crew:number;maxHp:number;hp:number};
+export type Omega={crew:number;maxHp:number;hp:number;pair?:Pair};
 export function orbitAge(op?:Operation){
   const v=op?.siege;
   return op&&v?.full&&v.done?op.tick-v.done:-1;

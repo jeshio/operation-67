@@ -18,7 +18,9 @@ import { bearing, centerAt, duration, generators, GRID, moveDuration, WALK, type
 import { obstacleClearance } from '../tank-shape';
 import { plinthId, tableObstacles, TABLE } from '../launch-table';
 import { actions, BAY, bayClose, guardBatch, guardLimit, guardTypes, localAngle, schedule, SERVICE, siegeDurability, SIEGE, type Bay, type SiegeOrder } from '../siege-shape';
-import { ORBIT as ARRIVAL, omegaHealth } from '../orbit';
+import { bossScale } from '../waves';
+import { PAIR, pairDuration, type PairMove } from '../omega-shape';
+import { ORBIT as ARRIVAL, omegaHealth, citadelScale } from '../orbit';
 import { CORE, pattern, spans, warnings, azimuth, type Strike } from '../citadel-shape';
 import { POLE, ORBIT, FLARE, flareShots, flareDelay, lockTime, hunterMode, orderAt, poleTiming, warheads, hasPack, minimumFire, packSize, packStep, type PoleOrder } from '../pole-shape';
 import { POLAR, lightStage, receiver } from '../polar-shape';
@@ -630,7 +632,32 @@ function validWalk(world:Data,op:Data,boss:Data){
  if(critical){
    if(boss.hp>boss.maxHp*WALK.critical+1e-6||v.units.some((u:Data)=>u.shield||u.recharge))return false;
  }else if(boss.hp>boss.maxHp*SIEGE.stop+1e-6||boss.hp<boss.maxHp*WALK.critical-1e-6)return false;
- return v.done?critical&&boss.hp===0&&!world.hazards.length&&world.enemies.length===1:boss.hp>0;
+ return v.done?critical&&boss.hp===0&&!world.hazards.length&&world.enemies.length===(v.omega?.pair?2:1):boss.hp>0;
+}
+function validPair(world:Data,op:Data){
+ const v=op.siege,omega=v.omega,q=omega.pair,first=v.done+ARRIVAL.ready+1,t=op.tick;
+ const hull=CONFIG.enemy.citadel.hp*bossScale(67).hp*SIEGE.health*citadelScale(omega.crew,world.expedition.pressure);
+ const [a,b]=world.enemies;
+ const spot=(p:Data)=>point(p)&&onField(launchField,p.x,p.z,PAIR.radius-.001);
+ if(!obj(q)||!v.full||omega.crew>2||t<first||world.enemies.length!==2||a.id!==v.source||!obj(b)||
+    !integer(b.id)||b.id<=a.id||omega.maxHp!==Math.round(hull*ARRIVAL.health)||
+    ![a,b].every(e=>e.kind==='citadel'&&spot(e)&&time(e.hp)&&e.hp<=e.maxHp&&nums(e,'angle bodyAngle'))||
+    a.maxHp!==Math.ceil(omega.maxHp/2)||b.maxHp!==Math.floor(omega.maxHp/2)||omega.hp!==a.hp+b.hp||
+    !integer(q.finished)||q.finished<0||q.finished>t||!!q.finished!==(omega.hp===0)||
+    typeof q.move!=='string'||!Object.hasOwn(pairDuration,q.move)||!integer(q.since)||q.since<first||q.since>t||
+    !q.finished&&t-q.since>=pairDuration[q.move as PairMove]||
+    !integer(q.cycle)||q.cycle<0||q.cycle>t-first||!playerId(q.target)||!spot(q.center)||
+    !finite(q.axis)||Math.abs(q.axis)>Math.PI||!list(q.from,spot,2)||q.from.length!==2||
+    !list(q.hit,playerId,world.peak)||new Set(q.hit).size!==q.hit.length||
+    !list(q.lost,n=>integer(n)&&(!n||n>=first&&n<=t),2)||q.lost.length!==2||
+    !!q.lost[0]!==!a.hp||!!q.lost[1]!==!b.hp||
+    !list(q.panels,n=>time(n)&&n<=(q.move==='chase'?PAIR.guard:q.move==='vise'?PAIR.wall:0),2)||
+    q.panels.length!==2||q.move!=='vise'&&q.panels[1]!==0)return false;
+ if(q.finished)return q.move==='stun'&&q.since===q.finished&&!world.bullets.length;
+ if(q.move==='deploy')return !q.cycle&&q.since===first&&omega.hp===omega.maxHp;
+ if(!q.cycle)return false;
+ if(!a.hp||!b.hp)return q.move==='stun'||q.move==='chase'||q.move===(a.hp?'slam':'transfer');
+ return true;
 }
 function validSiege(world:Data,op:Data){
  const v=op.siege,t=op.tick;
@@ -658,19 +685,21 @@ function validSiege(world:Data,op:Data){
     !list(v.locks,q=>obj(q)&&integer(q.id)&&playerId(q.target)&&[.12,SIEGE.guideUntil,1.31].includes(q.lead)&&
       world.hazards.some((h:Data)=>obj(h)&&h.id===q.id&&h.source===v.source&&h.artillery?.style==='rocket'),down&1?0:5)||
     new Set(v.locks.map((q:Data)=>q.id)).size!==v.locks.length)return false;
+ const pair=v.omega?.pair;
  if(!tick(v.nextBay,t+BAY.period)||v.nextBay<BAY.first||world.portals.length||
-    world.enemies.length>1+guardLimit(world.peak)||world.enemies.some((e:Data)=>e!==boss&&!guardTypes.includes(e.kind))||
-    down&4&&(world.enemies.length!==1||v.bay!==undefined||v.nextBay!==BAY.first))return false;
- const layout=tableObstacles();
+    world.enemies.length>1+guardLimit(world.peak)||!pair&&world.enemies.some((e:Data)=>e!==boss&&!guardTypes.includes(e.kind))||
+    down&4&&(world.enemies.length!==(pair?2:1)||v.bay!==undefined||v.nextBay!==BAY.first))return false;
+ const layout=tableObstacles().filter(o=>!pair||o.id<plinthId);
  if(op.phase!==1)for(const o of layout)if(o.id>=plinthId){o.x=boss.x;o.z=boss.z;}
  if(!matchesLayout(world.obstacles,layout))return false;
  const age=t-v.done,omega=v.omega;
  if(v.done&&op.phase===3&&age>=ARRIVAL.split){
    if(!obj(omega)||!crewSize(omega.crew)||omega.crew>world.peak||
-      omega.maxHp!==omegaHealth(boss.maxHp,world.peak,omega.crew,world.expedition.pressure)||
-      omega.hp!==(age<ARRIVAL.ignite?0:omega.maxHp))return false;
+      (age>ARRIVAL.ready&&omega.crew<=2?!validPair(world,op):
+       pair!==undefined||omega.maxHp!==omegaHealth(boss.maxHp,world.peak,omega.crew,world.expedition.pressure)||
+       omega.hp!==(age<ARRIVAL.ignite?0:omega.maxHp)))return false;
  }else if(omega!==undefined)return false;
- if(op.phase!==1)return validWalk(world,op,boss);
+ if(op.phase!==1)return validWalk(world,op,pair?{...v.walk?.origin,hp:0,maxHp:boss.maxHp}:boss);
  if(v.walk!==undefined||v.full&&v.done||boss.x!==0||boss.z!==0||boss.hp<boss.maxHp*SIEGE.stop-1e-6)return false;
  const launches=Math.max(0,1+Math.floor((t-BAY.first-BAY.open)/BAY.period));
  if(SERVICE.kits-v.kits>launches)return false;
@@ -973,7 +1002,7 @@ function validOperation(v:Data,players:Data[],round:number){
    ||new Set(op.objects.map((o:Data)=>o.id)).size!==op.objects.length||!validBase(v,op,round)||!validWorks(v,op)||!validMine(v,op,players)||!validPolar(v,op,players)||!validPole(v,op,players)||!validVise(op,v)||!validHurricane(v,op,players)||!validThunder(v,op,players)||!validBoiler(v,op)||!validArsenal(v,op,players)||!validFoundry(v,op,players))return false;
  if(!validSiege(v,op))return false;
  const principals=[...v.enemies,...v.portals].filter(e=>ENEMY_META[e.kind as EnemyKind].tier!=='regular');
- if(principals.length>1||principals.some(e=>e.kind!==row.boss)||op.issued&&(!row.boss||principals.length)
+ if(principals.length>(v.wave===67&&op.siege?.omega?.pair?2:1)||principals.some(e=>e.kind!==row.boss)||op.issued&&(!row.boss||principals.length)
    ||op.pending&&!principals.length||op.settled&&principals.length)return false;
  if((v.wave===15||v.wave===30||v.wave===40||v.wave===60||v.wave===10||v.wave===25||v.wave===50)&&op.issued){
    const w=op.wreck;

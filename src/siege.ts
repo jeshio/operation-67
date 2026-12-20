@@ -14,7 +14,7 @@ const clamp=(x:number,r:number)=>Math.max(-r,Math.min(r,x));
 function sound(s:Simulation,p:Point,weapon:string){
   s.emit('scenery',p,undefined,'citadel',{weapon});
 }
-function sample(v:Siege,crew:Tank[]){
+export function sampleDrivers(v:Siege,crew:Tank[]){
   v.tracks=crew.map(({id,x,z})=>{
     const old=v.tracks.find(q=>q.id===id);
     const speed=(a:number,b:number,last:number)=>last*.78+.22*clamp((a-b)*60,10);
@@ -209,7 +209,7 @@ export function advanceSiege(s:Simulation,e:Enemy,op:Operation){
   if(v.done)return;
   const crew=s.targetPlayers();
   if(!crew.length)return;
-  sample(v,crew);service(s,v,t,e);
+  sampleDrivers(v,crew);service(s,v,t,e);
   if(v.walk)return advanceWalker(s,e,op,crew);
   guide(s,v,crew);dispatch(s,op,v,crew);
   if(!v.order&&t>=v.next)start(s,op,v,crew);

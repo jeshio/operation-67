@@ -1,3 +1,5 @@
+import { advanceOrbit, ORBIT } from './orbit';
+import { releasePair } from './omega';
 import { mechanisms } from './launch-shape';
 import { mission } from './campaign';
 import { operation } from './operation';
@@ -61,7 +63,7 @@ export function practiceDistrict(role:Role,arena:ArenaId,wave=6,build=defaultBui
   return {sim,driver,run:undefined,offset:0};
 }
 
-export type Rehearsal='siege'|'ground'|'walk'|'emergency'|'orbit';
+export type Rehearsal='siege'|'ground'|'walk'|'emergency'|'orbit'|'pair';
 class TableTour extends CoopSimulation {
   quiet=false;
   siege?:Rehearsal;
@@ -97,7 +99,7 @@ class TableTour extends CoopSimulation {
       const op=this.expedition!.operation!;
       op.siege=siegeState(boss.id,this.peak);
       if(this.siege!=='siege')op.siege.full=true;
-      if(this.siege==='walk'||this.siege==='emergency'||this.siege==='orbit'){
+      if(this.siege==='walk'||this.siege==='emergency'||this.siege==='orbit'||this.siege==='pair'){
         boss.hp=boss.maxHp*(this.siege==='walk'?SIEGE.stop:WALK.critical);
         engage(op,boss,this.siege==='walk'?2:3);
       }
@@ -126,11 +128,12 @@ export function practiceCampaign(role:Role,wave:number,build=defaultBuild,down=0
     op.base!.down=down&7;op.objects=mechanisms(op.base!);
   }
   sim.drainEvents();
-  if(tour==='orbit'&&wave===67){
+  if((tour==='orbit'||tour==='pair')&&wave===67){
     const op=sim.expedition!.operation!;
     op.tick=SIEGE.entry+duration.shed-1;
     sim.elapsed=op.tick/NET.tickRate;
-    driver.tank.hp=55;
+    if(tour==='orbit')driver.tank.hp=55;
+    else crew=1;
     for(let i=1;i<Math.min(4,crew);i++){
       const ally=sim.addMember(-1-i,'Пилот '+(i+1),i);
       sim.assignRole(ally,'guardian');
@@ -138,6 +141,16 @@ export function practiceCampaign(role:Role,wave:number,build=defaultBuild,down=0
     }
     sim.allies=[...sim.members.values()].map(m=>m.tank);
     finishSiege(sim,sim.enemies[0],op);
+    if(tour==='pair'){
+      for(const at of [ORBIT.split,ORBIT.ignite]){
+        op.tick=op.siege!.done+at;
+        advanceOrbit(sim,op);
+      }
+      sim.drainEvents();
+      op.tick=op.siege!.done+ORBIT.ready+1;
+      sim.elapsed=op.tick/NET.tickRate;
+      releasePair(sim,op);
+    }
   }else sim.emit('wave',driver.tank,String(wave));
   return {sim,driver,run:undefined,offset:0};
 }

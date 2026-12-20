@@ -861,6 +861,12 @@ export class GameRenderer {
           this.delayedBlasts.push({at:relative(e,angle,dx,delay<1?2.36:-1.45),delay});
         continue;
       }
+      if(e.type==='scenery'&&e.owner==='citadel'&&e.weapon?.startsWith('omega-')){
+        const slam=e.weapon==='omega-impact',arc=e.weapon==='omega-shatter'||e.weapon==='omega-stun';
+        if(slam||arc)this.blast({...e,y:slam?.37:1.98},slam?1.75:.93,true);
+        if(!this.reducedMotion)this.shake=Math.max(this.shake,slam?.21:e.weapon==='omega-blast'?.16:arc?.078:0);
+        continue;
+      }
       if(e.type==='scenery'&&e.owner==='citadel'&&e.weapon?.startsWith('siege-')){
         if(e.weapon==='siege-break'||e.weapon==='siege-jam'||e.weapon==='siege-shatter'||
            e.weapon==='siege-sever'||e.weapon==='siege-short'||e.weapon==='siege-reflect'){
@@ -1307,7 +1313,8 @@ export class GameRenderer {
     if(field===launchField){
       const u=this.reducedMotion?1:clamp01((sim.elapsed-sim.expedition!.started)/2.25);
       const pan=u*u*(3-2*u);
-      const keep=operation?.siege?.walk&&sim.enemies.find(e=>e.id===operation.siege?.source);
+      const pair=operation?.siege?.omega?.pair;
+      const keep=pair?operation!.siege!.walk!.origin:operation?.siege?.walk&&sim.enemies.find(e=>e.id===operation.siege?.source);
       const dx=focus.x-(keep?.x??0),dz=focus.z-(keep?.z??0);
       const d=Math.max(1,Math.hypot(dx,dz));
       const look=Math.min(this.layout.portrait ? .71 : .57,(this.layout.portrait?12:10)/d);
@@ -1337,6 +1344,15 @@ export class GameRenderer {
         const half=portrait?12:phoneLandscape?Math.max(10.5*aspect,width/38):Math.max(29,20.5*aspect);
         const fit=Math.min(half/(Math.abs(side-x)+3),half/aspect/(.694*Math.abs(depth-z)+6));
         this.camera.zoom+=Math.min(0,fit-this.camera.zoom)*pull;
+        if(pair){
+          const u=this.reducedMotion?1:transition(elapsed,ARRIVAL.ready,59);
+          const [a,b]=sim.enemies;
+          const mid=a.hp&&b.hp?{x:(a.x+b.x)/2,z:(a.z+b.z)/2}:a.hp?a:b;
+          const k=Math.min(.45,7/Math.max(1,Math.hypot(mid.x-focus.x,mid.z-focus.z)));
+          center.x+=(focus.x+(mid.x-focus.x)*k-1.3-center.x)*u;
+          center.z+=(focus.z+(mid.z-focus.z)*k-1.52-center.z)*u;
+          this.camera.zoom+=(zoom-this.camera.zoom)*u;
+        }
       }
     }else if(operation?.base&&!operation.fort&&(overview||(enteringPort||sim.breakTime>0)&&!this.reducedMotion)){
       // Only widen on a clear field. Ease back to the driver before the
@@ -1763,6 +1779,7 @@ export class GameRenderer {
       }
       bulletIds.add(b.id);
       const heavy=isHeavyShell(b);
+      const plasma=b.weapon==='omega-plasma';
       const gun=operation&&b.owner==='enemy'&&b.weapon==='barrier'?this.slug:undefined;
       let mesh=this.bulletViews.get(b.id);
       if(!mesh){
@@ -1771,7 +1788,10 @@ export class GameRenderer {
         this.bulletViews.set(b.id,mesh);
       }
       const own = b.owner === 'roma' && (!sim.network || b.source === sim.localId);
-      if(gun){
+      if(plasma){
+        mesh.scale.set(.29,.29,1.04);
+        mesh.material=this.ownShotMaterial;
+      }else if(gun){
         mesh.scale.set(.32,.29,.47);
         mesh.material=gun;
       }else if(heavy){
@@ -1796,7 +1816,7 @@ export class GameRenderer {
       const speed=Math.hypot(b.vx,b.vz)||1;
       const behind=mesh.scale.z/2-(heavy?HEAVY_SHELL.radius:PROJECTILE.radius);
       mesh.position.set(pose.x-b.vx/speed*behind, b.y ?? .75, pose.z-b.vz/speed*behind); mesh.rotation.y = Math.atan2(b.vx, b.vz);
-      if(own||heavy||gun)traces.push({id:b.id,tint:gun?0xff921e:undefined,x:pose.x,z:pose.z,y:b.y??.75,vx:b.vx,vz:b.vz,power:b.power,heavy});
+      if(own||heavy||gun||plasma)traces.push({id:b.id,tint:plasma?(b.source===operation?.siege?.source?0xff5926:0x44daff):gun?0xff921e:undefined,x:pose.x,z:pose.z,y:b.y??.75,vx:b.vx,vz:b.vz,power:b.power,heavy});
     }
     this.squallRounds.flush();
     if(night)this.eclipseShots.flush();

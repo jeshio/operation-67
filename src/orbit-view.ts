@@ -4,7 +4,10 @@ import { CitadelRays } from './citadel-rays';
 import { stroke } from './launch-sequence';
 import { machine, orbitalKey } from './orbit-model';
 import { ORBIT, orbitalWind, omegaCount } from './orbit';
-import type { Point } from './simulation';
+import { OmegaView } from './omega-view';
+import { localAngle } from './siege-shape';
+import { brakeAge, PURSUIT, type Pair } from './omega-shape';
+import type { Enemy, Point } from './simulation';
 
 const tau=2*Math.PI,front=.708;
 const one=(x:number)=>Math.min(1,Math.max(0,x));
@@ -66,6 +69,7 @@ export class OrbitView {
   private running=new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false});
   private active=this.running.clone();
   private driver=new THREE.Vector3();
+  private battle?:OmegaView;
   private dock=new THREE.Group();
   private key=orbitalKey(this.armor,this.running);
   private pods=Array.from({length:4},(_,i)=>{
@@ -108,7 +112,7 @@ export class OrbitView {
     group.setMatrixAt(group.count,this.matrix);
     group.setColorAt(group.count++,this.tint.setHex(color));
   }
-  update(t:number,crew:number,center:Point,driver:Point,still:boolean){
+  update(t:number,crew:number,center:Point,driver:Point,still:boolean,combat?:{pair:Pair;enemies:Enemy[];tick:number}){
     const {sin,cos,PI}=Math;
     const n=omegaCount(crew),clock=still?0:t;
     const enter=stroke(t,ORBIT.entry,ORBIT.dock-ORBIT.entry);
@@ -121,6 +125,15 @@ export class OrbitView {
     this.driver.set(driver.x,.72,driver.z);
     this.root.position.set(center.x,0,center.z);
     this.haze.count=this.flare.count=0;
+    if(this.battle)this.battle.root.visible=!!combat;
+    if(combat){
+      if(!this.battle){this.battle=new OmegaView();this.root.add(this.battle.root);}
+      this.battle.root.position.set(-center.x,0,-center.z);
+      this.battle.update(combat.pair,combat.tick,combat.enemies,still);
+    }
+    const drop=combat?stroke(t,ORBIT.ready+1,56):0;
+    this.key.root.visible=drop<1;
+    this.shadow.visible=drop<1;
     const sweep=still?0:37*(1-stroke(t,ORBIT.shadow,146));
     this.shadow.position.set(-.76*sweep,.127,.65*sweep);
     this.shadow.scale.set(16-5*enter,13-3*enter,1);
@@ -129,7 +142,7 @@ export class OrbitView {
     this.dock.position.set(-drift*.76,y,drift*.65);
     this.dock.rotation.set(still?0:.32*reach,front+(still?0:reach*1.34),still?0:-.47*reach,'YXZ');
     this.key.root.rotation.y=still?0:(grab-open)*PI/2;
-    this.key.root.position.y=-1.54*open;
+    this.key.root.position.y=-1.54*open-12*drop;
     this.key.clamps.forEach((arm,i)=>{
       arm.rotation.x=-.98+1.21*stroke(t,ORBIT.brake+i*4,71)+.81*grab-.94*open;
     });
@@ -156,6 +169,32 @@ export class OrbitView {
       root.position.set(sin(angle)*r,.52+1.05*grab+spread*(.91-1.76*cos(angle))+.28*spread*sin(clock*.051+i*2),cos(angle)*r);
       root.rotation.set((still?0:.41*(1-enter))-.15*spread,angle-Math.atan2(sin(angle),cos(angle))*spread*.8,
         still?0:sin(spread*PI)*.23*(i%2?1:-1),'YXZ');
+      root.scale.setScalar(1-.19*drop);
+      if(combat){
+        const {pair:q,enemies,tick}=combat,e=enemies[i],age=tick-q.since;
+        const lost=q.lost[i]?stroke(tick,q.lost[i],51):0;
+        const slam=i===0&&q.move==='slam'?stroke(age,11,30)-stroke(age,51,14):0;
+        const rush=q.move==='scissors'?stroke(age,70,14)-stroke(age,110,8):
+          !i&&q.move==='chase'?1-stroke(age,PURSUIT.boostTicks-6,12):slam;
+        const hit=i===0&&q.move==='slam'?stroke(age,59,6)-stroke(age,65,22):0;
+        const braking=i===0&&q.move==='chase'?brakeAge(age):0;
+        const kick=still?0:stroke(braking,0,5)*(1-stroke(braking,5,PURSUIT.brake-5));
+        const dx=e.x-center.x,dz=e.z-center.z;
+        root.visible=lost<1;
+        // World to dock space. Preserve the separation pose on the first tick.
+        root.position.x+=(dx*cos(front)-dz*sin(front)-root.position.x)*drop;
+        root.position.z+=(dx*sin(front)+dz*cos(front)-root.position.z)*drop;
+        const altitude=2.08+slam*3.3-1.12*hit-5*lost+.36*kick+(still?0:.16*sin(clock*.07+i));
+        root.position.y+=(altitude-y-root.position.y)*drop;
+        root.rotation.y+=localAngle(e.angle-front-root.rotation.y)*drop;
+        root.rotation.x+=drop*(.15+.12*rush-.09*e.recoil-.18*kick+.57*lost);
+        root.rotation.z=drop*(i?1:-1)*(lost*1.48+(q.move==='stun'?.19:.045*rush));
+        for(const [j,wing] of wings.entries()){
+          wing.rotation.z=(j?1:-1)*drop*(.14+.16*rush+.32*lost+.29*kick);
+          jets[j].scale.set(1.08,(1-drop)*6.2+drop*(1.68+1.38*rush+.22*sin(clock*.43+j)),1.08);
+        }
+        return;
+      }
       const a=angle+front,b=root.rotation.y+front;
       const p={x:sin(a)*r-.73*sin(b),z:cos(a)*r-.73*cos(b)},h=y+root.position.y+2.38;
       this.rays.shaft(hub,top,p,h,.52,0x9545ff,transfer);
@@ -190,7 +229,7 @@ export class OrbitView {
           atmospheric*(1-u),4.9);
       }
     }
-    if(t>=ORBIT.entry){
+    if(t>=ORBIT.entry&&drop<1){
       for(let i=0;i<32;i++){
         const a=i*2.4,q=still?.5:((clock+i*19)%93)/93;
         const r=8+q*9;
@@ -203,7 +242,7 @@ export class OrbitView {
         }
       }
       const flash=1-stroke(t,ORBIT.ignite,44);
-      this.puff(this.flare,0,top,0,8,0xaa58ff,(.16+lit*(still?.21:flash*1.6))*grab,4);
+      this.puff(this.flare,0,top,0,8,0xaa58ff,(.16+lit*(still?.21:flash*1.6))*grab*(1-drop),4);
       this.puff(this.flare,0,top,0,15,0x83eeff,lit*(still?.14:flash),.8);
     }
     const pulse=stroke(t,t<ORBIT.ignite?ORBIT.dock:ORBIT.ignite,58);
@@ -213,10 +252,11 @@ export class OrbitView {
     this.ring.material.opacity=.74*(1-pulse);
     for(const mesh of [this.flare,this.haze]){
       mesh.material.uniforms.driver.value.copy(this.driver);
-      mesh.instanceMatrix.needsUpdate=mesh.instanceColor!.needsUpdate=true;
+      if(mesh.count)mesh.instanceMatrix.needsUpdate=mesh.instanceColor!.needsUpdate=true;
     }
   }
   dispose(){
+    this.battle?.dispose();
     this.rays.dispose();
     for(const mesh of [this.flare,this.haze]){mesh.material.dispose();mesh.dispose();}
     for(const m of [this.armor,this.running,this.active,this.shadow.material,this.ring.material])m.dispose();

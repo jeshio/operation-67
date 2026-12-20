@@ -33,6 +33,7 @@ import { baseGuide, baseHint } from './launch-shape';
 import { coreHint } from './citadel-shape';
 import { repairStatus, siegeStatus } from './siege-shape';
 import { ORBIT, orbitAge, omegaCount } from './orbit';
+import { PURSUIT, volleyNumber } from './omega-shape';
 import { mineHint, mineTarget } from './mine-shape';
 import { polarGuide, polarHint, POLAR, lightCooldown } from './polar-shape';
 import { worksHint, worksTarget } from './works-shape';
@@ -414,7 +415,7 @@ export class GameUI {
     const bossId=sim.race?stationBoss(sim.race,sim.localId,sim.player):null;
     const railBoss=bossId===null?undefined:sim.enemies.find(e=>e.id===bossId);
     if(layout.portrait||layout.phoneLandscape){
-      const threats=[...(sim.race?sim.enemies.filter(e=>!e.raceBoss):sim.enemies).filter(e=>e.kind!=='hail'||!op?.pole||op.pole.spotted?.at===op.tick).map(e=>({...renderer.screen(e),id:e.id,boss:ENEMY_META[e.kind].tier!=='regular',attacking:e.state==='windup'||e.state==='execute'||this.shots.has(e.id)||sim.hazards.some(h=>h.source===e.id&&h.delay>0),portal:false})),...sim.portals.map(p=>({...renderer.screen(p),id:p.id,boss:ENEMY_META[p.kind].tier!=='regular',attacking:false,portal:true}))];
+      const threats=[...(sim.race?sim.enemies.filter(e=>!e.raceBoss):sim.enemies).filter(e=>e.hp>0&&(e.kind!=='hail'||!op?.pole||op.pole.spotted?.at===op.tick)).map(e=>({...renderer.screen(e),id:e.id,boss:ENEMY_META[e.kind].tier!=='regular',attacking:e.state==='windup'||e.state==='execute'||this.shots.has(e.id)||sim.hazards.some(h=>h.source===e.id&&h.delay>0),portal:false})),...sim.portals.map(p=>({...renderer.screen(p),id:p.id,boss:ENEMY_META[p.kind].tier!=='regular',attacking:false,portal:true}))];
       const bounds=targetingBounds(layout);
       for(const marker of groupThreats(threats,origin,bounds)) {
         if(layout.phoneLandscape){
@@ -728,7 +729,7 @@ export class GameUI {
       &&(!sim.intercept||Math.hypot(e.x-sim.player.x,e.z-sim.player.z)<22));
     const groups=new Map<string|number,{enemy:typeof bosses[number];count:number;hp:number;maxHp:number}>();
     for(const enemy of bosses){
-      const key=night&&enemy.shade?enemy.shade.type:enemy.id;
+      const key=sim.expedition?.operation?.siege?.omega?.pair?'omega':night&&enemy.shade?enemy.shade.type:enemy.id;
       const group=groups.get(key);
       if(group){
         group.count++;group.hp+=enemy.hp;group.maxHp+=enemy.maxHp;
@@ -770,6 +771,23 @@ export class GameUI {
         const age=orbitAge(op);
         if(age>=0){
           const omega=op.siege.omega;
+          if(omega?.pair){
+            const q=omega.pair,age=op.tick-q.since;
+            const pct=Math.ceil(100*omega.hp/omega.maxHp);
+            const [name,hint]=q.finished?['ЯДРО ПОГАШЕНО','Обе машины уничтожены']:{
+              deploy:['РАЗДЕЛЕНИЕ','Альфа атакует · Бета прикрывает'],
+              chase:age<PURSUIT.release?(q.lost[1]?['АЛЬФА','Держи дистанцию']:['ПРИТЯЖЕНИЕ','Уйди из синего сектора']):
+                ['ЗАЛП '+volleyNumber(age)+'/2','Уйди вбок от линий прицела'],
+              slam:['УДАР','Покинь круг'],
+              link:['СВЯЗЬ','Бей в любой золотой разъём'],
+              scissors:['НОЖНИЦЫ','Выйди из полосы столкновения'],
+              transfer:[q.lost[0]?'ПЕРЕГРУЗКА':'ПЕРЕДАЧА',age<125?'Бей в золотой разъём Беты':'Уходи с линии огня'],
+              vise:['ТИСКИ',q.panels.includes(0)?(dashBlocked?'Выезжай через брешь':'Рывок готов · Выезжай через брешь'):
+                'Выбей жёлтую секцию или уходи в торец'],
+              stun:['СБОЙ',!dashBlocked&&!q.lost.includes(q.since)?'Рывок готов · Урон ×2':'Бей в корпус · урон ×2'],
+            }[q.move];
+            return `<div class="boss-bar boss citadel siege omega"><div><b>ЦИТАДЕЛЬ Ω · ${pct}%</b><span>${name}</span></div><i><em style="width:${pct}%"></em></i><small>${hint}</small></div>`;
+          }
           if(omega?.hp){
             const pct=Math.round(100*omega.hp/omega.maxHp*Math.min(1,(age-ORBIT.ignite)/42));
             return `<div class="boss-bar boss citadel siege omega"><div><b>ЦИТАДЕЛЬ Ω · ${pct}%</b><span>СЕКЦИЙ · ${omegaCount(omega.crew)}</span></div><i><em style="width:${pct}%"></em></i><small>Общее ядро активно</small></div>`;

@@ -5,6 +5,7 @@ import { WALK } from './walker-shape';
 import { approachPose } from './launch-sequence';
 import { orbitAge, ORBIT } from './orbit';
 import { OrbitAudio } from './orbit-audio';
+import { PURSUIT } from './omega-shape';
 import { DOCK } from './arsenal-shape';
 import { RACK } from './ranged-shape';
 import { POLE } from './pole-shape';
@@ -341,6 +342,33 @@ export class GameAudio {
       if(sim.race && e.actorId!==sim.localId && e.type==='ready')continue;
       const pan = ((e.x - sim.player.x) * 0.76 - (e.z - sim.player.z) * 0.65) / 16;
       const volume = 1 / (1 + Math.hypot(e.x - sim.player.x, e.z - sim.player.z) * 0.07);
+      if(e.type==='shot'&&e.weapon==='omega-plasma'){
+        this.weaponReport('armor',.73*volume,pan,.86);
+        this.tone(233,.19,'triangle',.32*volume,49,0,pan);
+        continue;
+      }
+      if(e.type==='scenery'&&e.owner==='citadel'&&e.weapon?.startsWith('omega-')){
+        const cue=e.weapon.slice(6),gain=.51+.49*volume;
+        if(cue==='fall'||cue==='impact'||cue==='blast'){
+          this.weaponReport('armor',gain,pan,.53);
+          this.burst(.65*gain,.48,pan);
+          this.tone(102,.77,'triangle',gain*.68,29,0,pan);
+        }else if(cue==='stun'||cue==='shatter'){
+          this.weaponReport('plate',gain,pan,.72);
+          this.reactorRise(296,32,.71,gain*.53,pan);
+        }else if(cue==='charge'){
+          this.weaponReport('steel',.43*gain,pan,.72);
+          this.reactorRise(61,235,PURSUIT.lock/60,.46*gain,pan);
+        }else if(cue==='beam'||cue==='rush'||cue==='pull'){
+          this.burst(.41*gain,cue==='beam'?1.4:.53,pan);
+          this.reactorRise(179,46,.72,.46*gain,pan);
+        }else{
+          const length=cue==='transfer'?2.08:cue==='slam'?1.06:cue==='scissors'?1.4:cue==='link'?1.45:.7;
+          this.weaponReport('steel',.59*gain,pan,.58);
+          this.reactorRise(36,cue==='transfer'?279:cue==='link'?194:91,length,.45*gain,pan);
+        }
+        continue;
+      }
       if(e.siegeHit&&sim.expedition?.operation?.siege){
         // Limit the entire crew's impacts separately from hits on the driver.
         if(this.ctx.currentTime<this.nextSiegeHit)continue;

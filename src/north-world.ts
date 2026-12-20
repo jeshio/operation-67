@@ -8,7 +8,7 @@ import { launchSequence, stroke } from './launch-sequence';
 import { beamClock } from './walker-shape';
 import { gateLift, localAngle, mechanism } from './siege-shape';
 import { SiegeView } from './siege-view';
-import { orbitAge } from './orbit';
+import { ORBIT, orbitAge } from './orbit';
 import { OrbitView } from './orbit-view';
 import { launchFort } from './launch-fort';
 import { gantry, serviceHall } from './launch-yard';
@@ -339,11 +339,12 @@ export class NorthWorld {
     const t=(still||this.blackout)?0:time;
     if(this.fort){
       const op=sim.expedition!.operation!,v=op.siege;
-      const age=orbitAge(op);
+      const age=orbitAge(op),pair=v?.omega?.pair;
       if(this.orbit)this.orbit.root.visible=age>=0;
       if(age>=0){
         if(!this.orbit){this.orbit=new OrbitView();this.root.add(this.orbit.root);}
-        this.orbit.update(age,v?.omega?.crew??sim.targetPlayers().length,sim.enemies[0],sim.focus??sim.player,still);
+        this.orbit.update(age,v?.omega?.crew??sim.targetPlayers().length,pair?v!.walk!.origin:sim.enemies[0],
+          sim.focus??sim.player,still,pair?{pair,enemies:sim.enemies,tick:op.tick}:undefined);
       }
       const pose=launchSequence(67,sim.elapsed-sim.expedition!.started,op.base!.down,0,still);
       if(v){
@@ -367,7 +368,10 @@ export class NorthWorld {
           pose.lift=high?deploy:0;
         }
       }else if(this.siege)this.siege.root.visible=false;
-      this.fort.update(pose,sim.focus??sim.player,v,op.tick);
+      const sink=pair?stroke(age,ORBIT.ready+1,53):0;
+      this.fort.root.visible=sink<1;
+      this.fort.root.position.y=-13*sink;
+      if(sink<1)this.fort.update(pose,sim.focus??sim.player,v,op.tick);
     }
     const night=sim.expedition?.eclipse,l=sim.life,action=!night&&!sim.expedition?.operation?.polar&&!sim.expedition?.operation?.mine&&!sim.expedition?.operation?.base&&l&&sim.breakTime<=0?incident(l):undefined;
     const active=action&&action.phase>=0?action:undefined;
