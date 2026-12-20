@@ -56,7 +56,7 @@ function controls(role:Role,part:Lesson){
   const screen=`<kbd>${touch}</kbd>${follow?' → <kbd>'+follow[0]+'</kbd>':''}`;
   if(passive){
     const tip=role==='scout'?'Рывок — <kbd>Shift</kbd> или кнопка рывка.':
-      role==='artillery'?'Огонь — <kbd>ЛКМ</kbd> или правый стик.':'Отдельная кнопка не нужна.';
+      role==='artillery'?'Огонь — <kbd>ЛКМ</kbd>, правый стик или касание поля в виде «За танком».':'Отдельная кнопка не нужна.';
     return `<div class="auto-keys">${icon('bolt')}<span>Срабатывает само. ${tip}</span></div>`;
   }
   return `<div class="action-keys">

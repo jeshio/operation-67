@@ -18,7 +18,7 @@ test('touch moves on the first tick in every direction at the requested speed, i
   let fullStep=0;
   for(const strength of [1,.7,.2])for(const side of [1,-1])for(const degrees of [0,180,90,45,135,155,154.99,155.01]){
     const a=degrees*Math.PI/180,move={x:side*strength*Math.sin(a),y:-strength*Math.cos(a)};
-    const input=chase.readTouch(tank,move,undefined,1/60);
+    const input=chase.readTouch(tank,move);
     assert(!('tankDrive' in input));
     const {x,z}=tank;
     s.updateControlled(1/60,{...emptyInput(),...input});
@@ -33,19 +33,22 @@ test('touch moves on the first tick in every direction at the requested speed, i
 
 test('a held stick tracks a 90° turret turn and changes direction without lifting the finger',()=>{
   const chase=new ChaseControls(),tank={x:0,z:0,angle:Math.PI};
+  chase.beginTouch(2,90,150,360);
   for(let i=1;i<=36;i++){
-    const drive=chase.readTouch(tank,{x:0,y:-1},{x:1,y:0},1/60);
+    chase.moveTouch(2,90+i*5,150);
+    const drive=chase.readTouch(tank,{x:0,y:-1});
     const yaw=Math.PI-i*Math.PI/72;
     close(drive.x,Math.sin(yaw));close(drive.z,Math.cos(yaw));
   }
-  const right=chase.readTouch(tank,{x:1,y:0},undefined,1/60);
+  const right=chase.readTouch(tank,{x:1,y:0});
   close(right.x,0);close(right.z,1);
-  const down=chase.readTouch(tank,{x:0,y:1},undefined,1/60);
+  const down=chase.readTouch(tank,{x:0,y:1});
   close(down.x,-1);close(down.z,0);
-  const still=chase.readTouch(tank,{x:0,y:0},{x:-1,y:0},1/60);
+  chase.moveTouch(2,265,150);
+  const still=chase.readTouch(tank,{x:0,y:0});
   close(still.x,0);close(still.z,0);
   chase.reset();
-  const fresh=chase.readTouch(tank,{x:0,y:-1},undefined,1/60);
+  const fresh=chase.readTouch(tank,{x:0,y:-1});
   close(fresh.x,0);close(fresh.z,-1);
 });
 
@@ -102,9 +105,12 @@ function networkDrive(){
 
 test('touch changes course on the same tick for the host and local prediction',()=>{
   const {tank,send}=networkDrive(),chase=new ChaseControls();
+  chase.beginTouch(2,100,150,360);
+  let xOnScreen=100;
   for(const move of [{x:1,y:0},{x:0,y:1},{x:-.6,y:.8},{x:0,y:-1}]){
     const {x,z}=tank;
-    const input=chase.readTouch(tank,move,{x:1,y:0},1/60);
+    chase.moveTouch(2,xOnScreen+=5,150);
+    const input=chase.readTouch(tank,move);
     send({...emptyInput(),...input});
     assert((tank.x-x)*input.x+(tank.z-z)*input.z>0);
     close(Math.sin(tank.bodyAngle),input.x);close(Math.cos(tank.bodyAngle),input.z);

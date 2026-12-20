@@ -47,16 +47,23 @@ export class Controls {
     const paintCamera=()=>{
       if(!camera)return;
       const mode=renderer.cameraMode;
-      const title={classic:'Классика',dynamic:'Динамика',chase:'За танком'}[mode];
+      const title={classic:'Сверху',chase:'За танком'}[mode];
       camera.dataset.mode=mode;
       camera.querySelector('span')!.textContent=title;
       camera.title='Сменить камеру · C';
       camera.setAttribute('aria-label',title+'. Сменить камеру');
+      canvas.setAttribute('aria-label',mode==='chase'
+        ?'За танком. Коснитесь поля для выстрела. Ведите пальцем для наведения. На ПК используйте WASD и мышь.'
+        :'Вид сверху. Левый стик для движения, правый для стрельбы. На ПК используйте WASD и мышь.');
     };
     const cycleCamera=()=>{
       if(!this.active()||document.body.dataset.controls!=='active'||document.body.classList.contains('launch-overview'))return;
       renderer.cameraMode=cameraModes[(cameraModes.indexOf(renderer.cameraMode)+1)%cameraModes.length];
+      const stick=this.touch.clearAim(),field=this.chase.pointer;
       this.chase.reset();
+      if(stick!==undefined)this.release(stick,true);
+      if(field!==undefined)this.release(field,true);
+      this.paintSticks();
       this.aimDirection=undefined;
       this.unlock();
       paintCamera();
@@ -96,6 +103,10 @@ export class Controls {
     window.addEventListener('keyup', e => this.keys.delete(e.code));
     window.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') this.setTouchMode(true); }, { capture: true });
     window.addEventListener('pointermove', e => {
+      if(e.pointerId===this.chase.pointer){
+        if(this.active())this.chase.moveTouch(e.pointerId,e.clientX,e.clientY);
+        return;
+      }
       if(this.gesture?.pointer===e.pointerId){
         this.gesture.update(e.clientX,e.clientY);
         skill?.classList.toggle('cancel-cast',this.gesture.cancelled);
@@ -120,6 +131,9 @@ export class Controls {
       if ((e.button !== 0 && e.button !== 2) || !this.active()) return;
       if (e.pointerType === 'touch') {
         e.preventDefault();
+        if(renderer.cameraMode==='chase'&&e.button===0&&
+          this.chase.beginTouch(e.pointerId,e.clientX,e.clientY,Math.min(canvas.clientWidth,canvas.clientHeight)))
+          this.capture(canvas,e.pointerId);
         return;
       }
       this.setTouchMode(false);
@@ -137,6 +151,7 @@ export class Controls {
     });
     const end = (e: PointerEvent) => {
       let cancelled=e.type!=='pointerup';
+      this.chase.endTouch(e.pointerId,cancelled);
       if(this.gesture?.pointer===e.pointerId){
         const g=this.gesture;
         this.gesture=undefined;
@@ -159,6 +174,7 @@ export class Controls {
     for (const surface of this.surfaces) {
       surface.addEventListener('pointerdown', e => {
         if (!this.touchMode || !this.active() || e.button !== 0) return;
+        if(renderer.cameraMode==='chase'&&surface.dataset.touchAction==='aim')return;
         e.preventDefault(); e.stopPropagation();
         if (this.touch.begin(surface.dataset.touchAction as TouchAction, e.pointerId)) { this.capture(surface, e.pointerId); this.moveTouch(e); }
       });
@@ -178,7 +194,10 @@ export class Controls {
     this.mouseButtons=buttons;
   }
   private get firing(){return (this.mouseButtons & 1)!==0;}
-  get aiming(){return this.touchMode?this.touch.aiming:this.firing||performance.now()<this.mouseAimUntil;}
+  get aiming(){
+    if(!this.touchMode)return this.firing||performance.now()<this.mouseAimUntil;
+    return this.renderer.cameraMode==='chase'?this.chase.pointer!==undefined:this.touch.aiming;
+  }
   get portrait() { return this.touchMode && window.innerHeight > window.innerWidth; }
   private capture(element: HTMLElement, id: number) {
     this.captures.set(id, element);
@@ -246,7 +265,7 @@ export class Controls {
     const edge=edgePoint(cursor,this.renderer.screen(player),free);
     return this.renderer.aim(edge.x,edge.y);
   }
-  read(player:Tank,dt=1/60): Input {
+  read(player:Tank): Input {
     const chase=this.renderer.cameraMode==='chase';
     if(chase&&!this.active()){
       // The network keeps stepping behind the menu. Never aim at a menu click.
@@ -266,17 +285,14 @@ export class Controls {
     const edges = this.touch.consume(), power = this.power || edges.power, dash = this.dash || edges.dash; this.power = this.dash = false;
     if (this.touchMode) {
       const { move, lastAim } = this.touch;
+      const buttons={power,dash,skill,...(cast?{skillAim:this.target(cast,player)??('auto' as const)}:{})};
+      if(chase)return {...this.chase.readTouch(player,move),...buttons};
       const aiming = this.touch.aiming;
       const fire = aiming || (!!player.kit && this.touch.continuingFire());
-      const buttons={fire,firePressed:edges.firePressed,power,dash,skill,...(cast?{skillAim:this.target(cast,player)??('auto' as const)}:{})};
-      if(chase){
-        const drive=this.chase.readTouch(player,move,aiming||edges.firePressed?lastAim:undefined,dt);
-        return {...drive,...buttons};
-      }
       if (aiming || edges.firePressed) this.aimDirection=this.renderer.stickDirection(lastAim);
       const reach=Math.max(.12,Math.hypot(lastAim.x,lastAim.y))*.85;
       const direction=this.aimDirection?{x:this.aimDirection.x*reach,z:this.aimDirection.z*reach}:{x:Math.sin(player.angle)*6,z:Math.cos(player.angle)*6};
-      return { ...this.renderer.movement(move.x,-move.y), aim: { x: player.x + direction.x, z: player.z + direction.z }, ...buttons };
+      return { ...this.renderer.movement(move.x,-move.y), aim: { x: player.x + direction.x, z: player.z + direction.z }, fire,firePressed:edges.firePressed,...buttons };
     }
     const x = Number(this.keys.has('KeyD') || this.keys.has('ArrowRight')) - Number(this.keys.has('KeyA') || this.keys.has('ArrowLeft'));
     const y = Number(this.keys.has('KeyW') || this.keys.has('ArrowUp')) - Number(this.keys.has('KeyS') || this.keys.has('ArrowDown'));

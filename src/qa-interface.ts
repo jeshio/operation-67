@@ -558,7 +558,7 @@ function frame(now:number){const dt=Math.max(0,Math.min(.05,(now-last)/1000));la
    s.player=own.tank;s.powerTime=s.player.netPower=own.powerTime;
    r.handle(s.drainEvents(),s);
  }
- const input=livePhone?controls.read(s.player,dt):undefined;
+ const input=livePhone?controls.read(s.player):undefined;
  const bearing=input&&Math.atan2(input.aim.x-s.player.x,input.aim.z-s.player.z);
  if(input){
    r.aimAllowed=true;r.setAim(s.player,input);r.aiming=controls.aiming||!!input.firePressed;

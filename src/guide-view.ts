@@ -71,11 +71,13 @@ export class GuideView {
       return;
     }
     const r = renderer.layout, player = renderer.screen(sim.player);
-    const button = next === 'fire' ? document.querySelector<HTMLElement>('#aim-stick') : document.querySelector<HTMLElement>(touch ? `#touch-${next}` : next === 'power' ? '#power-panel' : '.dash-status');
+    const fieldAim=touch&&renderer.cameraMode==='chase';
+    const button = next === 'fire' ? (fieldAim?null:document.querySelector<HTMLElement>('#aim-stick')) : document.querySelector<HTMLElement>(touch ? `#touch-${next}` : next === 'power' ? '#power-panel' : '.dash-status');
     const rect = button?.getBoundingClientRect();
     const target = rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : { x: Math.min(r.free.right - 24, player.x + 70), y: Math.max(r.free.top + 128, Math.min(r.free.bottom - 50, player.y - 70)) };
     button?.classList.add('teaching'); this.card.hidden = false;
-    this.card.querySelector('b')!.textContent = next === 'fire' ? 'Слева движение, справа огонь' : next === 'dash' ? sim.player.role==='scout'?'Двойной рывок':'Рывок + защита' : sim.player.role?'67 · '+ROLES[sim.player.role].power:'Две пушки + щит · 7 с';
+    const fireHint=fieldAim?'Коснись поля для огня. Веди пальцем для прицела':'Слева движение, справа огонь';
+    this.card.querySelector('b')!.textContent = next === 'fire' ? fireHint : next === 'dash' ? sim.player.role==='scout'?'Двойной рывок':'Рывок + защита' : sim.player.role?'67 · '+ROLES[sim.player.role].power:'Две пушки + щит · 7 с';
     this.card.querySelector('small')!.textContent = touch ? '' : next === 'dash' ? 'SHIFT' : 'ПРОБЕЛ';
     const width = Math.min(240, r.width - 32);
     this.card.style.width = `${width}px`;

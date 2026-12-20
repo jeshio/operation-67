@@ -1,23 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
-import { ArenaCamera, cameraFrame, groundPoint, projectPoint, stickDirection, viewWidth } from '../src/camera';
+import { ArenaCamera, cameraFrame, cameraModes, groundPoint, projectPoint, stickDirection, viewWidth } from '../src/camera';
 import { ChaseControls } from '../src/chase-controls';
 import { MotionFrames } from '../src/motion';
 import { calculateLayout, fitHud, inside, targetingBounds } from '../src/view';
 
 const player={x:3,z:-7};
-const view={mode:'chase' as const,player,angle:Math.PI,zoom:1,pressure:0,obstacles:[]};
+const view={player,angle:Math.PI,zoom:1,obstacles:[]};
 const close=(x:number,y:number)=>assert(Math.abs(x-y)<1e-7,`${x} != ${y}`);
 
-test('perspective lenses keep the tank in view, cursor and stick aligned, including after resize',()=>{
+test('the chase lens keeps the tank in view, cursor and stick aligned, including after resize',()=>{
   const rig=new ArenaCamera(new OrthographicCamera());
   for(const [w,h] of [[1280,720],[390,844],[360,640],[844,390],[667,375]]){
     const layout=fitHud(calculateLayout(w,h,w<1000),120,h-180);
     rig.configure(layout);
-    for(const mode of ['dynamic','chase'] as const)for(const angle of [0,-1.2,2,Math.PI]){
+    for(const angle of [0,-1.2,2,Math.PI]){
       rig.reset();
-      const camera=rig.perspective({...view,mode,angle},1/60,true);
+      const camera=rig.perspective({...view,angle},1/60,true);
       const origin=projectPoint(camera,layout,player);
       assert(inside(origin,targetingBounds(layout)));
       close(origin.x,w/2);
@@ -44,9 +44,10 @@ test('switching restores the classic projection and copies the exact active lens
   rig.configure(layout);
   rig.update(player,'playing',1/60);
   const original=cameraFrame(rig.camera);
-  for(const mode of ['classic','dynamic','chase','classic'] as const){
+  assert.deepEqual(cameraModes,['classic','chase']);
+  for(const mode of [...cameraModes,'classic']){
     if(mode==='classic')rig.update(player,'playing',1/60);
-    const lens=mode==='classic'?rig.camera:rig.perspective({...view,mode,angle:.8},1/60);
+    const lens=mode==='classic'?rig.camera:rig.perspective({...view,angle:.8},1/60);
     const copy=worker.restore(structuredClone(cameraFrame(lens)),layout);
     assert.equal(copy instanceof PerspectiveCamera,mode!=='classic');
     assert.deepEqual(lens.projectionMatrix.elements,copy.projectionMatrix.elements);
@@ -87,11 +88,12 @@ test('the chase gun and lens turn on every frame between 60 Hz ticks and stop im
     const motion=new MotionFrames(),controls=new ChaseControls();
     const local={...tank,id:-1,angle:-Math.PI+.1};
     let elapsed=0,expected=local.angle;
+    controls.beginTouch(1,0,0,360);
     for(let frame=0;frame<fps+5;frame++){
-      const stick=frame<fps?{x:1,y:0}:undefined;
-      const input=controls.readTouch(local,{x:1,y:0},stick,1/fps);
+      if(frame<fps)controls.moveTouch(1,300*(frame+1)/fps,0);
+      const input=controls.readTouch(local,{x:1,y:0});
       const aim=Math.atan2(input.aim.x-local.x,input.aim.z-local.z);
-      if(stick)expected-=150*Math.PI/180/fps;
+      if(frame<fps)expected-=150*Math.PI/180/fps;
       elapsed+=60/fps;
       while(elapsed>=1){
         motion.capture([local]);
@@ -141,25 +143,55 @@ test('mouse displacement turns the gun exactly once without steering, even when 
   close(bearing(chase.readKeyboard({...tank,angle:.27},0,0).aim),.27);
 });
 
+test('a tap fires once, a hold fires continuously and dragging only applies the owning finger’s displacement',()=>{
+  const chase=new ChaseControls(),read=()=>chase.readTouch(tank,{x:0,y:0});
+  assert(chase.beginTouch(0,305,220,360));
+  chase.endTouch(0,false);
+  const tap=read();
+  assert(tap.firePressed&&!tap.fire);
+  assert(!read().firePressed);
+  assert(chase.beginTouch(1,30,445,360));
+  assert(!chase.beginTouch(2,50,20,360));
+  chase.moveTouch(2,200,300);chase.endTouch(2,false);
+  const start=read();
+  assert(start.firePressed&&start.fire);
+  close(bearing(start.aim),Math.PI);
+  chase.moveTouch(1,120,444);chase.moveTouch(1,210,390);
+  const held=read();
+  assert(held.fire&&!held.firePressed);
+  close(bearing(held.aim),Math.PI/2);
+  close(bearing(read().aim),Math.PI/2);
+  chase.endTouch(1,false);
+  assert(!read().fire);
+  chase.beginTouch(3,200,90,360);chase.endTouch(3,true);
+  assert(!read().firePressed);
+  chase.beginTouch(4,100,220,360);chase.reset();
+  const reset=read();
+  assert(!reset.fire&&!reset.firePressed);
+});
+
 test('the left stick follows the live chase camera through a full turret turn, including angle wrap',()=>{
   const rig=new ArenaCamera(new OrthographicCamera());
   rig.configure(calculateLayout(390,844,true));
   for(const fps of [30,60,120])for(const side of [-1,1]){
     const chase=new ChaseControls();
+    chase.beginTouch(1,0,0,360);
     for(let frame=0;frame<fps*3;frame++){
       const a=frame<fps?0:(frame-fps)*Math.PI/fps;
       const move={x:Math.sin(a),y:-Math.cos(a)};
-      const input=chase.readTouch(tank,move,{x:side,y:0},1/fps);
+      chase.moveTouch(1,side*300*(frame+1)/fps,0);
+      const input=chase.readTouch(tank,move);
       const angle=bearing(input.aim);
       const lens=rig.perspective({...view,angle},1/fps);
       const m=lens.matrixWorld.elements;
       close(input.x*m[0]+input.z*m[2],move.x);
       close(input.x*m[2]-input.z*m[0],-move.y);
     }
-    const held=chase.readTouch(tank,{x:0,y:-1},{x:.04,y:-1},1/fps);
+    const held=chase.readTouch(tank,{x:0,y:-1});
     close(bearing(held.aim),side*Math.PI/2);
     close(held.x,side);close(held.z,0);
-    const released=chase.readTouch(tank,{x:0,y:0},undefined,1/fps);
+    chase.endTouch(1,false);
+    const released=chase.readTouch(tank,{x:0,y:0});
     close(released.x,0);close(released.z,0);close(bearing(released.aim),bearing(held.aim));
   }
 });
@@ -181,13 +213,9 @@ test('turning past a wall corner keeps the pitch continuous even with reduced mo
   }
 });
 
-test('dynamic view widens under pressure and rear cover raises the chase lens',()=>{
+test('rear cover raises the chase lens',()=>{
   const rig=new ArenaCamera(new OrthographicCamera());
   rig.configure(calculateLayout(1280,720,false));
-  const dynamic={...view,mode:'dynamic' as const};
-  const open=viewWidth(rig.perspective(dynamic,0),player);
-  const surrounded=viewWidth(rig.perspective({...dynamic,pressure:1},2),player);
-  assert(surrounded>open*1.2);
   const chase=rig.perspective(view,1/60);
   const height=chase.position.y;
   rig.perspective({...view,obstacles:[{...player,z:player.z+2,id:1,kind:'cover',hp:Infinity,w:4,d:2}]},.5);
