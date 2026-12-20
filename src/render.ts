@@ -705,7 +705,7 @@ export class GameRenderer {
     const at={x:e.x+nx*.24,z:e.z+nz*.24,y:1.18+lift*.75};
     // Cold glancing streaks skim the skirt. A breach flashes behind the
     // rim and vents through the opening, without covering the next warning.
-    const core=this.particle(at,'fire',breach?.83:.31,breach?.2:.095);
+    const core=this.particle(at,'fire',breach ? .83 : .31,breach ? .2 : .095);
     if(!breach)core.mesh.material=this.steamMat;
     if(this.reducedMotion)return;
     if(breach){
@@ -719,7 +719,7 @@ export class GameRenderer {
     for(let i=0;i<count;i++){
       const yaw=a+(breach?(Math.random()-.5)*1.9:side*(1.08+.43*Math.random()));
       const speed=(breach?5:10)+Math.random()*6,up=1.6+Math.random()*(breach?7:3);
-      const spark=this.particle(at,'streak',breach?.075:.054,.1+Math.random()*.14);
+      const spark=this.particle(at,'streak',breach ? .075 : .054,.1+Math.random()*.14);
       spark.vx=Math.sin(yaw)*speed;spark.vz=Math.cos(yaw)*speed;spark.vy=up;
       spark.mesh.material=breach||i%2?this.fireMat:this.steamMat;
       spark.mesh.rotation.set(-Math.atan2(up,speed),yaw,0,'YXZ');
@@ -865,8 +865,8 @@ export class GameRenderer {
       }
       if(e.type==='scenery'&&e.owner==='citadel'&&e.weapon?.startsWith('omega-')){
         const slam=e.weapon==='omega-impact',arc=e.weapon==='omega-shatter'||e.weapon==='omega-stun';
-        if(slam||arc)this.blast({...e,y:slam?.37:1.98},slam?1.75:.93,true);
-        if(!this.reducedMotion)this.shake=Math.max(this.shake,slam?.21:e.weapon==='omega-blast'?.16:arc?.078:0);
+        if(slam||arc)this.blast({...e,y:slam ? .37 : 1.98},slam?1.75:.93,true);
+        if(!this.reducedMotion)this.shake=Math.max(this.shake,slam ? .21 : e.weapon==='omega-blast' ? .16 : arc ? .078 : 0);
         continue;
       }
       if(e.type==='scenery'&&e.owner==='citadel'&&e.weapon?.startsWith('siege-')){
@@ -879,9 +879,9 @@ export class GameRenderer {
           if(e.weapon.startsWith('siege-orbit-')){
             const drop=e.weapon==='siege-orbit-fall',dock=e.weapon==='siege-orbit-dock';
             if(drop||dock)this.blast({...e,y:drop?12:5},drop?2.5:1.72,true);
-            this.shake=Math.max(this.shake,drop?.28:dock?.44:e.weapon==='siege-orbit-ignite'?.19:.07);
+            this.shake=Math.max(this.shake,drop ? .28 : dock ? .44 : e.weapon==='siege-orbit-ignite' ? .19 : .07);
           }
-          const force=e.weapon==='siege-stamp'?.23:e.weapon==='siege-collapse'?.3:e.weapon==='siege-shed'?.18:
+          const force=e.weapon==='siege-stamp' ? .23 : e.weapon==='siege-collapse' ? .3 : e.weapon==='siege-shed' ? .18 :
             e.weapon==='siege-pulse'||e.weapon==='siege-absorb' ? .11 : e.weapon==='siege-clamp' ? .074 : 0;
           this.shake=Math.max(this.shake,force);
           if(e.weapon==='siege-collapse'||e.weapon==='siege-clamp')this.blast({...e,y:2.05},force*6,true);

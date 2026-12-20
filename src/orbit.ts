@@ -19,7 +19,7 @@ export function orbitAge(op?:Operation){
 }
 export const omegaCount=(crew:number)=>Math.max(2,crew);
 export function citadelScale(crew:number,pressure:number){
-  return (crew===1?.78:1+.65*(crew-1))*(1+pressure*(crew===4?.07:.035));
+  return (crew===1 ? .78 : 1+.65*(crew-1))*(1+pressure*(crew===4 ? .07 : .035));
 }
 export function omegaHealth(hull:number,peak:number,crew:number,pressure:number){
   return Math.round(hull*citadelScale(crew,pressure)/citadelScale(peak,pressure)*ORBIT.health);
