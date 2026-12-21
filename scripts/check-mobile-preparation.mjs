@@ -5,7 +5,7 @@ import {chromium,webkit} from '@playwright/test';
 import {createServer} from 'vite';
 
 const engine=process.argv[2]==='webkit'?webkit:chromium;
-const server=await createServer({envFile:false,server:{host:'127.0.0.1',port:0,hmr:false}});
+const server=await createServer({envFile:false,optimizeDeps:{entries:['qa-interface.html']},server:{host:'127.0.0.1',port:0,hmr:false}});
 let browser;
 try{
   await server.listen();
@@ -100,6 +100,7 @@ try{
       check(overlay.tagName==='CANVAS'&&overlay.style.pointerEvents==='none'&&input.style.opacity==='0','touch surface replaced');
       const stats=r.stats();
       check(stats.threaded&&stats.drawCalls>0&&stats.triangles>0&&stats.pixelRatio===1.25,'no worker WebGL frame');
+      check(stats.vehicles.levels[0]>=1,'missing driver detail in worker');
       host.style.width='740px';host.style.height='360px';r.resize();
       for(let i=0;i<3;i++)check(await waitForDraw(),'worker stalled after rotation');
       check(overlay.width===925&&overlay.height===450,'worker canvas size after rotation');

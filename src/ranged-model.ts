@@ -87,9 +87,11 @@ export function buildGunner(kind:Gunner,variant=1){
       m.block(steel,k*1.61,3.23,2.47,.83,.12,1.21,.16);
       m.block(ink,k*2.39,1.41,-.32,.9,.31,5.97,.14);
       for(const z of [-2.54,-.82,.88,2.56]){
+        const start=m.vertices;
         m.drum(ink,k*2.47,.76,z,.76,.82,'x',12);
         m.drum(steel,k*2.89,.76,z,.49,.08,'x',12);
         m.drum(paint,k*2.95,.76,z,.29,.1,'x');
+        m.wheel(start,z,.76,.76,2.47);
       }
       for(let j=0;j<4;j++)m.block(j%2?ink:ivory,k*(1.32+j*.34),1.09,3.74,.32,.29,.05);
       m.drum(steel,k*1.49,1.9,-.34,.83,.87,'y',12);

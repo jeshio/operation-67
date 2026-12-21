@@ -37,13 +37,13 @@ async function checkIndependentViews(browser){
   await host.locator('#net-start').click();
   await Promise.all([host,guest].map(waitForBattle));
   const modes=async()=>Promise.all([host,guest].map(p=>p.locator('#battle-camera').getAttribute('data-mode')));
-  assert.deepEqual(await modes(),['classic','classic']);
-  await guest.locator('#battle-camera').tap();
-  assert.deepEqual(await modes(),['classic','chase']);
-  await host.keyboard.press('c');
   assert.deepEqual(await modes(),['chase','chase']);
   await guest.locator('#battle-camera').tap();
   assert.deepEqual(await modes(),['chase','classic']);
+  await host.keyboard.press('c');
+  assert.deepEqual(await modes(),['classic','classic']);
+  await guest.locator('#battle-camera').tap();
+  assert.deepEqual(await modes(),['classic','chase']);
   assert.deepEqual(errors,[]);
   await Promise.all([guest.close(),host.close()]);
   console.log('PASS independent cameras for a fresh host and a first-time guest joining by code');
@@ -80,6 +80,9 @@ try{
       });
       assert.equal(hit,true,width+' '+mode+' '+JSON.stringify(hit));
     };
+    await check('chase');
+    if(touch)assert(await page.locator('#aim-stick').isHidden());
+    await press(button);
     await check('classic');
     if(!touch){
       await page.keyboard.down('w');
@@ -129,8 +132,9 @@ try{
     assert(await button.isHidden());
     await press(page.locator('#net-back'));
     await button.waitFor();
+    assert.equal(await button.getAttribute('data-mode'),'classic');
     assert.deepEqual(errors,[]);
-    console.log('PASS',width,height,'classic → chase → classic, held controls, menu and resume');
+    console.log('PASS',width,height,'chase by default, both switches, held controls, menu and resume');
     await page.close();
   }
 }finally{

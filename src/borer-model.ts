@@ -143,8 +143,10 @@ export function buildBorer(variant=2){
         m.block(iron,i*2.42,1.47,j*.36,.55,.05,.16);
       }
       for(let j=-2;j<=2;j++){
+        const start=m.vertices;
         m.drum(iron,2.97*i,.63,j*.91,.46,.14,'x');
         m.drum(paint,3.04*i,.63,j*.91,.22,.05,'x');
+        m.wheel(start,j*.91,.63,.46,2.42);
       }
       m.block(black,i*1.37,1.96,.6,.89,.8,3.12,.21,.11);
       for(let j=-3;j<=3;j++)m.block(j%2?ember:steel,i*1.37,2.39,.69+j*.36,.54,.13,.16);
@@ -331,7 +333,7 @@ export function buildBorer(variant=2){
       spin(cutter);
     }
   }
-  return {body,hull,turret,gun,powerGuns,vents:undefined,update,enter,retire};
+  return {outlet:{node:hull,point:new THREE.Vector3(1.55,3.16,-2.06)},body,hull,turret,gun,powerGuns,vents:undefined,update,enter,retire};
 }
 function ease(value:number){
   const u=clamp01(value);

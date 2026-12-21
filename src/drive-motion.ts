@@ -103,3 +103,34 @@ export function engineNote(drive:DriveFrame){
   const boost=clamp((drive.speed-CONFIG.player.speed)/(BALANCE.dash.speed-CONFIG.player.speed),0,1);
   return {hz:34+29*load+38*boost,gain:.045+.08*load+.02*boost};
 }
+
+// Presentation only. The sight, engine sound and barrel use the original driver frame.
+const response={
+  assault:[1.14,1,1.24],guardian:[.74,.68,.85],engineer:[.94,.95,1],
+  scout:[1.04,1.18,.82],artillery:[.85,.8,1.55],
+} as const;
+export class Suspension {
+  private drive=new DriveMotion();
+  private visual:DriveFrame={pitch:0,roll:0,heave:0,speed:0,forward:0,turn:0,spray:0,dashAge:waveDuration,dashYaw:0};
+  private pose:MotionPose={id:0,x:0,z:0};
+  private enabled=false;
+  reset(){
+    if(this.enabled)this.drive.reset();
+    this.enabled=false;
+  }
+  sample(t:import('./simulation').Tank,at:MotionPose,yaw:number,time:number,dt:number,
+    driver?:DriveFrame,heavy=false){
+    if(driver)this.reset();
+    this.enabled=true;
+    const p=this.pose;
+    p.id=t.id;p.x=at.x;p.z=at.z;p.bodyAngle=yaw;
+    const f=Object.assign(this.visual,driver??this.drive.update(p,dt,0));
+    const profile=t.role?response[t.role]:undefined;
+    const angle=(at.angle??yaw)-yaw;
+    const recoil=t.recoil*.031*(profile?.[2]??1);
+    const vibration=.0025*Math.sin(time*36+t.id)*Math.max(0,1-f.speed/3);
+    f.pitch=f.pitch*(profile?.[0]??(heavy?.72:1))-Math.cos(angle)*recoil+vibration;
+    f.roll=f.roll*(profile?.[1]??(heavy?.68:1))+Math.sin(angle)*recoil;
+    return f;
+  }
+}

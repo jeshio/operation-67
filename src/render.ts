@@ -58,7 +58,7 @@ import { INTERCEPT } from './intercept';
 import { fitHud } from './view';
 import { aimsAtGround } from './evolutions';
 import { buildTankModel,specializationModel, ventWarm, ventHot } from './tank-model';
-import { PROJECTILE, enemyModelScale } from './tank-shape';
+import { HULL, PROJECTILE, enemyModelScale } from './tank-shape';
 import { ShotTrails, type TrailShot } from './shot-trails';
 import { SupportView } from './support-view';
 import { textureCanvas } from './texture-canvas';
@@ -78,6 +78,9 @@ import { aimArea } from './skill-view';
 import { canShift } from './tempest';
 import { BlastMarks } from './blast-marks';
 import { DistrictPreview, type NorthWorld } from './north-world';
+import { Emitter, Exhaust, terrain } from './tank-exhaust';
+import { TankAnimation, TrackBatches } from './tank-animation';
+import { TankLod, desktopBudget } from './tank-lod';
 import { MobileQuality } from './mobile-quality';
 import { TankShadows } from './tank-shadows';
 import { TankCondition } from './tank-condition';
@@ -88,7 +91,7 @@ import { armorHit, bossBlastAge, DamagePulse, hitFeedback, ShotFeedback } from '
 import { ChaseHud } from './chase-hud';
 import { friendlyDriver } from './chase-awareness';
 import { alignToSurface, crossingHeight, deckRise, markerHeight } from './crossing-height';
-import { DriveMotion, type DriveFrame } from './drive-motion';
+import { Suspension, DriveMotion, type DriveFrame } from './drive-motion';
 import { DriveEffects, seatArtillery, suspendHull } from './drive-effects';
 import { coverFade } from './cover-fade';
 import { makePickup, updatePickup } from './pickup-view';
@@ -169,13 +172,40 @@ function decal(text: string, w: number, d: number, color = '#728e96') {
   const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false })); mesh.rotation.x = -Math.PI / 2; mesh.position.y = 0.018; return mesh;
 }
-interface TankView { tracks?:THREE.Mesh; machine?:ReturnType<typeof buildMachine>; lastEnemy?:Enemy; retired?:number; form?:number; animateShade?:ReturnType<typeof shadeModel>;kind:EnemyKind; kit:number; vents?:THREE.Mesh; condition:TankCondition; root: THREE.Group; body: THREE.Group; turret: THREE.Group; gun: THREE.Group; powerGuns: THREE.Group; shield: THREE.Mesh; health: THREE.Mesh; warning: THREE.Mesh; label?: THREE.Sprite; appearance?:string; }
+type MachineView=ReturnType<typeof buildMachine|typeof buildGunner|typeof buildFactory|
+  typeof buildArsenal|typeof buildFoundry|typeof buildCitadel>;
+interface TankView {
+  emitter:Emitter;
+  suspension?:Suspension;
+  motion?:TankAnimation;
+  setDetail?:ReturnType<typeof buildTankModel>['setDetail'];
+  tracks?:THREE.Mesh;
+  machine?:MachineView;
+  lastEnemy?:Enemy;
+  retired?:number;
+  form?:number;
+  animateShade?:ReturnType<typeof shadeModel>;
+  kind:EnemyKind;
+  kit:number;
+  vents?:THREE.Mesh;
+  condition:TankCondition;
+  root: THREE.Group;
+  body: THREE.Group;
+  turret: THREE.Group;
+  gun: THREE.Group;
+  powerGuns: THREE.Group;
+  shield: THREE.Mesh;
+  health: THREE.Mesh;
+  warning: THREE.Mesh;
+  label?: THREE.Sprite;
+  appearance?:string;
+}
 interface PickupNotice { sprite: THREE.Sprite; life: number; baseY: number; }
 interface Particle { mesh: THREE.Mesh; vx: number; vy: number; vz: number; life: number; max: number; size: number; bossAt?:number; mode: 'spark' | 'smoke' | 'fire' | 'ring' | 'debris' | 'streak' | 'plate'; }
 
 export class GameRenderer {
   renderer: THREE.WebGLRenderer; scene = new ArenaScene(); camera: BattleCamera;
-  cameraMode:CameraMode='classic';
+  cameraMode:CameraMode='chase';
   private tanks = new Map<number, TankView>(); private bulletViews = new Map<number, THREE.Mesh>(); private portalViews = new Map<number, THREE.Group>();
   private supportView=new SupportView();private installFlash=new Map<number,number>();
   skillPreview?:{x:number;z:number};
@@ -211,7 +241,9 @@ export class GameRenderer {
   private particles: Particle[] = []; private particleMat = mat(0xffb349, { emissive: 0xff9529, emissiveIntensity: 0.4 });
   private shotMaterial = new THREE.MeshBasicMaterial({ color: 0xffe5a4 }); private enemyShotMaterial = new THREE.MeshBasicMaterial({ color: 0xff594e }); private powerShotMaterial = new THREE.MeshBasicMaterial({ color: 0x91fff5 });
   private treadColor=new THREE.Color(0x292c30);
-  private trackMesh: THREE.InstancedMesh; private trackIndex = 0; private trackTimer = 0; private lastPlayer = { x: 0, z: 0 }; private lastLev = { x: 0, z: 0 };
+  private trackMesh: THREE.InstancedMesh; private trackIndex = 0; private trackTimer = 0; private exhaust=new Exhaust(this.scene);
+  private printTime=new THREE.InstancedBufferAttribute(new Float32Array(C.limits.tracks),1);
+  private printClock={value:0};
   private scratch = new THREE.Object3D(); private auroras: THREE.Mesh[] = [];
   private doorLeft: THREE.Mesh; private doorRight: THREE.Mesh; private clock = 0;
   private particlePool: THREE.Mesh[] = [];
@@ -279,6 +311,8 @@ export class GameRenderer {
   private sky=new THREE.HemisphereLight(0xccefff,0x678493,2.4);
   private festive=new THREE.Group();
   private quality=new MobileQuality();
+  private readonly runningGear=new TrackBatches(this.scene);
+  private readonly tankLod=new TankLod();
   private tankShadows?:TankShadows;
   private get simplified(){return this.mobile&&this.quality.simplified;}
   private previewTime=1;
@@ -328,7 +362,14 @@ export class GameRenderer {
     hangar.add(this.hangarBuilding);
     this.doorLeft = box(2.9, 2.8, 0.2, materials.metal, -1.48, 1.4, -1.5); this.doorRight = box(2.9, 2.8, 0.2, materials.metal, 1.48, 1.4, -1.5); hangar.add(this.doorLeft, this.doorRight);
     const sign = label('АНГАР 67', '#ffca77', '#1a3441', 4.2, 0.8); sign.renderOrder=2;sign.position.set(0, 4.05, 0); hangar.add(sign); this.coopWorld.add(hangar);
-    this.trackMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry().rotateX(-Math.PI/2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45 }), C.limits.tracks);
+    this.trackMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry().rotateX(-Math.PI/2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite:false, opacity: 0.45 }), C.limits.tracks);
+    this.trackMesh.geometry.setAttribute('printed',this.printTime);
+    (this.trackMesh.material as THREE.Material).onBeforeCompile=shader=>{
+      shader.uniforms.printClock=this.printClock;
+      shader.vertexShader='attribute float printed; uniform float printClock; varying float ink67;\n'+
+        shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nink67=1.-smoothstep(1.,4.,printClock-printed);');
+      shader.fragmentShader='varying float ink67;\n'+shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a*=ink67;');
+    };
     this.trackMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.trackMesh.frustumCulled = false; this.clearTracks(); this.scene.add(this.trackMesh);
     batchRigid(this.coopWorld,new Set<THREE.Object3D>([this.doorLeft,this.doorRight]),true);
     batchRigid(this.yardWorld,new Set(),true);
@@ -340,7 +381,7 @@ export class GameRenderer {
     if(!this.host)this.applyQuality();
     this.resize();
   }
-  clearTracks() { this.trackMesh.count=0;this.trackIndex=0; }
+  clearTracks() { this.trackMesh.count=0;this.trackIndex=0;this.exhaust.clear(); }
   private buildWorld() {
     this.coopWorld.add(box(39.4, 1, 31.4, materials.edge, 0, -0.7), box(39.1, 0.35, 31.1, materials.snow, 0, -0.2));
     const sector = decal('СЕКТОР 67', 8, 1.5); sector.position.set(-0.5, 0.015, 2.9); this.coopWorld.add(sector);
@@ -472,8 +513,16 @@ export class GameRenderer {
     const machine=op&&kind==='citadel'?buildCitadel():op&&kind==='factory'?(op.foundry?buildFoundry():op.arsenal?buildArsenal():buildFactory()):op&&toolKind(kind)?buildMachine(kind,op.variant):op&&rangedKind(kind)?buildGunner(kind,op.variant):undefined;
     const model=machine??buildTankModel(kind,friendly||echo,paint,kit,!register,info?.role,splitTracks);
     const tracks='tracks' in model?model.tracks:undefined;
-    if(tracks)root.add(tracks);
+    const motion=tracks?new TankAnimation():undefined;
+    if(tracks&&motion){
+      // Retain the suspension transform, draw via the shared LOD batch.
+      tracks.visible=false;
+      root.add(tracks);
+    }
     const {body,turret,gun,powerGuns}=model,vents=shade?undefined:model.vents;
+    // Start at the actual heading. Smoothing from zero would leave two
+    // semicircular track marks under a stationary tank after every spawn.
+    if(info&&friendly)body.rotation.y=info.bodyAngle??0;
     if(friendly){body.name='tank-chassis-'+id;turret.name='tank-turret-'+id;}
     if(form&&info?.role&&info.kit?.spec!==undefined)
       turret.add(specializationModel(info.role,info.kit.spec,form>4?3:form>2?2:1));
@@ -502,7 +551,15 @@ export class GameRenderer {
     }else if(!friendly&&!machine)root.scale.setScalar(enemyModelScale(kind));
     if((friendly||echo)&&info?.modules?.length)addModuleParts(info.modules,body,turret,gun,powerGuns);
     const chassis=machine&&'hull' in machine&&machine.hull instanceof THREE.Group?machine.hull:body;
-    this.scene.add(root); const view = { tracks,machine,form,animateShade,kind,kit,vents,condition:new TankCondition(root,chassis,turret), root, body, turret, gun, powerGuns, shield, health, warning, label: tag,appearance:`${info?.skin}:${info?.displayName}:${info?.role??''}:${info?.modules?.join(',')??''}` }; if(register)this.tanks.set(id, view); return view;
+    this.scene.add(root);
+    const view:TankView={
+      emitter:new Emitter(),suspension:tracks?new Suspension():undefined,motion,
+      setDetail:'setDetail' in model?model.setDetail:undefined,tracks,machine,form,animateShade,kind,kit,vents,
+      condition:new TankCondition(root,chassis,turret),root,body,turret,gun,powerGuns,shield,health,warning,label:tag,
+      appearance:`${info?.skin}:${info?.displayName}:${info?.role??''}:${info?.modules?.join(',')??''}`
+    };
+    if(register)this.tanks.set(id,view);
+    return view;
   }
   hangar(skin:number,rect?:DOMRect,role?:Role){
     const changed=!!rect!==!!this.previewRect;
@@ -567,9 +624,11 @@ export class GameRenderer {
       this.scene.traverseVisible(o=>{
         if(!(o instanceof THREE.Mesh)||o.children.length)return;
         const m=o.material;
-        if(!(m instanceof THREE.MeshStandardMaterial)||m.transparent)return;
+        if(o.name==='running-gear'){meshes.set('running-gear',o);return;}
+        // Near-camera cover has its own transparent, depth-writing shader.
+        if(!(m instanceof THREE.MeshStandardMaterial)||!m.depthWrite)return;
         const instance=o instanceof THREE.InstancedMesh?(o.instanceColor?'color':'plain'):'single';
-        meshes.set([instance,m.side,m.vertexColors,!!m.map,m.alphaTest].join('/'),o);
+        meshes.set([instance,m.side,m.vertexColors,!!m.map,m.alphaTest,m.transparent,m.customProgramCacheKey()].join('/'),o);
       });
       this.shaderQueue=[this.contactShadows().mesh,...meshes.values()];
     }
@@ -688,7 +747,7 @@ export class GameRenderer {
     this.shots.reset();
     this.bossBlastLeft=this.blastFraming=0;
     this.drive=undefined;
-    this.driveMotion.reset();this.driveEffects?.clear();
+    this.runningGear.clear();this.tankLod.reset();this.driveMotion.reset();this.driveEffects?.clear();
     this.chaseHud?.clear();
     this.clearHitMarker();
     this.chaseYaw=this.skillAim=undefined;
@@ -714,7 +773,7 @@ export class GameRenderer {
     for (const g of this.hazardViews.values()) this.scene.remove(g); this.hazardViews.clear();
     for (const g of this.pickupViews.values()) this.disposeGroup(g); this.pickupViews.clear();
     if (this.zone) this.disposeGroup(this.zone); this.zone = undefined; this.flag = undefined; for (const n of this.pickupNotices) this.disposeGroup(n.sprite); this.pickupNotices = []; this.zoneName = ''; this.shake = 0; this.delayedBlasts = [];
-    this.streets.reset();this.marks.clear();this.clock=0;this.trackTimer=0;this.clearTracks(); this.obstacleSignature = 'reset'; this.lastPlayer = { x: 0, z: 7 }; this.lastLev = { x: 2.2, z: 9 };
+    this.streets.reset();this.marks.clear();this.clock=0;this.trackTimer=0;this.clearTracks(); this.obstacleSignature = 'reset';
   }
   private disposeGroup(g: THREE.Object3D) { for(const m of g.userData.ownedMaterials??[])m.dispose();g.traverse(o => { if(o instanceof THREE.InstancedMesh)o.dispose(); if (o instanceof THREE.Sprite) { o.material.map?.dispose(); o.material.dispose(); } }); g.removeFromParent(); }
   private makeFlagMaterial() {
@@ -1803,6 +1862,28 @@ export class GameRenderer {
     shadows?.clear();
     const drive=this.reducedMotion?undefined:this.drive;
     if(!drive)this.driveEffects?.clear();
+    const priorPrints=this.trackIndex;
+    const lod=this.tankLod;
+    this.runningGear.clear();
+    lod.begin(this.camera,delta);
+    const consider=(t:Tank,scale:number,friendly:boolean)=>{
+      if(t.hp<=0||t.netInactive)return;
+      const p=tankPose(t);
+      lod.consider(this.camera,this.layout.width,p,.75+this.elevation(p),scale,t.id,t.id===sim.localId,
+        friendly,Math.hypot(p.x-playerPose.x,p.z-playerPose.z));
+    };
+    for(const t of friends)consider(t,t.id===1?GUN.levScale:1,friendlyDriver(sim,t.id));
+    for(const e of sim.enemies){
+      const rig=operation&&(toolKind(e.kind)||rangedKind(e.kind)||e.kind==='factory'||e.kind==='citadel');
+      if(rig&&toolKind(e.kind)&&!isHidden(e))
+        consider(e,principalSize(e.kind,sim.wave).radius,false);
+      else if(!rig&&!isRaceBossKind(e.kind)&&!e.shade&&!isHidden(e))
+        consider(e,enemyModelScale(e.kind),false);
+    }
+    const vehicles=this.mobile?this.quality.vehicles:desktopBudget;
+    lod.resolve(vehicles);
+    if(!vehicles.spray)this.driveEffects?.clear();
+    if(!vehicles.exhaust)this.exhaust.clear();
     const updateTank = (t: Tank, kind: EnemyKind = 'light') => {
       const pose=tankPose(t);
       const kit=t.id===sim.localId?this.kit:0;
@@ -1812,7 +1893,12 @@ export class GameRenderer {
         this.disposeGroup(cached.root);this.tanks.delete(t.id);
       }
       const local=t.id===sim.localId;
-      const v=this.tanks.get(t.id)??this.makeTank(t.id,kind,t,true,kit,form,operation,local&&!this.reducedMotion);
+      const v=this.tanks.get(t.id)??this.makeTank(t.id,kind,t,true,kit,form,operation,!this.reducedMotion&&!(t as Enemy).shade);
+      const detail=lod.get(t.id);
+      const boss=t.id>1&&ENEMY_META[kind].tier!=='regular';
+      // Keep unique armour and attack cues even when the chassis is tiny.
+      if(detail)v.setDetail?.(boss&&detail.detail===2?1:detail.detail);
+      else if(t.netInactive)v.setDetail?.(2);
       v.root.position.set(pose.x,GUN.rootY+this.elevation(pose),pose.z);
       if(v.vents){
         const hot=(t as Enemy).enraged;
@@ -1824,13 +1910,22 @@ export class GameRenderer {
         t.id===sim.player.id?this.damagePulse.armor:0,sim.elapsed);
       v.body.rotation.y = t.id > 1 ? pose.bodyAngle! : turn(v.body.rotation.y,pose.bodyAngle!,1-Math.exp(-delta/.065));
       if(v.tracks){
-        suspendHull(v.body,v.turret,v.tracks,local?drive:undefined,this.surface);
-        if(local&&drive){
+        if(!detail)v.motion?.reset();
+        if(v.motion&&detail){
+          if(detail.rank<vehicles.animation)v.motion.move(pose,v.body.rotation.y,delta,v.root.scale.x);
+          else v.motion.reset();
+        }
+        const ride=detail&&detail.rank<vehicles.suspension?
+          v.suspension?.sample(t,pose,v.body.rotation.y,this.clock,delta,local?drive:undefined,boss||kind==='juggernaut'):undefined;
+        if(!ride)v.suspension?.reset();
+        suspendHull(v.body,v.turret,v.tracks,ride,this.surface);
+        v.tracks.scale.z=v.body.scale.z;
+        if(local&&drive&&vehicles.spray>0){
           this.driveEffects??=new DriveEffects(this.scene);
-          this.driveEffects.update(drive,pose,v.body.rotation.y,delta,this.mobile,this.surface);
+          this.driveEffects.update(drive,pose,v.body.rotation.y,delta,this.mobile,this.surface,terrain(district,this.elevation(pose)>.05));
         }
       }else if(!v.machine){
-        // Remote tanks and reduced-motion models have the tracks baked into the hull.
+        // Special and reduced-motion models have the tracks baked into the hull.
         alignToSurface(v.body.rotation,pose.x,pose.z,v.body.rotation.y,this.surface);
       }
       v.turret.rotation.y=pose.angle!;
@@ -1883,6 +1978,17 @@ export class GameRenderer {
           v.root.position.set(e.x,GUN.rootY+this.elevation(e),e.z);
         }
         v.machine.update(e,operation,this.reducedMotion);
+        const wheels=v.condition.wheels;
+        if(wheels){
+          if(this.reducedMotion||!v.root.visible||isHidden(e)||vehicles.emergency)wheels.reset();
+          else{
+            wheels.move(v.root.position,v.body.rotation.y,delta);
+            if('outlet' in v.machine&&detail?.visible&&!dim&&sim.phase==='playing'&&vehicles.exhaust){
+              this.exhaust.emit(v.emitter,t,v.root.position,v.body.rotation.y,1.5,wheels,delta,
+                detail.rank<vehicles.exhaust?1:0,false,district,this.surface,v.machine.outlet);
+            }
+          }
+        }
       }
       v.warning.renderOrder=night?6:0;
       if(v.animateShade){
@@ -1906,6 +2012,35 @@ export class GameRenderer {
         const scale=v.machine&&principalKind(kind)?principalSize(kind,sim.wave).radius:v.root.scale.x;
         shadows.add(v.root.position,v.body.rotation.y,scale,this.surface);
       }
+      if(v.tracks&&v.motion&&v.root.visible&&(detail?.visible||t.netInactive))
+        this.runningGear.add(v.tracks,v.motion.phase);
+      if(detail&&v.motion&&v.root.visible&&!dim&&!this.reducedMotion&&sim.phase==='playing'){
+        const m=v.motion,e=v.emitter,yaw=v.body.rotation.y,scale=v.root.scale.x;
+        const floor=terrain(district,this.elevation(pose)>.05);
+        if(vehicles.exhaust&&(detail.rank<vehicles.exhaust||e.strength>0||detail.rank<vehicles.spray)){
+          this.exhaust.emit(e,t,v.root.position,yaw,scale,m,delta,
+            detail.rank<vehicles.exhaust?(detail.detail===0?1:.5):0,
+            detail.rank<vehicles.spray&&!(local&&drive),district,this.surface);
+        }
+        if(detail.rank<vehicles.marks&&delta>0){
+          e.left+=m.left*delta;e.right+=m.right*delta;
+          for(const side of [-1,1]){
+            const distance=side<0?e.left:e.right;
+            if(Math.abs(distance)<(local?.23:.4)*scale)continue;
+            if(side<0)e.left=0;else e.right=0;
+            const offset=side*HULL.trackX*scale;
+            const x=pose.x+Math.cos(yaw)*offset,z=pose.z-Math.sin(yaw)*offset;
+            this.scratch.position.set(x,.009+(this.surface?.(x,z)??0),z);
+            alignToSurface(this.scratch.rotation,x,z,yaw,this.surface);
+            this.scratch.scale.set(.31*scale,.008,Math.min(.62,Math.abs(distance)+.035)*(.45+.55*floor.amount));
+            this.scratch.updateMatrix();
+            const index=this.trackIndex++%C.limits.tracks;
+            this.printTime.setX(index,this.clock);
+            this.trackMesh.setMatrixAt(index,this.scratch.matrix);
+            this.trackMesh.setColorAt(index,local?kitPaint[this.kit].color:this.treadColor);
+          }
+        }
+      }else if(!v.root.visible||t.netInactive||isHidden(t as Enemy))this.exhaust.hide(t.id);
       return v;
     };
     const mode=sim.intercept??sim.race??sim.sector;
@@ -1936,6 +2071,7 @@ export class GameRenderer {
       view.update(enemy,{x:pose.x,z:pose.z,bodyAngle:pose.bodyAngle??enemy.bodyAngle},delta,this.clock,this.reducedMotion);
       shadows?.add(pose,pose.bodyAngle??enemy.bodyAngle,enemyModelScale(enemy.kind));
     }
+    this.runningGear.flush();
     shadows?.flush();
     for(const [id,view] of this.raceBossViews)if(!bossIds.has(id)){
       this.disposeGroup(view.root);
@@ -2091,12 +2227,15 @@ export class GameRenderer {
     this.particles = this.particles.filter(p => p.life > 0);
     this.effects.update(this.particles);
     this.marks.update(delta,this.surface);
+    if(dim||this.reducedMotion)this.clearTracks();
+    this.exhaust.draw(delta);
+    this.printClock.value=this.clock;
     this.trackTimer += delta;
     if (this.trackTimer > 0.07 && sim.phase === 'playing') {
       this.trackTimer = 0;
-      const before=this.trackIndex;
+
       const h=operation?.pole??operation?.hurricane,grad=h&&sim.enemies.find(e=>e.kind==='hail');
-      if(grad&&h&&!this.reducedMotion){
+      if(grad&&h&&!this.reducedMotion&&!dim){
         for(const side of [-1,1]){
           const track=operation?.pole?4.16:2.85;
           const speed=h.speed-side*track*h.turn*60;
@@ -2106,6 +2245,7 @@ export class GameRenderer {
           this.scratch.scale.set(1.21,.01,.21);this.scratch.updateMatrix();
           const index=this.trackIndex++%C.limits.tracks;
           this.trackMesh.setMatrixAt(index,this.scratch.matrix);
+          this.printTime.setX(index,this.clock);
           this.trackMesh.setColorAt(index,this.treadColor);
           if(Math.abs(speed)>.79){
             const dust=this.particle({...at,y:.15},'smoke',.34,.46);
@@ -2113,25 +2253,15 @@ export class GameRenderer {
           }
         }
       }
-      for (const [t, prev] of [[sim.player, this.lastPlayer], [sim.lev, this.lastLev]] as const) {
-        if (Math.hypot(t.x - prev.x, t.z - prev.z) > 0.2) {
-          for (const offset of [-0.64, 0.64]) {
-            const x=t.x+Math.cos(t.bodyAngle)*offset,z=t.z-Math.sin(t.bodyAngle)*offset;
-            this.scratch.position.set(x,.009+(this.surface?.(x,z)??0),z);
-            alignToSurface(this.scratch.rotation,x,z,t.bodyAngle,this.surface);
-            this.scratch.scale.set(.27,.008,.35);this.scratch.updateMatrix();
-            const index=this.trackIndex++%C.limits.tracks;
-            this.trackMesh.setMatrixAt(index,this.scratch.matrix);
-            this.trackMesh.setColorAt(index,t.id===sim.localId?(sim.powerTime>0?materials.glass.color:kitPaint[this.kit].color):kitPaint[0].color);
-          }
-          prev.x = t.x; prev.z = t.z;
-        }
-      }
-      if(this.trackIndex!==before){
-        this.trackMesh.count=Math.min(this.trackIndex,C.limits.tracks);
-        this.trackMesh.instanceMatrix.needsUpdate=true;
-        if(this.trackMesh.instanceColor)this.trackMesh.instanceColor.needsUpdate=true;
-      }
+    }
+    // Stop submitting the entire print buffer once its newest mark has faded.
+    if(this.trackIndex&&this.clock-this.printTime.getX((this.trackIndex-1)%C.limits.tracks)>4)
+      this.trackIndex=0;
+    if(this.trackIndex!==priorPrints){
+      this.trackMesh.count=Math.min(this.trackIndex,C.limits.tracks);
+      this.printTime.needsUpdate=true;
+      this.trackMesh.instanceMatrix.needsUpdate=true;
+      if(this.trackMesh.instanceColor)this.trackMesh.instanceColor.needsUpdate=true;
     }
     this.auroras.forEach((a, i) => { a.position.y = this.reducedMotion ? 0 : Math.sin(this.clock * 0.2 + i) * 0.5; });
     this.damagePulse.advance(dt);
@@ -2166,5 +2296,8 @@ export class GameRenderer {
         this.prepareShaders(sim.phase==='menu'?'lobby':'battle');
     }
   }
-  stats() { const frame=this.thread?.frame;return { threaded:!!frame,pixelRatio:frame?.pixelRatio??this.renderer.getPixelRatio(),friendlySkins:[...this.tanks.entries()].filter(([id])=>id<2).map(([id,v])=>({id,appearance:v.appearance,color:((v.body.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHexString()})),drawCalls:frame?.drawCalls??this.renderer.info.render.calls, triangles:frame?.triangles??this.renderer.info.render.triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures, trails:this.shotTrails.stats(),laser:this.aimSector.root.visible,particles: this.particles.length, tanks: this.tanks.size+this.raceBossViews.size, bullets: this.bulletViews.size+this.squallRounds.count+this.eclipseShots.bullets, portals: this.portalViews.size, hazards: this.hazardViews.size+this.eclipseHazards.count+this.sniperEffects.count, pickups: this.pickupViews.size, particlePool: this.particlePool.length, pickupNotices: this.pickupNotices.length }; }
+  tankStats(){
+    return {levels:this.tankLod.counts(),exhaust:this.exhaust.mesh.count,marks:this.trackMesh.count};
+  }
+  stats() { const frame=this.thread?.frame;return { vehicles:frame?.vehicles??this.tankStats(),threaded:!!frame,pixelRatio:frame?.pixelRatio??this.renderer.getPixelRatio(),friendlySkins:[...this.tanks.entries()].filter(([id])=>id<2).map(([id,v])=>({id,appearance:v.appearance,color:((v.body.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).color.getHexString()})),drawCalls:frame?.drawCalls??this.renderer.info.render.calls, triangles:frame?.triangles??this.renderer.info.render.triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures, trails:this.shotTrails.stats(),laser:this.aimSector.root.visible,particles: this.particles.length, tanks: this.tanks.size+this.raceBossViews.size, bullets: this.bulletViews.size+this.squallRounds.count+this.eclipseShots.bullets, portals: this.portalViews.size, hazards: this.hazardViews.size+this.eclipseHazards.count+this.sniperEffects.count, pickups: this.pickupViews.size, particlePool: this.particlePool.length, pickupNotices: this.pickupNotices.length }; }
 }

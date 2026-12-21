@@ -59,9 +59,11 @@ function track(){
     m.block(black,0,1,0,2.18,1.98,3.3,.38,.2);
     for(const side of sides){
       for(let j=-1;j<=1;j++){
+        const start=m.vertices;
         m.drum(steel,side*1.06,.92,j*.93,.44,.24,'x',10);
         m.drum(black,side*1.17,.92,j*.93,.32,.15,'x');
         m.drum(orange,side*1.23,.92,j*.93,.16,.14,'x');
+        m.wheel(start,j*.93,.92,.44,6.52);
       }
     }
     for(let j=-4;j<=4;j++)m.block(iron,0,1.99,j*.358,2.23,.21,.27,.055);
@@ -143,6 +145,7 @@ export function buildFoundry(){
   const body=new THREE.Group(),turret=new THREE.Group(),gun=new THREE.Group(),powerGuns=new THREE.Group();
   body.name='operation-foundry';
   const deck=engine(),trucks=Array.from({length:6},()=>track());
+  trucks.forEach((truck,i)=>truck.userData.axleSide=i%2?1:-1);
   const stacks=[-5.65,-3.94,3.94,5.65].map(x=>{
     const stack=exhaust();stack.position.set(x,4.34,-3.51);return stack;
   });

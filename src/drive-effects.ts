@@ -68,6 +68,7 @@ export class DriveEffects {
   private readonly flakes=Array.from({length:capacity},flake);
   private readonly pose=new THREE.Object3D();
   private count=0;
+  private tint=0;
   private emissions=0;
   private side=1;
   constructor(scene:THREE.Scene){
@@ -84,7 +85,7 @@ export class DriveEffects {
     this.snow.visible=this.wave.visible=false;
     this.count=this.emissions=this.snow.count=0;
   }
-  update(frame:DriveFrame,at:Point,yaw:number,dt:number,mobile:boolean,surface?:Surface){
+  update(frame:DriveFrame,at:Point,yaw:number,dt:number,mobile:boolean,surface?:Surface,ground?:{amount:number;color:number}){
     const {wave,snow,pose,flakes}=this;
     const t=frame.dashAge/waveDuration;
     if(t<1){
@@ -95,13 +96,19 @@ export class DriveEffects {
       wave.material.opacity=(1-t*t)*.94;
     }
     wave.visible=t<1;
+    if(ground&&this.tint!==ground.color){
+      this.tint=ground.color;
+      const shade=new THREE.Color();
+      for(let i=0;i<capacity;i++)snow.setColorAt(i,shade.setHex(this.tint).multiplyScalar(.82+.06*(i%5)));
+      if(snow.instanceColor)snow.instanceColor.needsUpdate=true;
+    }
     const boost=frame.dashAge<BALANCE.dash.duration;
     const force=boost?1:Math.max(0,(frame.spray-.14)/.86);
     const cos=Math.cos(yaw),sin=Math.sin(yaw);
     const limit=mobile?40:capacity;
     // Emit from alternating contact patches. Each track moves the opposite
     // way during a pivot, and both eject forward when reversing.
-    this.emissions+=force*dt*(mobile?96:148);
+    this.emissions+=force*(ground?.amount??1)*dt*(mobile?96:148);
     while(this.emissions>=1&&this.count<limit){
       this.emissions--;
       const p=flakes[this.count++],side=this.side;

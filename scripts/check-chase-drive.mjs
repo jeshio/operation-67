@@ -4,7 +4,7 @@ import { chromium, webkit } from '@playwright/test';
 import { createServer } from 'vite';
 
 const engine=process.argv[2]==='webkit'?webkit:chromium;
-const server=await createServer({envFile:false,server:{host:'127.0.0.1',port:0,hmr:false}});
+const server=await createServer({envFile:false,optimizeDeps:{entries:['qa-interface.html']},server:{host:'127.0.0.1',port:0,hmr:false}});
 let browser;
 try{
   await server.listen();
@@ -17,18 +17,14 @@ try{
     page.on('pageerror',e=>errors.push(e.message));
     page.on('console',m=>{if(m.type()==='error'&&/WebGL|shader error/i.test(m.text()))errors.push(m.text());});
     const camera=page.locator('#battle-camera');
-    await page.goto(base+'&framing=hud'+(touch?'':'&desktop=1'));
-    await page.waitForFunction(()=>document.querySelector('#layout-report')?.textContent);
-    if(touch)await camera.tap();
-    else{
-      // In the top view Chromium and WebKit start with different cursor positions.
-      const point=await page.evaluate(()=>JSON.parse(document.querySelector('#layout-report').textContent).targetPoint);
-      await page.mouse.move(point.x,point.y);
-      await page.waitForFunction(()=>Math.cos(JSON.parse(document.querySelector('#layout-report').textContent).bearing)<-.999,
-        null,{timeout:4000});
-      await page.keyboard.press('c');
-      if(engine===chromium)await page.waitForFunction(()=>document.pointerLockElement?.matches('#arena canvas'),null,{timeout:2200});
-    }
+    const openBattle=async(query='')=>{
+      await page.goto(base+query+(touch?'':'&desktop=1'));
+      await page.waitForFunction(()=>document.querySelector('#layout-report')?.textContent);
+      assert.equal(await camera.getAttribute('data-mode'),'chase');
+      assert(await page.evaluate(()=>!!JSON.parse(document.querySelector('#layout-report').textContent).lens),
+        'first frame uses the chase lens without switching cameras');
+    };
+    await openBattle('&framing=hud');
     const focus=page.locator('.chase-hp.focused:visible');
     await focus.waitFor({timeout:3500});
     assert.equal(await focus.textContent(),'75 / 100');
@@ -66,11 +62,9 @@ try{
     await page.locator('#chase-awareness').waitFor({state:'hidden',timeout:1500});
     assert.equal(await guides.count(),0);
     console.log('PASS',engine.name(),width,height,'target, armor bars, offscreen guides and view switch');
-    await page.goto(base+(touch?'':'&desktop=1'));
-    await page.waitForFunction(()=>document.querySelector('#layout-report')?.textContent);
-    if(touch)await camera.tap();else await camera.click();
+    await openBattle();
+    if(!touch)await page.mouse.click(width/2,height*.48);
     if(!touch&&engine===chromium)await page.waitForFunction(()=>document.pointerLockElement?.matches('#arena canvas'),null,{timeout:2200});
-    assert.equal(await camera.getAttribute('data-mode'),'chase');
     const read=(frames=2)=>page.evaluate(async frames=>{
       while(frames-->0)await new Promise(requestAnimationFrame);
       return JSON.parse(document.querySelector('#layout-report').textContent);
@@ -219,9 +213,7 @@ try{
     if(touch){
       const still=width>height;
       await page.emulateMedia({reducedMotion:still?'reduce':'no-preference'});
-      await page.goto(base+'&target');
-      await page.waitForFunction(()=>document.querySelector('#layout-report')?.textContent);
-      await camera.tap();
+      await openBattle('&target');
       const swipeGain=async()=>{
         const before=await read();
         await field('down',.49);
@@ -251,9 +243,7 @@ try{
       await camera.waitFor();
       assert(Math.abs(await swipeGain()-percent/100)<1e-6,'unassisted swipe uses the new sensitivity immediately');
       console.log('PASS',engine.name(),width,height,'touch aim gain',gain,'then',percent+'% without assist');
-      await page.goto(base+'&target');
-      await page.waitForFunction(()=>document.querySelector('#layout-report')?.textContent);
-      await camera.tap();
+      await openBattle('&target');
       const aim=await read();
       for(const result of ['hit','kill']){
         await page.touchscreen.tap(Math.round(width*.65),Math.round(height*.45));
@@ -274,9 +264,7 @@ try{
       }
       console.log('PASS',engine.name(),width,height,'hit then kill',still?'reduced motion':'flash');
       const framing=async scene=>{
-        await page.goto(base+'&framing='+scene);
-        await page.waitForFunction(()=>document.querySelector('#layout-report')?.textContent);
-        await camera.tap();
+        await openBattle('&framing='+scene);
         return read();
       };
       await framing('artillery');
@@ -345,15 +333,12 @@ try{
       assert(await early.isHidden());
       console.log('PASS',engine.name(),width,height,'dash, wall, encirclement, boss and skill panel');
     }
-    await page.goto(base+'&flanks'+(touch?'':'&desktop=1'));
-    await page.waitForFunction(()=>document.querySelector('#layout-report')?.textContent);
-    if(touch)await camera.tap();else await page.keyboard.press('c');
+    await openBattle('&flanks');
     const arc=page.locator('.incoming-fire path').first();
     await arc.waitFor({state:'visible',timeout:5000});
     const incoming=page.locator('.hull-hit.incoming:not([hidden]) b');
     await incoming.waitFor({timeout:1800});
     if(touch)assert((await incoming.boundingBox()).x>width/2,'a hit on the right shows damage by the right track');
-    // A desktop pointer over the field can turn the gun before switching views.
     const turn=await arc.evaluate(el=>el.transform.baseVal.getItem(0).angle*Math.PI/180);
     const facing=(await read(0)).cameraYaw;
     assert(Math.abs(angle(turn,facing-Math.PI/2))<.001,'the arc must point at the shooter relative to the actual camera');

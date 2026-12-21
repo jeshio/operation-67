@@ -174,7 +174,11 @@ export function buildFactory(){
       for(const z of [.43,1.45,2.34])m.drum(gold,k*2,2.54,z,.24,.15,'z');
       m.block(ink,k*2.55,1.5,-1.76,.84,.47,2.02,.15);
       for(let j=0;j<6;j++)m.block(steel,k*2.55,1.75,-2.48+j*.3,.79,.1,.11);
-      for(let j=0;j<5;j++)m.drum(iron,k*3.1,.65,-2+j,.39,.23,'x',10);
+      for(let j=0;j<5;j++){
+        const start=m.vertices;
+        m.drum(iron,k*3.1,.65,-2+j,.39,.23,'x',10);
+        m.wheel(start,-2+j,.65,.39,2.55);
+      }
     }
   });
   const fire=miniature('shop/coals',m=>{

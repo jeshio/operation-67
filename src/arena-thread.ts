@@ -18,7 +18,7 @@ export interface ArenaFrame {
 export type ArenaMessage={type:'start';canvas:OffscreenCanvas}|
   (ArenaFrame & {type:'frame';dt:number;events:GameEvent[]});
 export type ArenaReply={type:'ready'|'failed'}|
-  {type:'drawn';pixelRatio:number;drawCalls:number;triangles:number};
+  {type:'drawn';vehicles:{levels:number[];exhaust:number;marks:number};pixelRatio:number;drawCalls:number;triangles:number};
 
 /** Keep the input canvas and its context available for an immediate fallback.
  * Only reveal the second surface once the worker has drawn a complete frame. */

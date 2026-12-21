@@ -87,9 +87,11 @@ export function buildHurricane(){
       const x=k*2.85;
       m.block(ink,x,.68,0,1.31,1.29,9.8,.32,.12);
       for(let j=-4;j<=4;j++){
+        const start=m.vertices;
         m.drum(ink,k*3.45,.62,1.04*j,.48,.09,'x');
         m.drum(olive,k*3.5,.62,1.04*j,.36,.12,'x');
         m.drum(iron,k*3.57,.62,1.04*j,.16,.07,'x');
+        m.wheel(start,1.04*j,.62,.48,2.85);
       }
       m.block(light,x,1.55,-.12,1.03,.17,8.2,.13);
       m.block(olive,x,1.69,2.81,1.14,.4,2.55,.17,.07);

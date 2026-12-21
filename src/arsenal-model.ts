@@ -19,16 +19,19 @@ function crawler(side:number){
     m.block(iron,0,1.92,0,1.53,.36,6.97,.21,.08);
     for(let i=-5;i<=5;i++)m.block(black,0,2.12,i*.563,1.44,.17,.43,.08);
     for(let k=-2;k<=2;k++){
+      const start=m.vertices;
       m.drum(rim,0,.89,k*1.27,.614,1.51,'x',12);
       m.drum(black,0,.89,k*1.27,.52,1.56,'x',12);
       m.drum(paint,0,.89,k*1.27,.34,1.6,'x',12);
       m.drum(rim,0,.89,k*1.27,.14,1.65,'x');
+      m.wheel(start,k*1.27,.89,.614,3.76);
     }
   });
   const guard=miniature('arsenal/fender',m=>{
     m.block(orange,0,2.25,-1.94,1.45,.28,2.41,.2,.09);
     for(let i=0;i<4;i++)m.block(black,0,2.41,-2.77+i*.57,1.28,.09,.23);
   });
+  unit.userData.axleSide=side;
   unit.add(guard);
   return {unit,guard,side};
 }

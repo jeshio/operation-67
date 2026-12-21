@@ -31,6 +31,8 @@ const mode=params.get('case')??'break',module=(params.get('module')??'turbo') as
 if(s.expedition&&!['boss','upgrade','final','capture','phone'].includes(mode))delete s.expedition.operation;
 const livePhone=mode==='phone'&&params.has('live')||mode==='skill'||mode==='combo';
 const cameraCase=mode==='phone'&&livePhone?params.get('framing'):null;
+// Fixed layout and two-stick fixtures use the overhead view. Live battles use the game default.
+if(!params.has('live')||params.get('camera')==='classic')r.cameraMode='classic';
 const controls=new Controls(r.renderer.domElement,r,()=>livePhone&&!online.controlsBlocked,()=>online.toggle(),()=>r.resize());controls.setTouchMode(params.get('desktop')!=='1');document.body.classList.add('network-mode');document.body.dataset.controls='active';
 if(mode==='entry'){s.breakTime=0;s.wave=5;s.portals=[{id:7,x:9,z:5,remaining:.85,kind:'drill'}];}
 const district=Number(params.get('arena'));

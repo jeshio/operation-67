@@ -41,8 +41,10 @@ export function buildMachine(kind:Machine,variant=1){
       m.block(rubber,i*.73,.34,0,.4,.57,1.57,.1,.05);
       for(let k=0;k<9;k++)m.block(steel,i*.73,.63,-.69+k*.17,.39,.06,.074);
       for(const z of [-.48,0,.48]){
+        const start=m.vertices;
         m.drum(black,i*.94,.33,z,.21,.04,'x');
         m.drum(steel,i*.97,.33,z,.11,.04,'x');
+        m.wheel(start,z,.33,.21,.73);
       }
       m.block(black,i*.53,.76,-.49,.22,.38,.72,.055);
       m.drum(steel,i*.53,.98,-.7,.098,.28);
@@ -128,5 +130,5 @@ export function buildMachine(kind:Machine,variant=1){
     shell.position.z=-e.recoil*.11;
     body.rotation.x=death*.18+(reduced?0:open?.018*Math.sin(t*.41):e.recoil*.05);
   }
-  return {body,turret,gun,powerGuns,vents:undefined,update};
+  return {outlet:{node:shell,point:new THREE.Vector3(.53,1.15,-.7)},body,turret,gun,powerGuns,vents:undefined,update};
 }
