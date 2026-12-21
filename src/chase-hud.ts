@@ -1,7 +1,8 @@
 import { ChaseAwareness, radarRange } from './chase-awareness';
 import { hullLabels, ReloadRing, sightTarget, type SightView } from './chase-sight';
+import { setHidden, setText } from './hud-dom';
 import type { Point, Simulation } from './simulation';
-import { clamp } from './view';
+import { chaseSightY, clamp, rearAlertTop } from './view';
 
 const svgNS='http://www.w3.org/2000/svg';
 
@@ -18,9 +19,11 @@ export class ChaseHud {
   private progress:SVGCircleElement;
   private focus:HTMLElement;
   private bars:{root:HTMLElement;fill:HTMLElement;hp:HTMLElement}[]=[];
+  private hits:{root:HTMLElement;flash:HTMLElement;amount:HTMLElement}[]=[];
   private refresh=0;
 
   constructor(host:HTMLElement){
+    host.style.setProperty('--sight-y',chaseSightY*100+'%');
     this.root.id='chase-awareness';
     this.root.hidden=true;
     this.root.setAttribute('aria-hidden','true');
@@ -28,8 +31,8 @@ export class ChaseHud {
       <div class="chase-focus" hidden></div>
       <div class="chase-reload" hidden>
         <svg viewBox="0 0 40 40" fill="none">
-          <circle cx="20" cy="20" r="17" stroke="#092436a8" stroke-width="4"/>
-          <circle cx="20" cy="20" r="17" stroke="#92ffea" stroke-width="2.5" stroke-linecap="round"
+          <circle cx="20" cy="20" r="18" stroke="#09243685" stroke-width="3"/>
+          <circle cx="20" cy="20" r="18" stroke="#b8fff2" stroke-width="2" stroke-linecap="round"
             pathLength="100" stroke-dasharray="100" transform="rotate(-90 20 20)"/>
         </svg>
       </div>
@@ -76,11 +79,12 @@ export class ChaseHud {
   sight(sim:Simulation,view:SightView,aim?:Point){
     const {yaw,hostiles}=this.state;
     if(this.root.hidden||yaw===undefined)return;
+    if(this.state.rear)this.rear.style.top=rearAlertTop(view.layout)+'px';
     const {player}=sim;
     const remaining=Math.max(player.cooldown,(player.cast?.until??0)-sim.elapsed);
     const fraction=this.reload.update(sim.fortressActive?0:remaining);
-    if(this.gauge.hidden!==(fraction===1))this.gauge.hidden=fraction===1;
-    if(fraction<1)this.progress.setAttribute('stroke-dashoffset',String(100*(1-fraction)));
+    setHidden(this.gauge,fraction===undefined);
+    if(fraction!==undefined)this.progress.setAttribute('stroke-dashoffset',String(100*(1-fraction)));
     const target=sightTarget(sim,hostiles,yaw,aim);
     const labels=hullLabels(sim,hostiles,target,view);
     const tracked=labels[0]?.focused;
@@ -112,6 +116,51 @@ export class ChaseHud {
       if(hp.textContent!==text)hp.textContent=text;
     }
     for(;i<this.bars.length;i++)if(!this.bars[i].root.hidden)this.bars[i].root.hidden=true;
+    this.showHits(sim,view);
+  }
+
+  private showHits(sim:Simulation,view:SightView){
+    const {width,height}=view.layout;
+    let i=0;
+    for(const {event,age,damage} of this.state.strikes){
+      const incoming=event.target===0;
+      const tank=incoming?sim.player:this.state.hostiles.find(t=>t.id===event.target);
+      // Keep a fatal hit at the last known position, without revealing a hidden tank.
+      if(!tank&&sim.enemies.some(t=>t.id===event.target&&t.hp>0))continue;
+      const anchor=view.screen(tank??event,1);
+      if(anchor.x<0||anchor.x>width||anchor.y<0||anchor.y>height)continue;
+      const contact=event.impacts?.[0];
+      const at=view.screen(contact??event,event.y??1);
+      const centre=view.screen(event,1);
+      const dx=at.x-centre.x,dy=at.y-centre.y;
+      const radius=tank?clamp(view.pixelsPerUnit(tank),16,88):24;
+      let side=dx< -3?-1:1;
+      // Keep the number close to its own outline when targets line up.
+      const space=radius+(incoming?24:15);
+      if(anchor.x+space*side>width-18||anchor.x+space*side<18)side=-side;
+      let hit=this.hits[i++];
+      if(!hit){
+        const root=document.createElement('div'),flash=document.createElement('i'),amount=document.createElement('b');
+        root.className='hull-hit';
+        root.append(flash,amount);this.root.append(root);
+        hit={root,flash,amount};this.hits.push(hit);
+      }
+      const {root,flash,amount}=hit;
+      setHidden(root,false);
+      root.classList.toggle('incoming',incoming);
+      root.style.transform='translate('+anchor.x+'px,'+anchor.y+'px)';
+      flash.style.transform='translate('+dx+'px,'+dy+'px)';
+      flash.style.opacity=String(clamp((.24-age)/.15,0,1));
+      // The armor readout rounds both endpoints up, including fractional buffs.
+      const after=event.hpAfter;
+      const loss=after===undefined?Math.round(damage):Math.ceil(after+damage-1e-7)-Math.ceil(after);
+      setText(amount,'−'+Math.max(1,loss));
+      amount.style.left=side*space+'px';
+      amount.style.top=(incoming?dy:-radius*.36)+'px';
+      amount.style.setProperty('--rise',-age*26+'px');
+      amount.style.opacity=String(clamp((.62-age)*5,0,1));
+    }
+    for(;i<this.hits.length;i++)setHidden(this.hits[i].root,true);
   }
 
   update(sim:Simulation,yaw:number,dt:number,touch:boolean){

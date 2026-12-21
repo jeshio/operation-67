@@ -394,7 +394,7 @@ if(mode==='capture'||mode==='phone'){s.wave=1;s.beginWave();s.breakTime=0;s.enem
 if(mode==='phone'){
   const own=s.members.get(s.localId)!;
   for(const m of s.members.values())m.present=m===own;
-  s.allies=[s.player];s.assignRole(own,'assault');
+  s.allies=[s.player];s.assignRole(own,cameraCase==='artillery'?'artillery':'assault');
   Object.assign(s.player,{x:-9,z:8.5,hp:64});
   s.elapsed=30;s.score=650;s.streak=0;own.charge=s.charge=44;
   s.player.kit!.next=s.elapsed+4;
@@ -633,7 +633,7 @@ function frame(now:number){const dt=Math.max(0,Math.min(.05,(now-last)/1000));la
  const lens=livePhone&&'fov' in r.camera?{fov:r.camera.fov,pitch:Math.asin(r.camera.matrixWorld.elements[9])*180/Math.PI,
    distance:Math.hypot(r.camera.position.x-s.player.x,r.camera.position.y-.75,r.camera.position.z-s.player.z)}:undefined;
  document.getElementById('layout-report')!.textContent=JSON.stringify({input,bearing,cameraYaw,hull,turret,lens,drive,rotation,free:r.layout.free,player:r.screen(s.player),stats:r.stats(),preview:r.skillPreview,cursor:r.skillPreview&&r.screen(r.skillPreview),
-   targetHp:cameraCase==='hud'?s.enemies[0]?.hp:undefined,
+   cooldown:cameraCase?s.player.cooldown:undefined,targetHp:cameraCase==='hud'?s.enemies[0]?.hp:undefined,
    targetPoint:cameraCase==='hud'&&s.enemies[0]?r.screen(s.enemies[0]):undefined,
    guidance:guidance?.visible,field:kit?.field,circuit:kit?.circuit,delivery:kit?.delivery,airlift:kit?.airlift,reserve:s.members.get(s.localId)?.reserve,
    slug:kit?.slug,plate:s.enemies.find(e=>e.plate)?.plate,overheat:kit?.overheatUntil,cooled:kit?.cooledAt,heat:kit?.heat,sprint:kit?.sprintUntil,rally:s.members.get(-2)?.tank.kit?.rallyUntil,dash:s.dashCooldown});requestAnimationFrame(frame);}

@@ -24,10 +24,26 @@ export class Controls {
   touchMode = false;
   constructor(canvas: HTMLCanvasElement, private renderer: GameRenderer, private active: () => boolean, pause: () => void, private modeChanged: () => void, private onActionPress?: () => void) {
     this.surfaces = [...document.querySelectorAll<HTMLElement>('[data-touch-action]')];
+    let lockPending=false;
     this.unlock=()=>{
       if(document.pointerLockElement===canvas)document.exitPointerLock();
     };
+    const captureDrag=()=>{
+      lockPending=false;
+      if(this.mouseId!==null&&!document.pointerLockElement&&this.active())this.capture(canvas,this.mouseId);
+    };
+    // Request from the gesture that enters the view, before the first shot.
+    // A browser that denies lock can still deliver drags outside the canvas.
+    const lockMouse=()=>{
+      if(this.touchMode||renderer.cameraMode!=='chase'||!this.active()||document.pointerLockElement||lockPending)return;
+      if(!canvas.requestPointerLock){captureDrag();return;}
+      lockPending=true;
+      try{Promise.resolve(canvas.requestPointerLock()).catch(captureDrag);}
+      catch{captureDrag();}
+    };
+    document.addEventListener('pointerlockerror',()=>{if(lockPending)captureDrag();});
     document.addEventListener('pointerlockchange',()=>{
+      lockPending=false;
       if(document.pointerLockElement===canvas){
         if(renderer.cameraMode!=='chase'||!this.active()||this.touchMode)this.unlock();
       }else{
@@ -50,7 +66,7 @@ export class Controls {
       const title={classic:'Сверху',chase:'За танком'}[mode];
       camera.dataset.mode=mode;
       camera.querySelector('span')!.textContent=title;
-      camera.title='Сменить камеру · C';
+      camera.title=mode==='chase'&&!this.touchMode?'Сменить камеру · C. Освободить мышь · Esc':'Сменить камеру · C';
       camera.setAttribute('aria-label',title+'. Сменить камеру');
       canvas.setAttribute('aria-label',mode==='chase'
         ?'За танком. Коснитесь поля для выстрела. Ведите пальцем для наведения. На ПК используйте WASD и мышь.'
@@ -65,11 +81,15 @@ export class Controls {
       if(field!==undefined)this.release(field,true);
       this.paintSticks();
       this.aimDirection=undefined;
-      this.unlock();
+      if(renderer.cameraMode==='chase')lockMouse();
+      else this.unlock();
       paintCamera();
     };
     paintCamera();
     camera?.addEventListener('click',cycleCamera);
+    document.addEventListener('click',e=>{
+      if(e.target instanceof Element&&e.target.closest('#resume,#net-back'))lockMouse();
+    });
     // A second finger on the button won't synthesize a click while driving.
     camera?.addEventListener('pointerdown',e=>{
       if(e.pointerType==='touch'&&!e.isPrimary){
@@ -141,13 +161,8 @@ export class Controls {
       this.pointer = { x: e.clientX, y: e.clientY };
       this.mouseId = e.pointerId;
       this.updateButtons(e.buttons);
-      if(renderer.cameraMode==='chase'&&e.button===0&&canvas.requestPointerLock){
-        // A click enables continuous turns. If lock is unavailable, ordinary
-        // pointer deltas still work without moving the sight to the cursor.
-        if(document.pointerLockElement!==canvas){
-          try{Promise.resolve(canvas.requestPointerLock()).catch(()=>{});}catch{/* Use unlocked movement. */}
-        }
-      }else if(document.pointerLockElement!==canvas)this.capture(canvas,e.pointerId);
+      if(renderer.cameraMode==='chase')lockMouse();
+      else if(document.pointerLockElement!==canvas)this.capture(canvas,e.pointerId);
     });
     const end = (e: PointerEvent) => {
       let cancelled=e.type!=='pointerup';
@@ -168,7 +183,11 @@ export class Controls {
     };
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
-    canvas.addEventListener('lostpointercapture', end);
+    canvas.addEventListener('lostpointercapture',e=>{
+      // Acquiring pointer lock releases any capture held in top view.
+      if(e.pointerType==='mouse'&&(lockPending||document.pointerLockElement===canvas))return;
+      end(e);
+    });
     skill?.addEventListener('lostpointercapture',end);
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     for (const surface of this.surfaces) {

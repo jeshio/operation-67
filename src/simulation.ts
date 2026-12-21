@@ -80,8 +80,10 @@ export interface Capture extends Point { name: string; progress: number; hold: n
 export interface GameEvent extends Point { incomingYaw?:number; armorSide?:HullSide; siegeHit?:'plate'|'breach'; surface?:Obstacle['kind']; shotId?: string; type: 'scenery' | 'shot' | 'launch' | 'hit' | 'explode' | 'heal' | 'power' | 'ready' | 'holiday' | 'wave' | 'over' | 'line' | 'crate' | 'shield' | 'dash' | 'pickup' | 'capture' | 'warning' | 'phase' | 'achievement' | 'lastStand' | 'landing' | 'upgrade' | 'supply' | 'supplyLand' | 'zoneRepair' | 'knockback' | 'rescue' | 'evade'; owner?: string; text?: string; source?: number; target?: number; weapon?: string; damage?: number; hpAfter?: number; maxHp?: number; tier?: 'regular' | 'mini' | 'boss'; module?: ModuleId; pickupKind?: Pickup['kind']; amount?: number; callout?: Callout; actorId?: number; eventId?: number; tick?: number; powered?: boolean; y?:number; artillery?:ArtilleryKind; holiday?:HolidayEffect; blastRadius?:number; impacts?:Point[]; muzzles?: (Muzzle & { bulletId: number; vx: number; vz: number })[]; }
 
 // Preserve the direction of the impact even if the shooter moves or dies in flight.
-export function hitDirection(from?:Point){
-  return from&&(from.x||from.z)?{incomingYaw:Math.atan2(from.x,from.z)}:{};
+export interface IncomingHit extends Point {contact?:Point;y?:number}
+export function hitDirection(from?:IncomingHit){
+  if(!from||(!from.x&&!from.z))return {};
+  return {incomingYaw:Math.atan2(from.x,from.z),...(from.contact&&{impacts:[from.contact],y:from.y})};
 }
 export const emptyInput = (): Input => ({ x: 0, z: 0, aim: { x: 0, z: -4 }, fire: false, power: false, dash: false });
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -120,7 +122,7 @@ export class Simulation {
   creditDamage(_source: number | undefined, _damage:number) {}
   targetPlayers(): Tank[] { return [this.player]; }
   restoreSquadDash(){this.dashCooldown=0;}
-  damageTank(t: Tank, amount: number, source?: number, weapon?: string, incoming?:Point) { if(t.id===this.player.id)this.damagePlayer(amount,source,weapon,incoming); }
+  damageTank(t: Tank, amount: number, source?: number, weapon?: string, incoming?:IncomingHit) { if(t.id===this.player.id)this.damagePlayer(amount,source,weapon,incoming); }
   protected scoutWing(_dt:number,_aim:Point):Ghost[]{return [];}
   protected comboPierce(_t:Tank){return false;}
   creditArea(_t: Tank,_hits: number) {}
@@ -330,7 +332,7 @@ export class Simulation {
     this.dashDirection = len ? { x: input.x / len, z: input.z / len } : { x: Math.sin(this.player.bodyAngle), z: Math.cos(this.player.bodyAngle) };
     this.dashTime = B.dash.duration; if(this.dashCooldown<=0)this.dashCooldown = tankStats(this.player).dashCooldown; this.player.ramHits = []; this.emit('dash'); return true;
   }
-  damagePlayer(amount: number, source?: number, weapon?: string, incoming?:Point) {
+  damagePlayer(amount: number, source?: number, weapon?: string, incoming?:IncomingHit) {
     if (this.phase !== 'playing' || amount <= 0) return;
     const gift=holidayShield(this.holiday.event??undefined,this.elapsed,this.player);
     if (this.powerTime > 0 || this.dashTime > 0 || gift===1) { this.emit('shield', this.player, undefined, 'roma', { source, target: 0, weapon, damage: 0 }); return; }
@@ -1311,7 +1313,10 @@ export class Simulation {
     if(!e.rebuilt){
       if(direct&&b)this.creditHit(b,damage);else this.creditDamage(source,damage);
     }
-    this.emit('hit',siege?from:e,undefined,owner,{source,target:e.id,damage,weapon,...(siegeHit&&{siegeHit})});
+    // Keep the hull centre for existing listeners and copy the swept contact
+    // before a piercing shell advances to the next target.
+    this.emit('hit',siege?from:e,undefined,owner,{source,target:e.id,damage,weapon,hpAfter:e.hp,
+      ...(direct&&b&&{impacts:[{x:b.x,z:b.z}],y:b.y}),...(siegeHit&&{siegeHit})});
     if(e.hp<=0&&!siege)this.killEnemy(e,owner,source);return true;
   }
   burstBullet(b:Bullet) {
@@ -1413,7 +1418,7 @@ export class Simulation {
         }else if(player){
           directTarget=player.id;
           if(high)b.y=1.1;
-          this.damageTank(player,b.damage,b.source,b.weapon,{x:-b.vx,z:-b.vz});
+          this.damageTank(player,b.damage,b.source,b.weapon,{x:-b.vx,z:-b.vz,contact:{x:b.x,z:b.z},y:b.y});
         }else if(enemy){
           const scale=b.assaultOrigin?assaultShotFactor(distance(b.assaultOrigin,enemy)):1;
           const damaged=this.hurtEnemy(enemy,b.damage*scale,b,b.owner as 'roma'|'lev',b.source,b.weapon,true,b);

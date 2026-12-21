@@ -16,18 +16,26 @@ function field(){
   return sim;
 }
 
-test('reload ring handles sustained fire, shorter boosted cycles and a return to ready',()=>{
+test('rapid and boosted fire never flash a reload ring, even between consecutive shots',()=>{
   const ring=new ReloadRing();
-  assert.equal(ring.update(-1),1);
-  assert.equal(ring.update(.3),0);
-  assert.equal(ring.update(.15),.5);
-  ring.update(.016);
-  assert.equal(ring.update(.15),0);
-  assert.equal(ring.update(.075),.5);
-  assert.equal(ring.update(0),1);
-  assert.equal(ring.update(.08),0);
+  for(const remaining of [-1,CONFIG.player.cooldown,.15,.016,.3,.02,.15,.075,0,.499]){
+    assert.equal(ring.update(remaining),undefined);
+  }
+});
+
+test('long reloads stay visible through the final fraction and reset on a new shot or view change',()=>{
+  const ring=new ReloadRing();
+  assert.equal(ring.update(1.2),0);
+  assert.equal(ring.update(.3),.75);
+  assert.equal(ring.update(.5),0);
+  assert.equal(ring.update(.25),.5);
+  assert.equal(ring.update(0),undefined);
+  assert.equal(ring.update(.78),0);
+  assert.equal(ring.update(.01),1-.01/.78);
+  assert.equal(ring.update(.15),undefined);
+  assert.equal(ring.update(.78),0);
   ring.reset();
-  assert.equal(ring.update(.04),0);
+  assert.equal(ring.update(.04),undefined);
 });
 
 test('the sight follows the gun and the nearest exposed hull, including a block before the muzzle',()=>{
@@ -72,7 +80,7 @@ test('bars give the selected tank priority, avoid the reticle and skip occluded 
   sim.obstacles=[{id:4,x:0,z:8,w:3,d:1,hp:100,kind:'cover'}];
   const labels=hullLabels(sim,[far,near],near,view);
   assert.deepEqual(labels.map(l=>l.id),[near.id]);
-  assert(labels[0].focused&&labels[0].barY<844*.43-22);
+  assert(labels[0].focused&&labels[0].barY<844*.48-22);
   sim.obstacles=[];
   const visible=hullLabels(sim,[far,near],near,view);
   assert(visible[0].focused);

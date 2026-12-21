@@ -4,7 +4,7 @@ import type { LabelRect } from './loot-labels';
 import type { GameRenderer } from './render';
 import type { Pickup, Point, Simulation } from './simulation';
 import { icon } from './ui-icons';
-import { clamp, edgePoint, inside, targetingBounds, type ArenaLayout } from './view';
+import { chaseSightY, clamp, edgePoint, inside, rearAlertTop, targetingBounds, type ArenaLayout } from './view';
 
 type Kind=Pickup['kind']|'ally';
 const symbols={ally:'coop',heal:'support',charge:'bolt',rapid:'flame',module:'gift'} as const;
@@ -52,7 +52,7 @@ export function guidePosition(layout:ArenaLayout,occupied:LabelRect[],player:Poi
     }
     if(mobile&&x<insets.left+98+pad&&y<(phoneLandscape?insets.top+157:Math.max(insets.top+94,Math.min(free.top,h/4))+116))continue;
     if(!mobile&&x<202+pad&&y>h-292)continue;
-    if(Math.abs(x-w/2)<pad+24&&Math.abs(y-h*.43)<48)continue;
+    if(Math.abs(x-w/2)<pad+24&&Math.abs(y-h*chaseSightY)<48)continue;
     if(occupied.some(b=>x+pad>b.left&&x-pad<b.left+b.width&&y+20>b.top&&y-20<b.top+b.height))continue;
     position.x=x;position.y=y;
     occupied.push({left:x-pad,top:y-20,width:pad*2,height:40});
@@ -65,6 +65,7 @@ export class ChaseDirections {
   show(sim:Simulation,renderer:GameRenderer,markers:EdgeMarkers,root:HTMLElement,
     goals:readonly (readonly [HTMLElement,Point|undefined|null|false])[],delivery?:Point&{id:number}){
     const {layout,awareness,hudExclusions}=renderer;
+    if(awareness?.rear)hudExclusions.push({left:layout.width/2-44,top:rearAlertTop(layout),width:88,height:24});
     const field=targetingBounds(layout);
     const place=(point:Point,marker:HTMLElement|Kind)=>{
       if(inside(renderer.screen(point),field))return false;

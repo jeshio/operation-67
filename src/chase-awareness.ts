@@ -1,6 +1,6 @@
 import { ENEMY_META } from './config';
 import { darkness, echoWaiting, isHidden } from './eclipse';
-import { armorHit } from './feedback';
+import { armorHit, ownShotHit } from './feedback';
 import { stationBoss } from './race-guide';
 import { clamp } from './view';
 import type { Enemy, GameEvent, Simulation, Tank } from './simulation';
@@ -17,6 +17,7 @@ export interface Contact {
   distance:number;
 }
 interface Impact { bearing:number; life:number; }
+interface Strike {event:GameEvent;damage:number;age:number}
 
 export function friendlyDriver(sim:Simulation,id:number){
   const sides=sim.intercept?.teams?.sides??sim.sector?.teams?.sides??(sim.race?.teams?sim.race.lanes:undefined);
@@ -53,6 +54,7 @@ export function soundPan(x:number,z:number,yaw:number|undefined,range:number){
 export class ChaseAwareness {
   yaw?:number;
   readonly impacts:Impact[]=[];
+  readonly strikes:Strike[]=[];
   readonly contacts:Contact[]=[];
   readonly hostiles:(Tank|Enemy)[]=[];
   readonly allies:Tank[]=[];
@@ -63,14 +65,22 @@ export class ChaseAwareness {
 
   reset(){
     this.yaw=undefined;
-    this.impacts.length=this.contacts.length=this.hostiles.length=this.allies.length=0;
+    this.impacts.length=this.strikes.length=this.contacts.length=this.hostiles.length=this.allies.length=0;
     this.rear=this.nearest=undefined;
     this.surrounding=this.bossProximity=0;
   }
 
   handle(events:readonly GameEvent[],sim:Simulation){
     for(const event of events){
-      if(!armorHit(event)||event.source===sim.localId)continue;
+      const incoming=armorHit(event)&&event.source!==sim.localId;
+      if(!incoming&&!ownShotHit(event,sim.localId))continue;
+      // One number per hull. Twin barrels and splash in the same volley add up.
+      const last=this.strikes.findIndex(s=>s.event.target===event.target);
+      const previous=last<0?undefined:this.strikes.splice(last,1)[0];
+      const damage=event.damage!+(previous&&previous.age<.1?previous.damage:0);
+      if(this.strikes.length===6)this.strikes.shift();
+      this.strikes.push({event,damage,age:0});
+      if(!incoming)continue;
       let bearing=event.incomingYaw;
       if(bearing===undefined){
         const source=sim.enemies.find(e=>e.id===event.source)??sim.allies?.find(t=>t.id===event.source);
@@ -87,6 +97,8 @@ export class ChaseAwareness {
 
   update(sim:Simulation,yaw:number,dt:number){
     this.yaw=yaw;
+    for(const strike of this.strikes)strike.age+=dt;
+    while(this.strikes.length&&this.strikes[0].age>=.62)this.strikes.shift();
     for(const arc of this.impacts)arc.life-=dt;
     while(this.impacts.length&&this.impacts[0].life<=0)this.impacts.shift();
     const previousRear=this.rear?.id,previousSound=this.nearest?.id;

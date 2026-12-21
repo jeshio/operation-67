@@ -45,7 +45,7 @@ import { CHOICE_SECONDS, tacticSeconds, talentWave, talentWindow, EVADE, RESCUE,
 import type { SectorState } from './sector';
 import type { RaceState } from './race';
 import type { InterceptState } from './intercept';
-import { Simulation, emptyInput, hitDirection, type SimulationCheckpoint, type Tank, type Point, type Input, type Enemy, type Bullet, type Hazard, type GameEvent } from './simulation';
+import { Simulation, emptyInput, hitDirection, type SimulationCheckpoint, type Tank, type IncomingHit, type Point, type Input, type Enemy, type Bullet, type Hazard, type GameEvent } from './simulation';
 import { holidayShield, type HolidayState } from './holiday';
 import { FINALE, CONFIG as C, BALANCE as B, ENEMY_META, type EnemyKind } from './config';
 import { planWave, wavePacing } from './waves';
@@ -541,8 +541,8 @@ export class CoopSimulation extends Simulation {
     if(m&&!this.pvp){delete m.dashRewarded;if(m.tank.role==='guardian')repel(this,m.tank,'dash');}
     return true;
   }
-  override damagePlayer(amount:number,source?:number,weapon?:string,incoming?:Point){this.damageTank(this.player,amount,source,weapon,incoming);}
-  override damageTank(t:Tank,amount:number,source?:number,weapon?:string,incomingFrom?:Point){
+  override damagePlayer(amount:number,source?:number,weapon?:string,incoming?:IncomingHit){this.damageTank(this.player,amount,source,weapon,incoming);}
+  override damageTank(t:Tank,amount:number,source?:number,weapon?:string,incomingFrom?:IncomingHit){
     const m=this.members.get(t.id);if(!m||!m.present||t.hp<=0||amount<=0||this.phase!=='playing')return;
     const gift=holidayShield(this.holiday.event??undefined,this.elapsed,t);
     if(!this.pvp&&m.dashTime>0&&!m.dashRewarded&&m.powerTime<=0&&m.shield<=0&&gift!==1){

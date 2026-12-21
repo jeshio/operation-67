@@ -129,7 +129,7 @@ export class ArenaCamera {
     }
     // The turret already has its heading for this frame. A second turn filter
     // would leave the sight trailing the barrel after the player stops aiming.
-    const normal=THREE.MathUtils.degToRad(portrait?30:26);
+    const normal=THREE.MathUtils.degToRad(portrait?35:23);
     const pitch=Math.max(coverPitch(player,yaw,obstacles,normal),normal+THREE.MathUtils.degToRad(8)*this.lift);
     if(fresh||still)this.pitch=pitch;
     else this.pitch+=(pitch-this.pitch)*(1-Math.exp(-dt/(pitch>this.pitch?.08:.3)));
@@ -143,11 +143,11 @@ export class ArenaCamera {
     const back=distance*Math.cos(this.pitch);
     lens.position.set(player.x-Math.sin(yaw)*back,.75+distance*Math.sin(this.pitch),player.z-Math.cos(yaw)*back);
     lens.lookAt(player.x,.75,player.z);
-    lens.fov=(portrait?69:60)+this.dash*(portrait?5:6);
+    lens.fov=(portrait?93:64)+this.dash*(portrait?5:6);
     // Remove foreground scenery close to the lens without cutting the visible floor.
     lens.near=this.distance*.43;
     lens.zoom=1;
-    // In landscape the controls leave the centre of the field clear.
+    // Match the framing to the pitch so the sight crosses a hull at engagement range.
     const bottom=phoneLandscape?height-32:free.bottom;
     const anchor=clamp(height*(portrait?.61:.66),free.top+24,bottom-24);
     lens.setViewOffset(width,height,0,height/2-anchor,width,height);

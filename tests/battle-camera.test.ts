@@ -5,7 +5,7 @@ import { ArenaCamera, cameraFrame, cameraModes, groundPoint, projectPoint, stick
 import { ChaseControls } from '../src/chase-controls';
 import { coverFade } from '../src/cover-fade';
 import { MotionFrames } from '../src/motion';
-import { calculateLayout, fitHud, inside, targetingBounds } from '../src/view';
+import { calculateLayout, chaseSightY, fitHud, inside, targetingBounds } from '../src/view';
 
 const player={x:3,z:-7};
 const view={player,angle:Math.PI,zoom:1,obstacles:[]};
@@ -27,12 +27,15 @@ test('dash, encirclement and boss framing keep the barrel centred and the worker
     const rig=new ArenaCamera(new OrthographicCamera()),worker=new ArenaCamera(new OrthographicCamera());
     const layout=calculateLayout(width,height,width<1000);
     rig.configure(layout);
-    const portrait=height>width,base=portrait?69:60,distance=portrait?11:8.5;
+    const portrait=height>width,base=portrait?93:64,distance=portrait?11:8.5;
     const pivot=new Vector3(player.x,.75,player.z);
     const lens=rig.perspective(view,1/60);
     const pitch=()=>Math.asin(lens.matrixWorld.elements[9])*180/Math.PI;
     const baseline=cameraFrame(lens),normal=pitch();
     close(lens.fov,base);
+    close(normal,portrait?35:23);
+    const target=projectPoint(lens,layout,{x:player.x,z:player.z-8},1.1);
+    assert(Math.abs(target.y/height-chaseSightY)<.015,'the sight crosses the target at eight metres');
     const chase={...view,dashing:true,bossProximity:1,surrounding:1,angle:1.5};
     rig.perspective(chase,1/60);
     assert(lens.fov>base&&lens.fov<base+2);
@@ -66,6 +69,23 @@ test('dash, encirclement and boss framing keep the barrel centred and the worker
     rig.reset();
     rig.perspective({...chase,zoom:.8},1/60);
     close(lens.position.distanceTo(pivot),distance/.8);
+  }
+});
+
+test('portrait chase leaves about 35% for sky and keeps the tank below the sight',()=>{
+  const rig=new ArenaCamera(new OrthographicCamera());
+  for(const [width,height,bottom] of [[390,844,699],[320,568,442]]){
+    const layout=fitHud(calculateLayout(width,height,true),115,bottom);
+    rig.configure(layout);
+    const origin={x:0,z:0};
+    const lens=rig.perspective({...view,player:origin},1/60);
+    // From the centre of the district, the outer ground extends 72 m.
+    const edge=projectPoint(lens,layout,{x:0,z:-72},-.89).y/height;
+    const tank=projectPoint(lens,layout,origin).y/height;
+    assert(Math.abs(edge-.35)<.015);
+    assert(tank>=.60&&tank<=.62);
+    const target=projectPoint(lens,layout,{x:0,z:-8},1.1);
+    assert(Math.abs(target.y/height-chaseSightY)<.015);
   }
 });
 
@@ -261,7 +281,8 @@ test('turning past a wall corner keeps the pitch continuous even with reduced mo
     rig.configure(calculateLayout(1280,720,false));
     const wall={x:player.x+1.8*Math.sin(yaw),z:player.z+1.8*Math.cos(yaw),
       yaw,id:1,kind:'cover' as const,hp:Infinity,w:2,d:2};
-    let previous=26,peak=0;
+    const resting=rig.perspective({...view,angle:yaw},1/fps,still);
+    let previous=Math.asin(resting.matrixWorld.elements[9])*180/Math.PI,peak=0;
     for(let i=0;i<fps*3;i++){
       const lens=rig.perspective({...view,obstacles:[wall],angle:yaw+i/fps*Math.PI*2/3},1/fps,still);
       const pitch=Math.asin(lens.matrixWorld.elements[9])*180/Math.PI;

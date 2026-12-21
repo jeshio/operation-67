@@ -9,7 +9,7 @@ import { bearing, bodyPoint, isRaceBossKind, makeRaceBossCombat, raceBossMuzzle,
 import { boxesOverlap, raceBossHull } from './tank-shape';
 import { AMBUSH_MARKS, PRIZE, catchUp, raceLead, racePrize, RACE, RACE_TEAMS, RACE_ROUTES, SUPPLY, gateOpen, legBonus, nearCart, raceLeg, raceStart, raceSupply, raceSupplyX, raceBossPoint, raceCartObstacle, raceCartObstacleId,
   raceStop, raceSwitch, railPoint, rockSource, type RaceCart, type RaceState } from './race';
-import { circleBox, type Bullet, type Enemy, type Input, type Point, type Tank } from './simulation';
+import { circleBox, type Bullet, type Enemy, type Input, type IncomingHit, type Point, type Tank } from './simulation';
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const freeLanes = [1, 2, 0, 3];
@@ -144,7 +144,7 @@ export class RaceSimulation extends PvpSimulation {
     return placed;
   }
 
-  override damageTank(tank:Tank,amount:number,source?:number,weapon?:string,incoming?:Point){
+  override damageTank(tank:Tank,amount:number,source?:number,weapon?:string,incoming?:IncomingHit){
     const protectedByCart=this.race.roles[tank.id]==='guardian'&&nearCart(this.race,tank);
     super.damageTank(tank,protectedByCart?amount*.85:amount,source,weapon,incoming);
   }

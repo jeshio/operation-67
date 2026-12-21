@@ -62,11 +62,46 @@ test('a round from the right keeps its bearing when its shooter dies and the tur
   state.handle(s.drainEvents(),s);
   state.update(s,Math.PI,.01);
   assert.equal(state.impacts.length,1);
+  const contact=state.strikes[0].event.impacts?.[0];
+  assert(contact&&contact.x>0&&contact.x<1);
+  close(contact.z,0);
+  assert.equal(state.strikes[0].damage,8);
   close(state.yaw!-state.impacts[0].bearing,Math.PI/2);
   state.update(s,Math.PI/2,.33);
   close(state.yaw!-state.impacts[0].bearing,0);
   state.update(s,0,.6);
   assert.equal(state.impacts.length,0);
+  assert.equal(state.strikes.length,0);
+});
+
+test('piercing rounds keep distinct contact points on the near face of each hull',()=>{
+  const s=field(),state=new ChaseAwareness();
+  s.player.modules=['pierce'];
+  s.enemies=[5,9].map(z=>s.createEnemy('shooter',{x:0,z}));
+  s.shoot(s.player,'roma',20,false,'roma',0);
+  for(let i=0;i<60&&s.bullets.length;i++)s.updateBullets(1/60);
+  state.handle(s.drainEvents(),s);
+  assert.deepEqual(state.strikes.map(s=>s.damage),[20,10]);
+  for(const {event} of state.strikes){
+    const at=event.impacts?.[0];
+    assert(at&&at.z<event.z&&at.z>event.z-2);
+    close(at.x,0);
+    assert(event.y!>0);
+  }
+});
+
+test('only confirmed damage produces numbers, with a single total for a double barrel',()=>{
+  const s=field(),state=new ChaseAwareness();
+  const ours:GameEvent={...hit,target:7,source:s.localId,owner:'roma',weapon:'roma'};
+  state.handle([{...ours,type:'shield'},{...ours,target:undefined},{...ours,damage:0},{...ours,source:-2}],s);
+  assert.equal(state.strikes.length,0);
+  state.handle([ours,ours],s);
+  assert.deepEqual(state.strikes.map(s=>s.damage),[20]);
+  state.update(s,0,.2);
+  state.handle([ours],s);
+  assert.deepEqual(state.strikes.map(s=>s.damage),[10]);
+  state.reset();
+  assert.equal(state.strikes.length,0);
 });
 
 test('an incoming burst merges across ±π, separate flanks survive, unknown and blocked hits stay silent',()=>{
@@ -150,13 +185,18 @@ test('host snapshots and checkpoints accept optional hit bearings and reject inv
   host.load({matchId:'flank',round:1,hostEpoch:1,host:-1,nonce:'flank',checkpoint:null,
     players:[{id:-1,name:'Test',skin:0,present:true,connected:true,foreground:true}]});
   const m=host.sim.members.get(-1)!;m.shield=0;
-  host.sim.damageTank(m.tank,5,42,'light',{x:0,z:-2});
+  host.sim.damageTank(m.tank,5,42,'light',{x:0,z:-2,contact:{x:0,z:6.2},y:1});
   const cp=host.checkpoint();
   assert(validCheckpoint(cp,host.context));
   host.step(17);
   const snap=host.snapshot(),event=snap.events.find(e=>e.type==='hit')!;
   assert.equal(event.incomingYaw,Math.PI);
+  assert.deepEqual(event.impacts,[{x:0,z:6.2}]);
+  assert.equal(event.y,1);
   assert(validSnapshot(snap,host.context));
+  event.impacts![0].x=NaN;
+  assert(!validSnapshot(snap,host.context));
+  delete event.impacts;
   for(const bad of [Infinity,NaN,-4,4]){
     event.incomingYaw=bad;
     assert(!validSnapshot(snap,host.context));

@@ -2,7 +2,7 @@ import { groundFire } from './skills';
 import { animateDistrict } from './living-world';
 import { CoopSimulation, type Member } from './coop';
 import { CONFIG as C } from './config';
-import { emptyInput, type Input, type Point, type Tank } from './simulation';
+import { emptyInput, type Input, type IncomingHit, type Point, type Tank } from './simulation';
 
 const RESPAWN_DELAY = 5;
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -58,7 +58,7 @@ export abstract class PvpSimulation extends CoopSimulation {
     return true;
   }
 
-  override damageTank(tank: Tank, amount: number, source?: number, weapon?: string, incoming?:Point) {
+  override damageTank(tank: Tank, amount: number, source?: number, weapon?: string, incoming?:IncomingHit) {
     const wasAlive = tank.hp > 0;
     super.damageTank(tank, amount, source, weapon, incoming);
     if (wasAlive && tank.hp === 0) this.respawns[tank.id] = this.elapsed + RESPAWN_DELAY;

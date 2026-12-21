@@ -2,7 +2,7 @@ import type { Member } from './coop';
 import { PvpSimulation } from './pvp-simulation';
 import { CONFIG as C } from './config';
 import { INTERCEPT, yardObstacles, requiredHits, passTarget, personalPoints, yardGate, type YardSetup, type InterceptSide, type InterceptState, type InterceptTeams } from './intercept';
-import { circleBox, type Enemy, type Input, type Point, type Tank } from './simulation';
+import { circleBox, type Enemy, type Input, type IncomingHit, type Point, type Tank } from './simulation';
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -218,7 +218,7 @@ export class InterceptSimulation extends PvpSimulation {
     this.emit('landing',m.cargo,reason);
   }
 
-  override damageTank(t:Tank,amount:number,source?:number,weapon?:string,incoming?:Point){
+  override damageTank(t:Tank,amount:number,source?:number,weapon?:string,incoming?:IncomingHit){
     const before=t.hp;
     super.damageTank(t,amount,source,weapon,incoming);
     const m=this.intercept;
