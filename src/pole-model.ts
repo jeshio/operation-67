@@ -62,8 +62,10 @@ export function buildPole(){
         m.block(ink,x,.9,z,1.62,1.86,5.99,.35,.21);
         for(let j=-5;j<=5;j++)m.block(tyre,x,1.78,z+.49*j,1.7,.27,.36,.04);
         for(let j=-2;j<=2;j++){
+          const start=m.vertices;
           m.drum(steel,x+.77*k,.88,z+j*1.03,.52,.18,'x');
           m.drum(ink,x+.88*k,.88,z+j*1.03,.31,.14,'x');
+          m.wheel(start,z+j*1.03,.88,.52,4.16);
           m.block(gold,x*.68+j*.33,1.48,h*6.98,.17,.15,.08);
         }
         m.block(frost,x,2,z,1.52,.36,5.38,.22,.1);

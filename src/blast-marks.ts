@@ -1,6 +1,7 @@
 import { textureCanvas } from './texture-canvas';
 import * as THREE from 'three';
 import type {Point} from './simulation';
+import { alignToSurface, type Surface } from './crossing-height';
 
 // Raised, broken lip with a charred centre. Only the cracks stay hot after the flash.
 function craters(){
@@ -46,7 +47,6 @@ export class BlastMarks {
     this.mesh=new THREE.InstancedMesh(new THREE.PlaneGeometry(),mat,24);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled=false;this.mesh.renderOrder=-2;
-    this.pose.rotation.x=-Math.PI/2;
     this.clear();
   }
   clear(){this.marks.length=this.hits.length=0;this.mesh.visible=this.craters.visible=false;}
@@ -58,20 +58,23 @@ export class BlastMarks {
     if(this.marks.length>=24)this.marks.shift();
     this.marks.push({x,z,radius,life:5});
   }
-  update(dt:number){
+  private place({x,z}:Point,surface:Surface|undefined,y:number,spin=0){
+    this.pose.position.set(x,y+(surface?.(x,z)??0),z);
+    alignToSurface(this.pose.rotation,x,z,spin,surface);
+    this.pose.rotateX(-Math.PI/2);
+  }
+  update(dt:number,surface?:Surface){
     if(this.hits.length){
       const m=this.craters;m.count=0;
       for(const hit of this.hits){
         hit.age+=dt;
         if(hit.age>=5)continue;
-        this.pose.position.set(hit.x,.065,hit.z);
-        this.pose.rotation.z=hit.x*5+hit.z;
+        this.place(hit,surface,.065,hit.x*5+hit.z);
         this.pose.scale.setScalar(hit.radius);
         this.pose.updateMatrix();
         m.setMatrixAt(m.count,this.pose.matrix);
         m.setColorAt(m.count++,this.color.setRGB(hit.age,0,0));
       }
-      this.pose.rotation.z=0;
       this.hits.splice(0,this.hits.length-m.count);
       m.visible=m.count>0;m.instanceMatrix.needsUpdate=true;
       if(m.instanceColor)m.instanceColor.needsUpdate=true;
@@ -81,7 +84,7 @@ export class BlastMarks {
     for(const mark of this.marks){
       mark.life-=dt;
       if(mark.life<=0)continue;
-      this.pose.position.set(mark.x,.005,mark.z);
+      this.place(mark,surface,.005);
       this.pose.scale.setScalar(mark.radius*3.1*Math.min(1,mark.life*.65));
       this.pose.updateMatrix();mesh.setMatrixAt(mesh.count++,this.pose.matrix);
     }

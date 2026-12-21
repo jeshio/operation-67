@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {arenaId,arenaObstacles,FIELDS} from '../src/arenas';
 import {crossingLandscape} from '../src/crossing-landscape';
-import {bridgeSlope,crossingTerrain,decks} from '../src/crossing-terrain';
+import {crossingTerrain,decks} from '../src/crossing-terrain';
+import {crossingHeight,deckHalfWidth,river} from '../src/crossing-height';
+import {crossingFloor} from '../src/district-ground';
 import {Miniature} from '../src/miniature';
 import {Career} from '../src/career';
 import {POINTS} from '../src/config';
@@ -17,7 +19,7 @@ import type {Commit} from '../src/protocol';
 test('the ice banks leave all three decks and horizontal firing lines open',()=>{
   const solids=new Miniature(),walls=arenaObstacles(0).filter(o=>o.kind==='cover');
   crossingTerrain(solids,walls);
-  const mesh=new THREE.Mesh(solids.geometry(),new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));
+  const mesh=new THREE.Mesh(solids.geometry(crossingHeight),new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));
   const ray=new THREE.Raycaster();
   const direction=new THREE.Vector3(0,-1,0);
   assert.deepEqual(decks.map(d=>d.z),[-10,0,8]);
@@ -28,16 +30,43 @@ test('the ice banks leave all three decks and horizontal firing lines open',()=>
         assert(!ray.intersectObject(mesh).some(hit=>hit.point.y>0));
       }
     }
-    assert(bridgeSlope(-10.85,z)>0&&bridgeSlope(-1.15,z)<0);
-    assert.equal(bridgeSlope(-6,z),0);
+    const peak=crossingHeight(river.x,z);
+    assert(peak>=.2&&peak<=.3);
+    for(const side of [-1,1]){
+      const mid=crossingHeight(river.x+side*deckHalfWidth/2,z);
+      assert(mid>0&&mid<peak);
+      assert(crossingHeight(river.x+side*deckHalfWidth,z)<1e-7);
+      ray.set(new THREE.Vector3(river.x,2,z+side*2.99),direction);
+      assert(ray.intersectObject(mesh).some(hit=>hit.point.y>peak+.7),'raised centre post');
+    }
   }
   ray.far=18;
   for(const gap of FIELDS[0].water){
-    assert.equal(bridgeSlope(-1.15,gap.z),0);
     ray.set(new THREE.Vector3(-15,.75,gap.z),new THREE.Vector3(1,0,0));
     assert.equal(ray.intersectObject(mesh).length,0);
   }
   mesh.geometry.dispose();mesh.material.dispose();
+});
+
+test('the snow and deck mesh matches the vehicle surface within a centimetre, with grades up to four degrees',()=>{
+  const floor=crossingFloor(),p=floor.attributes.position,index=floor.index!;
+  const {halfWidth:w,halfDepth:h}=FIELDS[0];
+  assert.equal(floor.parameters.width,2*w);assert.equal(floor.parameters.height,2*h);
+  const a=new THREE.Vector3(),b=a.clone(),c=a.clone();
+  let west=0,east=0;
+  for(let i=0;i<index.count;i+=3){
+    a.fromBufferAttribute(p,index.getX(i));
+    b.fromBufferAttribute(p,index.getX(i+1));
+    c.fromBufferAttribute(p,index.getX(i+2));
+    const x=(a.x+b.x+c.x)/3,z=-(a.y+b.y+c.y)/3;
+    assert(Math.abs((a.z+b.z+c.z)/3-crossingHeight(x,z))<.01);
+    if(x<river.x-deckHalfWidth)west=Math.max(west,a.z);
+    if(x>river.x+deckHalfWidth)east=Math.max(east,a.z);
+    const normal=b.sub(a).cross(c.sub(a)).normalize();
+    assert(normal.z>=Math.cos(4*Math.PI/180));
+  }
+  assert(west>.12&&east>.12);
+  floor.dispose();
 });
 
 test('the crossing backdrop surrounds every heading without entering the chase camera path',()=>{

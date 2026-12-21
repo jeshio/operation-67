@@ -118,9 +118,11 @@ export function buildVise(variant=2){
       m.block(black,x,.77,0,1.29,1.42,6.13,.27,.17);
       for(let j=-7;j<=7;j++)m.block(gunmetal,x,1.45,j*.385,1.23,.15,.29,.04);
       for(let j=-3;j<=3;j++){
+        const start=m.vertices;
         m.drum(steel,k*2.87,.76,.78*j,.37,.08,'x');
         m.drum(black,k*2.92,.76,.78*j,.23,.07,'x');
         m.drum(patrol?rim:orange,k*2.97,.76,.78*j,.12,.04,'x');
+        m.wheel(start,.78*j,.76,.37,2.25);
       }
       m.block(paint,x,1.71,-.4,1.32,.48,4.15,.19,.07);
       for(let j=-2;j<3;j++)m.block(black,x,1.97,-1.48+j*.2,.93,.05,.11);

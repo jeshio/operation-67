@@ -22,6 +22,6 @@ self.onmessage=({data}:MessageEvent<ArenaMessage>)=>{
     const web=arena.renderer;
     if(web.getContext().isContextLost()){failed();return;}
     const {calls,triangles}=web.info.render;
-    reply({type:'drawn',pixelRatio:web.getPixelRatio(),drawCalls:calls,triangles});
+    reply({type:'drawn',vehicles:arena.tankStats(),pixelRatio:web.getPixelRatio(),drawCalls:calls,triangles});
   }catch{failed();}
 };

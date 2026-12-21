@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { coverFade } from './cover-fade';
+import type { Surface } from './crossing-height';
 import { Miniature, circle } from './miniature';
 import type { PropKind } from './world-layout';
 
@@ -124,7 +125,11 @@ export class StreetMeshes{
   private pool=new Map<Shape,THREE.InstancedMesh>();
   private pose=new THREE.Object3D();
   private color=new THREE.Color();
-  begin(){for(const mesh of this.pool.values())mesh.count=0;}
+  private surface?:Surface;
+  begin(surface?:Surface){
+    this.surface=surface;
+    for(const mesh of this.pool.values())mesh.count=0;
+  }
   put(kind:Shape,color:number,x:number,y:number,z:number,w=1,h=1,d=1,yaw=0,tilt=0,roll=0){
     let mesh=this.pool.get(kind);
     if(!mesh){
@@ -139,7 +144,7 @@ export class StreetMeshes{
     }
     if(mesh.count>=mesh.instanceMatrix.count)return;
     const o=this.pose;
-    o.position.set(x,y,z);o.rotation.set(tilt,yaw,roll,'YXZ');o.scale.set(w,h,d);o.updateMatrix();
+    o.position.set(x,y+(this.surface?.(x,z)??0),z);o.rotation.set(tilt,yaw,roll,'YXZ');o.scale.set(w,h,d);o.updateMatrix();
     mesh.setMatrixAt(mesh.count,o.matrix);
     mesh.setColorAt(mesh.count++,this.color.setHex(color));
   }

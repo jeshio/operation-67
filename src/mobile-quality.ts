@@ -1,3 +1,13 @@
+import type { DetailBudget } from './tank-lod';
+
+// Independent of screen resolution. Keep headroom for combat effects.
+const vehicles:DetailBudget[]=[
+  {allies:3,opponents:8,animation:16,suspension:16,exhaust:10,spray:8,marks:10},
+  {allies:3,opponents:5,animation:8,suspension:6,exhaust:6,spray:5,marks:6},
+  {allies:2,opponents:2,animation:4,suspension:3,exhaust:3,spray:2,marks:3},
+  {allies:0,opponents:0,animation:1,suspension:1,exhaust:0,spray:0,marks:1,emergency:true},
+];
+
 // Each step trades decorations first, then pixels. Thresholds are FPS over
 // consecutive one-second windows. The last step is only for sustained sub-30 play.
 const tiers = [
@@ -76,6 +86,7 @@ export class MobileQuality {
   private squad?:SquadResolution;
   level=0;
   get scale(){return this.squad?.scale??tiers[this.level].scale;}
+  get vehicles(){return vehicles[this.level];}
   get particles(){return tiers[this.level].particles;}
   get simplified(){return this.level>0;}
 

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from './config';
 import { NET } from './net/config';
 import type { Point } from './simulation';
+import { alignToSurface, type Surface } from './crossing-height';
 
 function footprint(){
   const size=32, pixels=new Uint8Array(size*size*4);
@@ -38,11 +39,12 @@ export class TankShadows {
     this.mesh.count=0;
   }
 
-  add({x,z}:Point,angle:number,scale:number){
+  add({x,z}:Point,angle:number,scale:number,surface?:Surface){
     const mesh=this.mesh;
     if(mesh.count>=mesh.instanceMatrix.count)return;
-    this.pose.position.set(x+.26*scale,.038,z-.16*scale);
-    this.pose.rotation.y=angle;
+    x+=.26*scale;z-=.16*scale;
+    this.pose.position.set(x,.038+(surface?.(x,z)??0),z);
+    alignToSurface(this.pose.rotation,x,z,angle,surface);
     this.pose.scale.set(3.2*scale,1,3.6*scale);
     this.pose.updateMatrix();
     mesh.setMatrixAt(mesh.count++,this.pose.matrix);

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { damageStage } from './support';
 import type { Enemy,Tank } from './simulation';
 import { ENEMY_META } from './config';
+import { TankAnimation,bindWheels } from './tank-animation';
 import { miniature } from './miniature';
 const cube=new THREE.BoxGeometry(1,1,1),flame=new THREE.ConeGeometry(1,1,5),cloud=new THREE.IcosahedronGeometry(1,0);
 const hot=new THREE.Color(0xec5933);
@@ -66,14 +67,34 @@ export class TankCondition {
  private scars=new THREE.Group();private fire=new THREE.Group();private smoke=new THREE.Group();
  private panels?:ReturnType<typeof mounts>;
  private engine?:THREE.Group;
+ readonly wheels?:TankAnimation;
  constructor(root:THREE.Group,private body:THREE.Group,turret:THREE.Group){
+  const trucks=new Map<number,THREE.MeshStandardMaterial>();
+  let wheels:TankAnimation|undefined;
   const clones=new Map<THREE.Material,THREE.MeshStandardMaterial>(),moduleClones=new Map<THREE.Material,THREE.MeshStandardMaterial>();
   for(const g of [body,turret])g.traverse(o=>{if(!(o instanceof THREE.Mesh)||!(o.material instanceof THREE.MeshStandardMaterial))return;
    // Glass, identifying accents and module inserts stay legible over hot metal.
    if(o.userData.identity)return;
    if(o.material.emissiveIntensity>.1&&o.material.emissive.getHex()!==0)return;
-   const cache=o.userData.moduleId?moduleClones:clones;let copy=cache.get(o.material);if(!copy){copy=o.material.clone();cache.set(o.material,copy);this.paints.push({material:copy,base:copy.color.clone(),emissive:copy.emissive.clone(),intensity:copy.emissiveIntensity,module:!!o.userData.moduleId});}o.material=copy;
-  });root.userData.ownedMaterials=[...(root.userData.ownedMaterials??[]),...clones.values(),...moduleClones.values()];
+   const axle=o.geometry.userData.axle;
+   const cache=o.userData.moduleId?moduleClones:clones;
+   const side=o.userData.axleSide??0;
+   let copy=axle?trucks.get(side):cache.get(o.material);
+   if(!copy){
+     copy=o.material.clone();
+     if(axle){
+       let scale=1;
+       for(let node:THREE.Object3D|null=o;node&&node!==root;node=node.parent)scale*=node.scale.z;
+       wheels??=new TankAnimation(axle.radius*scale,axle.spacing*scale);
+       bindWheels(copy,wheels.phase,axle.height,side);
+       trucks.set(side,copy);
+     }else cache.set(o.material,copy);
+     this.paints.push({material:copy,base:copy.color.clone(),emissive:copy.emissive.clone(),intensity:copy.emissiveIntensity,module:!!o.userData.moduleId});
+   }
+   o.material=copy;
+  });
+  this.wheels=wheels;
+  root.userData.ownedMaterials=[...(root.userData.ownedMaterials??[]),...clones.values(),...moduleClones.values(),...trucks.values()];
   const add=(g:THREE.Group,geom:THREE.BufferGeometry,m:THREE.Material,x:number,y:number,z:number,sx:number,sy:number,sz:number)=>{const q=new THREE.Mesh(geom,m);q.position.set(x,y,z);q.scale.set(sx,sy,sz);g.add(q);return q;};
   for(const x of [-.63,.63]){add(this.scars,cube,scar,x,.6,-.28,.018,.24,.68);add(this.scars,cube,scar,x,.9,-.5,.14,.018,.55);}
   for(const x of [-.32,.3]){add(this.fire,flame,fire,x,1.18,-.83,.2,.8,.2);add(this.fire,flame,core,x,1.1,-.78,.11,.52,.11);}

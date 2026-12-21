@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Point } from './simulation';
 import type { Obstacle } from './config';
 import { sectorReach } from './aim-sector';
+import type { Surface } from './crossing-height';
 
 export interface TrailShot extends Point {id:number;y:number;vx:number;vz:number;power:boolean;heavy?:boolean;tint?:number;}
 interface Trail extends Point {travel:number;life:number;visible:boolean;matrix:THREE.Matrix4;color:THREE.Color;}
@@ -52,7 +53,7 @@ export class ShotTrails {
     this.batch.visible=false;
   }
 
-  update(shots:TrailShot[],obstacles:Obstacle[],dt:number,reducedMotion=false){
+  update(shots:TrailShot[],obstacles:Obstacle[],dt:number,reducedMotion=false,surface?:Surface){
     this.ids.clear();
     for(const s of shots)this.ids.add(s.id);
     for(const [id,t] of this.active)if(!this.ids.has(id)){
@@ -73,7 +74,12 @@ export class ShotTrails {
       t.visible=length>.025;
       if(!t.visible)continue;
       t.matrix.makeRotationY(angle).scale(this.size.set(s.heavy?1.9:1,1,length));
-      t.matrix.setPosition(s.x-Math.sin(angle)*length,s.y,s.z-Math.cos(angle)*length);
+      const x=s.x-Math.sin(angle)*length,z=s.z-Math.cos(angle)*length;
+      const tail=surface?.(x,z)??0;
+      // Local Z runs from 0 to 1. Lift the two ends independently without
+      // moving the head or extending the clipped tail through a wall.
+      t.matrix.elements[9]=(surface?.(s.x,s.z)??0)-tail;
+      t.matrix.setPosition(x,s.y+tail,z);
       t.color.setHex(s.tint??(s.heavy?0xffac63:s.power?0xffd38e:0x8eefdd));
     }
     let count=0;

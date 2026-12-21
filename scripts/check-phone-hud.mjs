@@ -258,7 +258,7 @@ try{
   await page.touchscreen.tap(200,300);
   await page.locator('#district-map').waitFor({state:'detached'});
   console.log(engine.name(),'rescue, power, menu, onboarding, bosses and desktop OK');
-  await page.goto(url+'phone&live');
+  await page.goto(url+'phone&live&camera=classic');
   await page.locator('#break-note').waitFor();
   const skill=page.locator('#touch-skill');
   const skillHalo=page.locator('#touch-skill + .action-halo');

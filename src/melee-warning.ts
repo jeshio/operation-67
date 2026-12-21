@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { boreSpec, FAULT, borePosition, tunnel, type Charge, blade, clamp01, DISC, drive, firstPassEnd, guiding, offset, sawBase, swingAt, wingStart, type Sweep } from './melee-shape';
 import type { Operation } from './operation';
 import type { Point } from './simulation';
+import { markerHeight, type Surface } from './crossing-height';
 
 const geometry=new THREE.BoxGeometry();
 const danger=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,toneMapped:false,depthWrite:false});
@@ -9,6 +10,7 @@ const fill=new THREE.MeshBasicMaterial({color:0xff422b,transparent:true,opacity:
 const white=0xfff3ba,red=0xe72712,amber=0xffa21c;
 // A single batch per layer. Geometry comes from the current path sent by the host.
 export class GroundMarks {
+  protected surface?:Surface;
   root=new THREE.Group();
   marks=new THREE.InstancedMesh(geometry,danger,240);
   wash=new THREE.InstancedMesh(geometry,fill,64);
@@ -23,7 +25,8 @@ export class GroundMarks {
     const t=this.transform,m=color?this.marks:this.wash;
     const length=Math.hypot(a.x-b.x,a.z-b.z);
     if(length<.002||m.count>=m.instanceMatrix.count)return;
-    t.position.set((a.x+b.x)/2,color?.145:.105,(a.z+b.z)/2);
+    const x=(a.x+b.x)/2,z=(a.z+b.z)/2;
+    t.position.set(x,markerHeight(this.surface,x,z,Math.hypot(w,length)/2,color?.145:.105),z);
     t.rotation.y=Math.atan2(b.x-a.x,b.z-a.z);
     t.scale.set(w,.018,length+.012);t.updateMatrix();
     m.setMatrixAt(m.count,t.matrix);
@@ -187,7 +190,8 @@ export class MeleeWarning extends GroundMarks {
       }
     });
   }
-  update(op:Operation,reduced:boolean){
+  update(op:Operation,reduced:boolean,surface?:Surface){
+    this.surface=surface;
     const m=op.melee,t=op.tick;
     this.marks.count=this.wash.count=0;
     this.root.visible=!!m&&t<m.end;

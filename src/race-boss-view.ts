@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RACE_BOSSES, turnDistance, type RaceBossKind } from './race-boss';
 import { raceBox, raceCylinder, racePaint } from './race-scenery';
 import type { Enemy } from './simulation';
+import { TankAnimation, animatedTracks } from './tank-animation';
 import { corners, miniature } from './miniature';
 import { batchRigid } from './render-batches';
 import { GUN } from './weapons';
@@ -54,9 +55,11 @@ export class RaceBossView {
   private marker?:THREE.Mesh;
   private health:THREE.Mesh;
 
+  private motion:TankAnimation;
   constructor(private kind:RaceBossKind) {
     const {width,length,height,guns}=RACE_BOSSES[kind], paint=paints[kind];
     this.root.add(this.hull);
+    this.motion=new TankAnimation(kind==='railTitan' ? 0.439 : 0.334,width/2);
     this.carriage(width,length,paint.color.getHex());
     this.guns=guns.map((mount,index)=>this.makeGun(mount,paint,kind==='railTitan'&&index===0));
     if(kind==='railShield')this.makeShields();
@@ -80,6 +83,8 @@ export class RaceBossView {
 
   private carriage(width:number,length:number,paint:number){
     const tall=this.kind==='railTitan',w=tall ? 0.95 : .63,n=tall?7:5;
+    const material=animatedTracks(this.motion.phase,.529);
+    this.root.userData.ownedMaterials=[material];
     this.hull.add(miniature('rail/'+this.kind,m=>{
       m.block(0x26374a,0,.794,0,width*.78,1.1,length*.88,.35,.12);
       m.block(paint,0,1.336,.08,width*.82,.64,length*.86,.395,.15);
@@ -91,13 +96,15 @@ export class RaceBossView {
         m.block(0xffedb5,x,1.302,length*.24,w*.78,.035,.28);
         for(let i=0;i<n;i++){
           const z=length*.76*(i/(n-1)-.5),radius=tall ? 0.439 : .334;
+          const start=m.vertices;
           m.drum(0x4d6374,side*width/2,.529,z,radius,.119,'x');
           m.drum(i===0||i===n-1?0xb7c9d4:paint,side*(width/2+.065),.529,z,radius*.57,.064,'x');
+          m.tagTread(start,1,z);
         }
         m.block(0x26374a,x,.51,length/2,.48,.175,.064);
         m.block(0xffc462,side*.54,.915,length*.443,.46,.188,.071);
       }
-    }));
+    },material));
   }
 
   private makeGun(mount:typeof RACE_BOSSES[RaceBossKind]['guns'][number],paint:THREE.Material,heavy:boolean):GunView {
@@ -206,6 +213,8 @@ export class RaceBossView {
     const combat=enemy.raceBoss;
     this.root.position.set(pose.x,GUN.rootY,pose.z);
     this.hull.rotation.y=pose.bodyAngle;
+    if(!reducedMotion)this.motion.move(pose,pose.bodyAngle,dt);
+    else this.motion.reset();
     this.health.visible=enemy.hp<enemy.maxHp;
     this.health.scale.x=RACE_BOSSES[this.kind].width*.65*enemy.hp/enemy.maxHp;
     if(!combat)return;

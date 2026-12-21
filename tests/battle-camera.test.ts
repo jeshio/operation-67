@@ -4,12 +4,46 @@ import { Mesh, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
 import { ArenaCamera, cameraFrame, cameraModes, groundPoint, projectPoint, stickDirection, viewWidth } from '../src/camera';
 import { ChaseControls } from '../src/chase-controls';
 import { coverFade } from '../src/cover-fade';
+import { crossingHeight } from '../src/crossing-height';
 import { MotionFrames } from '../src/motion';
 import { calculateLayout, chaseSightY, fitHud, inside, targetingBounds } from '../src/view';
 
 const player={x:3,z:-7};
 const view={player,angle:Math.PI,zoom:1,obstacles:[]};
 const close=(x:number,y:number)=>assert(Math.abs(x-y)<1e-7,`${x} != ${y}`);
+
+test('a rise translates the chase lens smoothly without aiming up or rolling the horizon',()=>{
+  for(const [width,height] of [[390,844],[844,390],[1280,720]]){
+    const rig=new ArenaCamera(new OrthographicCamera()),worker=new ArenaCamera(new OrthographicCamera());
+    const layout=calculateLayout(width,height,width<1000);
+    rig.configure(layout);
+    const start={...view,player:{x:-1.15,z:0},angle:-Math.PI/2};
+    const lens=rig.perspective(start,1/60);
+    const base=lens.position.y,orientation=lens.quaternion.clone();
+    const peak={...start,player:{x:-6,z:0},elevation:crossingHeight(-6,0)};
+    rig.perspective(peak,1/60);
+    assert(lens.position.y>base&&lens.position.y<base+peak.elevation);
+    const paused=cameraFrame(lens);
+    rig.perspective(peak,0);
+    assert.deepEqual(cameraFrame(lens),paused);
+    for(let i=0;i<120;i++)rig.perspective(peak,1/60);
+    close(lens.position.y,base+peak.elevation);
+    close(lens.quaternion.angleTo(orientation),0);
+    const restored=worker.restore(cameraFrame(lens),layout);
+    assert.deepEqual(cameraFrame(restored),cameraFrame(lens));
+    rig.update(peak.player,'playing',1/60);
+    for(const camera of [restored,rig.camera]){
+      const target={x:-9,z:1};
+      const screen=projectPoint(camera,layout,target,.75+crossingHeight(target.x,target.z));
+      const aimed=groundPoint(camera,layout,screen,crossingHeight);
+      assert(Math.hypot(aimed.x-target.x,aimed.z-target.z)<.0001);
+    }
+    rig.perspective(start,1/60);
+    close(lens.position.y,base);
+    rig.perspective(peak,1/60,true);
+    close(lens.position.y,base+peak.elevation);
+  }
+});
 
 test('cover shares its fade shader without changing the paint used on tanks or the ground',()=>{
   const model=new Mesh();

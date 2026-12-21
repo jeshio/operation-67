@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { Role } from './roles';
 import { KITS } from './career';
 import { ENEMY_META, type EnemyKind } from './config';
-import { Miniature, circle, corners, miniature, type XY } from './miniature';
+import { Miniature, circle, corners, miniature, miniatureGeometry, miniatureMesh, type XY } from './miniature';
+import { pitch } from './tank-animation';
 import { HULL } from './tank-shape';
 import { BASTION } from './foundry-shape';
 import { dockTank } from './factory-shape';
@@ -11,34 +12,77 @@ import { ARTILLERY_GUN, GUN, MORTAR_GUN, SNIPER } from './weapons';
 const ink=0x152536, rubber=0x1d2c3d,steel=0x44576b,edge=0x8194a2;
 const white=0xfff8de,gold=0xffad21,ice=0x64ffef,red=0xff5739;
 const sides=[-1,1];
+const runningLights=new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false});
 const shell=corners(HULL.width,HULL.length,.23);
 const wheelRing=corners(HULL.trackLength,.68,.22);
 export const ventWarm=new THREE.MeshBasicMaterial({color:0xffc15c,toneMapped:false});
 export const ventHot=new THREE.MeshBasicMaterial({color:0xff492b,toneMapped:false});
 
-function wheels(m:Miniature,paint:number,showroom:boolean){
+function wheels(m:Miniature,paint:number,showroom:boolean,batched:boolean){
   for(const s of sides){
     const x=HULL.trackX*s,w=HULL.trackWidth/2;
-    m.loft('x',x,.36,0,rubber,[[-w,wheelRing],[w,wheelRing]]);
-    for(const z of [-.65,0,.65]){
-      const at=x+s*(w+.006);
-      if(showroom){
-        m.drum(steel,at,.36,z,.304,.075,'x',12);
-        m.drum(z===0?paint:edge,at+s*.045,.36,z,.214,.06,'x',10);
-        m.drum(ink,at+s*.09,.36,z,.112,.04,'x');
-        m.drum(z===0?gold:white,at+s*.116,.36,z,.062,.025,'x');
-      }else{
-        const rim=circle(.266,8).map(([a,b]):[number,number,number]=>[at,.36+b,z+a]);
-        m.face(z===0?paint:steel,...s>0?rim.reverse():rim);
-      }
-    }
     if(showroom){
-      for(const end of sides){
-        for(const y of [.29,.44])m.block(steel,x,y,end*1.082,.36,.065,.044);
-        m.block(steel,x,.64,end*.94,.38,.068,.14);
+      // Recessed backing plate behind the hubs, visible from directly astern.
+      m.block(rubber,x+s*(w+.009),.36,0,.04,.45,1.81);
+    }
+    const band=(offset:number)=>wheelRing.map(([z,y]):[number,number,number]=>[x+offset,.36+y,z]);
+    const a=band(-w),b=band(w);
+    m.face(rubber,...a);
+    let u=0;
+    for(let i=0;i<a.length;i++){
+      const j=(i+1)%a.length,start=m.vertices;
+      const next=u+Math.hypot(a[i][1]-a[j][1],a[i][2]-a[j][2])/pitch;
+      m.face(rubber,b[i],b[j],a[j],a[i]);
+      m.tagTread(start,-1,u,next);
+      u=next;
+    }
+    m.face(rubber,...b.reverse());
+    for(const z of [-.65,0,.65]){
+      const at=x+s*(w+.006),start=m.vertices;
+      if(showroom){
+        // Only the outer face is exposed. A single tyre wall and layered discs
+        // keep the stepped hub without four overlapping capped cylinders.
+        const disc=(color:number,r:number,offset:number,n:number)=>{
+          const rim=circle(r,n).map(([a,b]):[number,number,number]=>[at+s*offset,.36+b,z+a]);
+          m.face(color,...s>0?rim.reverse():rim);
+        };
+        const outer=circle(.304,8);
+        if(s<0)outer.reverse();
+        const rimPaint=z===0?paint:edge;
+        m.loft('x',at,.36,z,batched?rimPaint:steel,[[-s*.006,outer],[s*.035,outer]],false);
+        if(batched){
+          // The battle shader paints both the centre cap and eccentric bolt.
+          m.tagTread(start,z===0?3:2,z);
+          continue;
+        }
+        disc(z===0?paint:edge,.214,.041,8);
+        disc(ink,.112,.046,6);
+        disc(z===0?gold:white,.062,.052,6);
+      }else{
+        // Match the outer plane of the raised bolt on non-batched models.
+        const face=at+(batched?s*.008:0);
+        const rim=circle(batched?.304:.266,8).map(([a,b]):[number,number,number]=>[face,.36+b,z+a]);
+        m.face(z===0?paint:edge,...s>0?rim.reverse():rim);
+        if(batched){
+          // Same rolling face as LOD 0, without the tyre sidewall.
+          m.tagTread(start,z===0?3:2,z);
+          continue;
+        }
       }
+      // A small eccentric bolt makes the rotation legible even on a circular hub.
+      const bolt=at+s*(showroom?.045:.008);
+      const marks=circle(.043,5).map(([a,b]):[number,number,number]=>[bolt,.52+b,z+a]);
+      m.face(white,...s>0?marks.reverse():marks);
+      m.tagTread(start,1,z);
     }
   }
+}
+
+// Small coloured inserts sit on an existing surface. Only their exposed
+// face contributes to the silhouette, so avoid a second capped solid.
+function insert(m:Miniature,color:number,x:number,y:number,z:number,ring:XY[],rear=false){
+  const points=ring.map(([u,v]):[number,number,number]=>[x+u,y+v,z]);
+  m.face(color,...(rear?points.reverse():points));
 }
 
 function chassis(m:Miniature,paint:number,kind:EnemyKind,hero:boolean,kit:number,showroom:boolean){
@@ -46,15 +90,20 @@ function chassis(m:Miniature,paint:number,kind:EnemyKind,hero:boolean,kit:number
   m.block(paint,0,.734,0,1.97,.29,1.86,.22,.076);
   m.block(ink,0,.935,-.04,1.12,.13,1.02,showroom?.27:0);
   m.block(steel,0,.403,.87,1.14,.2,.26,showroom?.09:0);
+  if(showroom)for(const side of sides){
+    const rim=circle(.102,6).reverse();
+    m.loft('z',side*.52,.68,0,steel,[[-.92,rim],[-1.05,rim]],false);
+    insert(m,ink,side*.52,.68,-1.053,circle(.075,6),true);
+  }
   if(hero){
     for(const s of sides){
       const x=s*.743;
       m.block(ink,s*.532,.696,.945,.355,.234,.123,showroom?.048:0);
-      m.block(0xc0fff6,s*.532,.717,1.015,.247,.129,.054,showroom?.024:0);
+      insert(m,0xc0fff6,s*.532,.717,1.042,corners(.247,.129,showroom?.024:0));
       m.badge(trim,x,.89,.22,.16,1.04);
       if(showroom){
         m.block(steel,s*.814,.86,-.51,.27,.112,.55,.055);
-        for(const z of [-.68,-.5,-.32])m.block(ink,s*.814,.922,z,.21,.03,.096);
+        for(const z of [-.68,-.5,-.32])m.badge(ink,s*.814,.93,z,.21,.096);
         m.block(red,s*.72,.65,-.936,.222,.12,.068);
         m.block(gold,s*.44,.4,1.01,.14,.12,.046);
       }
@@ -66,7 +115,7 @@ function chassis(m:Miniature,paint:number,kind:EnemyKind,hero:boolean,kit:number
   }
   // Opponents share a dark face band. Profiles and large roof symbols identify their roles.
   m.block(ink,0,.69,.937,1.11,.225,.1);
-  for(const s of sides)m.block(0xff9358,s*.329,.704,.998,.272,.091,.024);
+  for(const s of sides)insert(m,0xff9358,s*.329,.704,1.01,corners(.272,.091,0));
   if(dockTank(kind)){
     for(const s of sides){
       m.block(ink,s*.782,.908,0,.34,.12,1.82);
@@ -124,7 +173,8 @@ function chevron(m:Miniature,y:number,z:number,c:number,size:number){
     m.face(c,...s===1?points:points.reverse());
   }
 }
-function playerTop(m:Miniature,paint:number,kit:number,showroom:boolean,role?:Role){
+function playerTop(m:Miniature,paint:number,kit:number,detail:TankDetail,role?:Role,preview=false){
+  const showroom=detail===0;
   const trim=kit?KITS[kit].color:gold;
   m.loft('y',0,0,-.07,paint,[
     [-.067,corners(1.16,1.045,.22)],[.035,corners(1.38,1.245,.24)],
@@ -163,20 +213,25 @@ function playerTop(m:Miniature,paint:number,kit:number,showroom:boolean,role?:Ro
       m.block(gold,s*.535,.535,.04,.176,.048,.61,.044);
     }
   }
+  if(detail<2)for(const s of sides)number67(m,s,paint===0xe0eeee||paint===0xf2c343?ink:white);
   if(showroom){
     for(const s of sides){
-      number67(m,s,paint===0xe0eeee||paint===0xf2c343?ink:white);
       m.block(trim,s*.692,.172,-.396,.026,.26,.091);
       m.block(ice,s*.51,.21,.553,.156,.085,.044);
     }
     m.badge(white,-.467,.497,-.07,.043,.743);
   }
-  m.block(ink,.473,.771,-.406,.051,.837,.051);
-  m.block(trim,.473,1.17,-.406,.151,.148,.151,showroom?.052:0);
+  if(!preview)antenna(m,kit,showroom,0);
+  if(kit===3)for(const s of sides)m.block(trim,s*.655,.36,.024,.185,.32,.6,.07,showroom?.065:0);
+}
+
+function antenna(m:Miniature,kit:number,showroom:boolean,base:number){
+  const trim=kit?KITS[kit].color:gold;
+  m.block(ink,.473,.771-base,-.406,.051,.837,.051);
+  m.block(trim,.473,1.17-base,-.406,.151,.148,.151,showroom?.052:0);
   if(kit){
-    m.block(trim,.8,1.015,-.406,.629,.34,.069);
-    m.block(white,.635,1.015,-.406,.103,.344,.084);
-    if(kit===3)for(const s of sides)m.block(trim,s*.655,.36,.024,.185,.32,.6,.06,.065);
+    m.block(trim,.8,1.015-base,-.406,.629,.34,.069);
+    m.block(white,.635,1.015-base,-.406,.103,.344,.084);
   }
 }
 
@@ -358,7 +413,7 @@ function nose(m:Miniature,kind:EnemyKind,hero:boolean,showroom:boolean){
     return;
   }
   const pair=!hero&&(kind==='shooter'||kind==='squall');
-  const tip=GUN.normalTip,n=showroom?12:6;
+  const tip=GUN.normalTip,n=showroom?8:6;
   for(const x of pair?[-.318,.318]:[0]){
     const size=kind==='mortar'?1.33:1;
     const ring=(r:number)=>circle(r*size,n);
@@ -371,9 +426,9 @@ function nose(m:Miniature,kind:EnemyKind,hero:boolean,showroom:boolean){
       [.26,ring(.21)],[.738,ring(.208),steel],[.849,ring(.148),ink],
       [tip-.352,ring(.148),steel],[tip-.284,ring(.242),ink],
       [tip-.067,ring(.242),hero?gold:ink],[tip,ring(.185),hero?gold:edge],
-      [tip,ring(.124),ink],
+      [tip-.003,ring(.124),ink],
     ],false);
-    m.drum(ice,x,GUN.y,tip+.003,.063,.01,'z');
+    insert(m,ice,x,GUN.y,tip,circle(.063,6));
   }
 }
 function power(m:Miniature){
@@ -390,23 +445,161 @@ function vents(m:Miniature){
   }
 }
 
+export type TankDetail=0|1|2;
+
+// At long range the coloured rims and the face band are more readable than bevels.
+function distantTracks(m:Miniature,paint:number){
+  m.tagTread(m.vertices,0,0);
+  for(const side of sides){
+    const x=side*HULL.trackX;
+    m.block(rubber,x,.36,0,HULL.trackWidth,.68,HULL.trackLength);
+    const at=x+side*(HULL.trackWidth/2+.006);
+    for(const z of [-.65,0,.65]){
+      const rim=circle(.245,6).map(([a,b]):[number,number,number]=>[at,.36+b,z+a]);
+      m.face(z===0?paint:edge,...side>0?rim.reverse():rim);
+    }
+  }
+}
+
+function distantDeck(m:Miniature,color:number,hero:boolean,kit:number){
+  m.block(color,0,.734,0,1.97,.29,1.86);
+  const front=(x:number,w:number,y:number,z:number,tint:number)=>{
+    m.face(tint,[x-w,y-.074,z],[x+w,y-.074,z],[x+w,y+.074,z],[x-w,y+.074,z]);
+  };
+  front(0,hero?.285:.555,.69,.99,ink);
+  for(const side of sides){
+    m.badge(hero?(kit?KITS[kit].color:gold):red,side*.743,.89,.22,.16,1.04);
+    front(side*(hero?.532:.329),.124,.717,1.04,hero?ice:red);
+  }
+}
+
+// Keep class signals (twin guns, repair cross, cylinders, ram, bomb) at thumbnail size.
+function distantTop(m:Miniature,kind:EnemyKind,paint:number){
+  if(kind==='flanker'){opponentTop(m,kind,paint);return;}
+  if(kind==='dockBomb'){
+    m.drum(paint,0,.38,0,.76,1.14,'x',8);
+    m.block(red,0,1.11,0,.83,.13,.61);
+    m.badge(white,0,1.19,0,.16,.41);
+    return;
+  }
+  if(kind==='shooter'){
+    for(const side of sides){
+      m.block(paint,side*.365,.187,0,.66,.57,1.31);
+      m.badge(white,side*.365,.48,-.179,.191,.78);
+    }
+    return;
+  }
+  const heavy=kind==='juggernaut'||kind==='bastion';
+  if(kind==='light'||kind==='mortar')m.drum(paint,0,.16,0,.69,.48,'y',7);
+  else m.block(paint,0,heavy?.4:.2,-.05,heavy?1.67:1.3,heavy?.98:.53,kind==='sniper'?1.41:1.2);
+  switch(kind){
+    case 'medic':case 'dockWelder':
+      m.badge(white,0,.48,0,.97,.27);m.badge(white,0,.481,0,.27,.97);
+      if(kind==='dockWelder')for(const s of sides)m.block(ice,s*.52,.36,-.5,.31,.92,.31);
+      break;
+    case 'bastion':
+      m.block(paint,0,.62,BASTION.z,BASTION.width,1.52,BASTION.depth);
+      for(let j=-2;j<=2;j++)m.badge(gold,j*.62,1.4,BASTION.z,.31,.38);
+      break;
+    case 'juggernaut':
+      for(const side of sides)m.block(steel,side*.54,.55,.98,.37,.37,1.47);
+      break;
+    case 'sniper':m.block(ice,0,.53,0,.36,.42,.85);break;
+    case 'light':m.drum(red,0,.45,0,.24,.22,'y',6);break;
+    case 'recycler':m.block(steel,0,.49,.92,1.3,.88,.88);break;
+    case 'dockRam':chevron(m,.56,-.34,ink,1);chevron(m,.56,.02,ink,1);break;
+    default:
+      for(const side of sides)m.block(kind==='burner'?red:paint,side*.49,.4,-.13,.34,.55,1.25);
+  }
+}
+
+function distantGun(m:Miniature,kind:EnemyKind,hero:boolean){
+  if(!hero&&dockTank(kind)){
+    if(kind==='dockBomb')m.block(gold,0,.18,.92,.34,.34,.74);
+    else if(kind==='dockRam'){
+      m.block(ink,0,-.18,1.2375,2.15,1.12,.475);
+      m.block(gold,0,.27,1.19,2.17,.21,.39);
+    }else for(const side of sides)m.block(kind==='dockWelder'?ice:steel,side*.3,.15,1,.26,.26,1.5);
+    return;
+  }
+  const sniper=!hero&&kind==='sniper',tip=sniper?SNIPER.tip:GUN.normalTip;
+  const width=kind==='mortar'?.43:.32;
+  for(const x of !hero&&(kind==='shooter'||kind==='squall')?[-.318,.318]:[0]){
+    m.block(steel,x,GUN.y,tip/2,width,width,tip);
+    m.block(hero?gold:sniper?0xff72ce:ink,x,GUN.y,tip-.13,width*1.3,width*1.3,.26);
+  }
+}
+
 export function buildTankModel(kind:EnemyKind,hero:boolean,paint:THREE.MeshStandardMaterial,kit:number,showroom:boolean,role?:Role,splitTracks=false){
   const body=new THREE.Group(),turret=new THREE.Group(),gun=new THREE.Group(),powerGuns=new THREE.Group();
   const color=paint.color.getHex();
-  const key=hero?'crew/'+color+'/'+kit+'/'+Number(showroom):kind;
-  body.add(miniature('shell',m=>m.loft('y',0,0,0,0xffffff,[[.25,corners(1.13,1.68,.22)],[.58,shell],[.76,shell]]),paint));
-  const tracks=splitTracks?miniature('tracks/'+key,m=>wheels(m,color,showroom)):undefined;
-  const deck=miniature((splitTracks?'suspended/':'deck/')+key,m=>{
-    if(!splitTracks)wheels(m,color,showroom);
-    chassis(m,color,kind,hero,kit,showroom);
+  let detail:TankDetail=showroom?0:1;
+  const base=hero?'crew/'+color+'/'+kit:kind+'/'+color;
+  // Magenta marks the paint channel for the shared track batch.
+  const trackGeometry=(d:TankDetail)=>miniatureGeometry('tracks/'+d,m=>drawTracks(m,d,0xff00ff));
+  function drawTracks(m:Miniature,d:TankDetail,tint=color){
+    if(d===2)distantTracks(m,tint);
+    else wheels(m,tint,d===0,splitTracks);
+  }
+  // Normal enemies have one damage tint over the whole chassis. Bake their
+  // base paint into the deck instead of submitting a second shell per tank.
+  const combined=splitTracks&&!hero;
+  const shellShape=(m:Miniature,tint:number)=>m.loft('y',0,0,0,tint,
+    [[.25,corners(1.13,1.68,.22)],[.58,shell],[.76,shell]]);
+  const deckGeometry=(d:TankDetail)=>miniatureGeometry((splitTracks?'suspended/':'deck/')+base+'/'+d,m=>{
+    if(combined){
+      if(d===2)m.block(color,0,.505,0,HULL.width,.51,HULL.length);
+      else shellShape(m,color);
+    }
+    if(!splitTracks){
+      drawTracks(m,d);
+      if(d===0)for(const s of sides)for(const end of sides)
+        for(const y of [.29,.44])m.block(steel,s*HULL.trackX,y,end*1.082,.36,.065,.044);
+    }
+    if(d===2)distantDeck(m,color,hero,kit);
+    else chassis(m,color,kind,hero,kit,d===0);
   });
+  const topGeometry=(d:TankDetail)=>miniatureGeometry('top/'+base+'/'+(role??'')+'/'+(hero?d:Number(d===2))+(showroom?'/preview':''),
+    m=>hero?playerTop(m,color,kit,d,role,showroom):d===2?distantTop(m,kind,color):opponentTop(m,kind,color));
+  const barrelGeometry=(d:TankDetail)=>miniatureGeometry('nose/'+(hero?'crew':kind)+'/'+d,m=>{
+    if(d===2)distantGun(m,kind,hero);
+    else nose(m,kind,hero,d===0);
+  });
+  const hull=combined?undefined:miniature('shell',m=>shellShape(m,0xffffff),paint);
+  const fullHull=hull?.geometry;
+  if(hull)body.add(hull);
+  const tracks=splitTracks?miniatureMesh(trackGeometry(detail)):undefined;
+  if(tracks)tracks.userData.hubColor=paint.color;
+  const deck=miniatureMesh(deckGeometry(detail));
   deck.userData.identity=hero;
   body.add(deck);
-  const top=miniature('top/'+key+'/'+(role??''),m=>hero?playerTop(m,color,kit,showroom,role):opponentTop(m,kind,color));
+  const top=miniatureMesh(topGeometry(detail)),barrel=miniatureMesh(barrelGeometry(detail));
   turret.position.y=GUN.turretY;
   turret.add(top,gun,powerGuns);
-  const noseKey=hero?'crew/'+Number(showroom):dockTank(kind)?kind:kind==='sniper'?'sniper':kind==='mortar'?'arc':kind==='shooter'||kind==='squall'?'double':'single';
-  gun.add(miniature('nose/'+noseKey,m=>nose(m,kind,hero,showroom)));
+  if(showroom&&hero){
+    const mast=miniature('mast/'+kit,m=>antenna(m,kit,true,.36));
+    mast.name='hangar-antenna';mast.position.y=.36;
+    turret.add(mast);
+    const lamps=miniature('showroom-lights',m=>{
+      for(const side of sides){
+        m.block(0xd0ffff,side*.532,.717,1.044,.22,.1,.012);
+        m.block(0xff4931,side*.72,.65,-.973,.18,.082,.012);
+      }
+    },runningLights);
+    lamps.castShadow=false;
+    body.add(lamps);
+  }
+  gun.add(barrel);
+  // Keep the hierarchy and mutable per-tank materials, including damage and module state.
+  function setDetail(next:TankDetail){
+    if(detail===next)return;
+    if(hull&&fullHull)hull.geometry=next===2?miniatureGeometry('distant-shell',m=>m.block(0xffffff,0,.505,0,HULL.width,.51,HULL.length)):fullHull;
+    deck.geometry=deckGeometry(next);
+    top.geometry=topGeometry(next);
+    barrel.geometry=barrelGeometry(next);
+    if(tracks)tracks.geometry=trackGeometry(next);
+    detail=next;
+  }
   if(hero)powerGuns.add(miniature('power',power));
   powerGuns.visible=false;
   if(!hero&&kind==='flanker')body.scale.z=HULL.flankerStretch;
@@ -422,7 +615,7 @@ export function buildTankModel(kind:EnemyKind,hero:boolean,paint:THREE.MeshStand
     lights.position.y=1.155;
     body.add(lights);
   }
-  return {body,turret,gun,powerGuns,vents:lights,tracks};
+  return {body,turret,gun,powerGuns,vents:lights,tracks,setDetail};
 }
 
 // One shared, vertex-coloured assembly per silhouette. Its key is independent of player colour and modules.

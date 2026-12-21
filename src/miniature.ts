@@ -22,6 +22,17 @@ export function circle(radius:number,count:number):XY[]{
 export class Miniature {
   private positions:number[]=[];
   get vertices(){return this.positions.length/3;}
+  private tread?:number[];
+  tagTread(start:number,kind:number,value:number,end=value){
+    const data=this.tread??=[];
+    while(data.length<start*2)data.push(0,0);
+    for(let i=start;i<this.vertices;i++)data.push(kind,i===start+1||i===start+2?end:value);
+  }
+  private axle?:{height:number;radius:number;spacing:number};
+  wheel(start:number,z:number,height:number,radius:number,spacing:number){
+    this.axle??={height,radius,spacing};
+    this.tagTread(start,1,z);
+  }
   private colors:number[]=[];
   private indices:number[]=[];
   private ink=new THREE.Color();
@@ -60,10 +71,21 @@ export class Miniature {
     const ring=circle(r,sides);
     this.loft(axis,x,y,z,c,[[-h/2,ring],[h/2,ring]]);
   }
-  geometry(){
+  geometry(surface?:(x:number,z:number)=>number){
     const geometry=new THREE.BufferGeometry();
-    geometry.setAttribute('position',new THREE.Float32BufferAttribute(this.positions,3));
+    const p=new THREE.Float32BufferAttribute(this.positions,3);
+    // Keep submerged foundations on the bed. Do this once, before normals.
+    if(surface)for(let i=0;i<p.count;i++){
+      if(p.getY(i)>-.6)p.setY(i,p.getY(i)+surface(p.getX(i),p.getZ(i)));
+    }
+    geometry.setAttribute('position',p);
     geometry.setAttribute('color',new THREE.Float32BufferAttribute(this.colors,3));
+    if(this.axle)geometry.userData.axle=this.axle;
+    if(this.tread){
+      const data=new Float32Array(this.vertices*2);
+      data.set(this.tread);
+      geometry.setAttribute('tread',new THREE.BufferAttribute(data,2));
+    }
     geometry.setIndex(this.indices);geometry.computeVertexNormals();
     return geometry;
   }
@@ -72,13 +94,19 @@ export class Miniature {
 const plastic=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.64});
 const cache=new Map<string,THREE.BufferGeometry>();
 /** Keys come from the finite lists of vehicle types, colour swatches and kits, never player IDs. */
-export function miniature(key:string,build:(part:Miniature)=>void,material:THREE.Material=plastic){
+export function miniatureGeometry(key:string,build:(part:Miniature)=>void){
   let geometry=cache.get(key);
   if(!geometry){
     const part=new Miniature();
     build(part);
     geometry=part.geometry();cache.set(key,geometry);
   }
+  return geometry;
+}
+export function miniature(key:string,build:(part:Miniature)=>void,material:THREE.Material=plastic){
+  return miniatureMesh(miniatureGeometry(key,build),material);
+}
+export function miniatureMesh(geometry:THREE.BufferGeometry,material:THREE.Material=plastic){
   const mesh=new THREE.Mesh(geometry,material);
   mesh.castShadow=mesh.receiveShadow=true;
   return mesh;

@@ -32,8 +32,10 @@ export function buildSquall(variant:number){
       m.block(ink,x,.71,0,1.16,1.37,5.75,.29,.14);
       for(let j=-7;j<=7;j++)m.block(j%3?steel:0x728093,x,1.396,j*.365,1.16,.126,.25,.04);
       for(let j=-3;j<=3;j++){
+        const start=m.vertices;
         m.drum(steel,i*2.67,.68,j*.72,.33,.12,'x');
         m.drum(j%3?shell:silver,i*2.74,.68,j*.72,.17,.06,'x');
+        m.wheel(start,j*.72,.68,.33,2.1);
       }
       m.block(shell,x,1.53,-.22,1.14,.34,3.52,.23,.08);
       m.block(shell,x,1.46,2.24,1.08,.42,1.12,.24,.09);

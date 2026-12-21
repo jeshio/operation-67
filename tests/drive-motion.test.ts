@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { DriveMotion, engineNote, waveDuration } from '../src/drive-motion';
 import { DriveEffects, suspendHull } from '../src/drive-effects';
 import { buildTankModel } from '../src/tank-model';
+import { crossingHeight } from '../src/crossing-height';
 import { GUN } from '../src/weapons';
 import { BALANCE } from '../src/config';
 
@@ -58,22 +59,35 @@ test('cornering loads the outer track, in-place turning and turret rotation prod
   }
 });
 
-test('bridge joints pitch only the moving hull on the crossing, with unchanged gun height and engine',()=>{
-  for(const hz of [30,60,120])for(const direction of [-1,1]){
-    const bridge=new DriveMotion(),flat=new DriveMotion();
-    const tank={id:1,x:-6-12*direction,z:0,bodyAngle:direction*Math.PI/2,angle:.7};
-    let rise=0,dip=0;
-    for(let i=0;i<=4*hz;i++){
-      tank.x=-6+(6*i/hz-12)*direction;
-      const a=bridge.update(tank,1/hz,0,true),b=flat.update(tank,1/hz,0);
-      const tilt=a.pitch-b.pitch;
-      assert(Math.abs(tilt)<.04);
-      if(i<2*hz)rise=Math.min(rise,tilt);
-      else dip=Math.max(dip,tilt);
-      close(a.heave,b.heave);close(a.roll,b.roll);close(a.speed,b.speed);
+test('both tracks and the resting hull take the grade, independently of the turret and suspension',()=>{
+  const root=new THREE.Group(),tracks=new THREE.Mesh(),body=new THREE.Group(),turret=new THREE.Group();
+  root.add(tracks,body,turret);
+  turret.rotation.y=.7;
+  for(const direction of [-1,1]){
+    for(const side of [-1,1]){
+      const x=-6+side*2.4;
+      root.position.set(x,GUN.rootY+crossingHeight(x,0),0);
+      body.rotation.y=direction*Math.PI/2;
+      suspendHull(body,turret,tracks,undefined,crossingHeight);
+      assert(tracks.rotation.x*side*direction>.06);
+      close(tracks.rotation.x,body.rotation.x);close(tracks.rotation.z,0);
+      for(const z of [-1,1]){
+        const point=tracks.localToWorld(new THREE.Vector3(0,0,z));
+        close(point.y-GUN.rootY,crossingHeight(point.x,point.z),.004);
+      }
+      body.rotation.y=0;
+      suspendHull(body,turret,tracks,undefined,crossingHeight);
+      close(body.rotation.x,0);close(tracks.rotation.z,body.rotation.z);
+      assert(body.rotation.z*side<-.06);
+      close(turret.rotation.y,.7);close(turret.position.y,GUN.turretY);
+      const {frame,advance}=ride();
+      advance(7,.15);
+      suspendHull(body,turret,tracks,frame,crossingHeight);
+      close(tracks.rotation.x,0);close(body.rotation.x,frame.pitch);
+      close(turret.position.y,GUN.turretY+frame.heave);
+      suspendHull(body,turret,tracks);
+      close(tracks.rotation.z,0);close(body.rotation.z,0);
     }
-    assert(rise<-.02&&dip>.02);
-    close(bridge.update(tank,0,0,true).pitch,flat.update(tank,0,0).pitch,.0001);
   }
 });
 

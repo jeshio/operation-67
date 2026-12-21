@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { fieldFor } from './arenas';
+import { crossingHeight, markerHeight } from './crossing-height';
 import { BALANCE } from './config';
 import type { Hazard, Simulation } from './simulation';
 import { enemyModelScale, obstacleHitTime } from './tank-shape';
@@ -219,6 +220,7 @@ export class SniperEffects {
 
   update(s:Simulation,still:boolean,dim:boolean){
     this.reset();
+    const surface=s.expedition?.arena===0?crossingHeight:undefined;
     let i=0;
     for(const h of s.hazards){
       if(!isSniperLine(h)||this.count>=BALANCE.hazards)continue;
@@ -229,7 +231,8 @@ export class SniperEffects {
       const progress=firing?1+clamp(1-h.life/SNIPER.duration):Math.min(.999,clamp(1-h.delay/SNIPER.charge));
       const tip=Math.min(length,SNIPER.tip*scale);
       const add=(part:number,at:number,y:number,w:number,d:number)=>{
-        this.origin.setXYZ(i,h.x+at*dx,y,h.z+at*dz);
+        const x=h.x+at*dx,z=h.z+at*dz;
+        this.origin.setXYZ(i,x,markerHeight(surface,x,z,w,y),z);
         this.axis.setXYZW(i,dx,dz,w,d);
         this.effect.setXYZW(i++,part,progress,h.id%31,h.radius);
       };

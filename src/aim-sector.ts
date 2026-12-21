@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Point, Tank } from './simulation';
 import { muzzles } from './weapons';
 import type { Obstacle } from './config';
+import type { Surface } from './crossing-height';
 
 export const AIM_SECTOR = { length: 6.8, inner: 1.5, halfAngle: Math.PI / 14, steps: 20 } as const;
 
@@ -40,7 +41,7 @@ export class AimSector {
  constructor(){this.beams.forEach((b,i)=>{b.name='laser-'+i;this.root.add(b);});this.dots.forEach((d,i)=>{d.name='contact-'+i;this.root.add(d);});this.root.visible=false;}
  pulse(){this.age=0;}
  reset(){this.age=1;this.opacity=0;this.material.uniforms.strength.value=0;this.root.visible=false;}
- update(pose:Point&{angle:number;recoil?:number},obstacles:Obstacle[],visible:boolean,powered:boolean,dt=0,reducedMotion=false,aiming=true){
+ update(pose:Point&{angle:number;recoil?:number},obstacles:Obstacle[],visible:boolean,powered:boolean,dt=0,reducedMotion=false,aiming=true,surface?:Surface){
   if(!visible){this.reset();return;}
   this.age=Math.min(1,this.age+dt);
   this.opacity=Math.max(0,Math.min(1,this.opacity+dt*(aiming?1/.1:-1/.35)));
@@ -58,8 +59,12 @@ export class AimSector {
    const base={x:tip.x-sx*forward,z:tip.z-sz*forward};
    if(sectorReach(base,pose.angle,obstacles,forward+.02)<forward)continue;
    const length=sectorReach(tip,pose.angle,obstacles,3.8);
-   beam.visible=length>.02;beam.position.set(tip.x-pose.x,tip.y,tip.z-pose.z);beam.rotation.y=pose.angle;beam.scale.set(1,1,length);
-   dot.visible=beam.visible&&length<3.79;dot.position.set(tip.x-pose.x+sx*length,tip.y,tip.z-pose.z+sz*length);
+   const start=tip.y+(surface?.(tip.x,tip.z)??0);
+   const end=tip.y+(surface?.(tip.x+sx*length,tip.z+sz*length)??0);
+   beam.visible=length>.02;beam.position.set(tip.x-pose.x,start,tip.z-pose.z);
+   beam.rotation.set(-Math.atan2(end-start,length),pose.angle,0,'YXZ');
+   beam.scale.set(1,1,Math.hypot(length,end-start));
+   dot.visible=beam.visible&&length<3.79;dot.position.set(tip.x-pose.x+sx*length,end,tip.z-pose.z+sz*length);
   }
  }
 }

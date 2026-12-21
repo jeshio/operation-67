@@ -6,6 +6,7 @@ import type { Hazard } from './simulation';
 const common=`
   attribute vec4 zone;
   attribute float wave;
+  uniform float floorHeight;
   varying vec2 point;
   varying vec3 state;
   uniform bool still;
@@ -29,7 +30,7 @@ void main(){
   state=vec3(zone.zw,wave);
   float scale=wave>.5?1.64:1.;
   vec2 ground=zone.xy+mat2(.76083,-.64891,.64891,.76083)*point*zone.z*scale;
-  gl_Position=projectionMatrix*viewMatrix*vec4(ground.x,.115,ground.y,1.);
+  gl_Position=projectionMatrix*viewMatrix*vec4(ground.x,max(.115,floorHeight),ground.y,1.);
 }`;
 const sealFragment=palette+`
 void main(){
@@ -98,7 +99,7 @@ void main(){
   point=normalize(position.xz)*(zone.z+band);
   state=vec3(zone.zw,wave);
   ground=zone.xy+point;
-  gl_Position=projectionMatrix*viewMatrix*vec4(ground.x,.14,ground.y,1.);
+  gl_Position=projectionMatrix*viewMatrix*vec4(ground.x,max(.14,floorHeight),ground.y,1.);
 }`;
 const frontFragment=palette+`
 uniform float halfWidth;
@@ -153,7 +154,7 @@ void main(){
   float rise=smoothstep(.0,.32,age)*(1.-smoothstep(.57,1.,age));
   point=vec2(position.y,age);
   state=vec3(float(gl_VertexID/3%5),0.,0.);
-  vec3 world=vec3(zone.x,.12,zone.y)+position*zone.z*vec3(1.,rise,1.);
+  vec3 world=vec3(zone.x,max(.12,floorHeight),zone.y)+position*zone.z*vec3(1.,rise,1.);
   gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
 }`;
 const fangFragment=palette+`
@@ -171,7 +172,7 @@ function batch(scene:THREE.Scene,name:string,source:THREE.BufferGeometry,vertexS
   geometry.setIndex(source.getIndex());
   geometry.setAttribute('position',source.getAttribute('position'));
   geometry.setAttribute('zone',zone);geometry.setAttribute('wave',wave);
-  const uniforms={still:{value:false},halfWidth:{value:SOUND_WAVE.halfWidth},
+  const uniforms={still:{value:false},floorHeight:{value:0},halfWidth:{value:SOUND_WAVE.halfWidth},
     bounds:{value:new THREE.Vector2(CONFIG.arena.halfWidth,CONFIG.arena.halfDepth)}};
   const material=new THREE.ShaderMaterial({vertexShader,fragmentShader,uniforms,transparent:true,depthWrite:false,toneMapped:false});
   const mesh=new THREE.Mesh(geometry,material);
@@ -195,7 +196,8 @@ function batch(scene:THREE.Scene,name:string,source:THREE.BufferGeometry,vertexS
       zone.setXYZW(count,h.x,h.z,h.radius,h.delay);
       wave.setX(count++,kind);
     },
-    flush(reduced:boolean,dim=false){
+    flush(reduced:boolean,dim:boolean,floorHeight:number){
+      uniforms.floorHeight.value=floorHeight;
       if(hidden)hidden.visible=dim&&count>0;
       uniforms.still.value=reduced;
       mesh.visible=count>0;
@@ -216,7 +218,7 @@ export class EclipseHazards {
     this.fronts=batch(scene,'eclipse-fronts',new THREE.RingGeometry(.5,1,160).rotateX(-Math.PI/2),frontVertex,frontFragment);
     this.spikes=batch(scene,'eclipse-fangs',fangs(),fangVertex,fangFragment);
   }
-  update(hazards:readonly Hazard[],reduced:boolean,dim=false,bounds:{halfWidth:number;halfDepth:number}=CONFIG.arena){
+  update(hazards:readonly Hazard[],reduced:boolean,dim=false,bounds:{halfWidth:number;halfDepth:number}=CONFIG.arena,floorHeight=0){
     this.fronts.bounds.set(bounds.halfWidth,bounds.halfDepth);
     this.count=0;
     for(const h of hazards){
@@ -231,7 +233,7 @@ export class EclipseHazards {
         if(h.delay<=0&&!reduced)this.spikes.add(h);
       }
     }
-    this.seals.flush(reduced,dim);this.fronts.flush(reduced,dim);this.spikes.flush(reduced);
+    this.seals.flush(reduced,dim,floorHeight);this.fronts.flush(reduced,dim,floorHeight);this.spikes.flush(reduced,false,floorHeight);
   }
   reset(){this.update([],false);}
 }

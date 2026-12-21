@@ -1,0 +1,41 @@
+import type { Euler } from 'three';
+import { FIELDS } from './arenas';
+
+// Visual metres above the host's XZ plane. The low water has its own mesh.
+const {water,halfWidth,halfDepth}=FIELDS[0];
+export const river=water[0];
+export const deckHalfWidth=river.w/2+1.6;
+export const deckRise=.215;
+export type Surface=(x:number,z:number)=>number;
+
+export function crossingHeight(x:number,z:number){
+  const dx=x-river.x,bank=Math.abs(dx)-deckHalfWidth;
+  // Continue the same smooth profile across the cutouts for shots over water.
+  if(bank<=0)return deckRise*(.5+.5*Math.cos(Math.PI*dx/deckHalfWidth));
+  if(Math.abs(x)>=halfWidth||Math.abs(z)>=halfDepth)return 0;
+
+  // Two broad snow rolls on the short bank, three on the long one. Fade
+  // into the edges of the ice and meet both ends of the decks level.
+  const west=dx<0,span=halfWidth+(west?river.x:-river.x)-deckHalfWidth;
+  const roll=Math.sin(Math.PI*(west?2:3)*bank/span);
+  const ridge=.7+.3*Math.cos(z*Math.PI/5);
+  const edge=Math.min(1,(halfDepth-Math.abs(z))/3);
+  return (west?.145:.165)*roll*roll*ridge*edge*edge*(3-2*edge);
+}
+
+// A wide, flat warning must remain visible even with its centre in a hollow.
+// Bound the rise under it by the steepest grade (4°) and the deck crest.
+export function markerHeight(surface:Surface|undefined,x:number,z:number,radius:number,clearance:number){
+  if(!surface)return clearance;
+  const y=surface(x,z);
+  return Math.max(y+clearance,Math.min(deckRise,y+.07*radius));
+}
+
+/** Fit the local +Z and +X axes to the ground while keeping the heading. */
+export function alignToSurface(rotation:Euler,x:number,z:number,yaw:number,surface?:Surface){
+  if(!surface)return rotation.set(0,yaw,0,'YXZ');
+  const sx=Math.sin(yaw),sz=Math.cos(yaw);
+  const front=surface(x+sx,z+sz)-surface(x-sx,z-sz);
+  const right=surface(x+sz,z-sx)-surface(x-sz,z+sx);
+  return rotation.set(-Math.atan2(front,2),yaw,Math.atan2(right,2),'YXZ');
+}

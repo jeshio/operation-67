@@ -4,16 +4,27 @@ import { waveDuration, type DriveFrame } from './drive-motion';
 import type { Point } from './simulation';
 import { HULL } from './tank-shape';
 import { GUN } from './weapons';
+import { alignToSurface, type Surface } from './crossing-height';
 
 // Keep both tracks on the ground. Rock the armour around its centre of mass
 // and move the stabilised turret vertically without touching its aim.
-export function suspendHull(body:THREE.Group,turret:THREE.Group,tracks:THREE.Mesh,drive?:DriveFrame){
+export function suspendHull(body:THREE.Group,turret:THREE.Group,tracks:THREE.Mesh,drive?:DriveFrame,surface?:Surface){
   const height=drive?.heave??0,yaw=body.rotation.y;
-  tracks.rotation.y=yaw;
-  body.rotation.set(drive?.pitch??0,yaw,drive?.roll??0,'YXZ');
+  const at=tracks.parent?.position;
+  alignToSurface(tracks.rotation,at?.x??0,at?.z??0,yaw,surface);
+  body.rotation.set(tracks.rotation.x+(drive?.pitch??0),yaw,tracks.rotation.z+(drive?.roll??0),'YXZ');
   body.position.set(0,-.63,0).applyQuaternion(body.quaternion);
   body.position.y+=.63+height;
   turret.position.y=GUN.turretY+height;
+}
+
+/** Keep the steep artillery elevation, including its original recoil travel.
+ * The visual shell and flash sample the surface at the tip, not at the pivot. */
+export function seatArtillery(gun:THREE.Group,at:Point,yaw:number,surface?:Surface){
+  if(!surface){gun.position.y=0;return;}
+  const pitch=gun.rotation.x;
+  const length=GUN.normalTip*gun.scale.z*Math.cos(pitch)+GUN.y*gun.scale.y*Math.sin(pitch)+gun.position.z;
+  gun.position.y=surface(at.x+Math.sin(yaw)*length,at.z+Math.cos(yaw)*length)-surface(at.x,at.z);
 }
 
 // A low, open bow wave with a broad translucent wake and a narrow icy crest.
@@ -57,6 +68,7 @@ export class DriveEffects {
   private readonly flakes=Array.from({length:capacity},flake);
   private readonly pose=new THREE.Object3D();
   private count=0;
+  private tint=0;
   private emissions=0;
   private side=1;
   constructor(scene:THREE.Scene){
@@ -73,24 +85,30 @@ export class DriveEffects {
     this.snow.visible=this.wave.visible=false;
     this.count=this.emissions=this.snow.count=0;
   }
-  update(frame:DriveFrame,at:Point,yaw:number,dt:number,mobile:boolean){
+  update(frame:DriveFrame,at:Point,yaw:number,dt:number,mobile:boolean,surface?:Surface,ground?:{amount:number;color:number}){
     const {wave,snow,pose,flakes}=this;
     const t=frame.dashAge/waveDuration;
     if(t<1){
-      if(!wave.visible||frame.dashAge<=BALANCE.dash.duration)wave.position.set(at.x,0,at.z);
-      wave.rotation.y=frame.dashYaw;
+      if(!wave.visible||frame.dashAge<=BALANCE.dash.duration)wave.position.set(at.x,surface?.(at.x,at.z)??0,at.z);
+      alignToSurface(wave.rotation,wave.position.x,wave.position.z,frame.dashYaw,surface);
       const radius=1.28+3.55*t*(1.65-.65*t);
       wave.scale.set(radius,1+.7*Math.sin(t*Math.PI),radius*.86);
       wave.material.opacity=(1-t*t)*.94;
     }
     wave.visible=t<1;
+    if(ground&&this.tint!==ground.color){
+      this.tint=ground.color;
+      const shade=new THREE.Color();
+      for(let i=0;i<capacity;i++)snow.setColorAt(i,shade.setHex(this.tint).multiplyScalar(.82+.06*(i%5)));
+      if(snow.instanceColor)snow.instanceColor.needsUpdate=true;
+    }
     const boost=frame.dashAge<BALANCE.dash.duration;
     const force=boost?1:Math.max(0,(frame.spray-.14)/.86);
     const cos=Math.cos(yaw),sin=Math.sin(yaw);
     const limit=mobile?40:capacity;
     // Emit from alternating contact patches. Each track moves the opposite
     // way during a pivot, and both eject forward when reversing.
-    this.emissions+=force*dt*(mobile?96:148);
+    this.emissions+=force*(ground?.amount??1)*dt*(mobile?96:148);
     while(this.emissions>=1&&this.count<limit){
       this.emissions--;
       const p=flakes[this.count++],side=this.side;
@@ -117,7 +135,7 @@ export class DriveEffects {
         continue;
       }
       const radius=p.size*Math.min(1,p.y*6);
-      pose.position.set(p.x,p.y,p.z);
+      pose.position.set(p.x,p.y+(surface?.(p.x,p.z)??0),p.z);
       pose.rotation.set(p.age*p.spin,p.spin,p.age*p.spin*.45);
       pose.scale.set(radius,radius*.68,radius*1.35);
       pose.updateMatrix();

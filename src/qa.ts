@@ -12,32 +12,43 @@ export function mountQA(sim: Simulation, render: GameRenderer, start: (intro: bo
   document.querySelector('#app')!.append(panel);
   const result = panel.querySelector('#qa-result')!;
   const button = (title: string, fn: () => void | Promise<void>) => { const b = document.createElement('button'); b.textContent = title; b.style.cssText = 'font:11px Arial;padding:7px;background:#d6eeea;border:0;border-radius:3px;color:#112a36'; b.onclick = () => { void fn(); }; panel.querySelector('#qa-buttons')!.append(b); };
+  // These scripted checks drive the right stick, which only exists in the overhead view.
+  const useSticks=()=>{
+    controls.setTouchMode(true);
+    document.body.dataset.controls='active';
+    if(render.cameraMode==='chase')document.getElementById('battle-camera')!.click();
+  };
+  const startSticks=()=>{
+    start(false);
+    document.body.dataset.phase='playing';
+    useSticks();
+    // Project test input with the battle camera even on the hangar's last frame.
+    render.hangar(0);
+    render.render(sim,0);
+  };
   button('Телефон / компьютер', () => controls.setTouchMode(!controls.touchMode));
-  button('Тест сетевых касаний', async () => { const game=online?.();result.textContent=game?await checkOnlineTouch(controls,game):'Сначала создай сетевую комнату и начни бой.'; });
-  button('Тест касаний', () => { start(false); result.textContent = checkTouchControls(controls, sim, render); sim.pause(); controls.clear(); });
+  button('Тест сетевых касаний', async () => { const game=online?.();if(game?.state?.phase==='playing')useSticks();result.textContent=game?await checkOnlineTouch(controls,game):'Сначала создай сетевую комнату и начни бой.'; });
+  button('Тест касаний', () => { startSticks(); result.textContent = checkTouchControls(controls, sim, render); sim.pause(); controls.clear(); });
   button('Сектор и выстрелы',()=>{
-    start(false);sim.spawnTimer=9999;sim.enemies=[];sim.portals=[];sim.obstacles=[];sim.player.x=0;sim.player.z=0;controls.setTouchMode(true);document.body.dataset.controls='active';
+    startSticks();sim.spawnTimer=9999;sim.enemies=[];sim.portals=[];sim.obstacles=[];sim.player.x=0;sim.player.z=0;
     const el=document.querySelector('#aim-stick')!,r=el.getBoundingClientRect();el.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'touch',pointerId:901,button:0,clientX:r.left+r.width/2,clientY:r.top+r.height/2-40}));
   });
   button('Удержать движение и огонь', () => {
-    start(false);sim.spawnTimer=9999;sim.enemies=[];sim.portals=[];document.body.dataset.phase='playing';document.body.dataset.controls='active';controls.setTouchMode(true);
+    startSticks();sim.spawnTimer=9999;sim.enemies=[];sim.portals=[];
     for(const [id,selector,dx] of [[801,'#move-stick',36],[802,'#aim-stick',40]] as const){const el=document.querySelector(selector)!,r=el.getBoundingClientRect();el.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'touch',pointerId:id,button:0,clientX:r.left+r.width/2+dx,clientY:r.top+r.height/2}));}
   });
   for(const kind of ['Поле','Укрытие','67'])button('Лазер: '+kind,()=>{
-    start(false);sim.player.x=0;sim.player.z=3;sim.player.hp=10000;sim.spawnTimer=9999;sim.remainingToSpawn=1;sim.enemies=[];sim.portals=[];sim.obstacles=[];sim.lev.x=4;sim.lev.z=5;
-    controls.setTouchMode(true);document.body.dataset.phase='playing';document.body.dataset.controls='active';
+    startSticks();sim.player.x=0;sim.player.z=3;sim.player.hp=10000;sim.spawnTimer=9999;sim.remainingToSpawn=1;sim.enemies=[];sim.portals=[];sim.obstacles=[];sim.lev.x=4;sim.lev.z=5;
     if(kind==='Укрытие'){const d=render.stickDirection({x:0,y:-1}),n=Math.hypot(d.x,d.z);sim.obstacles=[{id:91000,x:sim.player.x+d.x/n*6,z:sim.player.z+d.z/n*6,w:2,d:2,kind:'cover',hp:Infinity}];}
     if(kind==='67')sim.powerTime=7;
     const el=document.querySelector('#aim-stick')!,r=el.getBoundingClientRect();el.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'touch',pointerId:880,button:0,clientX:r.left+r.width/2,clientY:r.top+r.height/2-40}));
   });
   button('Отпустить прицел',()=>controls.clear());
   for(const kind of ['drill','hail','factory','miss'] as const)button('Край корпуса: '+kind,()=>{
-    start(false);sim.player.x=0;sim.player.z=4;sim.player.hp=10000;sim.spawnTimer=9999;sim.remainingToSpawn=1;sim.obstacles=[];sim.portals=[];sim.lev.x=17;sim.lev.z=14;sim.lev.cooldown=9999;
-    controls.setTouchMode(true);render.hangar(0);render.render(sim,0);
+    startSticks();sim.player.x=0;sim.player.z=4;sim.player.hp=10000;sim.spawnTimer=9999;sim.remainingToSpawn=1;sim.obstacles=[];sim.portals=[];sim.lev.x=17;sim.lev.z=14;sim.lev.cooldown=9999;
     const d=render.stickDirection({x:0,y:-1}),n=Math.hypot(d.x,d.z),dx=d.x/n,dz=d.z/n,side=kind==='miss'?2.2:1.6;
     const e=sim.createEnemy(kind==='miss'?'factory':kind,{x:sim.player.x+dx*7-dz*side,z:sim.player.z+dz*7+dx*side});
     e.angle=e.bodyAngle=Math.atan2(dx,dz);e.state='recover';e.stateTime=9999;sim.enemies=[e];
-    controls.setTouchMode(true);document.body.dataset.phase='playing';document.body.dataset.controls='active';
     const el=document.querySelector('#aim-stick')!,r=el.getBoundingClientRect();el.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'touch',pointerId:880,button:0,clientX:r.left+r.width/2,clientY:r.top+r.height/2-40}));
     setTimeout(()=>{if(sim.enemies.includes(e))result.textContent=`${kind}: ${sim.fired} выстрелов, ${e.maxHp-e.hp} урона. ${kind==='miss'?'Ожидается 0.':'Край гусеницы должен получать урон.'}`;},1600);
   });

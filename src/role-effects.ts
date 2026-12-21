@@ -1,4 +1,5 @@
 import { ScoutView } from './scout-view';
+import type { Surface } from './crossing-height';
 import { FortressView } from './fortress-view';
 import { chargeFromPeak } from './fortress-front';
 import { EnergyView } from './energy-view';
@@ -104,7 +105,7 @@ export class RoleEffects {
     this.hits.set(shield.id,{at:clock,x:(event.x-shield.center.x)/shield.r,z:(event.z-shield.center.z)/shield.r});
   }
 
-  private paintDomes(active:Dome[],clock:number,reduced:boolean){
+  private paintDomes(active:Dome[],clock:number,reduced:boolean,surface?:Surface){
     let n=0;
     for(const id of this.heat.keys())if(!active.some(d=>d.fortress&&d.id===id))this.heat.delete(id);
     for(const d of active){
@@ -124,7 +125,7 @@ export class RoleEffects {
         smooth?THREE.MathUtils.damp(u.charge.value,d.charge,16,dt):d.charge;
       field.owner=d.id;
       shell.visible=true;
-      shell.position.set(d.center.x,.075,d.center.z);
+      shell.position.set(d.center.x,.075+(surface?.(d.center.x,d.center.z)??0),d.center.z);
       shell.scale.set(d.r,d.r*height,d.r);
       u.fortress.value=d.fortress;
       u.time.value=reduced?0:clock;
@@ -146,7 +147,7 @@ export class RoleEffects {
   }
 
   update(friends:Tank[],clock:number,reduced:boolean,solo=false,point:(t:Tank)=>Point=t=>t,wave=1,elapsed=0,
-    guide?:{id:number;aim?:AimArea},members:readonly Member[]=[]){
+    guide?:{id:number;aim?:AimArea},members:readonly Member[]=[],surface?:Surface){
     this.scouts.update(friends,point,clock,reduced,elapsed);
     this.fortress.update(friends,reduced,point);
     this.energy.update(friends,clock,reduced,point);
@@ -158,9 +159,9 @@ export class RoleEffects {
     const local=guide&&friends.find(t=>t.id===guide.id&&t.hp>0&&!t.netInactive);
     this.walls.update(friends,clock,reduced,elapsed,point,local?guide?.aim:undefined);
     const hint=this.boundary.update(fields,local,elapsed);
-    if(local)this.guidance.update(point(local),hint,guide?.aim);
+    if(local)this.guidance.update(point(local),hint,guide?.aim,surface);
     else this.guidance.hide();
-    this.paintDomes(domes(friends,fields,elapsed,point),clock,reduced);
+    this.paintDomes(domes(friends,fields,elapsed,point),clock,reduced,surface);
     const sample=!reduced&&clock-this.last>=.08;
     for(const t of friends){
       if(t.hp<=0||t.netInactive)continue;
