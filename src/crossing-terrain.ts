@@ -1,7 +1,7 @@
 import { FIELDS } from './arenas';
 import type { Obstacle } from './config';
 import { corners, type Miniature, type XY } from './miniature';
-import { river } from './crossing-height';
+import { deckHalfWidth, river } from './crossing-height';
 
 // The gaps in the existing water mask define the three crossings.
 const {water,halfWidth,halfDepth}=FIELDS[0];
@@ -10,6 +10,10 @@ export const decks=water.slice(1).map((b,i)=>{
   return {z:(start+end)/2,halfDepth:(end-start)/2};
 });
 export const riverDrop=.52;
+
+export function onDeck(x:number,z:number){
+  return Math.abs(x-river.x)<=deckHalfWidth&&decks.some(d=>Math.abs(z-d.z)<=d.halfDepth);
+}
 
 const frost=0xeaf8ff;
 function drift(m:Miniature,x:number,z:number,rx:number,rz:number,base:number,height:number){

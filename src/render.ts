@@ -1922,7 +1922,7 @@ export class GameRenderer {
         v.tracks.scale.z=v.body.scale.z;
         if(local&&drive&&vehicles.spray>0){
           this.driveEffects??=new DriveEffects(this.scene);
-          this.driveEffects.update(drive,pose,v.body.rotation.y,delta,this.mobile,this.surface,terrain(district,this.elevation(pose)>.05));
+          this.driveEffects.update(drive,pose,v.body.rotation.y,delta,this.mobile,this.surface,terrain(district,pose));
         }
       }else if(!v.machine){
         // Special and reduced-motion models have the tracks baked into the hull.
@@ -2016,7 +2016,7 @@ export class GameRenderer {
         this.runningGear.add(v.tracks,v.motion.phase);
       if(detail&&v.motion&&v.root.visible&&!dim&&!this.reducedMotion&&sim.phase==='playing'){
         const m=v.motion,e=v.emitter,yaw=v.body.rotation.y,scale=v.root.scale.x;
-        const floor=terrain(district,this.elevation(pose)>.05);
+        const floor=terrain(district,pose);
         if(vehicles.exhaust&&(detail.rank<vehicles.exhaust||e.strength>0||detail.rank<vehicles.spray)){
           this.exhaust.emit(e,t,v.root.position,yaw,scale,m,delta,
             detail.rank<vehicles.exhaust?(detail.detail===0?1:.5):0,

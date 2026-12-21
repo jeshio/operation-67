@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import type { TankAnimation } from './tank-animation';
 import { damageStage } from './support';
-import type { Tank } from './simulation';
+import type { Point, Tank } from './simulation';
 import type { Surface } from './crossing-height';
+import { onDeck } from './crossing-terrain';
 import { HULL } from './tank-shape';
 
 const ground={
@@ -10,8 +11,8 @@ const ground={
   soil:{color:0xbe9463,amount:.85},metal:{color:0x99a0aa,amount:.08},
   asphalt:{color:0x8993a2,amount:.3},
 };
-export function terrain(arena?:number,deck=false){
-  if(deck||arena===5||arena===7)return ground.metal;
+export function terrain(arena?:number,at?:Point){
+  if(arena===5||arena===7||(arena===0&&at&&onDeck(at.x,at.z)))return ground.metal;
   if(arena===4)return ground.ice;
   if(arena===2||arena===6)return ground.soil;
   if(arena===1||arena===3||arena===8)return ground.asphalt;
@@ -64,7 +65,7 @@ export class Exhaust {
     const load=Math.min(1,m.speed/7),boost=m.speed>10;
     const rate=1.35+load*4+accel*9+(boost?9:0);
     e.fuel+=dt*rate*e.strength;
-    const floor=terrain(arena,!!surface&&at.y>.1);
+    const floor=terrain(arena,at);
     e.grit+=spray?dt*floor.amount*(load*6+accel*12+Math.abs(m.left-m.right)*.6):0;
     const sin=Math.sin(yaw),cos=Math.cos(yaw);
     for(let k=0;k<2;k++){

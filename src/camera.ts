@@ -26,11 +26,16 @@ export function groundPoint(camera: BattleCamera, layout: ArenaLayout, point: Sc
   const down=Math.max(.0001,-direction.y);
   const distance=(origin.y-.75)/down;
   let t=camera instanceof THREE.PerspectiveCamera?Math.min(distance,100):distance;
-  // Refine the ground intersection only for rays steeper than the terrain.
-  if(surface&&down>.08&&t===distance)for(let i=0;i<8;i++){
-    const next=distance-surface(origin.x+direction.x*t,origin.z+direction.z*t)/down;
-    if(Math.abs(t-next)<.00001)break;
-    t=next;
+  // The relief is above the reference plane. Bracket the intersection so
+  // a shallow ray cannot oscillate between the two sides of a crest.
+  if(surface&&t===distance){
+    let near=0,far=distance;
+    for(let i=0;i<24;i++){
+      const gap=(distance-t)*down-surface(origin.x+direction.x*t,origin.z+direction.z*t);
+      if(Math.abs(gap)<1e-8)break;
+      if(gap>0)near=t;else far=t;
+      t=(near+far)/2;
+    }
   }
   return {x:origin.x+direction.x*t,z:origin.z+direction.z*t};
 }

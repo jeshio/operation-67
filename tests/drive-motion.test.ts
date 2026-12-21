@@ -69,7 +69,7 @@ test('both tracks and the resting hull take the grade, independently of the turr
       root.position.set(x,GUN.rootY+crossingHeight(x,0),0);
       body.rotation.y=direction*Math.PI/2;
       suspendHull(body,turret,tracks,undefined,crossingHeight);
-      assert(tracks.rotation.x*side*direction>.06);
+      assert(tracks.rotation.x*side*direction>.11);
       close(tracks.rotation.x,body.rotation.x);close(tracks.rotation.z,0);
       for(const z of [-1,1]){
         const point=tracks.localToWorld(new THREE.Vector3(0,0,z));
@@ -78,7 +78,7 @@ test('both tracks and the resting hull take the grade, independently of the turr
       body.rotation.y=0;
       suspendHull(body,turret,tracks,undefined,crossingHeight);
       close(body.rotation.x,0);close(tracks.rotation.z,body.rotation.z);
-      assert(body.rotation.z*side<-.06);
+      assert(body.rotation.z*side<-.11);
       close(turret.rotation.y,.7);close(turret.position.y,GUN.turretY);
       const {frame,advance}=ride();
       advance(7,.15);

@@ -5,7 +5,9 @@ import { FIELDS } from './arenas';
 const {water,halfWidth,halfDepth}=FIELDS[0];
 export const river=water[0];
 export const deckHalfWidth=river.w/2+1.6;
-export const deckRise=.215;
+export const deckRise=.375;
+// The centre of each half-span has the steepest slope on the map.
+export const maxGrade=deckRise*Math.PI/(2*deckHalfWidth);
 export type Surface=(x:number,z:number)=>number;
 
 export function crossingHeight(x:number,z:number){
@@ -20,15 +22,15 @@ export function crossingHeight(x:number,z:number){
   const roll=Math.sin(Math.PI*(west?2:3)*bank/span);
   const ridge=.7+.3*Math.cos(z*Math.PI/5);
   const edge=Math.min(1,(halfDepth-Math.abs(z))/3);
-  return (west ? 0.145 : 0.165)*roll*roll*ridge*edge*edge*(3-2*edge);
+  return (west ? 0.24 : 0.26)*roll*roll*ridge*edge*edge*(3-2*edge);
 }
 
 // A wide, flat warning must remain visible even with its centre in a hollow.
-// Bound the rise under it by the steepest grade (4°) and the deck crest.
+// Bound the rise under it by the steepest grade and the deck crest.
 export function markerHeight(surface:Surface|undefined,x:number,z:number,radius:number,clearance:number){
   if(!surface)return clearance;
   const y=surface(x,z);
-  return Math.max(y+clearance,Math.min(deckRise,y+.07*radius));
+  return Math.max(y+clearance,Math.min(deckRise,y+maxGrade*radius));
 }
 
 /** Fit the local +Z and +X axes to the ground while keeping the heading. */
