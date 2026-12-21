@@ -59,7 +59,7 @@ export class RaceBossView {
   constructor(private kind:RaceBossKind) {
     const {width,length,height,guns}=RACE_BOSSES[kind], paint=paints[kind];
     this.root.add(this.hull);
-    this.motion=new TankAnimation(kind==='railTitan'?.439:.334,width/2);
+    this.motion=new TankAnimation(kind==='railTitan' ? 0.439 : 0.334,width/2);
     this.carriage(width,length,paint.color.getHex());
     this.guns=guns.map((mount,index)=>this.makeGun(mount,paint,kind==='railTitan'&&index===0));
     if(kind==='railShield')this.makeShields();

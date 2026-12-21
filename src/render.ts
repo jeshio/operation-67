@@ -2026,7 +2026,7 @@ export class GameRenderer {
           e.left+=m.left*delta;e.right+=m.right*delta;
           for(const side of [-1,1]){
             const distance=side<0?e.left:e.right;
-            if(Math.abs(distance)<(local?.23:.4)*scale)continue;
+            if(Math.abs(distance)<(local ? 0.23 : 0.4)*scale)continue;
             if(side<0)e.left=0;else e.right=0;
             const offset=side*HULL.trackX*scale;
             const x=pose.x+Math.cos(yaw)*offset,z=pose.z-Math.sin(yaw)*offset;
