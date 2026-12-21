@@ -49,11 +49,15 @@ export class ScoutView{
   private tint=new THREE.Color();
   private lamps=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial({
     color:0xddfbff,toneMapped:false,
-  }),NET.players*5*4);
+  }),NET.players*5*10);
   private sparks=new THREE.InstancedMesh(new THREE.OctahedronGeometry(.24),new THREE.MeshBasicMaterial({
     color:0xffdb64,toneMapped:false,
   }),NET.players);
   private pose=new THREE.Object3D();
+  private sim?:import('./simulation').Simulation;
+  private surface?:import('./crossing-height').Surface;
+  private signals=new Map<string,{on:boolean;at:number;seen:number}>();
+  private time=0;
   private formations=new Map<number,{start:number;clock:number;units:(Ghost|undefined)[]}>();
   private batches=[this.copies,this.lures,this.lamps,this.sparks,this.fins];
   constructor(scene:THREE.Scene){
@@ -64,7 +68,7 @@ export class ScoutView{
     this.reset();
   }
   reset(){
-    this.formations.clear();
+    this.formations.clear();this.signals.clear();
     for(const mesh of this.batches)mesh.visible=false;
   }
   // The nested wing arrives in host snapshots, independently of the local
@@ -113,13 +117,31 @@ export class ScoutView{
   private tank(p:Point,hull:number,turret:number,lure:boolean,lift:number){
     const mesh=lure?this.lures:this.copies;
     const scale=lure?1.13:1;
+    const sim=this.sim;
+    let split=0;
+    if(sim){
+      const key=lure?'l'+this.lures.count:'c'+this.copies.count;
+      const pulse=this.signals.get(key)??{on:false,at:-2,seen:0};
+      const targeting=lure&&sim.enemies.some(e=>e.decoyPoint&&Math.hypot(e.decoyPoint.x-p.x,e.decoyPoint.z-p.z)<.35);
+      const crossing=sim.bullets.some(b=>b.owner==='enemy'&&Math.abs(b.x-p.x)<.91&&Math.abs(b.z-p.z)<1);
+      const on=targeting||crossing;
+      if(on&&(!pulse.on||this.time-pulse.seen>.15)||crossing&&this.time-pulse.at>.32)pulse.at=this.time;
+      pulse.on=on;pulse.seen=this.time;this.signals.set(key,pulse);
+      split=Math.max(0,1-(this.time-pulse.at)/.27);
+    }
+    const base=this.surface?.(p.x,p.z)??0;
     const box=(side:number,h:number,f:number,x:number,y:number,z:number,a:number,light=false)=>{
       const batch=light?this.lamps:mesh;
-      this.pose.position.set(p.x+scale*(side*Math.cos(a)+f*Math.sin(a)),h*lift,
+      side+=split*.32*Math.sin(h*13+this.time*48);
+      this.pose.position.set(p.x+scale*(side*Math.cos(a)+f*Math.sin(a)),base+h*lift,
         p.z+scale*(f*Math.cos(a)-side*Math.sin(a)));
       this.pose.rotation.y=a;this.pose.scale.set(x*scale,y*lift,z*scale);this.pose.updateMatrix();
       batch.setMatrixAt(batch.count++,this.pose.matrix);
     };
+    if(split>0)for(let i=0;i<6;i++){
+      const u=1-split;
+      box((i%2?1:-1)*(.43+u*.75),.25+i*.2,Math.sin(i*3.8)*.44,.28*split,.09,.15,hull,true);
+    }
     box(0,.55,0,1.12,.53,1.68,hull);
     for(const side of [-.68,.68]){
       box(side,.37,0,.32,.56,1.95,hull);
@@ -130,7 +152,8 @@ export class ScoutView{
     box(0,1.11,1.54,.26,.23,.19,turret,true);
     box(0,1.35,-.15,.53,.06,.14,turret,true);
   }
-  update(crew:Tank[],point:(t:Tank)=>Point,clock:number,reduced:boolean,now:number){
+  update(crew:Tank[],point:(t:Tank)=>Point,clock:number,reduced:boolean,now:number,sim?:import('./simulation').Simulation,surface?:import('./crossing-height').Surface){
+    this.time=clock;this.sim=reduced?undefined:sim;this.surface=surface;
     for(const id of this.formations.keys()){
       if(!crew.some(t=>t.id===id&&t.role==='scout'&&t.hp>0&&!t.netInactive&&t.netPower&&t.kit?.wing))
         this.formations.delete(id);

@@ -20,6 +20,8 @@ import { AudioRecovery } from './audio-recovery';
 import { armorHit, hitFeedback } from './feedback';
 import { soundPan, type ChaseAwareness } from './chase-awareness';
 import { ApproachAudio } from './approach-audio';
+import {Flybys,impactMaterial,overRiver} from './battle-contact';
+import {onDeck} from './crossing-terrain';
 import { engineNote, type DriveFrame } from './drive-motion';
 import { BattleMusic } from './music';
 import { AnnouncerGate, CALLOUTS, type Callout } from './announcer';
@@ -56,6 +58,11 @@ export class GameAudio {
   private arrival?:OrbitAudio;
   private duckUntil = 0; private lastMoved = 0;
   private reactorQuiet=false;
+  private flybys=new Flybys();
+  private previousHeading?:number;
+  private nextServo=0;
+  private plank=0;
+  private lastDriveTime=0;
   private engine?: OscillatorNode; private engineGain?: GainNode;
   private engineWave?:PeriodicWave;
   private approach?:ApproachAudio;
@@ -316,7 +323,11 @@ export class GameAudio {
         this.tone(180,.26,'triangle',.15,52);continue;
       }
       if(e.type==='scenery'&&e.weapon==='drone'){
-        if(e.actorId===sim.localId)this.tone(440,.09,'triangle',.045,680);
+        if(e.actorId===sim.localId){
+          const block=sim.player.kit?.flight?.beams.find(b=>b.kind==='catch');
+          if(block)this.tone(1490,.085,'triangle',.14,290,0,soundPan(block.x-sim.player.x,block.z-sim.player.z,yaw,4));
+          else this.tone(440,.09,'triangle',.045,680);
+        }
         continue;
       }
       if(e.type==='achievement'&&e.weapon==='duty'){
@@ -992,6 +1003,7 @@ export class GameAudio {
         this.tone(104,.55,'sine',volume*.76,27,.025,pan);
         this.burst(volume*.36,.38,pan,.08);
       } else if (e.type === 'explode' || e.type === 'crate') {
+        if(overRiver(sim,e)){this.burst(.28*volume,.38,pan);this.tone(151,.22,'sine',.23*volume,48,0,pan);continue;}
         const size = e.blastRadius!==undefined?Math.min(1.7,.9+e.blastRadius*.19):e.tier==='boss'?2.4:e.tier==='mini'?1.5:1;
         this.tone(60 + Math.random() * 30, 0.4 * size, 'sine', volume * 0.7, 22, 0, pan); this.burst(volume * 0.3 * size, 0.3 * size, pan);
       } else if(armorHit(e)){
@@ -999,7 +1011,12 @@ export class GameAudio {
           this.nextImpact=this.ctx.currentTime+.075;
           this.weaponReport('armor',.6+hitFeedback(e,sim.player.hp,sim.player.maxHp).volume,0);
         }
-      } else if (e.type === 'hit') this.tone(650,.07,'square',.1*volume,80,0,pan);
+      } else if (e.type === 'hit') {
+        const surface=impactMaterial(sim,e);
+        if(surface==='snow')this.burst(.13*volume,.115,pan);
+        else if(surface==='wood'||surface==='brick')this.tone(surface==='wood'?220:137,.1,'triangle',.16*volume,55,0,pan);
+        else this.tone(surface==='steel'?1190:650,.07,'square',.1*volume,80,0,pan);
+      }
       else if (e.type === 'shield') this.tone(800, 0.18, 'sine', 0.25 * volume, 180, 0, pan);
       else if (e.type === 'dash') { this.burst(0.2 * volume, 0.25, pan); this.tone(70, 0.22, 'triangle', 0.3 * volume, 400, 0, pan); }
       else if(e.type==='landing'&&sim.intercept&&e.target!==undefined){
@@ -1187,6 +1204,27 @@ export class GameAudio {
       this.approach.follow(awareness.nearest);
     }else this.approach?.stop();
     const guided=seekersOf(op);
+    if(active&&drive&&!this.options.muted&&!this.reactorQuiet&&sim.player.hp>0){
+      const now=this.ctx.currentTime,yaw=awareness?.yaw??sim.player.angle;
+      const delta=Math.max(0,Math.min(.1,sim.elapsed-this.lastDriveTime));
+      this.lastDriveTime=sim.elapsed;
+      const diff=yaw-(this.previousHeading??yaw);
+      const speed=Math.abs(Math.atan2(Math.sin(diff),Math.cos(diff)))/Math.max(delta,.008);
+      this.previousHeading=yaw;
+      if(speed>1.2&&speed<30&&now>this.nextServo){
+        this.nextServo=now+.092;
+        this.tone(240+Math.min(speed,8)*21,.12,'triangle',.028,220);
+      }
+      if(sim.expedition?.arena===0&&onDeck(sim.player.x,sim.player.z)){
+        this.plank+=drive.speed*delta;
+        if(this.plank>=.85){this.plank%=.85;this.tone(136,.085,'triangle',.096,56);this.burst(.026,.047);}
+      }else this.plank=0;
+      const b=this.flybys.sample(sim);
+      if(b){
+        const pan=soundPan(b.x-sim.player.x,b.z-sim.player.z,yaw,3);
+        this.burst(.068,.15,pan);this.tone(1720,.135,'sine',.065,545,0,pan);
+      }
+    }else this.previousHeading=undefined;
     if(active&&orbit<0&&op?.base&&(!op.fort||sim.districtField===launchField))this.launchSounds(sim);
     else this.launchCue='';
     if(active&&orbit<0&&sim.districtField===launchField&&sim.expedition){

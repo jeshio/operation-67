@@ -173,7 +173,7 @@ function chevron(m:Miniature,y:number,z:number,c:number,size:number){
     m.face(c,...s===1?points:points.reverse());
   }
 }
-function playerTop(m:Miniature,paint:number,kit:number,detail:TankDetail,role?:Role,preview=false){
+function playerTop(m:Miniature,paint:number,kit:number,detail:TankDetail,role?:Role){
   const showroom=detail===0;
   const trim=kit?KITS[kit].color:gold;
   m.loft('y',0,0,-.07,paint,[
@@ -221,7 +221,7 @@ function playerTop(m:Miniature,paint:number,kit:number,detail:TankDetail,role?:R
     }
     m.badge(white,-.467,.497,-.07,.043,.743);
   }
-  if(!preview)antenna(m,kit,showroom,0);
+
   if(kit===3)for(const s of sides)m.block(trim,s*.655,.36,.024,.185,.32,.6,.07,showroom ? 0.065 : 0);
 }
 
@@ -381,7 +381,7 @@ function opponentTop(m:Miniature,kind:EnemyKind,paint:number){
   }
 }
 
-function nose(m:Miniature,kind:EnemyKind,hero:boolean,showroom:boolean){
+function nose(m:Miniature,kind:EnemyKind,hero:boolean,showroom:boolean,side?:number){
   if(!hero&&dockTank(kind)){
     if(kind==='dockBomb'){
       m.drum(gold,0,.18,.86,.19,.57,'z',6);
@@ -414,7 +414,7 @@ function nose(m:Miniature,kind:EnemyKind,hero:boolean,showroom:boolean){
   }
   const pair=!hero&&(kind==='shooter'||kind==='squall');
   const tip=GUN.normalTip,n=showroom?8:6;
-  for(const x of pair?[-.318,.318]:[0]){
+  for(const x of side!==undefined?[side*.318]:pair?[-.318,.318]:[0]){
     const size=kind==='mortar'?1.33:1;
     const ring=(r:number)=>circle(r*size,n);
     if(!showroom){
@@ -559,9 +559,34 @@ export function buildTankModel(kind:EnemyKind,hero:boolean,paint:THREE.MeshStand
     if(d===2)distantDeck(m,color,hero,kit);
     else chassis(m,color,kind,hero,kit,d===0);
   });
-  const topGeometry=(d:TankDetail)=>miniatureGeometry('top/'+base+'/'+(role??'')+'/'+(hero?d:Number(d===2))+(showroom?'/preview':''),
-    m=>hero?playerTop(m,color,kit,d,role,showroom):d===2?distantTop(m,kind,color):opponentTop(m,kind,color));
-  const barrelGeometry=(d:TankDetail)=>miniatureGeometry('nose/'+(hero?'crew':kind)+'/'+d,m=>{
+  const topGeometry=(d:TankDetail)=>{
+    let first=-1;
+    const geometry=miniatureGeometry('top/'+base+'/'+(role??'')+'/'+(hero?d:Number(d===2))+(showroom?'/preview':''),m=>{
+      if(!hero)return d===2?distantTop(m,kind,color):opponentTop(m,kind,color);
+      playerTop(m,color,kit,d,role);
+      if(!showroom){
+        first=m.vertices;
+        antenna(m,kit,d===0,0);
+      }
+    });
+    // Bend the mast in the turret draw. The offsets belong to the cached
+    // model, while each tank has its own pair of influences.
+    if(first>=0){
+      const p=geometry.getAttribute('position');
+      const x=new THREE.BufferAttribute(new Float32Array(p.count*3),3);
+      const z=new THREE.BufferAttribute(new Float32Array(p.count*3),3);
+      for(let i=first;i<p.count;i++){
+        const length=Math.max(0,p.getY(i)-.36);
+        x.setX(i,-length);z.setZ(i,length);
+      }
+      geometry.morphTargetsRelative=true;
+      geometry.morphAttributes.position=[x,z];
+    }
+    return geometry;
+  };
+  const twin=!hero&&kind==='shooter';
+  const barrelGeometry=(d:TankDetail,side=-1)=>miniatureGeometry('nose/'+(hero?'crew':kind)+'/'+d+(twin?'/'+side:''),m=>{
+    if(twin){nose(m,kind,false,d===0,side);return;}
     if(d===2)distantGun(m,kind,hero);
     else nose(m,kind,hero,d===0);
   });
@@ -576,6 +601,9 @@ export function buildTankModel(kind:EnemyKind,hero:boolean,paint:THREE.MeshStand
   const top=miniatureMesh(topGeometry(detail)),barrel=miniatureMesh(barrelGeometry(detail));
   turret.position.y=GUN.turretY;
   turret.add(top,gun,powerGuns);
+  const flex=hero&&!showroom?top.morphTargetInfluences:undefined;
+  const second=twin?miniatureMesh(barrelGeometry(detail,1)):undefined;
+  if(second)gun.add(second);
   if(showroom&&hero){
     const mast=miniature('mast/'+kit,m=>antenna(m,kit,true,.36));
     mast.name='hangar-antenna';mast.position.y=.36;
@@ -597,6 +625,7 @@ export function buildTankModel(kind:EnemyKind,hero:boolean,paint:THREE.MeshStand
     deck.geometry=deckGeometry(next);
     top.geometry=topGeometry(next);
     barrel.geometry=barrelGeometry(next);
+    if(second)second.geometry=barrelGeometry(next,1);
     if(tracks)tracks.geometry=trackGeometry(next);
     detail=next;
   }
@@ -615,7 +644,7 @@ export function buildTankModel(kind:EnemyKind,hero:boolean,paint:THREE.MeshStand
     lights.position.y=1.155;
     body.add(lights);
   }
-  return {body,turret,gun,powerGuns,vents:lights,tracks,setDetail};
+  return {body,turret,gun,powerGuns,vents:lights,tracks,setDetail,flex,barrel,second};
 }
 
 // One shared, vertex-coloured assembly per silhouette. Its key is independent of player colour and modules.

@@ -146,13 +146,14 @@ export class RoleEffects {
     for(;n<this.fields.length;n++)this.fields[n].shell.visible=false;
   }
 
+  rescue(id:number,clock:number){this.drones.rescue(id,clock);}
   update(friends:Tank[],clock:number,reduced:boolean,solo=false,point:(t:Tank)=>Point=t=>t,wave=1,elapsed=0,
-    guide?:{id:number;aim?:AimArea},members:readonly Member[]=[],surface?:Surface){
-    this.scouts.update(friends,point,clock,reduced,elapsed);
+    guide?:{id:number;aim?:AimArea},members:readonly Member[]=[],surface?:Surface,driver?:number,sim?:import('./simulation').Simulation){
+    this.scouts.update(friends,point,clock,reduced,elapsed,sim,surface);
     this.fortress.update(friends,reduced,point);
     this.energy.update(friends,clock,reduced,point);
     this.workshop.update(friends,clock,reduced,point,elapsed,guide?.id,members);
-    this.drones.update(friends,clock,reduced,point,wave,elapsed,this.workshop.carriers);
+    this.drones.update(friends,clock,reduced,point,wave,elapsed,this.workshop.carriers,surface,driver,members,solo);
     this.tempest.update(friends,clock,reduced,point,elapsed,guide?.id);
     this.assault.update(friends,clock,reduced,point,elapsed);
     const fields=supportFields(friends,elapsed);
@@ -174,8 +175,7 @@ export class RoleEffects {
       if(guardLight)this.particles.guard(p,clock,reduced,guardLight);
       if(repairLight&&(t.netRepairing||t.hp<t.maxHp))this.particles.repair(p,clock,reduced,repairLight,repair);
       else if(repairLight)this.particles.cross(p,1,repairLight);
-      else if(t.role==='engineer'&&!solo&&friends.some(a=>a!==t&&!a.netInactive&&a.hp>0&&a.hp<a.maxHp))
-        this.particles.cross(p,.7);
+
       if(!reduced&&t.role==='assault'){
         const left=overheatLeft(t,elapsed);
         const cooled=t.kit?.cooledAt,shot=t.kit?.slug;

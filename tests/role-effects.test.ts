@@ -455,10 +455,10 @@ test('workshop and actual healing are distinct signals even with reduced motion'
   patient.hp-=1;engineer.talents=['field'];
   effects.update(friends,1,false);
   assert(!fields[0].visible);
-  assert.equal(motes.geometry.instanceCount,1);
+  assert.equal(motes.geometry.instanceCount,0,'a wounded teammate does not imply a repair');
   patient.netRepairing=true;
   effects.update(friends,2,true);
-  assert.equal(motes.geometry.instanceCount,4);
+  assert.equal(motes.geometry.instanceCount,3,'only the patient shows the repair');
   patient.netRepairing=false;patient.hp=patient.maxHp;
   scout.netPower=attacker.netPower=4;
   effects.update(friends,3,false);
