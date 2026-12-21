@@ -23,6 +23,7 @@ test('support flight extends repair without doubling it and transfers cooldown a
   q.tank.x=6;q.tank.hp=50;
   flyDrones(s,e);flyDrones(s,f);
   assert.equal(q.tank.hp,53);
+  assert.equal(e.tank.kit!.flight!.beams[0].target,q.id);
   assert.equal(e.tank.kit!.repaired,3);assert.equal(f.tank.kit!.repaired,0);
   const cp=host.checkpoint();
   assert(validCheckpoint(cp,a));
@@ -32,7 +33,10 @@ test('support flight extends repair without doubling it and transfers cooldown a
   flyDrones(next.sim,m);assert.equal(m.tank.kit!.repaired,3);
   const snap=host.snapshot();
   assert(validSnapshot(snap,a));
-  snap.state.players[0].tank.kit!.flight!.beams[0].unit=6;
+  const beam=snap.state.players[0].tank.kit!.flight!.beams[0];
+  beam.target=NaN;assert(!validSnapshot(snap,a));
+  beam.target=q.id;beam.y=Infinity;assert(!validSnapshot(snap,a));
+  delete beam.y;beam.unit=6;
   assert(!validSnapshot(snap,a));
 });
 test('drones attack, specialize, intercept and stop firing on death',()=>{

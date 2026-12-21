@@ -14,21 +14,27 @@ function makeDelivery(){
  box(crate,1.2,1.05,1.2,0,0,0,wood);for(const x of [-.45,.45])box(crate,.1,1.08,1.23,x,0,0,metal);box(crate,.68,.025,.2,0,.54,0,white);box(crate,.2,.025,.68,0,.55,0,white);
  const canopy=new THREE.Mesh(sphere,cloth);canopy.scale.set(1.9,.8,1.9);canopy.position.y=2.2;parachute.add(canopy);
  for(const x of [-.7,.7])for(const z of [-.7,.7]){const cord=box(parachute,.025,2,.025,x,1.2,z,cloth);cord.rotation.z=-x*.2;cord.rotation.x=z*.2;}crate.add(parachute);
- return {root,plane,crate,target};
+ const shadow=new THREE.Mesh(disc,new THREE.MeshBasicMaterial({color:0x18344a,transparent:true,opacity:.25,depthWrite:false}));
+ shadow.rotation.x=-Math.PI/2;shadow.position.y=.1;root.add(shadow);
+ return {root,plane,crate,target,shadow};
 }
 /** Persistent geometry and absolute game time make reconnects show only the current stage. */
 export class SupportView {
  private beacons:THREE.Group[]=[];
  readonly root=new THREE.Group();private flights=new Map<number,ReturnType<typeof makeDelivery>>();private time=0;private zone=ground(new THREE.Group(),2.6);
  constructor(){mark(this.zone);this.zone.position.y=.13;this.root.add(this.zone);this.zone.visible=false;}
- reset(){for(const beacon of this.beacons)beacon.visible=false;this.time=0;for(const v of this.flights.values())this.root.remove(v.root);this.flights.clear();this.zone.visible=false;}
+ reset(){for(const beacon of this.beacons)beacon.visible=false;this.time=0;for(const v of this.flights.values()){this.root.remove(v.root);v.shadow.material.dispose();}this.flights.clear();this.zone.visible=false;}
  update(sim:Simulation,reduced:boolean,dt=0,surface?:Surface){
   this.time=Math.max(sim.elapsed,Math.min(sim.elapsed+.05,this.time+dt));
   const active=sim.phase==='playing'||sim.phase==='paused';this.root.visible=active;
-  const ids=new Set(sim.deliveries.map(d=>d.id));for(const [id,v] of this.flights)if(!ids.has(id)){this.root.remove(v.root);this.flights.delete(id);}
+  const ids=new Set(sim.deliveries.map(d=>d.id));for(const [id,v] of this.flights)if(!ids.has(id)){this.root.remove(v.root);v.shadow.material.dispose();this.flights.delete(id);}
   for(const d of sim.deliveries){let v=this.flights.get(d.id);if(!v){v=makeDelivery();this.flights.set(d.id,v);this.root.add(v.root);}v.root.position.set(d.x,surface?.(d.x,d.z)??0,d.z);
    const age=this.time-d.startAt;v.plane.visible=!reduced&&age>=0&&age<2;v.crate.visible=!reduced&&age>=1&&age<3;
-   v.plane.position.set(-27+age*27,8,0);v.crate.position.set(0,.6+Math.max(0,3-age)*3,0);v.target.visible=true;
+   const fall=Math.min(1,Math.max(0,(age-1)*.5));
+   v.shadow.visible=v.crate.visible;v.shadow.scale.setScalar(1.72-fall*.94);
+   v.shadow.material.opacity=.09+.26*fall;
+   v.crate.rotation.z=.16*Math.sin(age*6)*(1-fall);
+   v.plane.position.set(-27+age*27,8,0);v.crate.position.set(Math.sin(age*6)*.52*(1-fall),.6+Math.max(0,3-age)*3,0);v.target.visible=true;
   }
   for(let i=0;i<Math.max(this.beacons.length,sim.rescueSites.length);i++){
    const point=sim.rescueSites[i];

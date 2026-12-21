@@ -69,7 +69,7 @@ export interface Input {
   skill?:boolean; skillAim?:Point|'auto'; tactic?:Choice; x: number; z: number; aim: Point; fire: boolean; firePressed?: boolean; power: boolean; dash?: boolean; shotId?: string;
 }
 export interface Tank extends Point, Loadout { chilled?:number; cast?:import('./skills').GroundCast; extraDash?:boolean; tactic?:Tactic; id: number; angle: number; bodyAngle: number; hp: number; maxHp: number; cooldown: number; recoil: number; displayName?: string; skin?: number; netInactive?: boolean; netRepairing?: boolean; netPower?: number; netShield?: number; modules?: ModuleId[]; lastDamageAt?: number; ramHits?: number[]; adrenaline?: boolean; controlEpoch?: number; knockback?:Knockback; }
-export interface Enemy extends Tank { rebuilt?:true; dockPart?:number; excavator?:import("./melee-shape").Excavator; plate?:Plate; trial?:1|2; trialUntil?:number; shade?:Mutation; elite?:Elite; kind: EnemyKind; shotDelay: number; path: Point[]; pathTimer: number; state: 'move' | 'windup' | 'execute' | 'recover'; stateTime: number; target: Point; attack: number; attackHit: boolean; enraged: boolean; burst: number; hitPlayers?: number[]; targetId?: number; lane?: number; raceBoss?: RaceBossCombat; }
+export interface Enemy extends Tank { decoyPoint?:Point; rebuilt?:true; dockPart?:number; excavator?:import("./melee-shape").Excavator; plate?:Plate; trial?:1|2; trialUntil?:number; shade?:Mutation; elite?:Elite; kind: EnemyKind; shotDelay: number; path: Point[]; pathTimer: number; state: 'move' | 'windup' | 'execute' | 'recover'; stateTime: number; target: Point; attack: number; attackHit: boolean; enraged: boolean; burst: number; hitPlayers?: number[]; targetId?: number; lane?: number; raceBoss?: RaceBossCombat; }
 interface EnemyDirective { target?: Tank; waypoint: Point; speed: number; attackRange: number; approach?: number; }
 
 export interface Bullet extends Point { id: number; vx: number; vz: number; owner: 'roma' | 'lev' | 'enemy'; damage: number; life: number; power: boolean; weapon?: string; source?: number; y?: number; barrel?: number; hitIds?: number[]; pierce?: boolean; splash?: boolean; splashDamage?: number; assaultOrigin?: Point; predictionId?: string; }
@@ -690,10 +690,14 @@ export class Simulation {
       formation(available):undefined;
     const locked=e.state==='windup'||e.state==='execute'||e.burst>0;
     let target=directive?.target;
+    if(e.decoyPoint)delete e.decoyPoint;
     if(!directive){
       if(locked)target=available.find(p=>p.id===e.targetId);
       else target=this.priorityTarget(e);
-      if(!target&&!locked&&regular&&e.state==='move'&&!(mode==='watch'&&e.kind==='light'&&e.id%2===0))target=decoy(this,e);
+      if(!target&&!locked&&regular&&e.state==='move'&&!(mode==='watch'&&e.kind==='light'&&e.id%2===0)){
+        target=decoy(this,e);
+        if(target)e.decoyPoint={x:target.x,z:target.z};
+      }
       if(!target){
         const visible=available.filter(p=>!this.concealed(p));
         target=op?.arsenal&&dockTank(e.kind)?dockTarget(this,op,e,e.kind,visible):
@@ -1217,7 +1221,7 @@ export class Simulation {
         if (p.kind === 'heal') { amount = Math.max(0, Math.min(20, this.player.maxHp - this.player.hp)); this.player.hp += amount; text = amount ? `+${Math.round(amount)} К БРОНЕ` : 'БРОНЯ ПОЛНА'; }
         else if (p.kind === 'charge') { const before = this.charge; this.addCharge(15); amount = this.charge - before; text = amount ? `+${amount} К ЗАРЯДУ` : this.powerTime > 0 ? 'SIX SEVEN · ЗАРЯД НЕ КОПИТСЯ' : 'ЗАРЯД ПОЛОН'; }
         else { this.rapidTime = B.pickups.rapidDuration; amount = B.pickups.rapidDuration; text = 'ОГОНЬ ×2 · 6 СЕК'; }
-        p.life = 0; this.emit('pickup', this.player, text, 'roma', { pickupKind: p.kind, amount });
+        p.life = 0; this.emit('pickup', this.player, text, 'roma', { pickupKind: p.kind, amount, impacts:[{x:p.x,z:p.z}] });
       }
     }
     this.pickups = this.pickups.filter(p => p.life > 0);

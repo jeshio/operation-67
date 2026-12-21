@@ -1,4 +1,6 @@
 import { MineView } from './mine-view';
+import {BattleDetails} from './battle-details';
+import {overRiver} from './battle-contact';
 import { repairStatus } from './siege-shape';
 import { ORBIT as ARRIVAL, orbitAge } from './orbit';
 import { stroke as transition } from './launch-sequence';
@@ -175,6 +177,9 @@ function decal(text: string, w: number, d: number, color = '#728e96') {
 type MachineView=ReturnType<typeof buildMachine|typeof buildGunner|typeof buildFactory|
   typeof buildArsenal|typeof buildFoundry|typeof buildCitadel>;
 interface TankView {
+  mount?:Pick<ReturnType<typeof buildTankModel>,'flex'|'barrel'|'second'>;
+  turretYaw?:number;
+  flex?:number;
   emitter:Emitter;
   suspension?:Suspension;
   motion?:TankAnimation;
@@ -221,6 +226,8 @@ export class GameRenderer {
   private aimSector = new AimSector(); private shotTrails=new ShotTrails(); aiming=false; aimAllowed=false;
   kit=0;
   private previewKit=-1;
+  private details=new BattleDetails(this.scene);
+  private crew:readonly Member[]=[];
   private roleEffects=new RoleEffects(this.scene);
   private fortressWaves=new FortressWaves(this.scene);
   private previewRole?:Role;
@@ -553,6 +560,7 @@ export class GameRenderer {
     const chassis=machine&&'hull' in machine&&machine.hull instanceof THREE.Group?machine.hull:body;
     this.scene.add(root);
     const view:TankView={
+      mount:'flex' in model?model:undefined,
       emitter:new Emitter(),suspension:tracks?new Suspension():undefined,motion,
       setDetail:'setDetail' in model?model.setDetail:undefined,tracks,machine,form,animateShade,kind,kit,vents,
       condition:new TankCondition(root,chassis,turret),root,body,turret,gun,powerGuns,shield,health,warning,label:tag,
@@ -773,7 +781,7 @@ export class GameRenderer {
     for (const g of this.hazardViews.values()) this.scene.remove(g); this.hazardViews.clear();
     for (const g of this.pickupViews.values()) this.disposeGroup(g); this.pickupViews.clear();
     if (this.zone) this.disposeGroup(this.zone); this.zone = undefined; this.flag = undefined; for (const n of this.pickupNotices) this.disposeGroup(n.sprite); this.pickupNotices = []; this.zoneName = ''; this.shake = 0; this.delayedBlasts = [];
-    this.streets.reset();this.marks.clear();this.clock=0;this.trackTimer=0;this.clearTracks(); this.obstacleSignature = 'reset';
+    this.details.reset();this.crew=[];this.streets.reset();this.marks.clear();this.clock=0;this.trackTimer=0;this.clearTracks(); this.obstacleSignature = 'reset';
   }
   private disposeGroup(g: THREE.Object3D) { for(const m of g.userData.ownedMaterials??[])m.dispose();g.traverse(o => { if(o instanceof THREE.InstancedMesh)o.dispose(); if (o instanceof THREE.Sprite) { o.material.map?.dispose(); o.material.dispose(); } }); g.removeFromParent(); }
   private makeFlagMaterial() {
@@ -945,6 +953,8 @@ export class GameRenderer {
     if(night&&events.length&&!this.reducedMotion)this.eclipseShots.handle(events,this.clock);
     const lastTick=events.at(-1)?.tick;
     for (const e of events) {
+      const material=sim&&this.chaseEffects&&this.details.handle(e,sim,this.clock,this.crew);
+      if(e.type==='rescue'&&e.target!==undefined&&sim?.soloCrew)this.roleEffects.rescue(e.target===0?sim.localId:e.target,this.clock);
       if(e.type==='hit'&&e.armorSide&&e.actorId!==undefined)
         this.roleEffects.assault.impact(e.actorId,e.armorSide,this.clock);
       const rotary=e.weapon==='squall'&&sim?.expedition?.operation&&
@@ -1128,6 +1138,8 @@ export class GameRenderer {
       }
       if(e.type==='shot'&&!(night&&e.owner==='enemy'))for(const tip of e.muzzles??[]){
         if(isHeavyShell(e))this.heavyMuzzle(tip);
+        else if(this.chaseEffects&&e.owner==='enemy'&&e.weapon==='shooter')
+          this.particle(this.details.muzzle(e,tip,this.clock),'fire',.27,.095);
         else this.particle(tip,'fire',e.owner==='roma'&&(!sim?.network||e.source===sim.localId) ? 0.24 : .19,.075,e.muzzles!.length===2);
       }
       if(e.type==='launch'&&!(night&&e.artillery==='shell')){
@@ -1161,10 +1173,14 @@ export class GameRenderer {
       }
       if(e.type==='scenery'&&e.weapon==='discharge'&&e.actorId!==undefined){
         this.roleEffects.tempest.flash(e,this.clock);
-        if(e.powered)this.artilleryImpact(e,e.amount===200?3.35:2.65,true);
+        if(e.powered){
+          if(sim&&overRiver(sim,e)){if(!this.reducedMotion)this.details.splash(e,e,this.clock);}
+          else this.artilleryImpact(e,e.amount===200?3.35:2.65,true);
+        }
       }
       if(e.type==='explode'&&e.weapon==='arc'&&e.powered){
-        this.artilleryImpact(e,2.32);
+        if(sim&&overRiver(sim,e)){if(!this.reducedMotion)this.details.splash(e,e,this.clock);}
+        else this.artilleryImpact(e,2.32);
         continue;
       }
       if(e.weapon==='reflect'&&e.type==='shield'||(e.weapon==='core'||e.weapon==='repulse')&&e.type==='scenery')this.roleEffects.energy.event(e,this.clock);
@@ -1221,7 +1237,11 @@ export class GameRenderer {
           :e.tier==='boss'?2.2:e.tier==='mini'?1.4:e.owner==='hazard' ? 0.65 : .9;
         const quick=!!(sim?.expedition?.operation?.thunder||sim?.expedition?.operation?.hurricane)&&e.artillery==='rocket'||e.weapon==='breaker'||e.weapon==='arc'&&sim?.allies?.some(t=>t.id===e.source&&t.role==='assault');
         const debris=e.type!=='explode'?undefined:e.tier==='boss'?'boss':e.target!==undefined?'armor':undefined;
-        for(const impact of e.impacts??[e])this.blast(impact,scale,quick,debris);
+        for(const impact of e.impacts??[e]){
+          if(sim&&overRiver(sim,impact)){
+            if(!this.reducedMotion)this.details.splash(e,impact,this.clock);
+          }else this.blast(impact,scale,quick,debris);
+        }
         if(!this.reducedMotion&&sim?.expedition?.operation?.vise&&e.weapon==='barrier'&&e.type==='explode'){
           const a=this.tanks.get(e.target!)?.body.rotation.y??0;
           for(const side of [-1,1])this.delayedBlasts.push({at:{x:e.x+side*2.1*Math.cos(a),z:e.z-side*2.1*Math.sin(a)},delay:side<0 ? .15 : .44});
@@ -1248,6 +1268,7 @@ export class GameRenderer {
         for(let i=0;i<(this.mobile?3:5);i++)this.particle(at,'spark',.09,.24+Math.random()*.16);
         continue;
       }
+      if(material&&e.type==='hit')continue;
       const count = e.type === 'power' ? 30 : e.type === 'heal' || e.type === 'pickup' ? 12 : e.type === 'hit' ? 4 : e.type === 'shield' || e.type === 'dash' ? 10 : 0;
       for (let i = 0; i < count*(this.reducedMotion ? 0.2 : this.mobile ? 0.6 : 1); i++) this.particle(e, 'spark', 0.07 + Math.random() * 0.07, 0.4 + Math.random() * 0.6, ['power', 'heal', 'shield', 'dash'].includes(e.type));
       if (e.type === 'phase') { this.particle(e, 'ring', 2.5, 0.9); this.particle(e, 'fire', 1.5, 0.25); }
@@ -1447,10 +1468,11 @@ export class GameRenderer {
     this.remoteCamera=frame.camera;
     this.reducedMotion=frame.reducedMotion;
     Object.assign(this,frame.controls);
-    this.handle(frame.events,view);
+    this.crew=frame.members;this.handle(frame.events,view);
     this.render(view,frame.dt,1,frame.members);
   }
   render(sim: Simulation, dt: number, alpha=1, members:readonly Member[]=[], overview=false) {
+    this.crew=members;
     const driving=this.aimAllowed&&sim.phase==='playing'&&!sim.opening&&!overview&&!sim.focus&&sim.player.hp>0;
     if(this.host&&driving&&this.cameraMode==='chase'&&sim.breakTime<=0){
       this.chaseHud??=new ChaseHud(this.host);
@@ -1941,6 +1963,24 @@ export class GameRenderer {
         v.gun.rotation.x=v.powerGuns.rotation.x=Math.atan2(v.root.position.y-GUN.rootY-tip,length);
       }
       v.gun.position.z = -t.recoil * (t.role==='artillery'?ARTILLERY_GUN.recoil:GUN.normalRecoil); v.powerGuns.position.z = -t.recoil * GUN.powerRecoil;
+      const mount=v.mount;
+      if(mount?.flex){
+        const mast=mount.flex;
+        const diff=pose.angle!-(v.turretYaw??pose.angle!);
+        const speed=Math.atan2(Math.sin(diff),Math.cos(diff))/Math.max(.01,delta);
+        const target=Math.max(-.25,Math.min(.25,speed*.032+(v.body.rotation.z*.74)));
+        v.flex=this.reducedMotion?0:THREE.MathUtils.damp(v.flex??0,target,13,delta);
+        mast[0]=v.flex;
+        mast[1]=this.reducedMotion?0:v.body.rotation.x*.85+t.recoil*.095;
+        v.turretYaw=pose.angle!;
+      }
+      if(mount?.second){
+        const shift=v.gun.position.z;
+        const right=this.details.barrel(t.id)>0;
+        mount.second.position.z=right||!this.chaseEffects?shift:0;
+        mount.barrel.position.z=!right||!this.chaseEffects?shift:0;
+        v.gun.position.z=0;
+      }
       if(t.role==='artillery'||kind==='mortar')seatArtillery(v.gun,pose,pose.angle!,this.surface);
       if(t.id<0&&t.role==='guardian'){
         const stowed=stowTurret(fortressPhase(t,this.reducedMotion));
@@ -2059,7 +2099,9 @@ export class GameRenderer {
     const showArea=!!preview||(this.aiming&&sim.player.role!=='assault');
     const guide=sim.phase==='playing'&&!sim.breakTime&&!sim.opening&&sim.player.hp>0
       ?{id:sim.localId,aim:showArea?area:undefined}:undefined;
-    this.roleEffects.update(displayed,this.clock,this.reducedMotion,sim.soloCrew&&friends.length===1,t=>this.motion.point(t),sim.wave,sim.elapsed,guide,members,this.surface);
+    this.roleEffects.update(displayed,this.clock,this.reducedMotion,sim.soloCrew&&friends.length===1,t=>this.motion.point(t),sim.wave,sim.elapsed,guide,members,this.surface,
+      this.camera instanceof THREE.PerspectiveCamera?sim.player.id:undefined,sim);
+    this.details.update(sim,this.clock,!this.reducedMotion&&sim.phase!=='menu',drive,members,t=>this.motion.point(t),this.surface);
     const bossIds=new Set<number>();
     for(const enemy of sim.enemies){
       if(operation?.siege&&enemy.kind==='citadel')continue;
@@ -2137,6 +2179,7 @@ export class GameRenderer {
       const x=pose.x-b.vx/speed*behind,z=pose.z-b.vz/speed*behind;
       mesh.position.set(x,(b.y??.75)+(this.surface?.(x,z)??0),z);
       alignToSurface(mesh.rotation,x,z,Math.atan2(b.vx,b.vz),this.surface);
+      if(this.chaseEffects&&b.weapon==='shooter')this.details.offset(b.id,mesh,this.clock);
       if(own||heavy||gun||plasma)traces.push({id:b.id,tint:plasma?(b.source===operation?.siege?.source?0xff5926:0x44daff):gun?0xff921e:undefined,x:pose.x,z:pose.z,y:b.y??.75,vx:b.vx,vz:b.vz,power:b.power,heavy});
     }
     this.squallRounds.flush();

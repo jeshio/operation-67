@@ -7,7 +7,7 @@ import {echoWaiting,isHidden} from './eclipse';
 export const MAX_DRONES=6;
 export const droneCount=(wave:number,powered:boolean)=>Math.min(MAX_DRONES,
   1+Number(wave>20)+Number(wave>50)+Number(wave>60)+(powered?2:0));
-export type Beam=Point&{unit:number;kind:'repair'|'cool'|'arc'|'catch'};
+export type Beam=Point&{unit:number;target?:number;y?:number;kind:'repair'|'cool'|'arc'|'catch'};
 export interface Flight{next:number;beams:Beam[];kills:number;blocks:number}
 const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z);
 
@@ -43,7 +43,7 @@ export function flyDrones(s:CoopSimulation,m:Member){
         target.kit!.cooledAt=s.elapsed;
         s.emit('scenery',target,undefined,'event',{actorId:m.id,target:target.id,weapon:'coolant'});
       }
-      f.beams.push({unit,x:target.x,z:target.z,kind:cool?'cool':'repair'});
+      f.beams.push({unit,target:target.id,x:target.x,z:target.z,kind:cool?'cool':'repair'});
       continue;
     }
     if(s.wave>30&&!intercepted){
@@ -54,7 +54,7 @@ export function flyDrones(s:CoopSimulation,m:Member){
           const flight=h.artillery!,at=artilleryPosition(flight,h,1-h.delay/flight.duration);
           if(dist(t,at)>=4)continue;
           s.hazards.splice(s.hazards.indexOf(h),1);
-          f.beams.push({unit,x:at.x,z:at.z,kind:'catch'});
+          f.beams.push({unit,y:at.y,x:at.x,z:at.z,kind:'catch'});
           s.emit('hit',at,undefined,'enemy',{weapon:'rocket',y:at.y});
           f.blocks++;intercepted=true;break;
         }
@@ -63,7 +63,7 @@ export function flyDrones(s:CoopSimulation,m:Member){
       const i=s.bullets.findIndex(b=>b.owner==='enemy'&&dist(t,b)<4);
       if(i>=0){
         const [b]=s.bullets.splice(i,1);f.blocks++;intercepted=true;
-        f.beams.push({unit,x:b.x,z:b.z,kind:'catch'});
+        f.beams.push({unit,y:b.y??.75,x:b.x,z:b.z,kind:'catch'});
         continue;
       }
     }

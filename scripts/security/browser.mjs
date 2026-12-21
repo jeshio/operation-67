@@ -58,7 +58,9 @@ try{
    await Promise.all(pages.map(async(page,i)=>{
      if(states[i]!=='resume'||resumed.has(page))return;
      const back=page.locator('#net-back');
-     await back.click({timeout:5000});
+     // Recovery can disable the button again between the probe and the click.
+     // Let Playwright wait for it within the original reconnect deadline.
+     await back.click({timeout:Math.max(1,deadline-Date.now())});
      resumed.add(page);
    }));
    await pages[0].waitForTimeout(200);

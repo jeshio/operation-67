@@ -4,6 +4,7 @@ import { paintSkills } from './skill-view';
 import type { AimArea } from './zone-view';
 import type { GameEvent, Point, Simulation } from './simulation';
 import { incident } from './living-world';
+import {overRiver} from './battle-contact';
 import { streetPlan, PANEL_RADIUS, PANEL_TIME, type StreetPlan } from './world-layout';
 import { StreetMeshes, barrierType, barrierHeight } from './street-models';
 import { districtEvent } from './district-events';
@@ -63,6 +64,12 @@ export class StreetView {
       const hit=this.hits.find(h=>h.t<.56&&dist2(h.e,p)<32);
       const shake=hit ? .15*(1-hit.t/.56)*Math.sin(22*hit.t) : 0;
       b.put(kind,white,x,0,z,1,1,1,yaw,shake);
+      if(kind==='tree'&&plan.district===0&&hit?.e.type==='explode'&&hit.t<.55&&!still){
+        for(let j=0;j<(small?4:8);j++){
+          const r=.6+hit.t*.7,a=j*2.4;
+          b.put('stone',0xe6faff,x+r*Math.sin(a),1.55+j%3*.22-4*hit.t*hit.t,z+r*Math.cos(a),.12,.09,.12,a);
+        }
+      }
       if(kind!=='lamp'||off||night&&seconds(night)+INTRO>=Math.max(.4,3-Math.hypot(x,z)*.105))continue;
       const alarm=l.alarm>=0&&l.age-l.alarm<4;
       const color=alarm?0xff5135:0xffe6a3;
@@ -85,7 +92,7 @@ export class StreetView {
       }
     }
     for(const q of l.traces){
-      if(!close(q,focus))continue;
+      if(!close(q,focus)||overRiver(s,q))continue;
       const age=l.age-q.at;
       b.put('pad',q.wreck?coal:0x524147,q.x,.014,q.z,q.wreck ? .81 : 1.15,.048,.73,q.at);
       if(!q.wreck)continue;
@@ -164,9 +171,10 @@ export class StreetView {
       const top=barrierHeight(type);
       const length=Math.max(w,d),band=Math.min(.59,Math.min(w,d)*.58);
       b.put('box',0x1b262f,x,top*h+.088,z,length*.94,.092,band,yaw);
+      const progress=(l.holds.find(q=>q.gate===id)?.time??0)/PANEL_TIME;
       for(let j=0;j<5;j++){
         const span=length*(j-2)*.176;
-        b.put('lit',stripe,x+(vertical?0:span),top*h+.143,z+(vertical?span:0),length*.1,.034,band*.94,yaw+.25);
+        b.put('lit',progress>j/5?cyan:stripe,x+(vertical?0:span),top*h+.143,z+(vertical?span:0),length*.1,.034,band*.94,yaw+.25);
       }
       if(cracked){
         for(const side of [-1,1]){
@@ -193,6 +201,11 @@ export class StreetView {
           b.put('lit',cyan,p.x+sign*.17*dz,.106,p.z-sign*.17*dx,.48,.04,.12,yaw+sign*.68);
         }
         if(!hold)continue;
+        const pulse=still?1:Math.min(1,hold.time*3);
+        for(let k=0;k<4;k++){
+          const u=pulse-k*.085;
+          if(u>0)b.put('lit',cyan,p.x+(x-p.x)*u,.24+u*.67,p.z+(z-p.z)*u,.11,.11,.14,yaw);
+        }
         for(let j=0;j<16;j++){
           const angle=tau*j/16;
           b.put('lit',j/16<f?white:0x167882,p.x+Math.sin(angle)*1.12,.14,p.z-Math.cos(angle)*1.12,.29,.09,.15,-angle);
