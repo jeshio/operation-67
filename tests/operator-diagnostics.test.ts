@@ -105,6 +105,25 @@ test('a timer firing before queued Worker messages preserves both halves of a br
  }finally{recorder.close();}
 });
 
+test('link comparisons keep only bounded measurements and share the client event budget',()=>{
+ const {registry}=fixture(),logs:any[]=[];
+ const recorder=operatorRecorder(registry,()=>({connections:2,bufferedBytes:0,maxBufferedBytes:0}),release,row=>logs.push(row));
+ try{
+  const probe={httpResult:'ok',wsResult:'ok',httpMs:36,wsMs:1431,elapsedMs:1431,timerGapMs:52,replyGapMs:1060,
+    upExcessMs:1390,downExcessMs:6,wsQueueBytes:300,raw:'private-name',seq:23};
+  const submit=(extra:object={},event='link-check')=>registry.onNetworkEvent(registry.rooms.get('secret-room'),
+    {id:-1,event,probe:{...probe,...extra}});
+  for(const bad of [{wsMs:-1},{httpMs:NaN},{wsResult:'private-name'},{elapsedMs:61000},{upExcessMs:Infinity},
+    {timerGapMs:'sensitive'},{httpResult:'pending',httpMs:null}])submit(bad);
+  assert.equal(logs.length,0);
+  for(let i=0;i<30;i++)submit();
+  assert.equal(logs.length,1);assert.equal(logs[0].probe.httpMs,36);assert.equal(logs[0].probe.wsMs,1431);
+  submit({httpResult:'pending',httpMs:null},'client-drop');
+  assert.equal(logs[1].probe.httpResult,'pending');
+  assert(!/private-name|seq|secret-/.test(JSON.stringify([logs,recorder.snapshot().events])));
+ }finally{recorder.close();}
+});
+
 function request(path:string,method='GET',route='/snapshot'){
  return new Promise<{status:number;body:string}>((resolve,reject)=>{
   const r=http.request({socketPath:path,path:route,method},res=>{let body='';res.on('data',d=>body+=d);res.on('end',()=>resolve({status:res.statusCode!,body}));});r.on('error',reject);r.end();

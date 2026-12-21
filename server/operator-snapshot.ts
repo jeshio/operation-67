@@ -1,5 +1,6 @@
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { readTiming } from '../src/net/stall-metrics';
+import type { LinkSample } from '../src/net/link-probe';
 import type { BattleRoom, RoomRegistry } from './rooms';
 import type { release as Release } from './release';
 
@@ -7,6 +8,17 @@ const metric=(n:unknown,max=60_000)=>typeof n==='number'&&Number.isFinite(n)&&n>
 const reasons=new Set(['created','host-disconnected','host-background','no-active-players','new-round',
   'lease-expired','host-stalled','no-host','candidate-timeout','candidate-unavailable','better-host']);
 const causes=new Set(['ready','channel','send-pressure','probe-timeout','bandwidth','degraded','pong-timeout','socket-closed']);
+function readProbe(raw:unknown,drop:boolean):LinkSample|undefined {
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))return;
+  const {httpResult,wsResult,httpMs,wsMs,replyGapMs,timerGapMs,wsQueueBytes,elapsedMs,upExcessMs,downExcessMs}=raw as LinkSample;
+  const ms=(n:number|null):n is number=>n!==null&&Number.isSafeInteger(n)&&n>=0&&n<=60_000;
+  const valid=(state:string,n:number|null)=>state==='ok'?ms(n)&&n<=elapsedMs:
+    n===null&&(state==='timeout'||state==='failed'||state==='pending'&&drop);
+  if(!ms(elapsedMs)||!ms(replyGapMs)||!ms(timerGapMs)||!Number.isSafeInteger(wsQueueBytes)||wsQueueBytes<0||wsQueueBytes>1e9)return;
+  if(!valid(httpResult,httpMs)||!(wsResult==='blocked'&&wsMs===null||valid(wsResult,wsMs)))return;
+  if(!(upExcessMs===null&&downExcessMs===null||wsResult==='ok'&&ms(upExcessMs)&&ms(downExcessMs)))return;
+  return {httpResult,wsResult,httpMs,wsMs,replyGapMs,timerGapMs,wsQueueBytes,elapsedMs,upExcessMs,downExcessMs};
+}
 function stallSignals(p:ReturnType<typeof readTiming>={},receiptGapMs=0){
   // Record newly observed symptoms even when the first delayed report arrived
   // before the pong that reveals the direction of the delay.
@@ -75,7 +87,9 @@ export function operatorRecorder(registry:RoomRegistry,queue:()=>{connections:nu
   const loopWindows:{at:number;ms:number}[]=[];
   registry.onNetworkEvent=(room,e)=>{
     const timing=readTiming(e.timing);
-    const signals=e.event==='stall'?stallSignals(timing,e.receiptGapMs):undefined;
+    const probe=readProbe(e.probe,e.event==='client-drop');
+    if(e.event==='link-check'&&!probe)return;
+    const signals=e.event==='stall'?stallSignals(timing,e.receiptGapMs):e.event==='link-check'?['probe']:undefined;
     if(signals&&!signals.length)return;
     const now=Date.now();
     let budget=budgets.get(room);
@@ -86,7 +100,7 @@ export function operatorRecorder(registry:RoomRegistry,queue:()=>{connections:nu
       if(budget.seen.size===before)return;
     }
     // Reserve space for disconnects and authority changes even during route churn.
-    const source=e.event==='route'||e.event==='client-drop'||e.event==='stall'?'client':'server';
+    const source=e.event==='route'||e.event==='client-drop'||e.event==='stall'||e.event==='link-check'?'client':'server';
     if(++budget[source]>16)return;
     const row=operatorRoom(room,reference);
     const player=row.players.find(p=>p.slot===-e.id);
@@ -96,7 +110,7 @@ export function operatorRecorder(registry:RoomRegistry,queue:()=>{connections:nu
       route:e.route==='relay'||e.route==='direct'?e.route:undefined,cause,
       closeCode:metric(e.closeCode),round:row.round,hostEpoch:row.hostEpoch,hostSlot:row.hostSlot,reason:row.reason,
       checkpointAgeMs:row.checkpointAgeMs,leaseRemainingMs:metric(Math.max(0,room.coordinator.leaseUntil-room.coordinator.operatorNow())),
-      receiptGapMs:e.event==='stall'?metric(e.receiptGapMs):undefined,
+      receiptGapMs:e.event==='stall'||e.event==='link-check'?metric(e.receiptGapMs):undefined,probe,
       beforeDrop:e.event==='client-drop'?timing:undefined,
       loopWindowMaxMs:lag.count||loopWindows.length?metric(Math.max(lag.max/1e6,...loopWindows.map(w=>w.ms))):null,
       transport:queue(),player};
