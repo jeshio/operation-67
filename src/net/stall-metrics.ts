@@ -49,6 +49,12 @@ export class StallMetrics {
     delete this.previous.workerGapMs;
     if(newRound)delete this.previous.snapshotGapMs;
   }
+  // Read the ordinary pong baseline without changing it with diagnostic traffic.
+  excess(sent:number,server:number,now:number){
+    const b=this.baseline;
+    if(!b||b.at>sent||now-b.at>=60_000||!Number.isFinite(server))return;
+    return {up:server-sent-b.up,down:now-server-b.down};
+  }
   report(now:number,drop=false){
     // A stalled stream has no next snapshot to close the gap.
     if(this.previous.snapshotGapMs!==undefined)this.peak('snapshotAgeMs',now-this.previous.snapshotGapMs);
