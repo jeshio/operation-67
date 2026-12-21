@@ -187,9 +187,11 @@ export class ChoiceDialog {
     if(this.open){title.focus({preventScroll:true});d.scrollTop=0;}
   }
 
-  update(s:BattleState,me:Member|undefined,visible:boolean){
+  update(s:BattleState,me:Member|undefined,visible:boolean,bossBlast=false){
     if(!visible||!me?.present||s.breakTime<=0){this.hide();return;}
-    this.updateChoices(s,me);
+    const hold=bossBlast&&!this.open&&talentWindow(s.wave,s.breakTime)&&s.breakTime-tacticSeconds(s.wave)>5;
+    this.updateChoices(s,me,hold);
+    if(hold)return;
     const role=this.game.unlockedRole;
     if(!role||promotions[role].wave!==s.wave){this.triumph.dismiss();this.unlock.hidden=true;return;}
     // The talent dialog covers the HUD. Keep the reward visible without taking focus.
@@ -208,7 +210,7 @@ export class ChoiceDialog {
     }
     this.unlock.hidden=false;
   }
-  private updateChoices(s:BattleState,me:Member){
+  private updateChoices(s:BattleState,me:Member,hold:boolean){
     const fork=s.expedition?.fork;
     let stage:Stage,remaining=s.breakTime;
     if(talentWindow(s.wave,s.breakTime)&&me.offer){
@@ -271,6 +273,9 @@ export class ChoiceDialog {
         this.hint.textContent=ready+(tally.counts[0]===tally.counts[1]?'При ничьей — ':'Лидирует ')+winner;
       }else this.hint.textContent=stage==='talent'?({20:'67 · '+(ultimate(me.tank,21)?.join(' · ')??'Возвращает способность'),50:'Легенда · радиус способностей +20%',60:'Финальная форма · обе специализации'}[s.wave]??'Мощь ускоряет откат и усиливает навык'):'Выбор можно изменить до конца отсчёта';
     }
-    this.show();
+    // The timer is live and the button works immediately. Only the automatic
+    // opening waits for the blast, without overriding a manual minimize.
+    if(hold)this.reopen.hidden=false;
+    else this.show();
   }
 }

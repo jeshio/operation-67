@@ -144,9 +144,9 @@ export class RaceSimulation extends PvpSimulation {
     return placed;
   }
 
-  override damageTank(tank:Tank,amount:number,source?:number,weapon?:string){
+  override damageTank(tank:Tank,amount:number,source?:number,weapon?:string,incoming?:Point){
     const protectedByCart=this.race.roles[tank.id]==='guardian'&&nearCart(this.race,tank);
-    super.damageTank(tank,protectedByCart?amount*.85:amount,source,weapon);
+    super.damageTank(tank,protectedByCart?amount*.85:amount,source,weapon,incoming);
   }
 
   private bossDifficulty(index: number, present: Member[]) {

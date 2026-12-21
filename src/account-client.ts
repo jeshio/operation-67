@@ -23,7 +23,7 @@ async function request<T>(path:string,body?:object,timeout=7000):Promise<T>{
   if(!response.ok)throw Error(result.code);
   return result;
 }
-const prefs=(s:GameStorage)=>({muted:s.muted,musicMuted:s.musicMuted,narratorMuted:s.narratorMuted,seenIntro:s.seenIntro});
+const prefs=(s:GameStorage)=>({muted:s.muted,musicMuted:s.musicMuted,narratorMuted:s.narratorMuted,seenIntro:s.seenIntro,touchAim:s.touchAim});
 
 // An authenticated game has its own storage. The existing guest save is never the account cache.
 export class AccountClient {

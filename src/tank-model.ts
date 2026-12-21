@@ -42,7 +42,6 @@ function wheels(m:Miniature,paint:number,showroom:boolean){
 }
 
 function chassis(m:Miniature,paint:number,kind:EnemyKind,hero:boolean,kit:number,showroom:boolean){
-  wheels(m,paint,showroom);
   const trim=kit?KITS[kit].color:gold;
   m.block(paint,0,.734,0,1.97,.29,1.86,.22,.076);
   m.block(ink,0,.935,-.04,1.12,.13,1.02,showroom?.27:0);
@@ -391,12 +390,16 @@ function vents(m:Miniature){
   }
 }
 
-export function buildTankModel(kind:EnemyKind,hero:boolean,paint:THREE.MeshStandardMaterial,kit:number,showroom:boolean,role?:Role){
+export function buildTankModel(kind:EnemyKind,hero:boolean,paint:THREE.MeshStandardMaterial,kit:number,showroom:boolean,role?:Role,splitTracks=false){
   const body=new THREE.Group(),turret=new THREE.Group(),gun=new THREE.Group(),powerGuns=new THREE.Group();
   const color=paint.color.getHex();
   const key=hero?'crew/'+color+'/'+kit+'/'+Number(showroom):kind;
   body.add(miniature('shell',m=>m.loft('y',0,0,0,0xffffff,[[.25,corners(1.13,1.68,.22)],[.58,shell],[.76,shell]]),paint));
-  const deck=miniature('deck/'+key,m=>chassis(m,color,kind,hero,kit,showroom));
+  const tracks=splitTracks?miniature('tracks/'+key,m=>wheels(m,color,showroom)):undefined;
+  const deck=miniature((splitTracks?'suspended/':'deck/')+key,m=>{
+    if(!splitTracks)wheels(m,color,showroom);
+    chassis(m,color,kind,hero,kit,showroom);
+  });
   deck.userData.identity=hero;
   body.add(deck);
   const top=miniature('top/'+key+'/'+(role??''),m=>hero?playerTop(m,color,kit,showroom,role):opponentTop(m,kind,color));
@@ -419,7 +422,7 @@ export function buildTankModel(kind:EnemyKind,hero:boolean,paint:THREE.MeshStand
     lights.position.y=1.155;
     body.add(lights);
   }
-  return {body,turret,gun,powerGuns,vents:lights};
+  return {body,turret,gun,powerGuns,vents:lights,tracks};
 }
 
 // One shared, vertex-coloured assembly per silhouette. Its key is independent of player colour and modules.

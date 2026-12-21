@@ -1345,6 +1345,7 @@ function world(v:unknown,players:unknown,context:BattleContext):boolean {
 }
 const events=(v:unknown)=>list(v,e=>point(e)&&typeof e.type==='string'&&optional(e.eventId,integer)&&optional(e.muzzles,m=>list(m,x=>point(x)&&nums(x,'y bulletId vx vz'),2))
  &&optional(e.armorSide,side=>e.type==='hit'&&(side==='front'||side==='rear'||side==='left'||side==='right'))
+ &&optional(e.incomingYaw,yaw=>e.type==='hit'&&finite(yaw)&&Math.abs(yaw)<=Math.PI)
  &&optional(e.siegeHit,hit=>e.type==='hit'&&(hit==='plate'||hit==='breach'))
  &&optional(e.artillery,artilleryKind)&&optional(e.y,finite)&&optional(e.blastRadius,n=>time(n)&&n<=16)&&optional(e.impacts,p=>list(p,point,4))
  &&(e.type==='holiday'?isHolidayEffect(e.holiday):e.holiday===undefined)

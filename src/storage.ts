@@ -25,7 +25,9 @@ export interface SectorRecord {tenths:number; boosts:number}
 const sectorKeys=['tenths','boosts'] as const;
 export interface YardRecord { deliveries:number; steals:number; passes:number }
 const yardKeys=['deliveries','steals','passes'] as const;
+export const swipeSensitivity={min:50,max:150,step:5} as const;
 export class GameStorage {
+  readonly touchAim={assist:true,sensitivity:100};
   readonly raceBest:Record<number,RaceRecord>={};
   readonly sectorBest:SectorRecord={tenths:0,boosts:0};
   readonly yardBest:YardRecord={deliveries:0,steals:0,passes:0};
@@ -70,6 +72,10 @@ export class GameStorage {
     try {
       const saved = JSON.parse(backend?.getItem(this.key) ?? 'null');
       if (saved && typeof saved === 'object') {
+        const sensitivity=saved.touchAim?.sensitivity;
+        if(Number.isInteger(sensitivity)&&sensitivity>=swipeSensitivity.min&&sensitivity<=swipeSensitivity.max&&sensitivity%swipeSensitivity.step===0)
+          this.touchAim.sensitivity=sensitivity;
+        if(typeof saved.touchAim?.assist==='boolean')this.touchAim.assist=saved.touchAim.assist;
         if(Array.isArray(saved.eclipseBest))this.eclipseBest.forEach((_,i)=>{
           const n=saved.eclipseBest[i];
           if(Number.isSafeInteger(n)&&n>0)this.eclipseBest[i]=n;
@@ -119,7 +125,7 @@ export class GameStorage {
   save() {
     try {
       this.backend?.setItem(this.key, JSON.stringify({...this.progress(),record:this.record,
-        muted:this.muted,musicMuted:this.musicMuted,narratorMuted:this.narratorMuted,seenIntro:this.seenIntro}));
+        muted:this.muted,musicMuted:this.musicMuted,narratorMuted:this.narratorMuted,seenIntro:this.seenIntro,touchAim:this.touchAim}));
     } catch { /* Keep the in-memory result. */ }
   }
   saveRace(category:number,value:RaceRecord){

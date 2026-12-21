@@ -45,7 +45,7 @@ import { CHOICE_SECONDS, tacticSeconds, talentWave, talentWindow, EVADE, RESCUE,
 import type { SectorState } from './sector';
 import type { RaceState } from './race';
 import type { InterceptState } from './intercept';
-import { Simulation, emptyInput, type SimulationCheckpoint, type Tank, type Point, type Input, type Enemy, type Bullet, type Hazard, type GameEvent } from './simulation';
+import { Simulation, emptyInput, hitDirection, type SimulationCheckpoint, type Tank, type Point, type Input, type Enemy, type Bullet, type Hazard, type GameEvent } from './simulation';
 import { holidayShield, type HolidayState } from './holiday';
 import { FINALE, CONFIG as C, BALANCE as B, ENEMY_META, type EnemyKind } from './config';
 import { planWave, wavePacing } from './waves';
@@ -541,7 +541,7 @@ export class CoopSimulation extends Simulation {
     if(m&&!this.pvp){delete m.dashRewarded;if(m.tank.role==='guardian')repel(this,m.tank,'dash');}
     return true;
   }
-  override damagePlayer(amount:number,source?:number,weapon?:string){this.damageTank(this.player,amount,source,weapon);}
+  override damagePlayer(amount:number,source?:number,weapon?:string,incoming?:Point){this.damageTank(this.player,amount,source,weapon,incoming);}
   override damageTank(t:Tank,amount:number,source?:number,weapon?:string,incomingFrom?:Point){
     const m=this.members.get(t.id);if(!m||!m.present||t.hp<=0||amount<=0||this.phase!=='playing')return;
     const gift=holidayShield(this.holiday.event??undefined,this.elapsed,t);
@@ -595,7 +595,7 @@ export class CoopSimulation extends Simulation {
     }
     if(t.kit?.dodge)t.kit.dodge.streak=0;
     const damage=Math.min(t.hp,incoming);t.hp-=damage;t.lastDamageAt=this.elapsed;m.streak=0;
-    this.emit('hit',t,undefined,'roma',{actorId:t.id,source,target:t.id,damage,weapon,hpAfter:t.hp,maxHp:t.maxHp,armorSide});
+    this.emit('hit',t,undefined,'roma',{actorId:t.id,source,target:t.id,damage,weapon,hpAfter:t.hp,maxHp:t.maxHp,armorSide,...hitDirection(incomingFrom)});
     if(t.hp===0){
       if(this.expedition){
         this.expedition.downs++;

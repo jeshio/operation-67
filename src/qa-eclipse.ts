@@ -230,7 +230,7 @@ renderer.renderer.setAnimationLoop(now=>{
   previous=now;accumulator+=delta;
   while(accumulator>=dt){
     renderer.captureMotion(sim);
-    const input=controls.read(driver.tank);renderer.setAim(driver.tank,input);
+    const input=controls.read(driver.tank,{sim,dt,settings:storage.touchAim});renderer.setAim(driver.tank,input);
     if(pending){input.tactic=pending;pending=undefined;}
     sim.updateAll(dt,new Map([[driver.id,input]]));
     accumulator-=dt;
@@ -246,9 +246,10 @@ renderer.renderer.setAnimationLoop(now=>{
   for(const event of events)if(event.target===driver.id)event.target=0;
   sim.inPlayer(driver,()=>{
     renderer.handle(events,sim);
-    audio.handle(events,sim);audio.update(sim);
+    audio.handle(events,sim,renderer.awareness?.yaw);
     ui.handle(events,sim);
     renderer.render(sim,delta,accumulator/dt,sim.members.size>1?[...sim.members.values()]:[driver],overview);
+    audio.update(sim,renderer.awareness,renderer.drive);
     ui.update(sim,delta,renderer);
     const state=sim.state();
     choices.update(state,driver,!!sim.expedition?.operation);

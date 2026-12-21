@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { coverFade } from './cover-fade';
 import type { Yard } from './intercept';
 import { RACE, RACE_ROUTES, raceStart, railYaw, raceSwitch, railPoint } from './race';
 import { RACE_COVER, routeStructures, RACE_DISTRICT_BOUNDS } from './race-map';
@@ -43,11 +44,12 @@ export class SceneryBatch {
     if(!batch){batch={material,geometry:raceBox,shadow,matrices:[]};this.batches.set(key,batch);}
     batch.matrices.push(this.object.matrix.clone());
   }
-  mount(group:THREE.Group){
+  mount(group:THREE.Group,cover=false){
     for(const {material,geometry,shadow,matrices} of this.batches.values()){
       const meshes=new THREE.InstancedMesh(geometry,material,matrices.length);
       matrices.forEach((matrix,index)=>meshes.setMatrixAt(index,matrix));
-      meshes.castShadow=shadow;meshes.receiveShadow=true;meshes.computeBoundingSphere();group.add(meshes);
+      meshes.castShadow=shadow;meshes.receiveShadow=true;meshes.computeBoundingSphere();
+      group.add(cover?coverFade(meshes):meshes);
     }
   }
 }
@@ -369,5 +371,5 @@ export function buildRaceScenery(root:THREE.Group,decal:RaceDecal,map:Yard){
   for(let z=-22;z<23;z+=.85)batch.put(RACE.finish,.024,z,.86,.04,.86,Math.round((z+49)/.85)%2?whiteLine:tooth,{shadow:false});
   const start=decal(route.name.toUpperCase(),18,2.4,'#314e5a');start.position.set(RACE.start+4,.04,0);root.add(start);
   const finish=decal('ФИНИШ',7,1.6,'#ffe5af');finish.rotation.z=Math.PI/2;finish.position.set(224,.05,0);root.add(finish);
-  batch.mount(root);
+  batch.mount(root,true);
 }

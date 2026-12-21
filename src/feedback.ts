@@ -1,4 +1,12 @@
 import type { GameEvent } from './simulation';
+import type { Pilot } from './roles';
+
+// Local visual time only. Start the breakup at quarter speed and return to
+// real time over 0.6 seconds. Integrating the ramp keeps 30 and 120 Hz in sync.
+export function bossBlastAge(seconds:number){
+  const t=Math.min(.6,Math.max(0,seconds));
+  return t*(.25+.75*t/1.2)+Math.max(0,seconds-.6);
+}
 /** Same per-hit envelope drives the HUD, particles, camera and metal impact. */
 export function hitFeedback(e: Pick<GameEvent,'damage'|'hpAfter'|'maxHp'>, fallbackHp=100, fallbackMax=100){
   const hp=Math.max(0,e.hpAfter??fallbackHp),max=Math.max(1,e.maxHp??fallbackMax);
@@ -29,4 +37,56 @@ export class DamagePulse {
     this.edge=Math.max(0,this.edge-.59*dt);
   }
   reset(){this.armor=this.edge=0;}
+}
+
+// Fractions of the camera's resting distance. A double barrel fires as one shot.
+const recoil:Record<Pilot,number>={
+  scout:.009, engineer:.012, recruit:.016, assault:.019, guardian:.022, artillery:.029,
+};
+const hitTime=.24,killTime=.4;
+
+export class ShotFeedback {
+  private strength=0;
+  private age=0;
+  markTime=0;
+
+  handle(events:readonly GameEvent[],localId:number,role:Pilot='recruit'){
+    let mark:'hit'|'kill'|undefined;
+    // The host delivers damage and destruction in the same simulation step.
+    // An explosion can omit the shooter, so match the last damage to that target.
+    let targets:Set<number>|undefined;
+    for(const e of events){
+      const own=e.owner==='roma'&&e.source===localId;
+      const gun=own&&(e.weapon==='roma'||e.weapon==='arc');
+      if(e.type==='shot'&&gun){
+        this.age=0;
+        this.strength=recoil[e.artillery==='shell'?'artillery':role]*(e.powered?1.15:1);
+      }
+      if(e.target===undefined||e.target===0||e.target===localId)continue;
+      if(e.type==='hit'&&(e.damage??0)>0){
+        if(gun||own&&(e.weapon==='splash'||e.weapon==='breaker')){
+          (targets??=new Set()).add(e.target);
+          // Don't overwrite the first part of a red cross with another hit.
+          if(this.markTime<=hitTime)mark??='hit';
+        }else targets?.delete(e.target);
+      }
+      if(e.type==='explode'&&targets?.has(e.target)&&(e.source===undefined||own)){
+        mark='kill';
+      }
+    }
+    if(mark)this.markTime=mark==='kill'?killTime:hitTime;
+    return mark;
+  }
+
+  advance(dt:number){
+    this.markTime=Math.max(0,this.markTime-dt);
+    if(!this.strength)return 0;
+    this.age+=dt;
+    const t=this.age/.18;
+    if(t>=1){this.strength=0;return 0;}
+    // Quick push, then ease back to rest without oscillation or accumulated drift.
+    return this.strength*(t<.2?1-(1-5*t)**2:((1-t)/.8)**2);
+  }
+
+  reset(){this.age=this.strength=this.markTime=0;}
 }

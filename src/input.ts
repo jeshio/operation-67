@@ -4,7 +4,7 @@ import type { Input, Point, Tank } from './simulation';
 import type { GameRenderer } from './render';
 import { SkillGesture, TouchState, type TouchAction } from './touch-state';
 import { cameraModes } from './camera';
-import { ChaseControls } from './chase-controls';
+import { ChaseControls, type TouchAim } from './chase-controls';
 
 const gameKeys = ['KeyE','KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight'];
 export class Controls {
@@ -265,7 +265,7 @@ export class Controls {
     const edge=edgePoint(cursor,this.renderer.screen(player),free);
     return this.renderer.aim(edge.x,edge.y);
   }
-  read(player:Tank): Input {
+  read(player:Tank,touchAim?:TouchAim): Input {
     const chase=this.renderer.cameraMode==='chase';
     if(chase&&!this.active()){
       // The network keeps stepping behind the menu. Never aim at a menu click.
@@ -286,7 +286,7 @@ export class Controls {
     if (this.touchMode) {
       const { move, lastAim } = this.touch;
       const buttons={power,dash,skill,...(cast?{skillAim:this.target(cast,player)??('auto' as const)}:{})};
-      if(chase)return {...this.chase.readTouch(player,move),...buttons};
+      if(chase)return {...this.chase.readTouch(player,move,touchAim),...buttons};
       const aiming = this.touch.aiming;
       const fire = aiming || (!!player.kit && this.touch.continuingFire());
       if (aiming || edges.firePressed) this.aimDirection=this.renderer.stickDirection(lastAim);

@@ -36,7 +36,7 @@ export class SquadActions {
 
   update(s:BattleState,renderer:GameRenderer,visible:boolean){
     const me=s.players.find(m=>m.id===this.game.id);
-    this.choice.update(s,me,visible);
+    this.choice.update(s,me,visible,renderer.showingBossBlast);
     const note=this.note;
     const active=me?.tank.tactic;
     const build=me?.tank.kit?.learned??me?.tank.talents;

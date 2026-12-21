@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { coverFade } from './cover-fade';
 import { CARGO, INTERCEPT, YARDS, cargoYardCover, yardGate, type Yard, type InterceptState } from './intercept';
 import { miniature } from './miniature';
 import { buildHolidayScenery } from './holiday-scenery';
@@ -76,7 +77,7 @@ function buildSite(id:Yard,decal:(text:string,w:number,d:number,color:string)=>T
       }
     }
   });
-  root.add(buildings);
+  root.add(coverFade(buildings));
   if(id===0)buildHolidayScenery(root,'intercept');
   return root;
 }
@@ -109,7 +110,7 @@ export class YardView {
   constructor(private root:THREE.Group,private decal:Parameters<typeof buildSite>[1]){
     this.warning.rotation.x=-Math.PI/2;
     this.box.castShadow=true;
-    this.root.add(this.box,this.ring,this.pulse,this.warning,this.shutter);
+    this.root.add(this.box,this.ring,this.pulse,this.warning,coverFade(this.shutter));
   }
   update(m:InterceptState,now:number,playing:boolean,carrier:Point|undefined,reduced:boolean){
     let site=this.sites.get(m.map);

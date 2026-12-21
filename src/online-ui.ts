@@ -387,7 +387,8 @@ export class OnlineUI {
       }
       if(!compactCrew||!this.iconSizes.has(own))setHidden(label,false);
       const top=t.role==='guardian'&&(t.netPower??0)>0?4.55:renderer.cameraMode==='classic'?0:1.9;
-      const rise=top?Math.max(0,point.y-renderer.screen(t,top).y+5-(compactCrew?25:38)):0;
+      const healthSpace=top&&renderer.awareness?.hostiles.some(enemy=>enemy.id===t.id)?28:0;
+      const rise=top?Math.max(0,point.y-renderer.screen(t,top).y+5+healthSpace-(compactCrew?25:38)):0;
       tags.push({...point,rise,id:p.id,label,width:0,height:0,self:own,status:compactCrew||own||label.childElementCount>1});
     }
     // Finish the visibility and text changes before measuring the squad in one layout pass.

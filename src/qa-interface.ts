@@ -29,6 +29,7 @@ const mode=params.get('case')??'break',module=(params.get('module')??'turbo') as
 // Static UI fixtures set synthetic wave numbers and carry no live campaign state.
 if(s.expedition&&!['boss','upgrade','final','capture','phone'].includes(mode))delete s.expedition.operation;
 const livePhone=mode==='phone'&&params.has('live')||mode==='skill'||mode==='combo';
+const cameraCase=mode==='phone'&&livePhone?params.get('framing'):null;
 const controls=new Controls(r.renderer.domElement,r,()=>livePhone&&!online.controlsBlocked,()=>online.toggle(),()=>r.resize());controls.setTouchMode(params.get('desktop')!=='1');document.body.classList.add('network-mode');document.body.dataset.controls='active';
 if(mode==='entry'){s.breakTime=0;s.wave=5;s.portals=[{id:7,x:9,z:5,remaining:.85,kind:'drill'}];}
 const district=Number(params.get('arena'));
@@ -402,9 +403,34 @@ if(mode==='phone'){
   s.portals=[{id:7,x:12,z:-5,remaining:.85,kind:'light'}];
   s.enemies=[s.createEnemy('light',{x:-11.5,z:11})];
   if(livePhone){
+    if(cameraCase==='boss'){s.wave=4;s.beginWave();}
     // Santa arrives as wave 2 ends, then the skill cooldown expires during the break.
     s.holiday={event:null,nextAt:s.elapsed};
     s.capture=null;s.enemies=[];s.portals=[];s.remainingToSpawn=0;
+    if(params.has('target')||params.has('flanks')||cameraCase){
+      s.holiday.nextAt+=90;s.pickups=[];
+      Object.assign(s.player,{x:0,z:0,angle:Math.PI,bodyAngle:Math.PI});
+      if(cameraCase==='wall')Object.assign(s.player,{x:8,z:2.62});
+      else s.obstacles=[];
+      const positions=cameraCase==='wall'?[[8,-6]]:cameraCase==='surrounded'?[[5,2],[-5,2],[0,-5]]:
+        cameraCase==='hud'?[[0,-8],[-3.3,-9],[3.6,-10]]:
+        params.has('flanks')?[[7,0],[-1.8,2.8],[-5,-9]]:[[0,-8]];
+      own.shield=0;
+      s.enemies=positions.map(([x,z])=>{
+        const target=s.createEnemy(cameraCase==='boss'?'drill':'shooter',{x,z});
+        return Object.assign(target,{hp:cameraCase==='boss'?10:45,state:'recover' as const,stateTime:90,cooldown:90});
+      });
+      if(cameraCase==='hud'){
+        Object.assign(s.enemies[0],{hp:75,maxHp:100});
+        for(const enemy of s.enemies.slice(1))enemy.hp=enemy.maxHp;
+        const ally=s.members.get(-2)!;
+        ally.present=true;
+        Object.assign(ally.tank,{x:13,z:8});
+        s.allies=[s.player,ally.tank];
+        s.pickups=[{id:9201,kind:'heal',x:-13,z:4,life:30},{id:9202,kind:'charge',x:3,z:10,life:30}];
+        s.capture={name:'Радиовышка',x:-9,z:8,progress:0,hold:0,duration:5,status:'away'};
+      }
+    }
   }
 }
 if(mode==='upgrade') {s.player.modules=[module];ui.handle([{type:'upgrade',module,actorId:-1,x:s.player.x,z:s.player.z}],s);}
@@ -558,10 +584,14 @@ function frame(now:number){const dt=Math.max(0,Math.min(.05,(now-last)/1000));la
    s.player=own.tank;s.powerTime=s.player.netPower=own.powerTime;
    r.handle(s.drainEvents(),s);
  }
- const input=livePhone?controls.read(s.player):undefined;
+ const input=livePhone?controls.read(s.player,{sim:s,dt,settings:storage.touchAim}):undefined;
  const bearing=input&&Math.atan2(input.aim.x-s.player.x,input.aim.z-s.player.z);
  if(input){
    r.aimAllowed=true;r.setAim(s.player,input);r.aiming=controls.aiming||!!input.firePressed;
+   if(mode==='phone'&&params.has('flanks')&&r.cameraMode==='chase'){
+     params.delete('flanks');
+     s.shoot(s.enemies[0],'enemy',10,false,'shooter',-Math.PI/2);
+   }
    if(mode==='combo'){
      if(input.skill)abilities(s,s.members.get(s.localId)!,input);
      if(!params.has('freeze'))s.elapsed+=dt;
@@ -576,7 +606,9 @@ function frame(now:number){const dt=Math.max(0,Math.min(.05,(now-last)/1000));la
    if(mode==='skill'&&(s.player.role==='guardian'||s.player.role==='engineer'||s.player.role==='artillery')){
      s.player.netPower=s.members.get(s.localId)!.powerTime=s.powerTime;
    }
-   guide?.handle(s.drainEvents(),s);
+   const events=s.drainEvents();
+   if(mode==='phone')r.handle(events.map(e=>e.target===s.localId?{...e,target:0}:e),s);
+   guide?.handle(events,s);
  }
  if((mode==='choices'||liveVote)&&s.breakTime>0){
    if(s.expedition?.fork&&voting(s.wave,s.breakTime)){
@@ -594,7 +626,15 @@ function frame(now:number){const dt=Math.max(0,Math.min(.05,(now-last)/1000));la
  const cameraYaw=livePhone?Math.atan2(-r.camera.matrixWorld.elements[8],-r.camera.matrixWorld.elements[10]):undefined;
  const hull=livePhone?{x:s.player.x,z:s.player.z,angle:s.player.bodyAngle}:undefined;
  const turret=livePhone?r.scene.getObjectByName('tank-turret-'+s.localId)?.rotation.y:undefined;
- document.getElementById('layout-report')!.textContent=JSON.stringify({input,bearing,cameraYaw,hull,turret,rotation,free:r.layout.free,player:r.screen(s.player),stats:r.stats(),preview:r.skillPreview,cursor:r.skillPreview&&r.screen(r.skillPreview),
+ const chassis=livePhone?r.scene.getObjectByName('tank-chassis-'+s.localId):undefined;
+ const drive=chassis&&r.drive?{speed:r.drive.speed,pitch:chassis.rotation.x,roll:chassis.rotation.z,
+   heave:r.drive.heave,snow:(r.scene.getObjectByName('tread-snow') as {count?:number}|undefined)?.count??0,
+   wave:!!r.scene.getObjectByName('dash-wave')?.visible}:undefined;
+ const lens=livePhone&&'fov' in r.camera?{fov:r.camera.fov,pitch:Math.asin(r.camera.matrixWorld.elements[9])*180/Math.PI,
+   distance:Math.hypot(r.camera.position.x-s.player.x,r.camera.position.y-.75,r.camera.position.z-s.player.z)}:undefined;
+ document.getElementById('layout-report')!.textContent=JSON.stringify({input,bearing,cameraYaw,hull,turret,lens,drive,rotation,free:r.layout.free,player:r.screen(s.player),stats:r.stats(),preview:r.skillPreview,cursor:r.skillPreview&&r.screen(r.skillPreview),
+   targetHp:cameraCase==='hud'?s.enemies[0]?.hp:undefined,
+   targetPoint:cameraCase==='hud'&&s.enemies[0]?r.screen(s.enemies[0]):undefined,
    guidance:guidance?.visible,field:kit?.field,circuit:kit?.circuit,delivery:kit?.delivery,airlift:kit?.airlift,reserve:s.members.get(s.localId)?.reserve,
    slug:kit?.slug,plate:s.enemies.find(e=>e.plate)?.plate,overheat:kit?.overheatUntil,cooled:kit?.cooledAt,heat:kit?.heat,sprint:kit?.sprintUntil,rally:s.members.get(-2)?.tank.kit?.rallyUntil,dash:s.dashCooldown});requestAnimationFrame(frame);}
 requestAnimationFrame(frame);

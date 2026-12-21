@@ -218,9 +218,9 @@ export class InterceptSimulation extends PvpSimulation {
     this.emit('landing',m.cargo,reason);
   }
 
-  override damageTank(t:Tank,amount:number,source?:number,weapon?:string){
+  override damageTank(t:Tank,amount:number,source?:number,weapon?:string,incoming?:Point){
     const before=t.hp;
-    super.damageTank(t,amount,source,weapon);
+    super.damageTank(t,amount,source,weapon,incoming);
     const m=this.intercept;
     if(t.hp>=before||m.cargo.carrier!==t.id||source===undefined||source===t.id||!this.members.has(source))return;
     if(m.teams&&m.teams.sides[source]===m.teams.sides[t.id])return;

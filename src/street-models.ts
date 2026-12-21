@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { coverFade } from './cover-fade';
 import { Miniature, circle } from './miniature';
 import type { PropKind } from './world-layout';
 
@@ -130,6 +131,7 @@ export class StreetMeshes{
       const size=this.capacity[kind]??(kind==='lit'||kind==='box'?480:kind==='stone'?180:kind==='ring'?40:64);
       const paint=kind==='holo'?ghost:kind==='dome'?veil:kind==='lit'||kind==='ring'?lit:kind==='box'||kind==='stone'||kind==='pad'?matte:material;
       mesh=new THREE.InstancedMesh(geometry(kind),paint,size);
+      if(paint===material)coverFade(mesh);
       mesh.castShadow=paint===material;mesh.receiveShadow=paint===material||paint===matte;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled=false;mesh.count=0;

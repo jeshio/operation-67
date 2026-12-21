@@ -3,6 +3,7 @@ import type { GameEvent, Point, Simulation } from './simulation';
 import type { ArenaLayout } from './view';
 import type { LabelRect } from './loot-labels';
 import type { CameraFrame } from './camera';
+import type { DriveFrame } from './drive-motion';
 
 export interface ArenaFrame {
   view:Simulation;
@@ -12,7 +13,7 @@ export interface ArenaFrame {
   ratio:number;
   reducedMotion:boolean;
   camera:CameraFrame;
-  controls:{aiming:boolean;aimAllowed:boolean;chaseYaw?:number;skillAim?:Point;skillPreview?:Point;kit:number};
+  controls:{aiming:boolean;aimAllowed:boolean;chaseYaw?:number;skillAim?:Point;skillPreview?:Point;kit:number;drive?:DriveFrame};
 }
 export type ArenaMessage={type:'start';canvas:OffscreenCanvas}|
   (ArenaFrame & {type:'frame';dt:number;events:GameEvent[]});
