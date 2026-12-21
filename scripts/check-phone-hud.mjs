@@ -248,9 +248,24 @@ try{
   await page.emulateMedia({reducedMotion:'no-preference'});
   await page.setViewportSize({width:390,height:645});
   console.log(engine.name(),'combo bloom, reduced motion and confirmed rewards OK');
-  await fixture('boss');
-  assert.equal(await page.locator('.boss-bar:visible').count(),1);
-  assert.ok(await page.locator('#battle-stack').evaluate(el=>el.offsetHeight<=40));
+  // The drill has one status line. Squall III adds a row for both guns in either view.
+  for(const [scene,maxHeight] of [['opening',40],['boss',50],['boss&live',50]]){
+    await fixture(scene);
+    const bar=page.locator('#battle-stack .boss-bar:visible');
+    assert.equal(await bar.count(),1,scene+' boss bar');
+    const height=await page.locator('#battle-stack').evaluate(el=>el.offsetHeight);
+    assert.ok(height<=maxHeight,scene+' boss HUD is '+height+'px, limit '+maxHeight+'px');
+    const row=bar.locator('.polar-feeds:visible');
+    if(scene==='opening'){
+      assert.equal(await row.count(),0);
+      continue;
+    }
+    assert.deepEqual(await row.locator(':scope > :visible').allInnerTexts(),
+      ['ЛЕВ · 100%','ЦЕЛЬСЯ В СТВОЛЫ','ПРАВ · 100%'],scene+' gun indicators and aim hint');
+    assert.ok(await row.evaluate(el=>[el,...el.children].every(item=>
+      item.scrollWidth<=item.clientWidth+1&&item.scrollHeight<=item.clientHeight+1)),
+      scene+' gun status row must fit without clipping');
+  }
   await fixture('clutter&desktop=1');
   assert.ok(await page.locator('#crew-strip').isHidden());
   assert.ok(await page.locator('#run-stats').isVisible());
