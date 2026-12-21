@@ -1124,14 +1124,16 @@ export class GameRenderer {
       if (e.type === 'pickup' && (!sim?.network || e.actorId===sim.localId)) this.pickupNotice(e);
       if(e.type==='upgrade')this.particle(e,'ring',.85,.55,true);
       if(e.type==='landing'&&!this.reducedMotion){for(let i=0;i<3;i++)this.particle(e,'smoke',.18,.3);}
+      const contact=this.chaseEffects&&e.type==='hit'&&e.impacts?.[0];
       if (armorHit(e)) {
         const impact=hitFeedback(e,sim?.player.hp,sim?.player.maxHp);
         this.damagePulse.strike(impact.opacity);
         this.shake=Math.max(this.shake,impact.shake);
         if(rotary||e.armorSide&&e.armorSide!=='rear')continue;
-        if(!night||this.reducedMotion)this.particle({...e,y:1},'fire',impact.blast,impact.duration);
+        const at=contact?{...contact,y:e.y??1}:{...e,y:1};
+        if(!night||this.reducedMotion)this.particle(at,'fire',impact.blast,impact.duration);
         const sparks=this.reducedMotion?2:this.mobile?Math.min(6,impact.sparks):impact.sparks;
-        for(let i=0;i<sparks;i++)this.particle({...e,y:1},'spark',.1,impact.duration);
+        for(let i=0;i<sparks;i++)this.particle(at,'spark',.1,impact.duration);
         continue;
       }
       if(sim?.expedition?.eclipse&&e.type==='explode'&&e.target!==undefined&&e.target>1){
@@ -1172,6 +1174,12 @@ export class GameRenderer {
         continue;
       }
       if(rotary)continue;
+      if(contact){
+        const at={...contact,y:e.y??1};
+        this.particle(at,'fire',.27,.13);
+        for(let i=0;i<(this.mobile?3:5);i++)this.particle(at,'spark',.09,.24+Math.random()*.16);
+        continue;
+      }
       const count = e.type === 'power' ? 30 : e.type === 'heal' || e.type === 'pickup' ? 12 : e.type === 'hit' ? 4 : e.type === 'shield' || e.type === 'dash' ? 10 : 0;
       for (let i = 0; i < count*(this.reducedMotion ? 0.2 : this.mobile ? 0.6 : 1); i++) this.particle(e, 'spark', 0.07 + Math.random() * 0.07, 0.4 + Math.random() * 0.6, ['power', 'heal', 'shield', 'dash'].includes(e.type));
       if (e.type === 'phase') { this.particle(e, 'ring', 2.5, 0.9); this.particle(e, 'fire', 1.5, 0.25); }
@@ -1404,7 +1412,7 @@ export class GameRenderer {
     const chaseYaw=driving&&(this.cameraMode==='chase'||this.remoteCamera)?this.chaseYaw:undefined;
     const playerPose=this.motion.sample(sim.player,alpha,!moving,chaseYaw);
     if(!this.remoteCamera){
-      if(driving&&this.cameraMode==='chase')this.drive=this.driveMotion.update(playerPose,delta,sim.dashTime);
+      if(driving&&this.cameraMode==='chase')this.drive=this.driveMotion.update(playerPose,delta,sim.dashTime,sim.expedition?.arena===0);
       else if(this.drive){this.driveMotion.reset();this.drive=undefined;}
     }
     const tankPose=(tank:Tank)=>tank.id===sim.player.id?playerPose:this.motion.sample(tank,alpha,!moving);
@@ -1603,7 +1611,7 @@ export class GameRenderer {
     }
     if(this.north){
       this.north.root.visible=arena!==undefined;
-      if(this.north.root.visible)this.north.update(this.clock,this.reducedMotion,sim);
+      if(this.north.root.visible)this.north.update(this.clock,this.reducedMotion,sim,this.camera instanceof THREE.PerspectiveCamera);
     }
     this.fortressWaves.update(sim.life?.fronts,sim.elapsed,this.reducedMotion,this.mobile,arena===undefined?undefined:this.north?.floor);
     const lightX=sim.pvp||district!==undefined?focus.x:0,lightZ=sim.pvp||district!==undefined?focus.z:0;

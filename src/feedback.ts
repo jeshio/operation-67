@@ -24,6 +24,12 @@ export function armorHit(e:GameEvent){
   return e.type==='hit'&&e.target===0&&(e.damage??0)>0;
 }
 
+export function ownShotHit(e:GameEvent,localId:number){
+  return e.type==='hit'&&e.owner==='roma'&&e.source===localId&&(e.damage??0)>0&&
+    e.target!==undefined&&e.target!==0&&e.target!==localId&&
+    (e.weapon==='roma'||e.weapon==='arc'||e.weapon==='splash'||e.weapon==='breaker');
+}
+
 /** Brief paint highlight, slower edge fade. A burst builds on the remaining tint. */
 export class DamagePulse {
   armor=0;
@@ -64,7 +70,7 @@ export class ShotFeedback {
       }
       if(e.target===undefined||e.target===0||e.target===localId)continue;
       if(e.type==='hit'&&(e.damage??0)>0){
-        if(gun||own&&(e.weapon==='splash'||e.weapon==='breaker')){
+        if(ownShotHit(e,localId)){
           (targets??=new Set()).add(e.target);
           // Don't overwrite the first part of a red cross with another hit.
           if(this.markTime<=hitTime)mark??='hit';

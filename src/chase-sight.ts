@@ -5,7 +5,7 @@ import { fury } from './roles';
 import type { Enemy, Point, Simulation, Tank } from './simulation';
 import { limitTarget, primaryRadius } from './skills';
 import { coverHitTime, enemyHitTime, enemyModelScale, PROJECTILE, segmentCircle } from './tank-shape';
-import { clamp, type ArenaLayout, type ScreenPoint } from './view';
+import { chaseSightY, clamp, type ArenaLayout, type ScreenPoint } from './view';
 import { BULLET_LIFETIME, muzzles } from './weapons';
 
 type Hostile=Tank|Enemy;
@@ -17,9 +17,11 @@ export class ReloadRing {
   private previous=0;
   reset(){this.previous=this.peak=0;}
   update(remaining:number){
-    if(remaining<=0){this.reset();return 1;}
+    if(remaining<=0){this.reset();return;}
     if(remaining>this.previous)this.peak=remaining;
     this.previous=remaining;
+    // Skip rapid-fire cycles, but keep the final half-second of a long reload.
+    if(this.peak<.5)return;
     return 1-remaining/this.peak;
   }
 }
@@ -105,10 +107,10 @@ export function hullLabels(sim:Simulation,hostiles:readonly Hostile[],target:Hos
   for(const label of labels){
     const pad=label.focused?33:21;
     const x=clamp(label.x,pad+5,w-pad-5);
-    const overlaps=(y:number)=>Math.abs(x-w/2)<pad+22&&Math.abs(y-h*.43)<29||
+    const overlaps=(y:number)=>Math.abs(x-w/2)<pad+22&&Math.abs(y-h*chaseSightY)<29||
       placed.some(p=>Math.abs(p.x-x)<pad+(p.focused?36:24)&&Math.abs(p.barY-y)<(p.focused?20:10));
     if(label.focused){
-      if(overlaps(label.barY))label.barY=h*.43-30;
+      if(overlaps(label.barY))label.barY=h*chaseSightY-30;
     }else{
       if(overlaps(label.barY))label.barY-=22;
       if(label.barY<top+4||overlaps(label.barY))continue;

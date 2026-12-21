@@ -1,5 +1,5 @@
 import type { Member } from './coop';
-import type { Input, Point, Tank } from './simulation';
+import type { Input, IncomingHit, Point, Tank } from './simulation';
 import type { YardSetup } from './intercept';
 import { PvpSimulation } from './pvp-simulation';
 import { inSector, openingPads, SECTOR, secondSite, sectorPhase, sectorPoint, sectorRadius, sectorScore, stationCover, type SectorState } from './sector';
@@ -67,7 +67,7 @@ export class SectorSimulation extends PvpSimulation {
 
   override beginWave(){this.obstacles=stationCover(this.sector.map);}
 
-  override damageTank(tank:Tank,amount:number,source?:number,weapon?:string,incoming?:Point){
+  override damageTank(tank:Tank,amount:number,source?:number,weapon?:string,incoming?:IncomingHit){
     const armored=this.sector.roles[tank.id]==='guardian'&&inSector(this.sector,this.elapsed,tank);
     super.damageTank(tank,armored?amount*.85:amount,source,weapon,incoming);
   }

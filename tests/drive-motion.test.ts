@@ -58,6 +58,25 @@ test('cornering loads the outer track, in-place turning and turret rotation prod
   }
 });
 
+test('bridge joints pitch only the moving hull on the crossing, with unchanged gun height and engine',()=>{
+  for(const hz of [30,60,120])for(const direction of [-1,1]){
+    const bridge=new DriveMotion(),flat=new DriveMotion();
+    const tank={id:1,x:-6-12*direction,z:0,bodyAngle:direction*Math.PI/2,angle:.7};
+    let rise=0,dip=0;
+    for(let i=0;i<=4*hz;i++){
+      tank.x=-6+(6*i/hz-12)*direction;
+      const a=bridge.update(tank,1/hz,0,true),b=flat.update(tank,1/hz,0);
+      const tilt=a.pitch-b.pitch;
+      assert(Math.abs(tilt)<.04);
+      if(i<2*hz)rise=Math.min(rise,tilt);
+      else dip=Math.max(dip,tilt);
+      close(a.heave,b.heave);close(a.roll,b.roll);close(a.speed,b.speed);
+    }
+    assert(rise<-.02&&dip>.02);
+    close(bridge.update(tank,0,0,true).pitch,flat.update(tank,0,0).pitch,.0001);
+  }
+});
+
 test('a paused frame, respawn and a change of driver do not leave a false dash or lean',()=>{
   const {advance,frame,motion,tank}=ride();
   advance(BALANCE.dash.speed,.15,0,true);

@@ -15,6 +15,8 @@ import { launchFort } from './launch-fort';
 import { gantry, serviceHall } from './launch-yard';
 import { plinthId, TABLE } from './launch-table';
 import { ground } from './district-ground';
+import { crossingLandscape } from './crossing-landscape';
+import { crossingTerrain, river } from './crossing-terrain';
 import type { Obstacle } from './config';
 import { cover, crane, crystal, harbourShip, pine, rocket, timber } from './district-models';
 import { circle, corners, Miniature } from './miniature';
@@ -100,6 +102,7 @@ export class NorthWorld {
   readonly eastPass:boolean;
   get floor(){return this.build.surfaces[1];}
   private solids:THREE.Mesh[]=[];
+  private landscape?:ReturnType<typeof crossingLandscape>;
   private vents:THREE.Vector3[]=[];
   private mist?:THREE.InstancedMesh<typeof cloud,THREE.MeshBasicMaterial>;
   private radars:THREE.Group[]=[];
@@ -136,7 +139,7 @@ export class NorthWorld {
     // Reveal the slab edge and the banks of each break in the ice or quay.
     const edge=(x:number,z:number,u:number,v:number,bank=false)=>{
       const dx=u-x,dz=v-z;
-      m.face(id===0?0x84bfd3:steel,[x,0,z],[u,0,v],[u,-.9,v],[x,-.9,z]);
+      if(!bank||id!==0)m.face(id===0?0x84bfd3:steel,[x,0,z],[u,0,v],[u,-.9,v],[x,-.9,z]);
       const n=Math.max(1,Math.ceil(Math.hypot(dx,dz)/(bank?2.8:4.3)));
       for(let j=0;j<n;j++){
         const a=x+dx*(j+.5)/n,b=z+dz*(j+.5)/n;
@@ -144,7 +147,15 @@ export class NorthWorld {
         l.block(glow,a,.36,b,.21,.17,.21);
       }
     };
-    for(const s of sides)edge(s.x,s.z,s.u,s.v);
+    for(const s of sides){
+      if(id===0&&s.z===s.v&&Math.abs(s.z)===h){
+        // Keep both river mouths open, including the row of boundary lights.
+        const offset=Math.sign(s.u-s.x)*river.w/2;
+        edge(s.x,s.z,river.x-offset,s.z);
+        edge(river.x+offset,s.z,s.u,s.v);
+      }else edge(s.x,s.z,s.u,s.v);
+    }
+    if(id===0)crossingTerrain(m,walls);
     // Keep a short strand of festive lights along each approach to the map.
     if(!blackout&&id!==8)for(const d of [-1,1]){
       const x=id===0?10:d*6,z=d*(h+1);
@@ -204,10 +215,6 @@ export class NorthWorld {
         for(let i=0;i<32;i++){
           const x=random()*5-8.5,z=d*(16+random()*15);
           m.drum(0xa9dfe9,x,-.92,z,.27+random(),.49,'y',6);
-        }
-        if(d===1)for(const z of [-10,0,8])for(const s of [-1,1]){
-          m.block(0x6a4836,-6,.28,z+s*2.99,9.3,.19,.22);
-          for(const j of [-1,0,1])m.block(0x89502b,-6+j*4.4,.11,z+s*2.99,.29,1.26,.3);
         }
         for(let i=0;i<11;i++){
           const x=i*5-24;
@@ -336,7 +343,13 @@ export class NorthWorld {
       this.mist.frustumCulled=false;this.root.add(this.mist);
     }
   }
-  update(time:number,still:boolean,sim:Simulation){
+  update(time:number,still:boolean,sim:Simulation,chase:boolean){
+    const valley=this.id===0&&chase&&!sim.expedition?.eclipse;
+    if(valley&&!this.landscape){
+      this.landscape=crossingLandscape();
+      this.root.add(this.landscape);
+    }
+    if(this.landscape)this.landscape.visible=valley;
     const t=(still||this.blackout)?0:time;
     if(this.fort){
       const op=sim.expedition!.operation!,v=op.siege;
@@ -435,6 +448,7 @@ export class NorthWorld {
     this.siege?.dispose();
     this.orbit?.dispose();
     this.build.dispose();
+    this.landscape?.geometry.dispose();this.landscape?.material.dispose();
     for(const mesh of this.solids)mesh.geometry.dispose();
     this.snow?.geometry.dispose();this.snow?.material.dispose();
     this.mist?.dispose();this.mist?.material.dispose();

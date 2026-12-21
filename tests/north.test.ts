@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {arenaId,arenaObstacles} from '../src/arenas';
+import {arenaId,arenaObstacles,FIELDS} from '../src/arenas';
+import {crossingLandscape} from '../src/crossing-landscape';
+import {bridgeSlope,crossingTerrain,decks} from '../src/crossing-terrain';
+import {Miniature} from '../src/miniature';
 import {Career} from '../src/career';
 import {POINTS} from '../src/config';
 import {HostSimulation} from '../src/net/host';
@@ -10,6 +13,56 @@ import {MobileQuality} from '../src/mobile-quality';
 import {TankShadows} from '../src/tank-shadows';
 import {ArenaScene,batchRigid,ParticleBatches} from '../src/render-batches';
 import type {Commit} from '../src/protocol';
+
+test('the ice banks leave all three decks and horizontal firing lines open',()=>{
+  const solids=new Miniature(),walls=arenaObstacles(0).filter(o=>o.kind==='cover');
+  crossingTerrain(solids,walls);
+  const mesh=new THREE.Mesh(solids.geometry(),new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));
+  const ray=new THREE.Raycaster();
+  const direction=new THREE.Vector3(0,-1,0);
+  assert.deepEqual(decks.map(d=>d.z),[-10,0,8]);
+  for(const {z} of decks){
+    for(const offset of [-1.75,0,1.75]){
+      for(let x=-10.5;x<=-1.5;x+=.5){
+        ray.set(new THREE.Vector3(x,2,z+offset),direction);
+        assert(!ray.intersectObject(mesh).some(hit=>hit.point.y>0));
+      }
+    }
+    assert(bridgeSlope(-10.85,z)>0&&bridgeSlope(-1.15,z)<0);
+    assert.equal(bridgeSlope(-6,z),0);
+  }
+  ray.far=18;
+  for(const gap of FIELDS[0].water){
+    assert.equal(bridgeSlope(-1.15,gap.z),0);
+    ray.set(new THREE.Vector3(-15,.75,gap.z),new THREE.Vector3(1,0,0));
+    assert.equal(ray.intersectObject(mesh).length,0);
+  }
+  mesh.geometry.dispose();mesh.material.dispose();
+});
+
+test('the crossing backdrop surrounds every heading without entering the chase camera path',()=>{
+  const mesh=crossingLandscape();
+  const {halfWidth:w,halfDepth:h}=FIELDS[0];
+  const {index,attributes:{position}}=mesh.geometry;
+  assert(index);
+  const box=new THREE.Box3(),v=new THREE.Vector3();
+  // Check whole triangles, including the long spans over the river.
+  for(let i=0;i<index.count;i+=3){
+    box.makeEmpty();
+    for(let k=0;k<3;k++)box.expandByPoint(v.fromBufferAttribute(position,index.getX(i+k)));
+    const dx=Math.max(0,box.min.x-w,-box.max.x-w),dz=Math.max(0,box.min.z-h,-box.max.z-h);
+    assert(Math.hypot(dx,dz)>9.5);
+  }
+  const ray=new THREE.Raycaster();
+  ray.far=180;
+  for(const x of [-w,w])for(const z of [-h,h])for(let i=0;i<16;i++){
+    const a=i*Math.PI/8;
+    ray.ray.origin.set(x,8,z);
+    ray.ray.direction.set(Math.sin(a),.25,Math.cos(a)).normalize();
+    assert(ray.intersectObject(mesh).length>0);
+  }
+  mesh.geometry.dispose();mesh.material.dispose();
+});
 
 test('fixed start keeps spawn and objective paths clear and survives a host switch with destroyed crates',()=>{
   const matchId='winter';

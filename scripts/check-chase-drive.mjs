@@ -27,6 +27,7 @@ try{
       await page.waitForFunction(()=>Math.cos(JSON.parse(document.querySelector('#layout-report').textContent).bearing)<-.999,
         null,{timeout:4000});
       await page.keyboard.press('c');
+      if(engine===chromium)await page.waitForFunction(()=>document.pointerLockElement?.matches('#arena canvas'),null,{timeout:2200});
     }
     const focus=page.locator('.chase-hp.focused:visible');
     await focus.waitFor({timeout:3500});
@@ -47,18 +48,18 @@ try{
       return true;
     }),'guide icons stay clear of each other and the controls');
     if(touch){
-      await Promise.all([
+      const [shot]=await Promise.all([
         page.waitForFunction(()=>{
-          const ring=document.querySelector('.chase-reload:not([hidden]) circle:last-child');
-          const offset=Number(ring?.getAttribute('stroke-dashoffset'));
-          return offset>0&&offset<100;
+          if(JSON.parse(document.querySelector('#layout-report').textContent).cooldown>0)
+            return {hidden:document.querySelector('.chase-reload').hidden};
         },null,{timeout:3000}),
-        page.touchscreen.tap(Math.round(width*.5),Math.round(height*.43)),
+        page.touchscreen.tap(Math.round(width*.5),Math.round(height*.48)),
       ]);
-      await page.locator('.chase-reload').waitFor({state:'hidden',timeout:2000});
+      assert((await shot.jsonValue()).hidden,'no reload ring during a normal shot');
       await page.waitForFunction(()=>{
         const {targetHp}=JSON.parse(document.querySelector('#layout-report').textContent);
-        return targetHp<75&&document.querySelector('.chase-hp.focused span')?.textContent===Math.ceil(targetHp)+' / 100';
+        return targetHp<75&&document.querySelector('.chase-hp.focused span')?.textContent===Math.ceil(targetHp)+' / 100'&&
+          document.querySelector('.hull-hit:not([hidden]):not(.incoming) b')?.textContent==='−'+(75-Math.ceil(targetHp));
       },null,{timeout:2000});
       await camera.tap();
     }else await page.keyboard.press('c');
@@ -67,7 +68,8 @@ try{
     console.log('PASS',engine.name(),width,height,'target, armor bars, offscreen guides and view switch');
     await page.goto(base+(touch?'':'&desktop=1'));
     await page.waitForFunction(()=>document.querySelector('#layout-report')?.textContent);
-    if(touch)await camera.tap();else await page.keyboard.press('c');
+    if(touch)await camera.tap();else await camera.click();
+    if(!touch&&engine===chromium)await page.waitForFunction(()=>document.pointerLockElement?.matches('#arena canvas'),null,{timeout:2200});
     assert.equal(await camera.getAttribute('data-mode'),'chase');
     const read=(frames=2)=>page.evaluate(async frames=>{
       while(frames-->0)await new Promise(requestAnimationFrame);
@@ -135,6 +137,15 @@ try{
       await page.keyboard.up('s');await page.keyboard.down('w');
       await page.mouse.move(640,330);
       const before=await read();
+      if(engine===chromium){
+        // Pass the right edge of the browser window without firing.
+        await page.mouse.move(width+160,330,{steps:4});
+        const across=await read(3);
+        const yaw=before.cameraYaw-(width+160-640)*.24*Math.PI/180;
+        assert(!across.input.fire&&Math.abs(angle(across.cameraYaw,yaw))<.01,'relative aim continues beyond the window');
+        await page.mouse.move(640,330,{steps:4});
+        assert(Math.abs(angle((await read(3)).cameraYaw,before.cameraYaw))<.01);
+      }
       await page.mouse.move(540,330,{steps:3});
       const aimed=await read(3);
       aligned(aimed);
@@ -268,6 +279,15 @@ try{
         await camera.tap();
         return read();
       };
+      await framing('artillery');
+      await page.touchscreen.tap(Math.round(width*.5),Math.round(height*.48));
+      await page.waitForFunction(()=>{
+        const ring=document.querySelector('.chase-reload:not([hidden])');
+        const offset=Number(ring?.querySelector('circle:last-child').getAttribute('stroke-dashoffset'));
+        return offset>0&&offset<100&&ring.getBoundingClientRect().width===28;
+      },null,{timeout:3000});
+      await page.locator('.chase-reload').waitFor({state:'hidden',timeout:3000});
+      console.log('PASS',engine.name(),width,height,'compact ring only on long reloads');
       const normal=await framing('normal');
       assert.equal(normal.drive.snow,0);
       assert.equal(normal.drive.wave,false);
@@ -329,6 +349,9 @@ try{
     if(touch)await camera.tap();else await page.keyboard.press('c');
     const arc=page.locator('.incoming-fire path').first();
     await arc.waitFor({state:'visible',timeout:5000});
+    const incoming=page.locator('.hull-hit.incoming:not([hidden]) b');
+    await incoming.waitFor({timeout:1800});
+    if(touch)assert((await incoming.boundingBox()).x>width/2,'a hit on the right shows damage by the right track');
     // A desktop pointer over the field can turn the gun before switching views.
     const turn=await arc.evaluate(el=>el.transform.baseVal.getItem(0).angle*Math.PI/180);
     const facing=(await read(0)).cameraYaw;
@@ -338,6 +361,7 @@ try{
     assert.equal(await rear.isVisible(),(-1.8*Math.sin(facing)+2.8*Math.cos(facing))<-.5*Math.hypot(1.8,2.8));
     assert.equal(await radar.isVisible(),touch);
     if(touch){
+      assert((await rear.boundingBox()).y>(await read(0)).player.y,'rear warning below the tank');
       assert.equal(await radar.locator('.radar-blips circle:visible').count(),3);
       const r=await radar.boundingBox();
       assert(r&&r.x>=0&&r.y>=0&&r.y+r.height<(await page.locator('#move-stick').boundingBox()).y);

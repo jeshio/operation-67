@@ -675,16 +675,15 @@ body[data-controls=active]:not(.battle-menu-open,.launch-overview) #battle-camer
   inset:auto 0 calc(100% + 10px) auto;transform:none;
 }
 /* The barrel stays on the centre line, even when the mouse cursor is hidden. */
-#arena {--sight-y:43%}
 #arena .shot-confirm {display:none}
 body[data-controls=active]:not(.battle-menu-open,.launch-overview):has(#battle-camera[data-mode=chase]) #arena::after,
 body[data-controls=active]:not(.battle-menu-open,.launch-overview):has(#battle-camera[data-mode=chase]) #arena .shot-confirm {
   display:block;position:absolute;pointer-events:none;left:50%;top:var(--sight-y);transform:translate(-50%,-50%);
 }
 body[data-controls=active]:not(.battle-menu-open,.launch-overview):has(#battle-camera[data-mode=chase]) #arena::after {
-  content:"";width:24px;height:14px;
-  background:linear-gradient(#fff,#fff) left center/7px 2px no-repeat,
-    linear-gradient(#fff,#fff) right center/7px 2px no-repeat,
+  content:"";width:18px;height:12px;
+  background:linear-gradient(#fff,#fff) left center/5px 2px no-repeat,
+    linear-gradient(#fff,#fff) right center/5px 2px no-repeat,
     radial-gradient(circle,#c0fff2 1.5px,transparent 2px);
   filter:drop-shadow(0 1px 2px #061624);
 }
@@ -745,9 +744,25 @@ body:has(#battle-camera[data-mode=chase]) .edge-marker:is(.point-marker:not(.rac
 }
 .chase-reload {
   position:absolute;left:50%;top:var(--sight-y);transform:translate(-50%,-50%);
-  width:40px;height:40px;filter:drop-shadow(0 1px 1px #06162488);
+  width:28px;height:28px;opacity:.72;filter:drop-shadow(0 1px 1px #06162466);
 }
 .chase-reload svg {width:100%;height:100%}
+.hull-hit {position:absolute;top:0;left:0;color:#ffdc87;pointer-events:none}
+.hull-hit.incoming {color:#ff7962}
+.hull-hit i {
+  position:absolute;left:-13px;top:-13px;width:26px;height:26px;
+  background:radial-gradient(circle,#fff 14%,currentColor 46%,transparent 72%);
+  clip-path:polygon(0 50%,36% 42%,16% 15%,44% 36%,50% 0,57% 36%,88% 14%,65% 43%,100% 50%,65% 57%,85% 85%,56% 64%,50% 100%,44% 64%,14% 84%,36% 57%);
+}
+.hull-hit b {
+  position:absolute;transform:translate(-50%,calc(-50% + var(--rise)));white-space:nowrap;
+  font:900 clamp(15px,2.4vmin,20px)/1 Arial,sans-serif;letter-spacing:-.03em;
+  -webkit-text-stroke:3px #142333;paint-order:stroke fill;text-shadow:0 2px 3px #04142888;
+}
+@media (prefers-reduced-motion:reduce) {
+  .hull-hit b {transform:translate(-50%,-50%)}
+  .hull-hit i {display:none}
+}
 .chase-hp {
   position:absolute;top:0;left:0;width:42px;height:6px;
   border:1.5px solid #192738;border-radius:4px;background:#3a2632;
@@ -779,7 +794,7 @@ body:is(.battle-menu-open,.settings-open,.launch-overview,.tank-dead) #chase-awa
   fill:#ff3b30;stroke:#801b25;stroke-width:1.4;filter:drop-shadow(0 1px 1px #26131aaa);
 }
 .rear-alert {
-  position:absolute;top:calc(var(--sight-y) + var(--ring-size) * .49);left:50%;transform:translateX(-50%);
+  position:absolute;left:50%;transform:translateX(-50%);
   display:flex;align-items:center;gap:4px;border-radius:12px;padding:3px 8px 3px 6px;
   background:#43171aee;border:1px solid #ff796b;color:#fff3eb;
   font:800 11px/1 Arial,sans-serif;letter-spacing:.06em;box-shadow:0 2px 4px #24131a42;

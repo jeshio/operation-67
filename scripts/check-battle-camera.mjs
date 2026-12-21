@@ -114,7 +114,12 @@ try{
       await page.mouse.up();
       await page.keyboard.up('w');
     }
-    await press(button);
+    if(touch)await press(button);
+    else{
+      assert(await page.evaluate(()=>document.pointerLockElement?.matches('#arena canvas')),'windowed chase captures the mouse');
+      await page.keyboard.press('c');
+      await page.waitForFunction(()=>!document.pointerLockElement);
+    }
     await page.locator('#battle-camera[data-mode=classic]').waitFor();
     if(touch)assert(await page.locator('#aim-stick').isVisible());
     await press(page.locator('#pause'));

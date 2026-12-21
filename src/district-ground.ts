@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {DISTRICTS,FIELDS,PAD_RADIUS,lightCount,lightRadius,polarField,launchField,type ArenaId} from './arenas';
 import { paintTable, serviceTrack } from './launch-yard';
 import { TABLE } from './launch-table';
+import { deckHalfWidth, decks, river, riverDrop } from './crossing-terrain';
 import type { Obstacle } from './config';
 
 type Ctx=TextureContext;
@@ -58,9 +59,17 @@ function outside(c:Ctx,id:ArenaId,rand:Random,field=FIELDS[id]){
       const x=rand()*90-45,z=rand()*86-43;
       stripe(c,x,z,.5+rand()*2,.045,i%2?'#8aeaff56':'#082e554d');
     }
-    if(id===0)for(const d of [-1,1]){
-      stripe(c,d*32-6,0,54,104,'#ccedf5dd');
-      stripe(c,d*6-6,0,1.3,104,'#8bd4e4cc');
+    if(id===0){
+      for(const d of [-1,1]){
+        stripe(c,d*32+river.x,0,54,104,'#ccedf5dd');
+        stripe(c,d*6+river.x,0,1.3,104,'#8bd4e4cc');
+      }
+      const x=river.x-river.w/2;
+      const current=c.createLinearGradient(x,0,x+river.w,0);
+      for(const [stop,color] of [[0,'#15344e'],[.18,'#24668c'],[.49,'#379ab5'],[.82,'#256182'],[1,'#10374e']] as const)
+        current.addColorStop(stop,color);
+      c.fillStyle=current;c.fillRect(x,-h,river.w,h*2);
+      for(const {z,halfDepth} of decks)stripe(c,river.x,z,river.w,halfDepth*2+1.1,'#0d264e96');
     }
   }else if(id===8){
     for(const d of [-1,1]){
@@ -96,6 +105,69 @@ export function districtPath(id:ArenaId,field=FIELDS[id]){
   for(const b of field.water)path.rect(b.x-b.w/2,b.z-b.d/2,b.w,b.d);
   return path;
 }
+function crossingSnow(c:Ctx,rand:Random,w:number,h:number,walls:readonly Obstacle[]){
+  c.save();
+  // Thin scoured patches break up the undisturbed snow on the two banks.
+  for(const [x,z,r] of [[-21,6,4.7],[-15,-4,3.1],[1,-6,3.2],[5,10,4.2],[13,-3,5.5],[22,9,5.4]]){
+    c.save();c.translate(x,z);c.rotate(x*.7);c.scale(1,.63);
+    wash(c,0,0,r,'#308cb8a6');
+    for(let j=0;j<12;j++){
+      const u=Math.sin(j*7)*r*.6,v=Math.cos(j*4)*r*.57;
+      stripe(c,u,v,.4+.6*Math.abs(u),.05,'#eefaff96');
+    }
+    c.restore();
+  }
+  for(const wall of walls)wash(c,wall.x,wall.z,Math.max(wall.w,wall.d)*.92,'#244d75af');
+  for(let i=0;i<54;i++){
+    const x=(rand()*2-1)*w,z=(rand()*2-1)*h;
+    c.save();c.translate(x,z);c.rotate(i*2.4);
+    c.scale(1,.45);
+    wash(c,0,0,2+i%4,i%3?'#ffffff54':'#4584a65e');
+    c.restore();
+    if(i%2)continue;
+    c.save();c.translate(x,z);c.rotate(i*1.1);
+    c.beginPath();c.moveTo(0,0);c.lineTo(1.6,.7);c.lineTo(1.25,1.1);c.lineTo(3,2);
+    c.moveTo(1.25,1.1);c.lineTo(.8,1.8);
+    c.lineWidth=.12;c.strokeStyle='#27618fa8';c.stroke();c.lineWidth=.045;c.strokeStyle='#faffff';c.stroke();
+    c.restore();
+  }
+  // Compacted snow at the entrances. Treads fade into the open yard.
+  for(const {z,halfDepth} of decks)for(const side of [-1,1]){
+    c.save();
+    // The southern bridge meets the corner of the western ice block.
+    c.translate(river.x+side*deckHalfWidth,z+(side<0&&z>0?1.25:0));c.scale(side,1);
+    const length=side<0?6:10,curve=z<0?-2.2:z===0?side*1.6:3;
+    const fade=c.createLinearGradient(0,0,length,0);
+    fade.addColorStop(0,'#255b80a8');fade.addColorStop(.6,'#3671916b');fade.addColorStop(1,'#49859900');
+    c.strokeStyle=fade;
+    for(const offset of [0,-.77,.77]){
+      c.beginPath();c.moveTo(0,offset);c.quadraticCurveTo(length*.56,offset,length,curve+offset);
+      c.globalAlpha=.22;c.lineWidth=offset ? .46 : 2.5;c.stroke();
+      if(!offset)continue;
+      c.globalAlpha=.62;c.setLineDash([.15,.14]);c.lineWidth=.38;c.stroke();c.setLineDash([]);
+    }
+    c.restore();
+    for(const s of [-1,1])wash(c,river.x+side*deckHalfWidth,z+s*halfDepth,1.4,'#4b88ac99');
+  }
+  for(const {z,halfDepth} of decks){
+    const d=halfDepth*2;
+    stripe(c,river.x,z,deckHalfWidth*2,d,'#304d61');
+    for(let i=-9;i<=9;i++){
+      const x=river.x+i*.5;
+      stripe(c,x,z,.46,d-.4,i%2?'#ad7952':'#c79560');
+      stripe(c,x-.14,z,.045,d-.55,'#ffe0a970');
+      for(const s of [-1,1])stripe(c,x,z+s*(halfDepth-.45),.1,.12,'#523e3d');
+    }
+    for(const s of [-1,1]){
+      stripe(c,river.x,z+s*(halfDepth-.65),9.5,.15,'#654738');
+      stripe(c,river.x,z+s*.77,9.5,.46,'#53373140');
+      stripe(c,river.x+s*(deckHalfWidth-.18),z,.3,d-.16,'#425464');
+      stripe(c,river.x+s*(deckHalfWidth-.15),z,.055,d-.2,'#a7c4cf');
+    }
+  }
+  c.restore();
+}
+
 function yard(c:Ctx,id:ArenaId,rand:Random,dark:boolean,walls:readonly Obstacle[],field=FIELDS[id]){
   const {halfWidth:w,halfDepth:h}=field,path=districtPath(id,field);
   c.clip(path,'evenodd');
@@ -103,16 +175,7 @@ function yard(c:Ctx,id:ArenaId,rand:Random,dark:boolean,walls:readonly Obstacle[
   c.fillStyle=ground;c.fillRect(-w,-h,2*w,2*h);
   for(let i=0;i<90;i++)wash(c,(rand()*2-1)*w,(rand()*2-1)*h,2+rand()*5,i%2?'#ffffff42':'#1534492c');
   if(id===0){
-    for(let i=0;i<54;i++){
-      const x=(rand()*2-1)*w,z=(rand()*2-1)*h;
-      c.beginPath();c.moveTo(x,z);c.lineTo(x+1.6,z+.7);c.lineTo(x+1.25,z+1.1);c.lineTo(x+3,z+2);
-      c.lineWidth=.11;c.strokeStyle='#508aab8a';c.stroke();c.lineWidth=.045;c.strokeStyle='#faffff';c.stroke();
-    }
-    for(const [z,d] of [[-10,6],[0,6],[8,6]]){
-      stripe(c,-6,z,9.7,d,'#304d61');
-      for(let x=-10.55;x< -1.2;x+=.5)stripe(c,x,z,.44,d-.4,x%1<-.5?'#b98a5c':'#d6a86f');
-      for(const s of [-1,1])stripe(c,-6,z+s*2.35,9.7,.15,'#654738');
-    }
+    crossingSnow(c,rand,w,h,walls);
   }else if(id===1){
     for(const x of [-9.7,0,9.7])road(c,x,0,0,5,asphalt);
     road(c,0,0,Math.PI/2,6,asphalt,true);
@@ -205,6 +268,21 @@ function yard(c:Ctx,id:ArenaId,rand:Random,dark:boolean,walls:readonly Obstacle[
 }
 
 const plane=new THREE.PlaneGeometry(1,1);
+// Lower only the water between the ice shelves. The banks, outer scenery
+// and the separate playable surface keep their original world coordinates.
+function riverBed(){
+  const left=river.x-river.w/2,right=river.x+river.w/2,h=FIELDS[0].halfDepth;
+  const xs=[-72,left,left+.4,right-.4,right,72],zs=[-72,-h-1,-h,h,h+1,72];
+  const bed=new THREE.PlaneGeometry(144,144,xs.length-1,zs.length-1);
+  zs.forEach((z,j)=>xs.forEach((x,i)=>{
+    const n=j*xs.length+i;
+    bed.attributes.position.setXYZ(n,x,-z,x>left&&x<right&&Math.abs(z)<=h?-riverDrop:0);
+    bed.attributes.uv.setXY(n,.5+x/144,.5-z/144);
+  }));
+  bed.computeVertexNormals();
+  return bed;
+}
+const bed=riverBed();
 export function ground(id:ArenaId,outer:boolean,dark:boolean,rand:Random,walls:readonly Obstacle[],field=FIELDS[id]){
   const w=outer?144:field.halfWidth*2,h=outer?144:field.halfDepth*2;
   const canvas=textureCanvas();
@@ -213,7 +291,7 @@ export function ground(id:ArenaId,outer:boolean,dark:boolean,rand:Random,walls:r
   c.translate(canvas.width/2,canvas.height/2);c.scale(canvas.width/w,canvas.height/h);
   if(outer)outside(c,id,rand,field);else yard(c,id,rand,dark,walls,field);
   const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;
-  const mesh=new THREE.Mesh(plane,new THREE.MeshStandardMaterial({map,roughness:.92,alphaTest:outer?0:.5}));
+  const mesh=new THREE.Mesh(outer&&id===0?bed:plane,new THREE.MeshStandardMaterial({map,roughness:.92,alphaTest:outer?0:.5}));
   // The wide reveal of the launch tower can see past the scenery texture.
   // Extend only its perimeter texels, keeping the rails at world scale.
   const extent=outer&&id===8?2:1;
@@ -221,6 +299,7 @@ export function ground(id:ArenaId,outer:boolean,dark:boolean,rand:Random,walls:r
     map.repeat.set(extent,extent);
     map.offset.setScalar((1-extent)/2);
   }
-  mesh.scale.set(w*extent,h*extent,1);mesh.rotation.x=-Math.PI/2;mesh.position.y=outer?-.89:-.015;mesh.receiveShadow=true;
+  if(mesh.geometry===plane)mesh.scale.set(w*extent,h*extent,1);
+  mesh.rotation.x=-Math.PI/2;mesh.position.y=outer?-.89:-.015;mesh.receiveShadow=true;
   return mesh;
 }
