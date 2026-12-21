@@ -93,9 +93,9 @@ export class BattleMusic {
     const age=orbitAge(sim.expedition?.operation);
     const night=sim.expedition?.eclipse;
     const silent=night&&(darkness(night)?.remaining??0)>0;
-    const level=silent?0:ducked?.035:night?Math.min(.21,.08+stage(night)*.017):.14;
+    const level=silent?0:ducked ? 0.035 : night?Math.min(.21,.08+stage(night)*.017):.14;
     if(level!==this.level){
-      this.output.gain.setTargetAtTime(level,this.ctx.currentTime,silent||ducked?.035:this.level===0?.065:.3);
+      this.output.gain.setTargetAtTime(level,this.ctx.currentTime,silent||ducked ? 0.035 : this.level===0 ? 0.065 : 0.3);
       this.level=level;
     }
     const track = battleTrack(sim, this.requested);

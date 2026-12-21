@@ -53,7 +53,7 @@ function mounts(body:THREE.Group,kind:Enemy['kind']){
     const socket=new THREE.Group(),cover=armorPanel(),angle=side*Math.PI/2;
     const drill=side===0&&kind==='drill',factory=side===2&&kind==='factory';
     const machine=body.name==='operation-'+kind;
-    const distance=machine?(kind==='factory'?(side%2?3.26:2.81):kind==='saw'?1.52:kind==='drill'?2.27:kind==='squall'?.94:kind==='barrier'?1.06:side%2===0?1.58:1.17):drill?1.14:factory?1.22:.94;
+    const distance=machine?(kind==='factory'?(side%2?3.26:2.81):kind==='saw'?1.52:kind==='drill'?2.27:kind==='squall' ? 0.94 : kind==='barrier'?1.06:side%2===0?1.58:1.17):drill?1.14:factory?1.22:.94;
     if(machine)socket.scale.setScalar(kind==='saw'?1.24:kind==='drill'||kind==='factory'?1.46:.94);
     socket.rotation.y=angle;
     socket.position.set(Math.sin(angle)*distance,machine?(kind==='saw'?1.06:kind==='drill'||kind==='factory'?1.51:1.02):drill?1.34:factory?1.54:.94,Math.cos(angle)*distance);
@@ -131,7 +131,7 @@ export class TankCondition {
    if(fury&&!heat&&!p.module){p.material.emissive.setHex(0xff8c25);p.material.emissiveIntensity=reduced?0.09:.09+.035*Math.sin(time*5);}
    if(flash&&p.module){p.material.emissive.copy(p.base);p.material.emissiveIntensity=.8;}
    if(breached){
-    p.material.emissive.setHex(0xf63b03);p.material.emissiveIntensity=reduced?.1:.12+.05*Math.sin(time*8);
+    p.material.emissive.setHex(0xf63b03);p.material.emissiveIntensity=reduced ? 0.1 : 0.12+.05*Math.sin(time*8);
    }
    if(impact>0&&!p.module){
     const glow=impact * (reduced ? 0.32 : 1);

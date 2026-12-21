@@ -219,7 +219,7 @@ export class GameAudio {
       this.weaponReport(name,level,position,pitch,wait,.0005);
     if(e.type==='shot'){
       const side=e.muzzles?.[0]?.barrel===0?-1:1;
-      sound(side<0?'rotorLeft':'rotorRight',1.16*volume,pan*.78+side*.22,variant===1?1.15:variant===3?.84:1);
+      sound(side<0?'rotorLeft':'rotorRight',1.16*volume,pan*.78+side*.22,variant===1?1.15:variant===3 ? 0.84 : 1);
       // A cascade of brass shares one voice. Keep the delay in sync with
       // the first bounce, leaving room for local damage and other tanks.
       if(at>=this.nextBrass&&this.sources.size<34){
@@ -235,7 +235,7 @@ export class GameAudio {
       this.nextRicochet=at+.032;
       const shield=e.type==='shield';
       const surface=shield?'deflect':e.surface==='crate'?'timber':e.target!==undefined?'plate':'steel';
-      sound(surface,(shield?.62:.89)*volume,pan,.88+Math.random()*.24);
+      sound(surface,(shield ? 0.62 : 0.89)*volume,pan,.88+Math.random()*.24);
     }
   }
   handle(events: GameEvent[], sim: Simulation, yaw?:number) {
@@ -275,7 +275,7 @@ export class GameAudio {
         this.tone(pitch,.12,'triangle',.082,pitch*1.35);continue;
       }
       if(e.type==='scenery'&&e.weapon==='overdrive'){
-        const gain=e.actorId===sim.localId?.16:.062;
+        const gain=e.actorId===sim.localId ? 0.16 : 0.062;
         this.tone(92,.34,'triangle',gain,320);this.tone(195,.53,'sine',gain,46,.15);
         continue;
       }
@@ -290,7 +290,7 @@ export class GameAudio {
         this.tone(155,.41,'triangle',.08,510);continue;
       }
       if(e.type==='scenery'&&e.weapon==='discharge'&&e.actorId!==undefined){
-        const gain=e.actorId===sim.localId?.19:.08;
+        const gain=e.actorId===sim.localId ? 0.19 : 0.08;
         if(e.powered){
           this.burst(gain*1.4,.45);
           this.tone(102,.86,'sine',gain*1.9,26,.04);
@@ -303,12 +303,12 @@ export class GameAudio {
         this.tone(340,.18,'triangle',.16,50);this.tone(135,.36,'sine',.18,35,.12);continue;
       }
       if(e.type==='scenery'&&e.weapon==='dispatch'){
-        const gain=e.actorId===sim.localId||e.target===sim.localId?.1:.04;
+        const gain=e.actorId===sim.localId||e.target===sim.localId ? 0.1 : 0.04;
         this.tone(260,.18,'triangle',gain,620);this.tone(620,.15,'sine',gain,910,.12);
         continue;
       }
       if(e.type==='scenery'&&e.weapon==='swap'){
-        const gain=e.actorId===sim.localId?.12:.045;
+        const gain=e.actorId===sim.localId ? 0.12 : 0.045;
         this.tone(960,.13,'sine',gain,180);this.tone(270,.21,'triangle',gain,1120,.075);
         continue;
       }
@@ -381,7 +381,7 @@ export class GameAudio {
         // Limit the entire crew's impacts separately from hits on the driver.
         if(this.ctx.currentTime<this.nextSiegeHit)continue;
         const breach=e.siegeHit==='breach';
-        this.nextSiegeHit=this.ctx.currentTime+(breach?.085:.065);
+        this.nextSiegeHit=this.ctx.currentTime+(breach ? 0.085 : 0.065);
         if(breach){
           this.weaponReport('plate',.83*volume,pan,.71+Math.random()*.11);
           this.tone(152,.23,'triangle',.48*volume,36,.012,pan);
@@ -409,8 +409,8 @@ export class GameAudio {
           }else if(w==='siege-stamp'||w==='siege-collapse'||w==='siege-shed'||w==='siege-clamp'){
             const small=w==='siege-clamp';
             this.weaponReport('plate',.73*gain,pan,small?1.07:.51);
-            this.tone(small?154:93,small?.24:.87,'triangle',.82*gain,28,.04,pan);
-            this.burst(.58*gain,small?.19:.62,pan,.05);
+            this.tone(small?154:93,small ? 0.24 : 0.87,'triangle',.82*gain,28,.04,pan);
+            this.burst(.58*gain,small ? 0.19 : 0.62,pan,.05);
           }else if(w==='siege-beam'||w==='siege-flash'){
             const sweep=w==='siege-beam';
             this.tone(sweep?216:877,sweep?1.29:.23,'sawtooth',.11*gain,sweep?687:229,0,pan);
@@ -522,7 +522,7 @@ export class GameAudio {
           this.tone(185,.4,'triangle',volume*.19,526,0,pan);
           this.weaponReport('steel',.44*volume,pan,1.26,.27);
         }else if(e.weapon==='piston'||e.weapon==='bumper'||e.weapon==='ratchet'){
-          this.weaponReport('steel',.64*volume,pan,e.weapon==='bumper'?.66:1.24);
+          this.weaponReport('steel',.64*volume,pan,e.weapon==='bumper' ? 0.66 : 1.24);
           if(e.weapon==='piston')this.burst(.16*volume,.24,pan);
         }else if(e.weapon==='entry'){
           this.tone(73,1.35,'triangle',.35*volume,96,0,pan);
@@ -657,7 +657,7 @@ export class GameAudio {
             case 'lock':
               this.tone(910,.11,'triangle',.31*volume,1220,0,pan);break;
             case 'charged':case 'discharge':
-              this.tone(92,e.weapon==='charged'?.25:.8,'sawtooth',.15*volume,638,0,pan);
+              this.tone(92,e.weapon==='charged' ? 0.25 : 0.8,'sawtooth',.15*volume,638,0,pan);
               this.tone(430,.38,'triangle',.24*volume,831,.12,pan);break;
             case 'wave':
               this.weaponReport('plate',volume,pan,.78);
@@ -727,7 +727,7 @@ export class GameAudio {
           if(e.weapon==='reverse')this.burst(.41*volume,.19,pan);
         }else if(e.owner==='squall'&&(e.weapon==='steam'||e.weapon==='coast')){
           const vent=e.weapon==='steam';
-          this.tone(325,vent?.67:.31,'triangle',.23*volume,42,0,pan);
+          this.tone(325,vent ? 0.67 : 0.31,'triangle',.23*volume,42,0,pan);
           if(vent){
             this.burst(.23*volume,.86,pan);
             this.tone(94,.36,'sine',.38*volume,29,0,pan);
@@ -740,7 +740,7 @@ export class GameAudio {
         continue;
       }
       if(e.type==='scenery'&&(e.owner==='saw'||e.owner==='drill')){
-        const saw=e.owner==='saw',gain=volume*(saw?.11:.17);
+        const saw=e.owner==='saw',gain=volume*(saw ? 0.11 : 0.17);
         if(e.weapon==='dig'){
           const dig=BORER.dig/60;
           this.tone(76,.21,'triangle',gain,185,0,pan);
@@ -839,7 +839,7 @@ export class GameAudio {
         this.tone(163,1.17,'sawtooth',volume*.12,23,0,pan);
         for(let i=0;i<7;i++)this.weaponReport('rocket',.41*volume,pan,.8+i*.06,.51+i*.213);
         for(const delay of sim.expedition.operation.pole?[.51,1.09,1.67,2.25,POLE.rupture]:sim.expedition.operation.thunder?[.52,1.22,RACK.rupture]:[1.02,1.93,2.48]){
-          this.weaponReport('rupture',volume,pan,delay>2?.74:1.16,delay);
+          this.weaponReport('rupture',volume,pan,delay>2 ? 0.74 : 1.16,delay);
           this.tone(112,.94,'sine',.66*volume,26,delay,pan);
           this.burst(.45*volume,.73,pan,delay);
         }
@@ -854,8 +854,8 @@ export class GameAudio {
       if(sim.expedition?.operation&&excavatorWave(sim.wave)&&e.weapon==='drill'&&e.type==='explode'){
         this.burst(.27*volume,.38,pan);
         const final=sim.wave===60,death=final?breakerDeath:cue;
-        this.tone(234,final?.86:.39,'sawtooth',.16*volume,29,0,pan);
-        for(let j=0;j<3;j++)this.tone(842-j*193,.22,'triangle',.21*volume,92,death.shear+j*(final?.1:.043),pan);
+        this.tone(234,final ? 0.86 : 0.39,'sawtooth',.16*volume,29,0,pan);
+        for(let j=0;j<3;j++)this.tone(842-j*193,.22,'triangle',.21*volume,92,death.shear+j*(final ? 0.1 : 0.043),pan);
         if(final){
           for(const [i,t] of [breakerDeath.left,breakerDeath.right].entries()){
             const side=pan*.67+(i?1:-1)*.33;
@@ -867,7 +867,7 @@ export class GameAudio {
           this.burst(.18*volume,.85,pan,death.collapse+.28);
           this.tone(47,1.1,'sine',.39*volume,23,death.collapse,pan);
         }
-        this.burst(.58*volume,final?.86:.57,pan,death.rupture);
+        this.burst(.58*volume,final ? 0.86 : 0.57,pan,death.rupture);
         this.tone(109,final?1.26:.82,'sine',.76*volume,21,death.rupture,pan);
         this.burst(.26*volume,.59,pan,death.collapse);
         this.tone(68,.49,'triangle',.32*volume,23,death.collapse,pan);
@@ -899,7 +899,7 @@ export class GameAudio {
       }
       if(sim.expedition?.operation&&(e.weapon==='saw'||e.weapon==='drill')&&(e.type==='explode'||e.type==='phase')){
         const saw=e.weapon==='saw';
-        this.tone(saw?812:131,e.type==='phase'?.3:.62,'sawtooth',.14*volume,e.type==='phase'?368:32,0,pan);
+        this.tone(saw?812:131,e.type==='phase' ? 0.3 : 0.62,'sawtooth',.14*volume,e.type==='phase'?368:32,0,pan);
       }
       if(e.type==='scenery'){
         if(e.weapon==='plate'){
@@ -964,11 +964,11 @@ export class GameAudio {
           if(salvos.has(key))continue;
           salvos.add(key);
           const boss=e.weapon==='citadel'||e.weapon==='factory';
-          this.weaponReport('eclipse',(boss?1.12:.74)*volume,pan,boss?.68:e.weapon==='sniper'?1.21:1);
+          this.weaponReport('eclipse',(boss?1.12:.74)*volume,pan,boss ? 0.68 : e.weapon==='sniper'?1.21:1);
         }else if(e.artillery==='shell')this.weaponReport('mortar',.96*volume,pan,1.14);
         else if(isHeavyShell(e))this.weaponReport('heavy',.31+.94*volume,pan);
         else if(e.powered)this.weaponReport('heavy',.99*volume,pan,1.26);
-        else this.weaponReport('cannon',.88*volume,pan,e.owner==='lev'?1.24:e.owner==='enemy'?.9:1);
+        else this.weaponReport('cannon',.88*volume,pan,e.owner==='lev'?1.24:e.owner==='enemy' ? 0.9 : 1);
       } else if(e.type==='launch'){
         const rocket=e.artillery==='rocket';
         if(rocket&&sim.expedition?.operation?.hurricane&&e.y===HURRICANE.splitHeight)continue;
@@ -977,7 +977,7 @@ export class GameAudio {
         if(rocket)salvos.add(key);
         if(rocket&&(sim.expedition?.operation?.thunder||sim.expedition?.operation?.hurricane||sim.expedition?.operation?.pole))this.weaponReport('rocket',.17+.47*volume,pan,.88+Math.random()*.26);
         else if(night&&!rocket)this.weaponReport('eclipse',volume*.93,pan,.83);
-        else this.weaponReport(rocket?'rocket':'mortar',rocket?.34+.95*volume:.2+.76*volume,pan);
+        else this.weaponReport(rocket?'rocket':'mortar',rocket ? 0.34+.95*volume : 0.2+.76*volume,pan);
       } else if(e.type==='explode'&&e.weapon==='arc'&&e.powered){
         this.weaponReport('heavy',.82*volume,pan,.74);
         this.tone(104,.55,'sine',volume*.76,27,.025,pan);
@@ -1066,7 +1066,7 @@ export class GameAudio {
     throat.frequency.setValueAtTime(inhale?245:1150,t);
     throat.frequency.exponentialRampToValueAtTime(inhale?1750:150,end);
     gain.gain.setValueAtTime(.001,t);
-    gain.gain.linearRampToValueAtTime(inhale?1.28:1.13,t+(inhale?.82:.095));
+    gain.gain.linearRampToValueAtTime(inhale?1.28:1.13,t+(inhale ? 0.82 : 0.095));
     gain.gain.exponentialRampToValueAtTime(.001,end);
     air.connect(throat).connect(gain).connect(this.buses.sfx);
     const dispose=()=>{
@@ -1106,7 +1106,7 @@ export class GameAudio {
     const alone=sim.allies?.some(t=>t.hp>0&&t.adrenaline);
     if((time< -2||alone)&&time>=this.nextBeat){
       this.heartbeat(.88);
-      this.nextBeat=time+(alone?.55:.96);
+      this.nextBeat=time+(alone ? 0.55 : 0.96);
     }
     const dim=run.blackout;
     if(dim&&hit(dim.at))this.breath(true);
@@ -1212,13 +1212,13 @@ export class GameAudio {
     }
     if(this.engine&&this.engineGain){
       const moving=sim.moved>this.lastMoved+.001;
-      const note=drive?engineNote(drive):{hz:sim.dashTime>0?100:moving?57:34,gain:moving?.14:.05};
+      const note=drive?engineNote(drive):{hz:sim.dashTime>0?100:moving?57:34,gain:moving ? 0.14 : 0.05};
       // Keep the low idle, with upper harmonics audible on small speakers.
       if(drive&&this.engine.type!=='custom'){
         this.engineWave??=this.ctx.createPeriodicWave(new Float32Array(8),new Float32Array([0,1,.34,.23,.18,.07,.08,.035]));
         this.engine.setPeriodicWave(this.engineWave);
       }else if(!drive&&this.engine.type==='custom')this.engine.type='triangle';
-      this.engine.frequency.setTargetAtTime(note.hz,this.ctx.currentTime,drive?.075:.12);
+      this.engine.frequency.setTargetAtTime(note.hz,this.ctx.currentTime,drive ? 0.075 : 0.12);
       this.engineGain.gain.setTargetAtTime(active&&!this.reactorQuiet?note.gain:0,this.ctx.currentTime,.1);
       this.lastMoved=sim.moved;
     }

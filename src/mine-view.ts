@@ -43,13 +43,13 @@ export class MineView extends StreetMeshes {
       if(!j||j===11)this.put('lit',c,x,.12,z,.105,.05,d);
       this.put('lit',c,x,.12,q.z+side*d,width,.04,.12);
       if(flash){
-        const h=still?.12:.12+.85*(1+left/GRID.flash);
+        const h=still ? 0.12 : 0.12+.85*(1+left/GRID.flash);
         this.put('lit',j%3===0?hot:white,x,h/2+.09,z,.09,h,d);
         continue;
       }
       if(j!==5&&j!==6)continue;
       for(let k=0;k<4;k++){
-        const head=q.z+side*d*((k+(still?.55:progress*2)%1)/4);
+        const head=q.z+side*d*((k+(still ? 0.55 : progress*2)%1)/4);
         this.rail({x:q.x,z:head},{x:q.x+(j-5.5)*1.33,z:head-side*.56},.136,.105,c,true);
       }
     }
@@ -108,7 +108,7 @@ export class MineView extends StreetMeshes {
     this.switch(pin,color,armed&&!spent&&!fall);
     const base={x:i?8:0,z:i?5:-6.52};
     this.rail(pin,base,.084,.32,ink);
-    this.rail(pin,base,.183,target?.23:.148,color,true);
+    this.rail(pin,base,.183,target ? 0.23 : 0.148,color,true);
     if(target){
       const pulse=(clock%36)/36;
       this.marker(pin,mint,1.1+.7*(1-pulse));
@@ -153,7 +153,7 @@ export class MineView extends StreetMeshes {
     }
     for(let j=0;j<12;j++){
       const a=tau*j/12,dx=Math.sin(a),dz=Math.cos(a);
-      this.put('lit',color,p.x+dx*2.72,.14,p.z+dz*2.72,fall?.36:.19,.05,.53,a);
+      this.put('lit',color,p.x+dx*2.72,.14,p.z+dz*2.72,fall ? 0.36 : 0.19,.05,.53,a);
       const r=.64+v*1.86;
       this.put('stone',j%3?0x865544:ore,x+dx*r,y+.19*Math.sin(7*j),z+dz*r*.8,.56,.59,.47,a,.4*j,j+.82*v);
       if(fall)this.put('lit',amber,p.x+dx*1.82,(j*.31+clock*.077)%3.6,p.z+dz*1.82,.082,.3,.077);

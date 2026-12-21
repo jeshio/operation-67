@@ -20,7 +20,7 @@ export function crossingHeight(x:number,z:number){
   const roll=Math.sin(Math.PI*(west?2:3)*bank/span);
   const ridge=.7+.3*Math.cos(z*Math.PI/5);
   const edge=Math.min(1,(halfDepth-Math.abs(z))/3);
-  return (west?.145:.165)*roll*roll*ridge*edge*edge*(3-2*edge);
+  return (west ? 0.145 : 0.165)*roll*roll*ridge*edge*edge*(3-2*edge);
 }
 
 // A wide, flat warning must remain visible even with its centre in a hollow.

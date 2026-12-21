@@ -64,7 +64,7 @@ export class OmegaView{
       this.draw(this.bars,at(e,.708+Math.PI/2,3*(f-1)),6.54+bob,6*f,.32,.24,.708,color);
       this.circle(e,PAIR.radius,color);
       const engine=at(e,e.angle,-.65);
-      rays.flare(engine,3.9,m==='stun'?4.2:1.8,color,m==='stun'?.7+.28*pulse:.47);
+      rays.flare(engine,3.9,m==='stun'?4.2:1.8,color,m==='stun' ? 0.7+.28*pulse : 0.47);
       if(m==='stun'){
         const u=stroke(age,0,pairDuration.stun);
         this.circle(e,PAIR.radius+1.4*(1-u),gold);
@@ -100,7 +100,7 @@ export class OmegaView{
       for(let i=-5;i<=5;i++){
         const angle=b.angle+i*PAIR.cone/5;
         const start=at(b,angle,3),end=at(b,angle,PAIR.reach);
-        rays.trace(start,end,Math.abs(i)===5?.29:1.1,ice,Math.abs(i)===5?1:active?.47:.16);
+        rays.trace(start,end,Math.abs(i)===5 ? 0.29 : 1.1,ice,Math.abs(i)===5?1:active ? 0.47 : 0.16);
         if(active){
           const d=still?9:PAIR.reach-((clock*.27+Math.abs(i)*.9)%14);
           rays.shaft(at(b,angle,d),.64,at(b,angle,d-2),.85,.14,ice,.84);
@@ -112,7 +112,7 @@ export class OmegaView{
       this.circle(q.center,PAIR.slam,age<65?danger:orange);
       this.circle(q.center,age<65?PAIR.slam*u:PAIR.slam*(1+stroke(age,65,22)*.4),white);
       rays.trace(q.from[0],q.center,2.2,orange,.75);
-      rays.flare(q.center,.33,9,orange,age<65?.33:1-stroke(age,65,22));
+      rays.flare(q.center,.33,9,orange,age<65 ? 0.33 : 1-stroke(age,65,22));
     }
     if(m==='scissors'&&age<119){
       for(const side of [-1,1]){

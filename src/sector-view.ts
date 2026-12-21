@@ -185,7 +185,7 @@ export class SectorView{
       this.labels[0].position.set(first.x,.102,first.z-1.96);
       this.labels[1].position.set(second.x,.102,second.z-1.96);
     }
-    const pulse=reduced?.25:now*(final?1.32:.78)%1;
+    const pulse=reduced ? 0.25 : now*(final?1.32:.78)%1;
     this.primary.root.visible=playing;
     this.arrows.visible=playing&&!final&&sectorPhase(m.round)==='moving';
     this.crown.visible=playing&&final;

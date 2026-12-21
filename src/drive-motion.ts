@@ -129,8 +129,8 @@ export class Suspension {
     const angle=(at.angle??yaw)-yaw;
     const recoil=t.recoil*.031*(profile?.[2]??1);
     const vibration=.0025*Math.sin(time*36+t.id)*Math.max(0,1-f.speed/3);
-    f.pitch=f.pitch*(profile?.[0]??(heavy?.72:1))-Math.cos(angle)*recoil+vibration;
-    f.roll=f.roll*(profile?.[1]??(heavy?.68:1))+Math.sin(angle)*recoil;
+    f.pitch=f.pitch*(profile?.[0]??(heavy ? 0.72 : 1))-Math.cos(angle)*recoil+vibration;
+    f.roll=f.roll*(profile?.[1]??(heavy ? 0.68 : 1))+Math.sin(angle)*recoil;
     return f;
   }
 }

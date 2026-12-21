@@ -28,7 +28,7 @@ export class WorksView extends StreetMeshes {
     this.put('box',dark,gx,.68,gz,w,1.36,d);
     for(let j=-3;j<=3;j++){
       this.put('box',j%2?steel:0x8a9daa,gx+j*w/7,.76,gz+j*d/7,
-        i===2?w/8:.76,1.42,i===2?.76:d/8);
+        i===2?w/8:.76,1.42,i===2 ? 0.76 : d/8);
     }
     for(const y of [.34,1.34])this.put('box',amber,gx,y,gz,w+.08,.14,d+.08);
     if(!due){
@@ -48,7 +48,7 @@ export class WorksView extends StreetMeshes {
     // Only the flanges and braces cover the tanks while the girder descends.
     const y=4.75-4.38*u*u;
     for(const a of [-1,1])this.put('box',amber,x,y,z+a*.53,8.4,.39,.18);
-    for(let j=-4;j<=4;j++)this.put('box',steel,x+j*.9,y,z,.19,.33,1.38,j%2?.71:-.71);
+    for(let j=-4;j<=4;j++)this.put('box',steel,x+j*.9,y,z,.19,.33,1.38,j%2 ? 0.71 : -.71);
   }
   update(s:Simulation,reduced:boolean){
     const op=s.expedition!.operation!,w=op.works!,t=op.tick;

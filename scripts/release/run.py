@@ -162,10 +162,12 @@ def publish(message):
     if message:
         require(not git('diff','--name-only') and not git('ls-files','--others','--exclude-standard'),
                 'Сначала проверьте и добавьте в индекс все файлы релиза.')
+        sp.run(['node','scripts/fix-ternaries.mjs','--staged'],cwd=ROOT,check=True)
         git('diff','--cached','--check')
         git('commit','-m',message)
     head = git('rev-parse','HEAD')
     require(head!=base and not git('status','--porcelain'),'Нужен чистый коммит с изменениями.')
+    sp.run(['node','scripts/fix-ternaries.mjs','--check'],cwd=ROOT,check=True)
     git('diff','--check',base,head)
     print(git('diff','--stat',base,head),flush=True)
     git('push','-u','origin',branch)

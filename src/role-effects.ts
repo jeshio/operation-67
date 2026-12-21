@@ -112,7 +112,7 @@ export class RoleEffects {
       if(n===this.fields.length)break;
       const field=this.fields[n++],{shell,uniforms:u}=field;
       const age=Math.max(0,d.duration-d.left);
-      const height=d.fortress?1.08:reduced?.82:.82-.24*Math.max(0,1-age/.22)**2;
+      const height=d.fortress?1.08:reduced ? 0.82 : 0.82-.24*Math.max(0,1-age/.22)**2;
       // Freeze the last known charge during release, even without an event
       // (e.g. prediction). Slots may change when another Guardian expires.
       const releasing=d.fortress&&d.left<=fortressBlast.lead;

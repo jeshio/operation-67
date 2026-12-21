@@ -142,7 +142,7 @@ export function buildSquall(variant:number){
       m.drum(ink,0,0,2.02,.22,2.06,'z');
       for(let j=0;j<spec.barrels;j++){
         const a=j*2*Math.PI/spec.barrels,x=ROTOR.drumRadius*Math.sin(a),y=ROTOR.drumRadius*Math.cos(a);
-        const r=polar?.126:street?.181:.139;
+        const r=polar ? 0.126 : street ? 0.181 : 0.139;
         m.drum(j%2?steel:0x7689a5,x,y,2.05,r,2.24,'z');
         m.drum(street?brass:silver,x,y,3.13,r*1.1,.17,'z');
         m.drum(ink,x,y,3.22,r*.72,.024,'z');
@@ -198,14 +198,14 @@ export function buildSquall(variant:number){
     const heat=g?rotaryHeat(g,t):op.changingUntil?0:(e.attack%2)*.5;
     const spinFire=g?.mode==='spin';
     alarm.visible=spinFire&&!death;
-    alarm.position.y=spinFire&&!reduced?.04*(1+Math.sin(t*.25)):0;
+    alarm.position.y=spinFire&&!reduced ? 0.04*(1+Math.sin(t*.25)) : 0;
     const cooling=polar&&g?.hot&&t>=g.end;
     const brake=op.polar?op.polar.stoppedUntil-t:0;
     const elapsed=brake>0?POLAR.brake-brake:t-(g?.end??t);
     const open=brake>0?clamp01(Math.min(elapsed,brake)/8):
       g?.hot&&t>=g.end?clamp01(Math.min(t-g.end,g.recover-t)/(spinFire?4:12)):0;
     const phase=op.phase===2?1:op.changingUntil?clamp01(1-(op.changingUntil-t)/48):0;
-    const speed=g&&t<g.end?.28*clamp01((t-g.start)/28)+.28*heat:0;
+    const speed=g&&t<g.end ? 0.28*clamp01((t-g.start)/28)+.28*heat : 0;
     rpm+=(speed-rpm)*(1-Math.exp(-dt/7));spin+=rpm*dt;
     const recoil=g&&!reduced?e.recoil:0;
     hull.position.z=-recoil*.072;hull.position.y=-death*.86;visor.visible=!death;
@@ -213,7 +213,7 @@ export function buildSquall(variant:number){
       scanner.position.set(0,3.19+.69*phase-death*1.6,-.88);
       scanner.rotation.y=reduced||brake>0?0:spinFire?-g.side*t*.15:Math.sin(t*.058)*(phase?1.48:.92);
       scanner.rotation.z=death*1.62;
-      scanner.rotation.x=brake>0?.79:0;
+      scanner.rotation.x=brake>0 ? 0.79 : 0;
     }
     turbine.visible=phase>0&&!death;
     turbine.position.set(0,2.4+.52*phase,-.9);
@@ -236,8 +236,8 @@ export function buildSquall(variant:number){
         const home=spinFire?0:g?clamp01((t-g.end)/21):1;
         bank.rotation.y=jam?rest:g?(rotorRay(g,side,t,op).angle-g.angle)*(1-home)+rest*home:rest;
       }
-      const fall=clamp01((death-(side<0?.17:.43))/.53);
-      bank.rotation.x=fall*(side<0?.91:.62)+droop*.42;
+      const fall=clamp01((death-(side<0 ? 0.17 : 0.43))/.53);
+      bank.rotation.x=fall*(side<0 ? 0.91 : 0.62)+droop*.42;
       bank.rotation.z=side*fall*.52;
       bank.position.y=ROTOR.height-1.47*fall;
       jacket.position.z=-.17*kick;
@@ -245,7 +245,7 @@ export function buildSquall(variant:number){
       else if(restarting)rotor.rotation.z+=side*.24*dt*(1-droop);
       else if(!jam&&brake>0)rotor.rotation.z+=side*dt*.43*Math.exp(-elapsed/8);
       else if(!jam&&g)rotor.rotation.z=chamber(g,side,t);
-      else if(death)rotor.rotation.z=side*(spin+Math.min(death,side<0?.78:.45)*6);
+      else if(death)rotor.rotation.z=side*(spin+Math.min(death,side<0 ? 0.78 : 0.45)*6);
       guard.rotation.z=-side*(phase*1.21+.42*open+.72*droop);
       fins.visible=phase>0&&!death;
       fins.scale.y=phase;

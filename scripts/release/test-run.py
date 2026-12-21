@@ -17,6 +17,32 @@ checksum=hashlib.sha256(payload).hexdigest()
 
 
 class TestRelease(unittest.TestCase):
+    def test_ternary_fix_before_commit_and_read_only_gate_before_push(self):
+        for message in ('Release',None):
+            events=[]
+            def git(*args):
+                events.append(args[0])
+                if args[0]=='branch':
+                    return 'codex/test'
+                if args[0]=='rev-parse':
+                    return head if args[1]=='HEAD' else 'a'*40
+                if args[0]=='push':
+                    self.fail('unexpected push')
+                return ''
+
+            def check(command,**options):
+                self.assertEqual(command[:2],['node','scripts/fix-ternaries.mjs'])
+                self.assertTrue(options['check'])
+                events.append(command[-1])
+                if command[-1]=='--check':
+                    raise app.sp.CalledProcessError(1,command)
+
+            with patch.object(app,'git',side_effect=git), patch.object(app.sp,'run',side_effect=check):
+                with self.assertRaises(app.sp.CalledProcessError):
+                    app.publish(message)
+            self.assertEqual([event for event in events if event in ('--staged','commit','--check')],
+                             ['--staged','commit','--check'] if message else ['--check'])
+
     def test_require_green_ci_on_exact_revision_and_event(self):
         run=dict(event='push',head_sha=head,head_branch='main',path='.github/workflows/ci.yml',
                  head_repository={'full_name':app.REPO},repository={'full_name':app.REPO},

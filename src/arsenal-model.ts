@@ -236,7 +236,7 @@ export function buildArsenal(){
     for(const pipe of pipes)pipe.scale.y=1;
     for(const [i,{unit,guard}] of trucks.entries()){
       guard.visible=a.parts[i+2].hp>0;
-      unit.position.y=guard.visible&&!reduced?.034*Math.sin(a.travel*9):0;
+      unit.position.y=guard.visible&&!reduced ? 0.034*Math.sin(a.travel*9) : 0;
     }
     for(const [i,{pod,flash}] of pods.entries()){
       const part=a.parts[i===2?4:i],state=a.guns[i];

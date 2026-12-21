@@ -17,7 +17,7 @@ const cone=new THREE.ConeGeometry(1,1,10);
 const bulb=new THREE.IcosahedronGeometry(1,0);
 const star=new THREE.Shape();
 for(let i=0;i<10;i++){
-  const angle=i*Math.PI/5, radius=i%2?.46:1;
+  const angle=i*Math.PI/5, radius=i%2 ? 0.46 : 1;
   const x=Math.sin(angle)*radius,y=Math.cos(angle)*radius;
   if(i===0)star.moveTo(x,y);else star.lineTo(x,y);
 }

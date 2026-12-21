@@ -325,7 +325,7 @@ export class PolarView extends StreetMeshes {
       }
       if(disabled)for(const k of [-1,1])this.put('lit',hot,q.x,.15,q.z,.22,.07,1.51,k*.79);
       else if(!i)this.reticle(q,.55,color);
-      else if(i===1)for(let k=-2;k<=2;k++)this.put('lit',color,q.x+k*.29,.16,q.z,.13,.054,k?.56+(k%2?.47:0):1.68);
+      else if(i===1)for(let k=-2;k<=2;k++)this.put('lit',color,q.x+k*.29,.16,q.z,.13,.054,k ? 0.56+(k%2 ? 0.47 : 0) : 1.68);
       else this.put('dome',color,q.x,.16,q.z,.74,.78,.74);
       if(w.hold[i]&&w.hold[i]<POLE.hold&&!cool){
         this.ring(q,1.7,mint,1.72);this.put('lit',mint,q.x,2.45,q.z,.19,.63,.19);
@@ -454,7 +454,7 @@ export class PolarView extends StreetMeshes {
           if(age<6){
             const {tip}=rotorRay(g,side,t,op);
             // Project the elevated flash onto the ground-aligned snow sheet.
-            v.set(tip.x-tip.y*29/43,tip.z-tip.y*34/43,still?.62:1-age/6);
+            v.set(tip.x-tip.y*29/43,tip.z-tip.y*34/43,still ? 0.62 : 1-age/6);
           }
           break;
         }

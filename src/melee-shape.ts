@@ -162,7 +162,7 @@ export function borePosition(m:Charge,t:number){
   // is recomputed. Only the fixed part of the route depends on fire time.
   const submergedAt=m.start+BORER.dig;
   const u=b.mode==='ford'?clamp01((t-submergedAt)/(m.fire-submergedAt)):
-    t<m.lock?.27*clamp01((t-m.start-BORER.dig)/BORER.track)**1.4:
+    t<m.lock ? 0.27*clamp01((t-m.start-BORER.dig)/BORER.track)**1.4 :
     .27+.73*clamp01((t-m.lock)/(m.fire-m.lock));
   return {x:b.from.x+(m.origin.x-b.from.x)*u,z:b.from.z+(m.origin.z-b.from.z)*u};
 }

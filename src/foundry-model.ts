@@ -125,7 +125,7 @@ function welder(k:number){
   });
   const spark=miniature('mill/spark',m=>{
     m.drum(cyan,0,-1.46,0,.31,.38);
-    for(const s of sides)m.block(white,0,-1.47,0,s===1?1.72:.1,.14,s===1?.1:1.72);
+    for(const s of sides)m.block(white,0,-1.47,0,s===1?1.72:.1,.14,s===1 ? 0.1 : 1.72);
   },lit);
   root.position.set(2.7*k,0,2.31);root.add(arm,post,hand);hand.add(spark);
   const from=new THREE.Vector3(0,5.73,0),forward=new THREE.Vector3(0,0,1);
@@ -217,7 +217,7 @@ export function buildFoundry(){
     core.position.z=open?4.93:3.65;
     core.position.y=open?4.27:3.4;
     lid.position.z=3.65-(open?3.15:0);
-    rolls.forEach((q,i)=>{q.rotation.x=reduced?0:t*(i?.19:-.19);q.position.z=5.46+u*.44;});
+    rolls.forEach((q,i)=>{q.rotation.x=reduced?0:t*(i ? 0.19 : -.19);q.position.z=5.46+u*.44;});
     const weapons=[...a.guns,...a.mounts];
     const busy=new Set<number>();
     pods.forEach(({root,parts,flash},i)=>{
@@ -236,7 +236,7 @@ export function buildFoundry(){
         const x=THREE.MathUtils.lerp(e.x+(lane===2?8:-8),dest.x,slide);
         const z=THREE.MathUtils.lerp(7.35,dest.z,slide);
         const y=1.2+6.44*rise-2.34*drop;
-        base.stand.scale.y=part.hp?.06+.94*THREE.MathUtils.smoothstep(lift,.14,.78):.23;
+        base.stand.scale.y=part.hp ? 0.06+.94*THREE.MathUtils.smoothstep(lift,.14,.78) : 0.23;
         base.halo.visible=!!part.hp&&age<MILL.fit+40&&lift>.75;
         base.halo.position.y=2.36;
         base.halo.rotation.y=reduced?0:age*.15;

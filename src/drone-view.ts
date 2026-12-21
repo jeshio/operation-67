@@ -117,7 +117,7 @@ export class DroneView{
       const n=droneCount(wave,lift?!!target:(t.netPower??0)>0);
       for(let i=0;i<n;i++){
         const medic=i>=standard,side=i===standard?1:-1;
-        const a=medic?.55*phase+(i-standard)*Math.PI-.71:phase*.82+i*2*Math.PI/standard-1.21;
+        const a=medic ? 0.55*phase+(i-standard)*Math.PI-.71 : phase*.82+i*2*Math.PI/standard-1.21;
         const r=medic?3.38:standard>2?2.42:2.06;
         let x=p.x+r*Math.cos(a),z=p.z+r*Math.sin(a),y=(medic?2.55:1.95)+.11*Math.sin(phase*4+i);
         let yaw=-a,tilt=reduced?0:.12;

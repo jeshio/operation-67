@@ -374,7 +374,7 @@ export class CoopSimulation extends Simulation {
       return pace;
     }
     if(this.wave<6)return pace;
-    const factor=(this.peak===1?1.18:this.peak>=3?.91:1)*(1-.05*this.expedition.pressure)*this.routeInterval();
+    const factor=(this.peak===1?1.18:this.peak>=3 ? 0.91 : 1)*(1-.05*this.expedition.pressure)*this.routeInterval();
     pace.spawnInterval*=factor;pace.captureInterval*=factor;
     return pace;
   }
@@ -396,17 +396,17 @@ export class CoopSimulation extends Simulation {
   multiplier(kind:EnemyKind,n=this.peak){
     if(ENEMY_META[kind].tier==='regular'){
       const massProduced=this.expedition?.operation?.foundry&&kind!=='juggernaut'&&(steelTank(kind)||dockTank(kind));
-      return (this.expedition?.operation?.siege ? .56:massProduced?.7:1)*(1+.35*(n-1));
+      return (this.expedition?.operation?.siege ? .56:massProduced ? 0.7 : 1)*(1+.35*(n-1));
     }
     if(!this.expedition)return 1+.65*(n-1);
     const op=this.expedition.operation;
     if(kind==='citadel'&&this.wave===FINALE)return citadelScale(n,this.expedition.pressure);
     const saw=op&&kind==='saw'?sawSpec(op.variant):undefined;
     if(this.wave<5)return saw?saw.health[n]:1+.65*(n-1);
-    const solo=this.wave>30&&this.wave!==FINALE?.6:.78;
+    const solo=this.wave>30&&this.wave!==FINALE ? 0.6 : 0.78;
     const base=op?.foundry&&kind==='factory'?MILL.health[n]:op?.arsenal&&kind==='factory'?DOCK.health[n]:op?.pole&&kind==='hail'?POLE.health[n]:op?.vise&&kind==='barrier'?viseSpec(op.variant).health[n]:op&&kind==='squall'?rotarySpec(op.variant).health[n]:
       op&&kind==='drill'&&excavatorWave(this.wave)?boreSpec(op.variant).health[n]:saw?saw.health[n]:n===1?solo:1+.65*(n-1);
-    return base*(1+this.expedition.pressure*(n===4?.07:.035));
+    return base*(1+this.expedition.pressure*(n===4 ? 0.07 : 0.035));
   }
   private raiseDifficulty(id:number){
     if(this.phase!=='playing'||this.breakTime>0||this.pvp)return;
@@ -438,7 +438,7 @@ export class CoopSimulation extends Simulation {
     const night=this.expedition?.eclipse;
     if(night){
       const level=stage(night);
-      e.hp*=ENEMY_META[kind].tier==='regular'?.55+.105*level:.16+.03*level;
+      e.hp*=ENEMY_META[kind].tier==='regular' ? 0.55+.105*level : 0.16+.03*level;
     }else if(this.expedition&&!this.expedition.operation?.siege&&this.wave>=6&&ENEMY_META[kind].tier==='regular'&&!dockTank(kind)&&!steelTank(kind)){
       const chance=Math.min(.5,([2,3,7].includes(this.expedition.arena) ? .11:0)+.055+this.peak*.02+this.wave*.002+this.expedition.pressure*.025);
       if(this.random()<chance){
@@ -511,7 +511,7 @@ export class CoopSimulation extends Simulation {
       if(boss)bossCredit(this,shooter,e.id);
       else if(shooter.tank.kit.work)shooter.tank.kit.work.chain=0;
     }
-    return 1+(exposedSide(e,origin??shooter.tank,this.elapsed,bullet)?ASSAULT.bonus:0)+(own?.15:0)+(assist?SUPPORT.mark:0)+(exposed?SUPPORT.bossMark:0);
+    return 1+(exposedSide(e,origin??shooter.tank,this.elapsed,bullet)?ASSAULT.bonus:0)+(own ? 0.15 : 0)+(assist?SUPPORT.mark:0)+(exposed?SUPPORT.bossMark:0);
   }
   override activatePower(predict=false){
     if(!super.activatePower())return false;
@@ -582,7 +582,7 @@ export class CoopSimulation extends Simulation {
     }
     if(this.expedition?.eclipse&&source!==undefined&&source>0)
       amount=echoHit(this,t,source,weapon,amount);
-    let incoming=amount*(1-gift)*(guard?1-SUPPORT.guard:1)*(this.districtBonus(t)===7?.75:1)*(hasTalent(t,'plating')?.88:1)*(t.tactic==='guard'?.8:1);
+    let incoming=amount*(1-gift)*(guard?1-SUPPORT.guard:1)*(this.districtBonus(t)===7 ? 0.75 : 1)*(hasTalent(t,'plating') ? 0.88 : 1)*(t.tactic==='guard' ? 0.8 : 1);
     const armorSide=assault&&incomingFrom&&(incomingFrom.x||incomingFrom.z)
       ?hullSide(t.bodyAngle,incomingFrom.x,incomingFrom.z):undefined;
     if(armorSide)incoming*=armorMultiplier(armorSide,m.powerTime>0);

@@ -1,7 +1,7 @@
 export interface ScreenPoint { x: number; y: number; }
 // The centre line crosses a tank at typical engagement range with the chase lens.
 export const chaseSightY=.48;
-export const rearAlertTop=(layout:ArenaLayout)=>layout.height*(layout.portrait?.71:.78);
+export const rearAlertTop=(layout:ArenaLayout)=>layout.height*(layout.portrait ? 0.71 : 0.78);
 export interface Insets { top: number; right: number; bottom: number; left: number; }
 export interface ViewRect { left: number; top: number; right: number; bottom: number; }
 export interface ArenaLayout { width: number; height: number; portrait: boolean; phoneLandscape: boolean; insets: Insets; free: ViewRect; anchor: ScreenPoint; }

@@ -101,7 +101,7 @@ export class ArsenalSmoke {
     const steam=(op.boiler?.hot??a?.hot??0)>t,boost=(a?.boost??0)>t;
     const pipe=op.boiler?FIREBOX:DOCK;
     const working=g?.kind==='batch'&&g.lines.some(l=>exposed(l,t));
-    const heat=steam?.78:boost?1:working||op.arsenal?.load||op.phase===3?.78:Math.abs(a?.speed??0)>1?.37:.16;
+    const heat=steam ? 0.78 : boost?1:working||op.arsenal?.load||op.phase===3 ? 0.78 : Math.abs(a?.speed??0)>1 ? 0.37 : 0.16;
     // Low clouds linger longer than the hot column, so they expire out of order.
     let live=0;
     for(const puff of this.puffs){
@@ -111,7 +111,7 @@ export class ArsenalSmoke {
     this.puffs.length=live;
     this.wait-=dt;
     if(boss&&this.wait<=0&&dt>0){
-      this.wait=(small?.155:.113)/(.46+.54*heat);
+      this.wait=(small ? 0.155 : 0.113)/(.46+.54*heat);
       for(const x of op.foundry?[-5.65,-3.94,3.94,5.65]:[-pipe.pipeX,pipe.pipeX]){
         const at=localPoint(boss,boss.bodyAngle,x,op.foundry?-3.51:pipe.pipeZ);
         const seed=(++this.serial*17.47)%97;
@@ -142,7 +142,7 @@ export class ArsenalSmoke {
       const x=q.x+q.age*(-.52+.73*q.spread+.75*wobble)+drift*(2.38+.85*Math.cos(q.seed));
       const y=(op.foundry?8.45:pipe.pipeY)+q.age*(2.65+.55*Math.sin(q.seed))-drift*2.06;
       const z=q.z+q.age*(-1.42-.62*q.spread+.75*Math.cos(q.seed+q.age))+drift*(3.55+.85*Math.sin(q.seed));
-      const size=(op.boiler?.57:1)*(1.64+age*(3.1+7.4*q.heat))*(1+.18*wobble);
+      const size=(op.boiler ? 0.57 : 1)*(1.64+age*(3.1+7.4*q.heat))*(1+.18*wobble);
       const width=size+fan*(9+9*q.heat);
       this.matrix.makeScale(width,size*1.08+fan*7.5,1).setPosition(x,y,z);
       this.mesh.setMatrixAt(i,this.matrix);

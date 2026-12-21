@@ -75,7 +75,7 @@ export class HuntView {
       const spread=.31+.69*Math.min(1,Math.max(0,(age-9)/15));
       fins.scale.set(spread,spread,1);
       beacon.scale.setScalar(reduced?1:1+.33*Math.cos(age*.5));
-      flame.scale.z=reduced?.78:1+.19*Math.sin(age*1.4);
+      flame.scale.z=reduced ? 0.78 : 1+.19*Math.sin(age*1.4);
       const tail=path[age%length];
       tail.set(0,0,-1.68).applyQuaternion(root.quaternion).add(root.position);
       const gap=age-rig.last;

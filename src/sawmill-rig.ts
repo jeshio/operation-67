@@ -72,7 +72,7 @@ export function millRig(body:THREE.Group,arm:THREE.Group,tool:THREE.Group,varian
         const u=(i+.5)/chain.count,r=1.9+u*length;
         hinge.position.set(r*sin,arm.position.y-.1*u-Math.sin(u*Math.PI)*length*.021,r*cos);
         hinge.rotation.set(Math.PI/2,arm.rotation.y,0,'YXZ');
-        hinge.rotateY(i%2?.6:-.6);
+        hinge.rotateY(i%2 ? 0.6 : -.6);
         hinge.scale.set(.89,1.48,1);hinge.updateMatrix();chain.setMatrixAt(i,hinge.matrix);
       }
       chain.instanceMatrix.needsUpdate=true;
@@ -80,9 +80,9 @@ export function millRig(body:THREE.Group,arm:THREE.Group,tool:THREE.Group,varian
     hot.rotation.y=rpm;
     hot.visible=!death&&(phase>.4||!!run);
     vents.visible=!death&&(redline||phase>.08);
-    vents.scale.y=1+(redline&&!reduced?.034*Math.abs(Math.sin(t*.24)):0);
+    vents.scale.y=1+(redline&&!reduced ? 0.034*Math.abs(Math.sin(t*.24)) : 0);
     exhaust.visible=!death&&(redline||phase>0&&phase<1);
-    exhaust.scale.y=reduced?.6:.8+.57*Math.sin(t*.56)**2;
+    exhaust.scale.y=reduced ? 0.6 : 0.8+.57*Math.sin(t*.56)**2;
     winch.position.y=phase*.08;
     rams.scale.y=1+phase*.38;
     if(death&&!reduced){

@@ -37,8 +37,8 @@ export function borerShake(moment:Moment,distance:number,reduced:boolean){
       hit(t-right,.17,.28,1.36);
     }
     hit(t-death.shear,.17,.19,1.15);
-    hit(t-death.rupture,moment.final?.52:.43,moment.final?.6:.44);
-    hit(t-death.collapse,moment.final?.31:.18,moment.final?.54:.29);
+    hit(t-death.rupture,moment.final ? 0.52 : 0.43,moment.final ? 0.6 : 0.44);
+    hit(t-death.collapse,moment.final ? 0.31 : 0.18,moment.final ? 0.54 : 0.29);
   }else{
     const {charge:m,tick}=moment;
     if(m.bore&&tunnel(m.bore.mode)){
@@ -57,7 +57,7 @@ export function borerShake(moment:Moment,distance:number,reduced:boolean){
     }
     if(m.length>0){
       hit((tick-boreRun(m))/60,.1,.16,1.3);
-      hit((tick-wingStart(m))/60,m.wall?.27:.125,.24,1.3);
+      hit((tick-wingStart(m))/60,m.wall ? 0.27 : 0.125,.24,1.3);
       if(m.bore.variant===1&&m.wings.length)hit((tick-m.end)/60,.105,.16,1.55);
     }
   }

@@ -61,7 +61,7 @@ function wheels(m:Miniature,paint:number,showroom:boolean,batched:boolean){
       }else{
         // Match the outer plane of the raised bolt on non-batched models.
         const face=at+(batched?s*.008:0);
-        const rim=circle(batched?.304:.266,8).map(([a,b]):[number,number,number]=>[face,.36+b,z+a]);
+        const rim=circle(batched ? 0.304 : 0.266,8).map(([a,b]):[number,number,number]=>[face,.36+b,z+a]);
         m.face(z===0?paint:edge,...s>0?rim.reverse():rim);
         if(batched){
           // Same rolling face as LOD 0, without the tyre sidewall.
@@ -70,7 +70,7 @@ function wheels(m:Miniature,paint:number,showroom:boolean,batched:boolean){
         }
       }
       // A small eccentric bolt makes the rotation legible even on a circular hub.
-      const bolt=at+s*(showroom?.045:.008);
+      const bolt=at+s*(showroom ? 0.045 : 0.008);
       const marks=circle(.043,5).map(([a,b]):[number,number,number]=>[bolt,.52+b,z+a]);
       m.face(white,...s>0?marks.reverse():marks);
       m.tagTread(start,1,z);
@@ -88,8 +88,8 @@ function insert(m:Miniature,color:number,x:number,y:number,z:number,ring:XY[],re
 function chassis(m:Miniature,paint:number,kind:EnemyKind,hero:boolean,kit:number,showroom:boolean){
   const trim=kit?KITS[kit].color:gold;
   m.block(paint,0,.734,0,1.97,.29,1.86,.22,.076);
-  m.block(ink,0,.935,-.04,1.12,.13,1.02,showroom?.27:0);
-  m.block(steel,0,.403,.87,1.14,.2,.26,showroom?.09:0);
+  m.block(ink,0,.935,-.04,1.12,.13,1.02,showroom ? 0.27 : 0);
+  m.block(steel,0,.403,.87,1.14,.2,.26,showroom ? 0.09 : 0);
   if(showroom)for(const side of sides){
     const rim=circle(.102,6).reverse();
     m.loft('z',side*.52,.68,0,steel,[[-.92,rim],[-1.05,rim]],false);
@@ -98,8 +98,8 @@ function chassis(m:Miniature,paint:number,kind:EnemyKind,hero:boolean,kit:number
   if(hero){
     for(const s of sides){
       const x=s*.743;
-      m.block(ink,s*.532,.696,.945,.355,.234,.123,showroom?.048:0);
-      insert(m,0xc0fff6,s*.532,.717,1.042,corners(.247,.129,showroom?.024:0));
+      m.block(ink,s*.532,.696,.945,.355,.234,.123,showroom ? 0.048 : 0);
+      insert(m,0xc0fff6,s*.532,.717,1.042,corners(.247,.129,showroom ? 0.024 : 0));
       m.badge(trim,x,.89,.22,.16,1.04);
       if(showroom){
         m.block(steel,s*.814,.86,-.51,.27,.112,.55,.055);
@@ -109,7 +109,7 @@ function chassis(m:Miniature,paint:number,kind:EnemyKind,hero:boolean,kit:number
       }
       if(kit>=2)m.block(trim,x,.97,-.58,.27,.26,.47,.07,.045);
     }
-    m.block(ink,0,.69,.938,.57,.205,.092,showroom?.03:0);
+    m.block(ink,0,.69,.938,.57,.205,.092,showroom ? 0.03 : 0);
     m.block(trim,0,.694,.991,.32,.082,.022);
     return;
   }
@@ -179,7 +179,7 @@ function playerTop(m:Miniature,paint:number,kit:number,detail:TankDetail,role?:R
   m.loft('y',0,0,-.07,paint,[
     [-.067,corners(1.16,1.045,.22)],[.035,corners(1.38,1.245,.24)],
     [.31,corners(1.38,1.245,.24)],[.49,corners(1.09,.995,.19)]]);
-  m.block(ink,0,.135,.55,.768,.36,.212,.09,showroom?.055:0);
+  m.block(ink,0,.135,.55,.768,.36,.212,.09,showroom ? 0.055 : 0);
   m.badge(trim,-.361,.497,-.064,.141,.852);
   m.drum(ink,.043,.514,-.094,.377,.074,'y',showroom?12:8);
   if(role==='engineer'){
@@ -222,13 +222,13 @@ function playerTop(m:Miniature,paint:number,kit:number,detail:TankDetail,role?:R
     m.badge(white,-.467,.497,-.07,.043,.743);
   }
   if(!preview)antenna(m,kit,showroom,0);
-  if(kit===3)for(const s of sides)m.block(trim,s*.655,.36,.024,.185,.32,.6,.07,showroom?.065:0);
+  if(kit===3)for(const s of sides)m.block(trim,s*.655,.36,.024,.185,.32,.6,.07,showroom ? 0.065 : 0);
 }
 
 function antenna(m:Miniature,kit:number,showroom:boolean,base:number){
   const trim=kit?KITS[kit].color:gold;
   m.block(ink,.473,.771-base,-.406,.051,.837,.051);
-  m.block(trim,.473,1.17-base,-.406,.151,.148,.151,showroom?.052:0);
+  m.block(trim,.473,1.17-base,-.406,.151,.148,.151,showroom ? 0.052 : 0);
   if(kit){
     m.block(trim,.8,1.015-base,-.406,.629,.34,.069);
     m.block(white,.635,1.015-base,-.406,.103,.344,.084);
@@ -392,7 +392,7 @@ function nose(m:Miniature,kind:EnemyKind,hero:boolean,showroom:boolean){
       m.block(gold,0,.27,1.19,2.17,.21,.39);
       for(let i=-3;i<=3;i++)m.block(i%2?gold:steel,i*.295,-.22,1.38,.234,.69,.19);
     }else for(const s of sides){
-      const torch=kind==='dockWelder',x=s*(torch?.23:.34);
+      const torch=kind==='dockWelder',x=s*(torch ? 0.23 : 0.34);
       m.drum(steel,x,.15,.95,.15,1.35,'z',6);
       m.drum(torch?ice:gold,x,.15,1.59,.21,.26,'z',6);
       m.drum(ink,x,.15,1.73,.1,.04,'z',6);
@@ -466,10 +466,10 @@ function distantDeck(m:Miniature,color:number,hero:boolean,kit:number){
   const front=(x:number,w:number,y:number,z:number,tint:number)=>{
     m.face(tint,[x-w,y-.074,z],[x+w,y-.074,z],[x+w,y+.074,z],[x-w,y+.074,z]);
   };
-  front(0,hero?.285:.555,.69,.99,ink);
+  front(0,hero ? 0.285 : 0.555,.69,.99,ink);
   for(const side of sides){
     m.badge(hero?(kit?KITS[kit].color:gold):red,side*.743,.89,.22,.16,1.04);
-    front(side*(hero?.532:.329),.124,.717,1.04,hero?ice:red);
+    front(side*(hero ? 0.532 : 0.329),.124,.717,1.04,hero?ice:red);
   }
 }
 
@@ -491,7 +491,7 @@ function distantTop(m:Miniature,kind:EnemyKind,paint:number){
   }
   const heavy=kind==='juggernaut'||kind==='bastion';
   if(kind==='light'||kind==='mortar')m.drum(paint,0,.16,0,.69,.48,'y',7);
-  else m.block(paint,0,heavy?.4:.2,-.05,heavy?1.67:1.3,heavy?.98:.53,kind==='sniper'?1.41:1.2);
+  else m.block(paint,0,heavy ? 0.4 : 0.2,-.05,heavy?1.67:1.3,heavy ? 0.98 : 0.53,kind==='sniper'?1.41:1.2);
   switch(kind){
     case 'medic':case 'dockWelder':
       m.badge(white,0,.48,0,.97,.27);m.badge(white,0,.481,0,.27,.97);
@@ -523,7 +523,7 @@ function distantGun(m:Miniature,kind:EnemyKind,hero:boolean){
     return;
   }
   const sniper=!hero&&kind==='sniper',tip=sniper?SNIPER.tip:GUN.normalTip;
-  const width=kind==='mortar'?.43:.32;
+  const width=kind==='mortar' ? 0.43 : 0.32;
   for(const x of !hero&&(kind==='shooter'||kind==='squall')?[-.318,.318]:[0]){
     m.block(steel,x,GUN.y,tip/2,width,width,tip);
     m.block(hero?gold:sniper?0xff72ce:ink,x,GUN.y,tip-.13,width*1.3,width*1.3,.26);

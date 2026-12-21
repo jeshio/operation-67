@@ -134,12 +134,12 @@ export class EclipseWorld {
     }
     this.eyes.instanceMatrix.needsUpdate=true;
     const living=(sim.allies??[sim.player]).filter(a=>a.hp>0);
-    this.umbra.material.opacity=dark*(time<0?.64:.23);
+    this.umbra.material.opacity=dark*(time<0 ? 0.64 : 0.23);
     for(let i=0;i<10;i++){
       const tank=living[i],angle=i*1.69+motion*.17;
       const length=tank?Math.max(.5,blood*(time<0?8:3)):13;
       obj.position.set(tank?tank.x+Math.sin(angle)*length:width*Math.sin(angle),.024,tank?tank.z+Math.cos(angle)*length:height*Math.cos(angle));
-      obj.rotation.set(0,angle+(tank?0:.73),0);obj.scale.set(tank?.75:2,1,length);
+      obj.rotation.set(0,angle+(tank?0:.73),0);obj.scale.set(tank ? 0.75 : 2,1,length);
       obj.updateMatrix();this.umbra.setMatrixAt(i,obj.matrix);
     }
     this.umbra.instanceMatrix.needsUpdate=true;

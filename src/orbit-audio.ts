@@ -48,7 +48,7 @@ export class OrbitAudio {
     source.loop=this.clip.loop;
     source.connect(gain);gain.connect(this.output);
     gain.gain.value=0;
-    gain.gain.setTargetAtTime(this.clip.level,now,elapsed<.06?.002:.012);
+    gain.gain.setTargetAtTime(this.clip.level,now,elapsed<.06 ? 0.002 : 0.012);
     this.voice={source,gain,start:now-elapsed};
     source.onended=()=>{
       source.disconnect();gain.disconnect();

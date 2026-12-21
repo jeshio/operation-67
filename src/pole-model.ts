@@ -185,8 +185,8 @@ export function buildPole(){
       const aim=g?Math.atan2(g.center.x-e.x,g.center.z-e.z)-e.bodyAngle:0;
       const sway=Math.atan2(Math.sin(aim),Math.cos(aim));
       q.pivot.rotation.y=broken?0:raise*(firing?Math.max(-.51,Math.min(.51,sway)):.16*Math.sign(q.at.x));
-      q.pod.rotation.x=broken?.17:-.27-(firing?1.02:.26)*raise;
-      q.pod.rotation.z=broken?.37*Math.sign(q.at.x):0;
+      q.pod.rotation.x=broken ? 0.17 : -.27-(firing?1.02:.26)*raise;
+      q.pod.rotation.z=broken ? 0.37*Math.sign(q.at.x) : 0;
       const shot=i>=2&&b.guided.find(r=>r.slot>=FLARE.firstSlot&&t-r.start<12&&
         (r.slot%2===i-2||!b.hp[i^1]));
       const recoil=shot ? 1-(t-shot.start)/12 : active&&g&&t>=g.fire?Math.max(0,Math.cos((t-g.fire)*.63)):0;
@@ -213,16 +213,16 @@ export function buildPole(){
     cloud.count=0;
     for(let i=0;i<84;i++){
       const small=i<24,chip=i>=60,j=small?i%6:i-24;
-      const start=small?.51+.58*Math.floor(i/6):POLE.rupture;
+      const start=small ? 0.51+.58*Math.floor(i/6) : POLE.rupture;
       const seed=(j*11%19)/19,a=j*2.4;
-      const t=(age-start-(chip?0:seed*.17))/(small?.76:chip?.97:1.17);
+      const t=(age-start-(chip?0:seed*.17))/(small ? 0.76 : chip ? 0.97 : 1.17);
       if(t<0||t>=1||reduced&&(chip||i%3!==0))continue;
       const at=small?banks[Math.floor(i/6)].at:{x:0,z:0};
-      const radius=(reduced?.54:1)*(small?1.72:chip?14:6.42)*(.11+.89*seed)*Math.sqrt(t);
+      const radius=(reduced ? 0.54 : 1)*(small?1.72:chip?14:6.42)*(.11+.89*seed)*Math.sqrt(t);
       const y=chip?2+(.72+seed)*14*t-19*t*t:2.36+(small?2.93:6.4)*t*(.54+seed);
       if(y<0)continue;
       puff.position.set(at.x+Math.sin(a)*radius,y,at.z+Math.cos(a)*radius);
-      const r=chip?.17*(1-t):(.61+.6*seed)*(small?1.1:1.97)*Math.sin(Math.PI*Math.sqrt(t));
+      const r=chip ? 0.17*(1-t) : (.61+.6*seed)*(small?1.1:1.97)*Math.sin(Math.PI*Math.sqrt(t));
       puff.scale.set(r,chip?r*4:r*1.24,r);
       puff.rotation.set(a+t*1.68,a,chip?-a:t*2.16);
       puff.updateMatrix();cloud.setMatrixAt(cloud.count,puff.matrix);

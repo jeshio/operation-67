@@ -165,7 +165,7 @@ export class FoundryView extends StreetMeshes{
       if(u>.4){
         this.put('pad',steel,q.x,1.35*k,q.z,.56*k,.53*k,.56*k);
         if(l.upgrade==='plate')this.put('box',iron,q.x,1.95,q.z,1.6,.43,.64);
-        else if(l.upgrade==='repair')for(const j of sides)this.put('lit',green,q.x,1.82,q.z,j===1?1.2:.24,.24,j===1?.24:1.2);
+        else if(l.upgrade==='repair')for(const j of sides)this.put('lit',green,q.x,1.82,q.z,j===1?1.2:.24,.24,j===1 ? 0.24 : 1.2);
         else for(const j of sides)this.put('box',l.upgrade==='magnet'?red:dark,q.x+j*.28,1.66*k,q.z-.54,.25,.28,1.42*k);
       }
       this.put('pad',iron,at.x,.69,at.z,.65,1.38,.65);
@@ -181,7 +181,7 @@ export class FoundryView extends StreetMeshes{
       this.put('ring',green,b.x,.8,b.z,.86,1,.86);
       if(b.kind==='clinic'){
         this.put('ring',green,b.x,.15,b.z,5,1,5);
-        for(const k of sides)this.put('lit',green,b.x,1.1,b.z,k===1?1.16:.36,.5,k===1?.36:1.16);
+        for(const k of sides)this.put('lit',green,b.x,1.1,b.z,k===1?1.16:.36,.5,k===1 ? 0.36 : 1.16);
       }else{
         this.put('box',0x008682,b.x,1,b.z,1.05,.72,1.3,b.angle);
         if(b.kind==='tank')for(const k of sides){
@@ -201,7 +201,7 @@ export class FoundryView extends StreetMeshes{
       this.stripe(coil,mouth,0x59f4ff,.12,1.47,true);
     }
     for(const q of a.scrap){
-      const y=q.carrier?1.9:.4+(a.pull>t?.13*Math.sin(clock*.36):0);
+      const y=q.carrier?1.9:.4+(a.pull>t ? 0.13*Math.sin(clock*.36) : 0);
       this.put('box',dark,q.x,y,q.z,1.28,.69,1.41,q.id);
       this.put('stone',iron,q.x,y+.37,q.z,.62,.42,.56,q.id);
       this.put('ring',a.pull>t?red:gold,q.x,y+.79,q.z,.54,1,.54);
@@ -231,7 +231,7 @@ export class FoundryView extends StreetMeshes{
         const gate=h.kind==='gate';
         this.put('holo',red,h.x,.2,h.z,gate?7.4:4,.12,gate?1.1:steelRun);
         if(gate){
-          const y=active?.97:2.9+(1-u)*2.4;
+          const y=active ? 0.97 : 2.9+(1-u)*2.4;
           this.put('box',iron,h.x,y,h.z,7.4,1.9,1.1);
           for(let i=-4;i<=4;i++)this.put('lit',gold,h.x+.76*i,y+.97,h.z,.38,.07,1,.37);
         }else for(let j=-6;j<=6;j++){
@@ -253,7 +253,7 @@ export class FoundryView extends StreetMeshes{
         if(h.kind!=='press'||!active||t<h.fire+14)this.circle(h,r,red,u);
         if(h.kind==='press'){
           const open=pressMissed(h,t);
-          const y=active?.67:.67+4.2*(1-u**10);
+          const y=active ? 0.67 : 0.67+4.2*(1-u**10);
           if(open)for(const p of cylinders(h)){
             this.put('pad',gold,p.x,1,p.z,.62,1.9,.62);
             this.put('ring',white,p.x,1.98,p.z,.57,1,.57);

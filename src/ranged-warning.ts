@@ -49,9 +49,9 @@ export class RangedWarning extends GroundMarks {
       const height=(1.08+.45*Math.sin(phase))*fade;
       const pose=this.flamePose;
       for(const core of [false,true]){
-        const y=height*(core?.65:1),r=(core?.33:.4)*fade;
+        const y=height*(core ? 0.65 : 1),r=(core ? 0.33 : 0.4)*fade;
         pose.position.set(p.x,.15+y/2,p.z);
-        pose.rotation.set(.16*Math.cos(phase),phase,core?.21:-.23);
+        pose.rotation.set(.16*Math.cos(phase),phase,core ? 0.21 : -.23);
         pose.scale.set(r,y,r);pose.updateMatrix();
         this.flames.setMatrixAt(this.flames.count,pose.matrix);
         this.flames.setColorAt(this.flames.count++,this.flameTint.setHex(core?0xffe34c:i%2?0xff520b:0xff8b12));
@@ -75,7 +75,7 @@ export class RangedWarning extends GroundMarks {
     const flow=active&&!reduced?(t-g.start-windup)/29:0;
     const color=active?violet:0x9870db;
     this.field.visible=true;
-    this.field.material.opacity=active?.43:.19;
+    this.field.material.opacity=active ? 0.43 : 0.19;
     const vertices=this.field.geometry.attributes.position;
     if(active&&s.player.hp>0&&inPullField(s,g,s.player)){
       this.driver.visible=true;
@@ -141,7 +141,7 @@ export class RangedWarning extends GroundMarks {
   private sight(s:Simulation,tip:Point,angle:number,left:number,range:number|undefined,reduced:boolean){
     const end=clipped(s,tip,angle,VISE.sight),locked=range!==undefined;
     this.line(tip,end,.52);
-    this.line(tip,end,locked?.16:.08,locked?red:0xffa51b);
+    this.line(tip,end,locked ? 0.16 : 0.08,locked?red:0xffa51b);
     this.line(tip,clipped(s,tip,angle,VISE.sight*(1-left/28)),.042,ivory);
     if(!range||range<=0||range>Math.hypot(end.x-tip.x,end.z-tip.z)+1e-6)return;
     const center=offset(tip,angle,range);
@@ -397,7 +397,7 @@ export class RangedWarning extends GroundMarks {
           this.line(edge(-1,side),edge(1,side),.11,color);
         }
         if(lit)this.line(edge(0,-1),edge(0,1),2*H.fireRadius);
-        for(let i=-.8;i<=.81;i+=.4)this.line(edge(-.5,i-.08),edge(.5,i+.08),lit?.14:.08,color);
+        for(let i=-.8;i<=.81;i+=.4)this.line(edge(-.5,i-.08),edge(.5,i+.08),lit ? 0.14 : 0.08,color);
       };
       for(const fire of h.burns){
         fuel(fire,fire.angle,fire.half,true);

@@ -173,9 +173,9 @@ export class Lightning{
       const {point:p,at}=this.hits[i],age=clock-at;
       if(age>.41){this.hits.splice(i,1);continue;}
       const major=p.weapon==='lightning';
-      const intensity=still?.53:Math.max(0,1-age/.41)**1.4;
+      const intensity=still ? 0.53 : Math.max(0,1-age/.41)**1.4;
       const seed=p.x*.78+p.z*1.1+(still?0:at);
-      this.bolt({x:p.x-.43,z:p.z-.55},major?9:5.18,p,.18,major?.21:.135,intensity,seed);
+      this.bolt({x:p.x-.43,z:p.z-.55},major?9:5.18,p,.18,major ? 0.21 : 0.135,intensity,seed);
       for(const q of p.impacts?.slice(0,3)??[])this.bolt(p,.8,q,.54,.09,intensity,seed+q.x);
     }
   }

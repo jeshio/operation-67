@@ -27,11 +27,11 @@ function paintCombo(b:StreetMeshes,s:Simulation,still:boolean){
     const dx=ally.x-me.x,dz=ally.z-me.z,length=Math.hypot(dx,dz);
     if(length<2.6||length>COMBO_RANGE+2)continue;
     const yaw=Math.atan2(dx,dz),step=(length-2.2)/7;
-    const phase=still?.5:(now-(hit?link.at:ally.kit.last))/.7;
+    const phase=still ? 0.5 : (now-(hit?link.at:ally.kit.last))/.7;
     for(let i=0;i<7;i++){
       const u=(i+.5)/7,f=(1.1+step*(i+.5))/length;
       const bright=Math.abs((hit?u:1-u)-phase)<.16;
-      const width=bright?.19:.09;
+      const width=bright ? 0.19 : 0.09;
       b.put('lit',bright?0xfff9db:hit?0x70ffda:0xffbc41,me.x+dx*f,.48,me.z+dz*f,width,.08,step*.68,yaw);
     }
   }
@@ -89,7 +89,7 @@ export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:AimAr
         for(let j=0;j<4;j++){
           const angle=.71+j*Math.PI/2,dx=Math.sin(angle),dz=Math.cos(angle);
           b.put('lit',0x8863ff,a.x+a.r*dx,.18,a.z+a.r*dz,.9,.09,.18,angle);
-          const marker=still?.5:Math.min(1,left);
+          const marker=still ? 0.5 : Math.min(1,left);
           b.put('lit',0xffdc69,a.x+a.r*dx*marker,.23,a.z+a.r*dz*marker,.24,.14,.44,angle);
         }
       }else{
@@ -118,7 +118,7 @@ export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:AimAr
       if(index===0||index===2||index===4||index===8)continue;
       const c=PAIRS[index][4],center=index===9?link:t;
       for(const side of [-1,1]){
-        const lift=(time*1.6+(side>0?.5:0))%1;
+        const lift=(time*1.6+(side>0 ? 0.5 : 0))%1;
         b.put('lit',c,center.x+side*1.07,.45+lift*1.4,center.z-side*.91,.13,.33,.13,.71,0,-side*.24);
       }
     }
@@ -156,7 +156,7 @@ export function paintSkills(b:StreetMeshes,s:Simulation,still:boolean,aim?:AimAr
             const step=sign===1?v:1-v,arc=Math.sin(step*Math.PI),offset=arc*sign*1.18;
             const thick=(1-i*.075)*.36*(1-u*u);
             b.put('lit',i===0?0xffffff:sign===1?0x79f7ff:0xb377ff,
-              f.x+(swap.x-f.x)*step+Math.cos(yaw)*offset,.73+arc*(sign===1?.85:.17),
+              f.x+(swap.x-f.x)*step+Math.cos(yaw)*offset,.73+arc*(sign===1 ? 0.85 : 0.17),
               f.z+(swap.z-f.z)*step-Math.sin(yaw)*offset,thick,thick,.84-i*.045,yaw);
           }
         }

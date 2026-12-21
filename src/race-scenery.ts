@@ -110,7 +110,7 @@ function timberPile(batch:SceneryBatch,{x,z,w,d}:typeof RACE_COVER[number]){
   const radius=.38;
   for(let side=-d/2+radius;side<=d/2-radius;side+=.74){
     for(let level=0;level<3;level++){
-      const oz=side+(level%2?.28:0);
+      const oz=side+(level%2 ? 0.28 : 0);
       if(oz>d/2-radius)continue;
       const length=w-(.4+.22*Math.sin(side*10+level));
       batch.put(x,.41+level*.6,z+oz,radius,length,radius,timber,{geometry:raceCylinder,roll:Math.PI/2});

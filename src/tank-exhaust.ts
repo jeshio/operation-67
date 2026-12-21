@@ -74,7 +74,7 @@ export class Exhaust {
       if(this.count===capacity)break;
       const side=smoke?(e.side*=-1):(e.dustSide*=-1);
       const direction=(side<0?m.left:m.right)<0?-1:1;
-      const x=side*scale*(smoke?.52:HULL.trackX);
+      const x=side*scale*(smoke ? 0.52 : HULL.trackX);
       const z=scale*(smoke?-1.04:-direction*.87);
       const p=this.pool[this.count++];
       p.owner=t.id;p.side=side;p.age=0;p.smoke=smoke;
@@ -86,11 +86,11 @@ export class Exhaust {
         outlet.node.localToWorld(start);
         p.x=start.x;p.y=start.y;p.z=start.z;
       }
-      const back=smoke?.4+.4*load:direction*.8;
+      const back=smoke ? 0.4+.4*load : direction*.8;
       p.vx=-sin*back+side*.38*cos;p.vz=-cos*back-side*.38*sin;
-      p.vy=smoke?.45+Math.random()*.32:.7+Math.random()*.7;
+      p.vy=smoke ? 0.45+Math.random()*.32 : 0.7+Math.random()*.7;
       p.size=scale*(smoke?(.145+.098*load+.065*accel)*e.strength:.09);
-      p.life=smoke?.72+.19*Math.random():.34;
+      p.life=smoke ? 0.72+.19*Math.random() : 0.34;
       p.color=smoke?(damageStage(t.hp,t.maxHp)>=2?0x495060:0x71869c):floor.color;
     }
   }

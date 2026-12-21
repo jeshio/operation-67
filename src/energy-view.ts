@@ -70,7 +70,7 @@ export class EnergyView{
       if(m.instanceColor)m.instanceColor.needsUpdate=true;
     }
     for(const {mesh,start,radius} of this.pulses){
-      const age=(clock-start)/(radius?.45:.21);
+      const age=(clock-start)/(radius ? 0.45 : 0.21);
       mesh.visible=start>=0&&age>=0&&age<1;
       if(!mesh.visible)continue;
       if(radius)mesh.scale.setScalar(radius*(reduced?1:.18+.82*age));

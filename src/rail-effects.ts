@@ -18,7 +18,7 @@ function pad(kit:RailKit|'star'){
   const icon=miniature('rail-'+kit,m=>{
     if(kit==='star'){
       for(let i=0;i<10;i++){
-        const a=i*Math.PI/5,b=a+Math.PI/5,r=i%2?.6:1.24,s=i%2?1.24:.6;
+        const a=i*Math.PI/5,b=a+Math.PI/5,r=i%2 ? 0.6 : 1.24,s=i%2?1.24:.6;
         m.face(gold,[0,0,0],[r*Math.sin(a),0,-r*Math.cos(a)],[s*Math.sin(b),0,-s*Math.cos(b)]);
       }
     }else if(kit==='turbo'){
@@ -88,7 +88,7 @@ export class RailEffects{
       const p=raceSupply(race,own,leg,kit);
       root.visible=true;
       root.position.set(p.x,.17,p.z);
-      icon.position.y=reduced?.14:.18+.078*Math.sin(now*5);
+      icon.position.y=reduced ? 0.14 : 0.18+.078*Math.sin(now*5);
     }
     const lead=raceLead(race),prize=this.prize;
     prize.root.visible=false;
@@ -98,7 +98,7 @@ export class RailEffects{
         const p=racePrize(race.map,leg);
         prize.root.visible=true;
         prize.root.position.set(p.x,.17,p.z);
-        prize.icon.position.y=reduced?.15:.22+.11*Math.sin(now*5);
+        prize.icon.position.y=reduced ? 0.15 : 0.22+.11*Math.sin(now*5);
         prize.icon.rotation.y=-.72;
         prize.root.scale.setScalar(PRIZE.radius/SUPPLY.radius);
       }

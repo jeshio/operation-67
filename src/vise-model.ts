@@ -64,7 +64,7 @@ function patrolBar(){
     roof.position.set(0,3.15+.14*phase,-1.93);
     const cycle=Math.cos(2*Math.PI*t/(40-10*phase));
     for(const {side,leds,halo,pool} of lamps){
-      const glow=reduced?.55:clamp01(.48+side*cycle);
+      const glow=reduced ? 0.55 : clamp01(.48+side*cycle);
       pool.position.set(side*2.7,.06-roof.position.y,.2);
       pool.scale.set(2.6*glow,2.25*glow,1);
       leds.visible=glow>.45;
@@ -273,7 +273,7 @@ export function buildVise(variant=2){
     const pod=miniature(key('pod'),m=>{
       m.drum(red,side*1.7,.12,.54,.32,.09,'z');
       m.drum(white,side*1.7,.12,.604,.15,.045,'z');
-      m.drum(red,side*1.7,1.42,0,patrol?.46:.34,.14);
+      m.drum(red,side*1.7,1.42,0,patrol ? 0.46 : 0.34,.14);
       if(patrol){
         for(const k of [-1,1])m.block(red,side*1.7,k*.82,.44,.69,.17,.08,.04);
         m.block(red,side*2.16,0,.32,.16,2.35,.22,.035);
@@ -307,7 +307,7 @@ export function buildVise(variant=2){
     hull.position.set(0,-.6*death,-.21*shock);
     for(const a of arms){
       const i=indexOfArm(a.side),arm=v.arms[i],side=a.side;
-      const fall=clamp01((death-(side<0?.06:.31))/.62);
+      const fall=clamp01((death-(side<0 ? 0.06 : 0.31))/.62);
       if(a.stack){
         const start=op.mine!.lines[i],energized=start>0&&arm.hp>0;
         const extension=surge?1:energized?clamp01((t-start)/33):.22*phase;
@@ -316,7 +316,7 @@ export function buildVise(variant=2){
         root.rotation.z=-side*(.12*extension+1.29*fall);
         charge.visible=!!arm.hp&&!death&&(energized||!!surge||v.charge>=50);
         fork.visible=charge.visible;
-        fork.rotation.y=reduced?0:t*(surge?.16:.05);
+        fork.rotation.y=reduced?0:t*(surge ? 0.16 : 0.05);
       }
       a.lid.position.set(side*(.56+.19*phase+.76*open),2.81+.18*open-.68*death,-.34);
       a.lid.rotation.z=side*(.14*phase+open+fall);

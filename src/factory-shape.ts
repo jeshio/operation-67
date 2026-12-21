@@ -65,7 +65,7 @@ export interface Production {
 export const portFrames=(crew:number,fast:boolean)=>(120-12*(crew-1))/(fast?2:1);
 export function portBatch(start:number,index:number,fast:boolean,n:number,crew=1){
   const frames=portFrames(crew,fast);
-  const stagger=Math.round(frames*(fast?.8:.75));
+  const stagger=Math.round(frames*(fast ? 0.8 : 0.75));
   const first=index%2?1:-1;
   const lines:Line[]=[];
   for(let i=0;i<n;i++){
