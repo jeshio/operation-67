@@ -203,7 +203,7 @@ export function groundFire(s:Simulation,t:Tank){
     s.emit('achievement',t,'Целей ×'+hits+' · '+(hits>=5?'повтор':hits===4?'молния':hits===3?'радиус +30%':'ускорение'),
       undefined,{actorId:t.id,weapon:'chain',amount:hits});
   }
-  const repeat=(chain&&hits>=5?1:0)+(hasTalent(t,'rain')?.32:0);
+  const repeat=(chain&&hits>=5?1:0)+(hasTalent(t,'rain') ? 0.32 : 0);
   if(!a.echo&&repeat)t.cast={x:a.x,z:a.z,r:a.r,echo:true,damage:a.damage*repeat,until:s.elapsed+.2};
 }
 

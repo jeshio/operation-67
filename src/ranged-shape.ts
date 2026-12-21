@@ -76,7 +76,7 @@ export function fanRay(f:Fan,index:number,second:boolean){
   const gap=f.gap+(second?f.shift:0);
   const angle=f.angle+Math.atan2(gap+side*((inner?1.55:3.25)-FAN.pivot),f.range);
   const mount=localPoint(f.origin,f.angle,side*FAN.pivot,0);
-  const y=FAN.y+(second?.33:0);
+  const y=FAN.y+(second ? 0.33 : 0);
   return {angle,tip:{...offset(mount,angle,FAN.tip),y:y*sizes.squall.height+GUN.rootY,barrel:index,speed:FAN.speed}};
 }
 export const fanOrder=[0,3,1,2] as const;

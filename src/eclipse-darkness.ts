@@ -129,8 +129,8 @@ export class EclipseDarkness {
       if(t.recoil>0)this.litAt.set(t.id,elapsed);
       const assault=t.role==='assault';
       const age=elapsed-(this.litAt.get(t.id)??-Infinity);
-      const strength=THREE.MathUtils.clamp(1-age/(assault?.46:.18),0,1);
-      u.flashes.value[i].set(x+dx*2,z+dz*2,assault?6:3.5,strength*(still?.32:assault?.9:.53));
+      const strength=THREE.MathUtils.clamp(1-age/(assault ? 0.46 : 0.18),0,1);
+      u.flashes.value[i].set(x+dx*2,z+dz*2,assault?6:3.5,strength*(still ? 0.32 : assault ? 0.9 : 0.53));
     }
     if(!u.crew.value){this.reset();return;}
     this.mask.visible=true;

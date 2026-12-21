@@ -113,7 +113,7 @@ export class TempestView{
     this.draw(lit?this.light:this.metal,c);
   }
   private storm(f:Zone,age:number,pulse:number,now:number,cold:boolean,still:boolean,n:number){
-    const power=age<1.2?0:age<3?.5:1;
+    const power=age<1.2?0:age<3 ? 0.5 : 1;
     const bloom=still?1:ease(age*5)*ease((f.until-now)*4);
     const c=cold?0xc4f5ff:0x95bbcf;
     const mesh=this.ground[n],u=mesh.material.uniforms;
@@ -122,7 +122,7 @@ export class TempestView{
     const high=5.74+power*.7;
     // The seven pulse timestamps come from the host. Keep the forks fixed
     // during a pulse, with a short afterglow instead of re-rolling every frame.
-    const zap=still?.46:clamp((pulse-now-.23)/.42)**1.6;
+    const zap=still ? 0.46 : clamp((pulse-now-.23)/.42)**1.6;
     const span=Math.min(5.15,f.r*.95+.92)*(.72+.28*bloom);
     this.pose.position.set(f.x-.53,high,f.z-.64);
     this.pose.rotation.set(0,0,0);this.pose.scale.set(span,span*.49,1);
@@ -130,12 +130,12 @@ export class TempestView{
     this.mist.setMatrixAt(this.mist.count,this.pose.matrix);
     this.mist.setColorAt(this.mist.count++,this.color.setRGB(zap,Number(cold),bloom));
     for(let i=0;i<36;i++){
-      const progress=(i*.37+this.time*(cold?.85:1.6))%1;
+      const progress=(i*.37+this.time*(cold ? 0.85 : 1.6))%1;
       const r=f.r*(.26+.65*((i*17)%37)/37),angle=i*2.4;
       const x=f.x+r*Math.sin(angle)+.65*progress,z=f.z+r*Math.cos(angle)-.5*progress;
-      const len=(cold?.15:.55)*bloom;
+      const len=(cold ? 0.15 : 0.55)*bloom;
       const y=.26+4.49*(1-progress);
-      this.wire(cold||i%5===0?white:c,x,y,z,x-len*.29,y+len,z+len*.21,cold?.085:.045);
+      this.wire(cold||i%5===0?white:c,x,y,z,x-len*.29,y+len,z+len*.21,cold ? 0.085 : 0.045);
     }
     const strike=still?0:Math.round((age+pulse-now)/.65);
     for(let i=0;i<(power===1?3:2);i++){
@@ -182,9 +182,9 @@ export class TempestView{
       const start={x:p.x+Math.sin(a)*span*.58,z:p.z+Math.cos(a)*span*.58};
       const end={x:p.x+Math.sin(a+.95)*span*.53,z:p.z+Math.cos(a+.95)*span*.53};
       this.lightning.bolt(start,top,end,top-.15,.092,fade*.82,i+.5);
-      if(flash&&charge===3)this.lightning.bolt(start,top,p,.6,still?.1:.19,fade*.85,i+1.8);
+      if(flash&&charge===3)this.lightning.bolt(start,top,p,.6,still ? 0.1 : 0.19,fade*.85,i+1.8);
     }
-    if(flash)this.lightning.bolt(p,top+.25,p,.16,(still?.3:.63)*level*fade+.04,fade,2.9);
+    if(flash)this.lightning.bolt(p,top+.25,p,.16,(still ? 0.3 : 0.63)*level*fade+.04,fade,2.9);
   }
   private post(p:Point,height:number,local:boolean){
     const color=local?amber:0x69e8ff;
@@ -233,11 +233,11 @@ export class TempestView{
         this.post(p,still?1:flash?1-ease(duration):ease((now-p.at)*5),localOwner);
         if(p.charge)this.vortex(p,p.charge,duration,!!flash,still);
         if(flash){
-          const size=(still?.2:.36*(1-duration)+.06);
+          const size=(still ? 0.2 : 0.36*(1-duration)+.06);
           this.lightning.bolt(p,still?5:7-duration*3,p,.24,size*.57,1-duration*.68,i*2.5,localOwner);
           if(a)this.lightning.bolt(a,1.12,p,1.12,size*.52,1-duration*.68,i,localOwner);
           for(let j=0;j<9;j++){
-            const yaw=j*2.4,r=TEMPEST.radius*(still?.64:duration);
+            const yaw=j*2.4,r=TEMPEST.radius*(still ? 0.64 : duration);
             const x=p.x+Math.sin(yaw)*r,z=p.z+Math.cos(yaw)*r;
             this.wire(warm,x,.22,z,x+.42*Math.sin(yaw),.44,z+.42*Math.cos(yaw),size*.48);
           }

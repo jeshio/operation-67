@@ -82,7 +82,7 @@ export function workshop(side:number){
     const l=g?.kind==='batch'?g.lines.find(q=>q.side===side):undefined;
     const fold=g?.kind==='batch'?clamp01((g.recover-t)/F.fold):0;
     const lift=l&&g?clamp01((t-g.start+1)/18)*fold:0;
-    root.position.set(op.arsenal?side*shopOffset.x:0,op.arsenal?.25:0,op.arsenal?shopOffset.z:0);
+    root.position.set(op.arsenal?side*shopOffset.x:0,op.arsenal ? 0.25 : 0,op.arsenal?shopOffset.z:0);
     root.visible=!!l&&lift>0;
     if(!l||!g||!root.visible)return;
     const moving=exposed(l,t),u=progress(l,t);
@@ -92,10 +92,10 @@ export function workshop(side:number){
     const broken=l.result==='stopped';
     joint.position.set(side*F.hingeX,1.4,F.hingeZ);
     joint.rotation.z=broken?side*1.58:0;
-    joint.scale.setScalar(broken?.56:moving?1:lift);
+    joint.scale.setScalar(broken ? 0.56 : moving?1:lift);
     target.visible=moving;target.scale.setScalar(l.hits?1.35:1);
     if(op.arsenal)target.position.y=.33;
-    torch.position.y=.29;torch.rotation.y=-side*(broken?.08:.52+u*.34);
+    torch.position.y=.29;torch.rotation.y=-side*(broken ? 0.08 : 0.52+u*.34);
     spark.visible=moving&&!reduced&&t%7<5;
     machine.visible=l.result==='pending'&&t>=l.start&&!dead;
     machine.position.set(side*(4.16+.99*u),.73,F.bayZ);

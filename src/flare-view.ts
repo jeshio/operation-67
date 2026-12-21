@@ -99,7 +99,7 @@ export class FlareView {
         const head=path(life);
         if(head.y<.12)continue;
         const burn=clamp01((75-life)/31),pop=clamp01(1-Math.abs(after)/13);
-        const size=(reduced?.96:1.53+pop*1.38)*burn;
+        const size=(reduced ? 0.96 : 1.53+pop*1.38)*burn;
         mesh.setMatrixAt(mesh.count++,this.pose.makeScale(size,size,size).setPosition(head.x,head.y,head.z));
         batch.put('lit',0xfff5ca,head.x,head.y,head.z,.19,.19,.32,angle);
         for(let k=1;k<=(reduced?4:11)&&2*k<life;k++){

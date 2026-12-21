@@ -1,4 +1,5 @@
 import type { Point } from './simulation';
+import { decks } from './crossing-height';
 import { under } from './mine-shape';
 import { breakerSize, excavatorSize, sizes } from './boss-size';
 
@@ -83,10 +84,11 @@ export const borerCues={pierce:.33,breakthrough:.59,land:.88,shear:.3,rupture:.5
 export const breakerDeath={
   shear:.9,left:1.38,right:1.82,rupture:2.42,collapse:3.16,clear:4.5,choice:5.4,
 } as const;
-export const boreModes=['ram','flank','hunt','cutoff','breach','fault','ford'] as const;
+export const boreModes=['ram','flank','hunt','cutoff','breach','fault','ford','bridge'] as const;
 export type BoreMode=typeof boreModes[number];
 export interface Excavator { heat:number; buried:boolean; vent:'closed'|'engine'|'belly' }
-export interface Bore { variant:number; mode:BoreMode; from:Point; careful:boolean; crossings:{id:number;tick:number}[] }
+export const BRIDGE={warning:108,collapse:18,returnTicks:42,damage:30};
+export interface Bore { deck?:number; variant:number; mode:BoreMode; from:Point; careful:boolean; crossings:{id:number;tick:number}[] }
 export interface Charge extends ToolMove {
   bore:Bore;
   kind:'drill'; wall:boolean; wings:number[]; pushed:number[];
@@ -123,7 +125,7 @@ export function blade(m:Sweep,u:number,back=false){
   return {...offset(sawBase(m,u,back),angle,distance),angle,distance};
 }
 export const tunnel=(mode:BoreMode)=>mode!=='ram'&&mode!=='flank';
-export const boreAlign=(mode:BoreMode)=>mode==='ford'?BORER.dig-16:tunnel(mode)?BORER.dig+BORER.track:ALIGN;
+export const boreAlign=(mode:BoreMode)=>mode==='bridge'?0:mode==='ford'?BORER.dig-16:tunnel(mode)?BORER.dig+BORER.track:ALIGN;
 export const boreWarning=(mode:BoreMode,d:number)=>tunnel(mode)?54:mode==='flank'?26:d<7?39:24;
 export const boreDelay=(mode:BoreMode,careful:boolean,len:number)=>careful?(tunnel(mode)?66:54):boreWarning(mode,len);
 // A run into a load-bearing pillar gives the crew time to reach its latch.
@@ -134,6 +136,7 @@ export function underLoad(m:Charge){
 }
 export function boreHold(m:Charge){
   const b=m.bore;
+  if(b.mode==='bridge')return BRIDGE.warning;
   if(b.mode==='ford')return b.careful?108:90;
   if(b.variant===1)return b.careful?84:m.wings.length?50:72;
   if(underLoad(m))return 72;
@@ -142,27 +145,35 @@ export function boreHold(m:Charge){
 }
 export const boreRun=(m:Charge)=>m.fire+(m.bore.mode==='breach'?BORER.rise:0);
 const boreTicks=(m:Charge)=>m.length?Math.max(12,Math.ceil(m.length*60/(m.bore.variant===1?15:21))):0;
-export const boreEnd=(m:Charge)=>m.bore.mode==='fault'?m.fire+FAULT.delay:
+export const boreEnd=(m:Charge)=>m.bore.mode==='bridge'?m.fire+BRIDGE.returnTicks:m.bore.mode==='fault'?m.fire+FAULT.delay:
   boreRun(m)+boreTicks(m)+(m.wings.length?BORER.push:0);
 const openEngine=(m:Charge,heat:number,hit:boolean)=>heat>=3||m.wall||
   m.bore.variant===1&&m.bore.mode==='ram'&&!hit;
 export const boreVent=(m:Charge,t:number,heat:number,hit:boolean):Excavator['vent']=>{
   if(t>=m.end&&openEngine(m,heat,hit))return 'engine';
-  if(tunnel(m.bore.mode)&&t>=m.fire&&t<m.fire+BORER.rise)return 'belly';
+  const exit=surfaceTick(m);
+  if(tunnel(m.bore.mode)&&t>=exit&&t<exit+BORER.rise)return 'belly';
   return 'closed';
 };
 export const boreOpen=(m:Charge,phase:number,heat:number,hit=false)=>m.bore.variant===1?
   (openEngine(m,heat,hit)?108:42):underLoad(m)?164:heat>=3||m.wall?BORER.cool:
   m.bore.mode==='ram'&&phase===2&&!m.repeat?BORER.turn:tunnel(m.bore.mode)?36:24;
-export const submerged=(m:Charge,t:number)=>tunnel(m.bore.mode)&&t>=m.start+BORER.dig&&t<m.fire;
+export const surfaceTick=(m:Charge)=>m.bore.mode==='bridge'?m.end:m.fire;
+export const submerged=(m:Charge,t:number)=>tunnel(m.bore.mode)&&t>=m.start+BORER.dig&&t<surfaceTick(m);
 export function borePosition(m:Charge,t:number){
   const b=m.bore;
+  if(b.mode==='bridge'){
+    const deck=decks[b.deck!],back=t>=m.fire;
+    const p=back?m.origin:b.from;
+    const u=back?clamp01((m.end-t)/BRIDGE.returnTicks):clamp01((t-m.start-BORER.dig)/(BRIDGE.warning-BORER.dig));
+    return {x:p.x+(deck.x-p.x)*u,z:p.z+(deck.z-p.z)*u};
+  }
   if(!tunnel(b.mode)||t>=m.fire)return drive(m,t);
   // Stay continuous when the driver changes course and the warning length
   // is recomputed. Only the fixed part of the route depends on fire time.
   const submergedAt=m.start+BORER.dig;
   const u=b.mode==='ford'?clamp01((t-submergedAt)/(m.fire-submergedAt)):
-    t<m.lock?.27*clamp01((t-m.start-BORER.dig)/BORER.track)**1.4:
+    t<m.lock ? 0.27*clamp01((t-m.start-BORER.dig)/BORER.track)**1.4 :
     .27+.73*clamp01((t-m.lock)/(m.fire-m.lock));
   return {x:b.from.x+(m.origin.x-b.from.x)*u,z:b.from.z+(m.origin.z-b.from.z)*u};
 }

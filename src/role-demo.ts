@@ -230,13 +230,13 @@ function scene(canvas:HTMLCanvasElement,role:Role,lesson:Lesson){
       }
       c.restore();
     }
-    health(target,65,charging?(t>.64?.45:1):1-.82*t,enemy);
+    health(target,65,charging?(t>.64 ? 0.45 : 1):1-.82*t,enemy);
   }
   function engineer(t:number){
     const x=288,y=110;
     tank(passive||ultimate?81:212-131*ease(t*3),110);
     const u=ultimate?ease((t-.17)/.25):t;
-    tank(x,y,'#79ceff',.9,-.22,ultimate?.36+u*.64:1);
+    tank(x,y,'#79ceff',.9,-.22,ultimate ? 0.36+u*.64 : 1);
     const recall=!ultimate&&!passive&&t>.58;
     if(!passive&&!ultimate&&!recall){
       const w=85+Math.sin(t*22)*4;
@@ -256,7 +256,7 @@ function scene(canvas:HTMLCanvasElement,role:Role,lesson:Lesson){
       }
     }
     if(ultimate&&t<.29){line(x-8,y-8,x+8,y+8,enemy,4);line(x+8,y-8,x-8,y+8,enemy,4)}
-    health(x,y-36,ultimate?.65*u:.25+.75*t);
+    health(x,y-36,ultimate ? 0.65*u : 0.25+.75*t);
     heal(x+36,y,t*4);heal(x-15,y+60,t*4+.55);
   }
   function scout(t:number){

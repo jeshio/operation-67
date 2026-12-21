@@ -97,7 +97,7 @@ export function chamber(g:Rotary,side:number,t:number){
 export const rotaryHeat=(g:Rotary,t:number)=>{
   const cooling=clamp01((t-g.end)/(g.recover-g.end));
   if(g.mode==='spin')return .8+.2*(clamp01((t-g.start)/(g.end-g.start))-cooling);
-  return ((g.hot?.5:0)+.5*clamp01((t-g.start)/(g.end-g.start)))*(g.hot?1-cooling:1);
+  return ((g.hot ? 0.5 : 0)+.5*clamp01((t-g.start)/(g.end-g.start)))*(g.hot?1-cooling:1);
 };
 // A full turn with a surge halfway round. Integrate only the current tick
 // so a new host can resume from the chassis bearing in the checkpoint.

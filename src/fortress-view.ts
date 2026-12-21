@@ -126,7 +126,7 @@ export class FortressView {
       const yaw=p.angle??t.angle,hull=p.bodyAngle??t.bodyAngle;
       for(let i=0;i<count;i++){
         // Side pods come out first, then the bow and stern, then the corners.
-        const stage=phase-(i%2?.15:i%4===0?.075:0);
+        const stage=phase-(i%2 ? 0.15 : i%4===0 ? 0.075 : 0);
         const angle=hull+i*Math.PI/4;
         const slide=ease(stage/.27),lift=ease((stage-.10)/.32);
         const r=.65+slide*1.13-.16*lift;

@@ -112,7 +112,7 @@ export function buildMachine(kind:Machine,variant=1){
     const m=move?.kind==='saw'?move:undefined;
     const {angle,distance,extension}=mountedBlade(m,t);
     arm.rotation.y=angle;arm.scale.z=m?.mill.mode==='chain'?Math.min(1.9,distance):distance;
-    arm.position.y=jammed?.84:1.92-.49*extension;
+    arm.position.y=jammed ? 0.84 : 1.92-.49*extension;
     tool.position.set(Math.sin(angle)*distance,arm.position.y-.11,Math.cos(angle)*distance);
     tool.position.y*=1-.85*death;disk.rotation.y=rpm;
     guard.position.copy(tool.position);guard.rotation.y=angle;
@@ -128,7 +128,7 @@ export function buildMachine(kind:Machine,variant=1){
     }
     shell.position.y=-.08*(move?raising*clamp01((move.recover-t)/22):raising)-.22*death;
     shell.position.z=-e.recoil*.11;
-    body.rotation.x=death*.18+(reduced?0:open?.018*Math.sin(t*.41):e.recoil*.05);
+    body.rotation.x=death*.18+(reduced?0:open ? 0.018*Math.sin(t*.41) : e.recoil*.05);
   }
   return {outlet:{node:shell,point:new THREE.Vector3(.53,1.15,-.7)},body,turret,gun,powerGuns,vents:undefined,update};
 }

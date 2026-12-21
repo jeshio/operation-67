@@ -54,7 +54,7 @@ export function incomingMissiles(op:Operation,g:Barrage,id:number){
 export const stunned=(op:Operation)=>(op.hurricane?.stunUntil??0)>op.tick;
 export function huntArmor(op:Operation){
   const g=barrage(op);
-  return !g||!hunt(g.battery)||op.tick>=g.end?1:op.tick<g.fire?.6:.75;
+  return !g||!hunt(g.battery)||op.tick>=g.end?1:op.tick<g.fire ? 0.6 : 0.75;
 }
 export const diveAt=(q:Seeker)=>'dive' in q&&typeof q.dive==='number'?q.dive:HURRICANE.low;
 export const lowFlight=(q:Seeker,t:number)=>t-q.start>=diveAt(q);
@@ -114,7 +114,7 @@ export function timing(b:Battery,start:number){
 export function relative(p:Point,a:number,x:number,z:number):Point{
   return {x:p.x+x*Math.cos(a)+z*Math.sin(a),z:p.z+z*Math.cos(a)-x*Math.sin(a)};
 }
-export const rackYaw=(b:Battery,side:number)=>b.aim+side*(b.pattern==='cross'?.48:b.pattern==='front'?.22:.07);
+export const rackYaw=(b:Battery,side:number)=>b.aim+side*(b.pattern==='cross' ? 0.48 : b.pattern==='front' ? 0.22 : 0.07);
 export const rackPitch=1.04;
 export const pivot=(side:number)=>({x:side*1.71,y:2.36,z:-.78});
 export const cell=(n:number)=>({x:(n%4-1.5)*.61,y:(Math.floor(n/4)-1)*.61});
@@ -122,7 +122,7 @@ export function muzzle(g:Barrage,i:number,broken=false){
   const side=bank(g.battery,i),base=pivot(side),p=cell(tube(g.battery,i));
   const origin=relative(g.origin,g.angle,base.x,base.z),a=g.angle+rackYaw(g.battery,side);
   const c=Math.cos(rackPitch),s=Math.sin(rackPitch);
-  return {...relative(origin,a,p.x,2.26*c-p.y*s),y:GUN.rootY+base.y+p.y*c+2.26*s-(broken?.42:0)};
+  return {...relative(origin,a,p.x,2.26*c-p.y*s),y:GUN.rootY+base.y+p.y*c+2.26*s-(broken ? 0.42 : 0)};
 }
 export function inFuel(p:Point,f:Pick<Fuel,'x'|'z'|'angle'|'half'>,margin=0){
   const dx=p.x-f.x,dz=p.z-f.z,c=Math.cos(f.angle),s=Math.sin(f.angle);

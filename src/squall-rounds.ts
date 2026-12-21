@@ -96,7 +96,7 @@ export class SquallRounds{
       // The brass leaves the outboard chute, bounces once, then settles.
       const seed=Math.sin(p.bulletId*31.7);
       const bounce=Math.max(0,t-ROTOR.caseDrop);
-      const y=bounce?.1+Math.max(0,bounce*(1.9-8*bounce)):.1+(ROTOR.caseDrop-t)*(2.7+8*t);
+      const y=bounce ? 0.1+Math.max(0,bounce*(1.9-8*bounce)) : 0.1+(ROTOR.caseDrop-t)*(2.7+8*t);
       const travel=side*(.93*spec.scale+(t-bounce*.63)*(3.2+.61*seed));
       const back=spec.length+t*(1.38+.51*seed),k=clamp01((1.16-t)*6);
       this.put(this.cases,p.x-x*back+z*travel,.1+(y-.1)*spec.scale,p.z-z*back-x*travel,a+t*6,seed+t*10,k,k,k);

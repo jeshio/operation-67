@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { borerEffects } from './borer-effects';
 import { borerWreck } from './borer-wreck';
 import { CONFIG } from './config';
-import { BORER as B, boreSpec, FAULT, borerCues as cue, breakerDeath, boreRun, type Charge, clamp01, tunnel, wingStart } from './melee-shape';
+import { surfaceTick, BORER as B, boreSpec, FAULT, borerCues as cue, breakerDeath, boreRun, type Charge, clamp01, tunnel, wingStart } from './melee-shape';
 import { circle, miniature } from './miniature';
 import type { Operation } from './operation';
 import type { Enemy, Point, Portal } from './simulation';
@@ -167,7 +167,7 @@ export function buildBorer(variant=2){
     for(const i of [-1,1])m.block(0xfff3bf,i*1.49,2.04,2.26,.49,.21,.12);
   },lit));
   const heat=[-1,0,1].map(i=>{
-    const led=miniature(key+'gauge/'+i,m=>m.block(i===1?ember:edge,i*(mine?.33:.42),river?3.44:mine?3.51:3,river?1.42:mine?-.14:.23,.28,.11,mine?.6:.34),lit);
+    const led=miniature(key+'gauge/'+i,m=>m.block(i===1?ember:edge,i*(mine ? 0.33 : 0.42),river?3.44:mine?3.51:3,river?1.42:mine?-.14:.23,.28,.11,mine ? 0.6 : 0.34),lit);
     hull.add(led);return led;
   });
   const sides=[-1,1].map(i=>{
@@ -251,7 +251,7 @@ export function buildBorer(variant=2){
   function update(e:Enemy,op:Operation,reduced:boolean){
     const m=op.melee?.kind==='drill'?op.melee:undefined,t=op.tick,motor=e.excavator!;
     const diving=m?.bore&&tunnel(m.bore.mode);
-    const exit=diving?t-m.fire:Infinity;
+    const exit=diving?t-surfaceTick(m):Infinity;
     const age=m?t-m.start:0,run=m?t-boreRun(m):0,brake=m?t-wingStart(m):0;
     const thrust=m?.length?ease(run/7)*(1-ease(brake/5)):0;
     const recoil=m?.length&&brake>=0?Math.sin(Math.min(brake,16)*Math.PI/8)*Math.exp(-brake/9):0;
@@ -290,7 +290,7 @@ export function buildBorer(variant=2){
     hull.position.z=-lift*1.67+tip*(1-turn)*1.12+motion*(.16*thrust-.23*brace-.35*recoil);
     hull.position.multiplyScalar(scale);
     bit.position.set(0,1.42,spindle+motion*(.23*brace-.27*recoil+.085*Math.sin(age*1.42)*grinding));
-    bit.rotation.x=(diving?.26*grinding:.29*brace)-.14*(1-power);
+    bit.rotation.x=(diving ? 0.26*grinding : 0.29*brace)-.14*(1-power);
     spin(bit);
     teeth.forEach((glow,j)=>glow.visible=power>.21+j*.24);
     belly.visible=motor.vent==='belly';

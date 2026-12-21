@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FIELDS } from './arenas';
 import { CONFIG } from './config';
-import { boreSpec, BORER, FAULT, borerCues as cue, breakerDeath, boreRun, clamp01, tunnel, wingStart, type Charge } from './melee-shape';
+import { surfaceTick, boreSpec, BORER, FAULT, borerCues as cue, breakerDeath, boreRun, clamp01, tunnel, wingStart, type Charge } from './melee-shape';
 import type { Enemy, Point } from './simulation';
 
 const shard=new THREE.DodecahedronGeometry(1);
@@ -82,7 +82,7 @@ export function borerEffects(body:THREE.Group,variant:number){
     const dx=e.x-last.x,dz=e.z-last.z,d=Math.hypot(dx,dz);
     if(d<.01)return;
     heading=Math.atan2(dx,dz);
-    const step=track?.52:.6;
+    const step=track ? 0.52 : 0.6;
     for(let i=step;i<=d;i+=step){
       prints.push({x:last.x+dx*i/d,z:last.z+dz*i/d,angle:heading,tick:t,track,seed:serial++});
       if(prints.length>78)prints.shift();
@@ -142,7 +142,7 @@ export function borerEffects(body:THREE.Group,variant:number){
     for(let j=-10;j<=10;j++){
       const a=heading+j*.16,r=B.mound;
       const x=Math.sin(a),z=Math.cos(a);
-      const wave=reduced?.5:.5+.5*Math.sin(t*.36-j*.47);
+      const wave=reduced ? 0.5 : 0.5+.5*Math.sin(t*.36-j*.47);
       put(light,0xff5310,p.x+x*r,.67,p.z+z*r,.26,.16,.28,a);
       put(light,0xffde63,p.x+x*(r+.07),.76,p.z+z*(r+.07),.19,.145,.16,a);
       if(j%2===0)put(light,j%4?0xff9a1c:0xfff4ad,p.x+x*1.14,1.08+wave*.31,p.z+z*1.14,
@@ -172,7 +172,7 @@ export function borerEffects(body:THREE.Group,variant:number){
         put(soil,0x4f2324,x,.07,z,.19,size*.2,size,a+.63);
         put(light,0xffb027,x,.19,z,.086,size*.23,size*.93,a+.63);
       }else{
-        const h=(reduced?.45:1.05+noise(j+5)*1.43)*rise;
+        const h=(reduced ? 0.45 : 1.05+noise(j+5)*1.43)*rise;
         put(soil,j%2?0x453447:0x724450,x,.24*h,z,.74,h,.81,a,-.31);
         put(light,j%3?0xff582b:0xffb825,x,.46*h,z,.25,h*.93,.39,a,-.39);
         if(!reduced){
@@ -193,11 +193,11 @@ export function borerEffects(body:THREE.Group,variant:number){
     }
     const bore=m?.bore,buried=e.excavator!.buried;
     if(m&&bore){
-      const dive=tunnel(bore.mode),age=t-m.start,exit=t-m.fire;
+      const dive=tunnel(bore.mode),age=t-m.start,exit=t-surfaceTick(m);
       if(start!==m.start){
         start=m.start;last=undefined;heading=m.angle;driving=false;contact=undefined;
       }
-      if(dive&&age>=B.dig&&exit<=0){
+      if(dive&&bore.mode!=='bridge'&&age>=B.dig&&exit<=0){
         last??={...bore.from};trace(e,t,false);
       }
       if(m.length&&t>=boreRun(m)&&t<=wingStart(m)){
@@ -222,14 +222,14 @@ export function borerEffects(body:THREE.Group,variant:number){
         }
         if(dig>=1)crater(bore.from,2.64*scale,clamp01((B.dig+96-age)/34));
         if(exit>=0)crater(m.origin,B.blast,clamp01((exit+3)/8)*clamp01((m.recover-t)/18));
-        if(buried)crown(e,t,reduced);
+        if(buried&&bore.mode!=='bridge')crown(e,t,reduced);
         if(!reduced){
           if(contact)spray(contact,age-B.dig*.32,.78);
           spray(bore.from,age-B.dig*.67,1.03);
           spray(m.origin,exit+5,1.38);
           // Snow kicked out by the tracks when the chassis comes down.
           snow(e,(exit-B.rise+2)/23);
-          if(exit>=0&&exit<18){
+          if(bore.mode!=='bridge'&&exit>=0&&exit<18){
             const u=exit/18,r=B.blast*(.74+.41*Math.sqrt(u));
             for(let i=0;i<38;i++){
               const a=i*tau/38;
@@ -269,8 +269,8 @@ export function borerEffects(body:THREE.Group,variant:number){
     if(!reduced&&!buried&&(!m?.bore||!tunnel(m.bore.mode)||t>=m.fire)&&(e.excavator!.vent==='engine'||e.hp<=e.maxHp*.25)){
       const a=e.bodyAngle,open=e.excavator!.vent==='engine';
       for(const side of [-1,1])for(let i=0;i<7;i++){
-        const u=(t/32+i/7+side*.17+1)%1,size=(open?.58:.35)*Math.sin(Math.PI*u);
-        const x=side*((open?.46:1.55)+u*.94),z=-1.7-u*u*1.55;
+        const u=(t/32+i/7+side*.17+1)%1,size=(open ? 0.58 : 0.35)*Math.sin(Math.PI*u);
+        const x=side*((open ? 0.46 : 1.55)+u*.94),z=-1.7-u*u*1.55;
         put(mist,open?0xf1ffff:0x4e4c51,e.x+Math.cos(a)*x+Math.sin(a)*z,2.53+u*2.7,
           e.z+Math.cos(a)*z-Math.sin(a)*x,size,size*1.3,size,u*5);
       }
@@ -300,7 +300,7 @@ export function borerEffects(body:THREE.Group,variant:number){
     for(let i=0;i<48;i++){
       const a=i*tau/48,r=B.radius+.38;
       const x=p.x+Math.sin(a)*r,z=p.z+Math.cos(a)*r;
-      put(light,i<48*u?0xffec8c:0xff841b,x,.16,z,.32,.09,i%4?.11:.28,a);
+      put(light,i<48*u?0xffec8c:0xff841b,x,.16,z,.32,.09,i%4 ? 0.11 : 0.28,a);
     }
     for(let i=0;i<12;i++){
       const a=i*tau/12+.17,spread=reduced?1:clamp01((u-.09*noise(i))/.31);
@@ -392,7 +392,7 @@ export function borerEffects(body:THREE.Group,variant:number){
     const a=body.rotation.y;
     const at=(x:number,z:number)=>({x:p.x+x*Math.cos(a)+z*Math.sin(a),z:p.z+z*Math.cos(a)-x*Math.sin(a)});
     const final=variant===3,death=final?breakerDeath:cue;
-    const sink=clamp01((age-death.rupture)/.44),fade=clamp01((death.clear-age)/(final?.68:.36));
+    const sink=clamp01((age-death.rupture)/.44),fade=clamp01((death.clear-age)/(final ? 0.68 : 0.36));
     crater(p,3.38*scale,sink*fade);
     if(!reduced){
       if(final){
@@ -423,7 +423,7 @@ export function borerEffects(body:THREE.Group,variant:number){
       rupture(at(0,final?3.22*scale:3.22),1.94,age-death.shear,final?1.54:1.08);
       rupture(at(0,-1.58*scale),3.16*scale,age-death.rupture,final?2.66:1.72);
       if(final)rupture(at(0,.86),2.63,age-death.rupture-.17,2.15);
-      const wave=clamp01((age-death.rupture)/(final?.52:.33));
+      const wave=clamp01((age-death.rupture)/(final ? 0.52 : 0.33));
       if(wave>0&&wave<1){
         for(let i=0;i<34;i++){
           const a=i*tau/34,r=1.8+(final?6.9:3.12)*Math.sqrt(wave),f=1-wave;
@@ -431,15 +431,15 @@ export function borerEffects(body:THREE.Group,variant:number){
         }
       }
       for(const k of [-1,1]){
-        const when=final?(k<0?breakerDeath.left:breakerDeath.right):(k<0?.08:.78);
+        const when=final?(k<0?breakerDeath.left:breakerDeath.right):(k<0 ? 0.08 : 0.78);
         rupture(at(k*2.68,-.42),1.69,age-when,final?1.41:.91);
       }
-      snow(p,(age-death.collapse)/(final?.98:.57));
+      snow(p,(age-death.collapse)/(final ? 0.98 : 0.57));
       spray(p,(age-death.collapse)*60,final?1.35:.86);
     }
     if(age>death.rupture)for(let i=0;i<19;i++){
       const a=i*2.4,r=1.5+noise(i)*1.48,d=.12*fade;
-      const h=reduced?.14:fade*(.2+.18*Math.sin(age*21+i));
+      const h=reduced ? 0.14 : fade*(.2+.18*Math.sin(age*21+i));
       put(light,i%3?0xfa5613:0xffbb3a,p.x+Math.sin(a)*r,.22,p.z+Math.cos(a)*r,d,h,d*1.8,a);
     }
     trail(t,reduced);

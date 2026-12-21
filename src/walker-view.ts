@@ -339,7 +339,7 @@ export class WalkerView extends StreetMeshes {
     if(!live)for(let i=0;i<28;i++){
       const a=tau*i/28;
       const reach=lane(p,a).length;
-      const q=at(p,a,11+(out?.28:.77)*reach);
+      const q=at(p,a,11+(out ? 0.28 : 0.77)*reach);
       if(safeGap(w,q))continue;
       for(const side of [-1,1])this.mark(color,at(q,a+Math.PI/2,.32*side),a-side*(out ? .75 : -.75),.18,1.04);
     }
@@ -361,7 +361,7 @@ export class WalkerView extends StreetMeshes {
       const exposed=w.move==='fault';
       if(exposed||overheat(w,t)||venting(v)){
         if(exposed)this.dust(p,age/51,still);
-        this.ring(p,10.81,0xffe437,exposed?.61:.38,60);
+        this.ring(p,10.81,0xffe437,exposed ? 0.61 : 0.38,60);
         for(let i=0;i<28;i++){
           const a=i*tau/28,q=at(p,a,10.32);
           this.put('lit',exposed?(i%3?hot:gold):(i%2?gold:white),q.x,h+1.48,q.z,1.96,exposed?1.71:.84,.51,a);

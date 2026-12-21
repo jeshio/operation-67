@@ -4,7 +4,7 @@ import {DISTRICTS,FIELDS,PAD_RADIUS,lightCount,lightRadius,polarField,launchFiel
 import { paintTable, serviceTrack } from './launch-yard';
 import { TABLE } from './launch-table';
 import { decks, riverDrop } from './crossing-terrain';
-import { crossingHeight, deckHalfWidth, river } from './crossing-height';
+import { brokenFields, crossingHeight, deckHalfWidth, river } from './crossing-height';
 import type { Obstacle } from './config';
 
 type Ctx=TextureContext;
@@ -70,7 +70,7 @@ function outside(c:Ctx,id:ArenaId,rand:Random,field=FIELDS[id]){
       for(const [stop,color] of [[0,'#15344e'],[.18,'#24668c'],[.49,'#379ab5'],[.82,'#256182'],[1,'#10374e']] as const)
         current.addColorStop(stop,color);
       c.fillStyle=current;c.fillRect(x,-h,river.w,h*2);
-      for(const {z,halfDepth} of decks)stripe(c,river.x,z,river.w,halfDepth*2+1.1,'#0d264e96');
+      for(const [i,{z,halfDepth}] of decks.entries())if(field!==brokenFields[i])stripe(c,river.x,z,river.w,halfDepth*2+1.1,'#0d264e96');
     }
   }else if(id===8){
     for(const d of [-1,1]){

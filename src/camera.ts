@@ -26,11 +26,16 @@ export function groundPoint(camera: BattleCamera, layout: ArenaLayout, point: Sc
   const down=Math.max(.0001,-direction.y);
   const distance=(origin.y-.75)/down;
   let t=camera instanceof THREE.PerspectiveCamera?Math.min(distance,100):distance;
-  // Refine the ground intersection only for rays steeper than the terrain.
-  if(surface&&down>.08&&t===distance)for(let i=0;i<8;i++){
-    const next=distance-surface(origin.x+direction.x*t,origin.z+direction.z*t)/down;
-    if(Math.abs(t-next)<.00001)break;
-    t=next;
+  // The relief is above the reference plane. Bracket the intersection so
+  // a shallow ray cannot oscillate between the two sides of a crest.
+  if(surface&&t===distance){
+    let near=0,far=distance;
+    for(let i=0;i<24;i++){
+      const gap=(distance-t)*down-surface(origin.x+direction.x*t,origin.z+direction.z*t);
+      if(Math.abs(gap)<1e-8)break;
+      if(gap>0)near=t;else far=t;
+      t=(near+far)/2;
+    }
   }
   return {x:origin.x+direction.x*t,z:origin.z+direction.z*t};
 }
@@ -84,7 +89,7 @@ function coverPitch(player:Point,yaw:number,obstacles:readonly Obstacle[],normal
   const limit=Math.PI/3,margin=.15,slope=Math.tan(normal);
   let pitch=normal;
   for(const o of obstacles){
-    const rise=o.kind==='crate'?.55:1.22;
+    const rise=o.kind==='crate' ? 0.55 : 1.22;
     const dx=o.x-player.x,dz=o.z-player.z,w=o.w/2+margin,d=o.d/2+margin;
     const reach=rise/slope;
     if(Math.abs(dx)>w+d+reach||Math.abs(dz)>w+d+reach)continue;
@@ -142,7 +147,7 @@ export class ArenaCamera {
     const normal=THREE.MathUtils.degToRad(portrait?35:23);
     const pitch=Math.max(coverPitch(player,yaw,obstacles,normal),normal+THREE.MathUtils.degToRad(8)*this.lift);
     if(fresh||still)this.pitch=pitch;
-    else this.pitch+=(pitch-this.pitch)*(1-Math.exp(-dt/(pitch>this.pitch?.08:.3)));
+    else this.pitch+=(pitch-this.pitch)*(1-Math.exp(-dt/(pitch>this.pitch ? 0.08 : 0.3)));
     // Scripted boss sequences already pull back. Use the wider framing once.
     const framing=still?zoom:Math.min(zoom,1-.15*bossProximity);
     const targetDistance=(portrait?11:8.5)/clamp(framing,.8,1);
@@ -165,7 +170,7 @@ export class ArenaCamera {
     lens.zoom=1;
     // Match the framing to the pitch so the sight crosses a hull at engagement range.
     const bottom=phoneLandscape?height-32:free.bottom;
-    const anchor=clamp(height*(portrait?.61:.66),free.top+24,bottom-24);
+    const anchor=clamp(height*(portrait ? 0.61 : 0.66),free.top+24,bottom-24);
     lens.setViewOffset(width,height,0,height/2-anchor,width,height);
     lens.updateMatrixWorld(true);
     return lens;

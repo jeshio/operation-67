@@ -37,12 +37,18 @@ async function checkIndependentViews(browser){
   await host.locator('#net-start').click();
   await Promise.all([host,guest].map(waitForBattle));
   const modes=async()=>Promise.all([host,guest].map(p=>p.locator('#battle-camera').getAttribute('data-mode')));
+  // A primary touch switches views on the synthesized click, which can arrive
+  // after tap() resolves when both clients are rendering a battle.
+  const switchGuest=async mode=>{
+    await guest.locator('#battle-camera').tap();
+    await guest.locator('#battle-camera[data-mode='+mode+']').waitFor({timeout:3000});
+  };
   assert.deepEqual(await modes(),['chase','chase']);
-  await guest.locator('#battle-camera').tap();
+  await switchGuest('classic');
   assert.deepEqual(await modes(),['chase','classic']);
   await host.keyboard.press('c');
   assert.deepEqual(await modes(),['classic','classic']);
-  await guest.locator('#battle-camera').tap();
+  await switchGuest('chase');
   assert.deepEqual(await modes(),['classic','chase']);
   assert.deepEqual(errors,[]);
   await Promise.all([guest.close(),host.close()]);

@@ -35,7 +35,7 @@ export class CoreWarning extends GroundMarks {
         const edge=angle+side*Math.PI/2;
         this.line(offset(tip,edge,CORE.width),offset(end,edge,CORE.width),.12,color);
       }
-      this.line(tip,offset(tip,angle,length*progress),live?.31:.09,white);
+      this.line(tip,offset(tip,angle,length*progress),live ? 0.31 : 0.09,white);
       for(let d=.72;d<length-.4;d+=1.55){
         const p=offset(tip,angle,d);
         if(a.kind==='turn')this.arrow(p,angle+Math.sign(a.sweep)*Math.PI/2,white);

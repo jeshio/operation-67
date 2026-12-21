@@ -188,7 +188,7 @@ export class OrbitView {
         root.position.y+=(altitude-y-root.position.y)*drop;
         root.rotation.y+=localAngle(e.angle-front-root.rotation.y)*drop;
         root.rotation.x+=drop*(.15+.12*rush-.09*e.recoil-.18*kick+.57*lost);
-        root.rotation.z=drop*(i?1:-1)*(lost*1.48+(q.move==='stun'?.19:.045*rush));
+        root.rotation.z=drop*(i?1:-1)*(lost*1.48+(q.move==='stun' ? 0.19 : 0.045*rush));
         for(const [j,wing] of wings.entries()){
           wing.rotation.z=(j?1:-1)*drop*(.14+.16*rush+.32*lost+.29*kick);
           jets[j].scale.set(1.08,(1-drop)*6.2+drop*(1.68+1.38*rush+.22*sin(clock*.43+j)),1.08);
@@ -213,11 +213,11 @@ export class OrbitView {
     const sweepOut=stroke(t,ORBIT.brake,138);
     for(let i=0;i<(still?14:64);i++){
       const a=i*2.4,k=i%9/9;
-      const u=still?.46:((t+23*i)%157)/157;
+      const u=still ? 0.46 : ((t+23*i)%157)/157;
       const r=3.1+4.8*k+u*1.6+(10+6*u)*sweepOut;
       const fade=stroke(t,4+i%32,46)*(1-stroke(t,ORBIT.brake+47,114));
       this.puff(this.haze,sin(a)*r,3+u*8*(1-sweepOut),cos(a)*r,2.25+u*3.9,
-        i%3?0x354159:0x636378,fade*(still?.51:.5)*sin(u*PI));
+        i%3?0x354159:0x636378,fade*(still ? 0.51 : 0.5)*sin(u*PI));
       if(!still&&t<119){
         const q=one((t-i)/54),d=r+5.2*q;
         this.puff(this.flare,sin(a)*d,4+11*q*(1-q)+k*4,cos(a)*d,.24+k*.21,0xff7426,sin(q*PI),.55);
@@ -231,7 +231,7 @@ export class OrbitView {
     }
     if(t>=ORBIT.entry&&drop<1){
       for(let i=0;i<32;i++){
-        const a=i*2.4,q=still?.5:((clock+i*19)%93)/93;
+        const a=i*2.4,q=still ? 0.5 : ((clock+i*19)%93)/93;
         const r=8+q*9;
         this.puff(this.haze,sin(a)*r,.46+q*1.44,cos(a)*r,2.6+3.1*q,0xd8dcff,
           brake*.62*sin(PI*q),1.45);
@@ -242,8 +242,8 @@ export class OrbitView {
         }
       }
       const flash=1-stroke(t,ORBIT.ignite,44);
-      this.puff(this.flare,0,top,0,8,0xaa58ff,(.16+lit*(still?.21:flash*1.6))*grab*(1-drop),4);
-      this.puff(this.flare,0,top,0,15,0x83eeff,lit*(still?.14:flash),.8);
+      this.puff(this.flare,0,top,0,8,0xaa58ff,(.16+lit*(still ? 0.21 : flash*1.6))*grab*(1-drop),4);
+      this.puff(this.flare,0,top,0,15,0x83eeff,lit*(still ? 0.14 : flash),.8);
     }
     const pulse=stroke(t,t<ORBIT.ignite?ORBIT.dock:ORBIT.ignite,58);
     this.ring.visible=!still&&pulse>0&&pulse<1;

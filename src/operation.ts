@@ -32,6 +32,7 @@ import { BASE, type Base, type Mechanism } from './launch-shape';
 
 export type Phase=1|2|3;
 export interface Operation {
+  bridges?:{damaged:number;broken?:number};
   siege?:Siege;
   boiler?:Boiler;
   foundry?:Foundry;
@@ -89,7 +90,7 @@ function phaseFor(e:Enemy):Phase{
   return e.kind==='citadel'?(e.hp*3<=e.maxHp?3:e.hp*3<=2*e.maxHp?2:1):e.hp*2<=e.maxHp?2:1;
 }
 export function transitionTicks(kind:Enemy['kind']){
-  return ticks(kind==='citadel'?1.6:ENEMY_META[kind].tier==='mini'?.8:1.2);
+  return ticks(kind==='citadel'?1.6:ENEMY_META[kind].tier==='mini' ? 0.8 : 1.2);
 }
 export function advancePrincipal(s:Simulation,e:Enemy,op:Operation,dt:number){
   if(op.siege&&e.kind==='citadel')return advanceSiege(s,e,op);
@@ -97,7 +98,7 @@ export function advancePrincipal(s:Simulation,e:Enemy,op:Operation,dt:number){
   if(op.arsenal)return runArsenal(s,e,op);
   if(op.vise)repairVise(s,e,op);
   const mill=e.kind==='saw'?sawSpec(op.variant):undefined;
-  const threshold=op.thunder?.6:op.hurricane?.55:op.vise?viseSpec(op.variant).phase:e.kind==='drill'&&op.variant===1?RAM.phase:
+  const threshold=op.thunder ? 0.6 : op.hurricane ? 0.55 : op.vise?viseSpec(op.variant).phase:e.kind==='drill'&&op.variant===1?RAM.phase:
     e.kind==='squall'?rotarySpec(op.variant).phase:mill?.phase;
   const now=op.tick,desired=op.pole?(e.hp<=e.maxHp*.3?3:e.hp<=e.maxHp*.65?2:1):threshold&&e.hp<=threshold*e.maxHp?2:phaseFor(e);
   if(op.fort||op.pole)delete e.knockback;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { boreSpec, FAULT, borePosition, tunnel, type Charge, blade, clamp01, DISC, drive, firstPassEnd, guiding, offset, sawBase, swingAt, wingStart, type Sweep } from './melee-shape';
 import type { Operation } from './operation';
 import type { Point } from './simulation';
-import { markerHeight, type Surface } from './crossing-height';
+import { deckHalfWidth, decks, markerHeight, type Surface } from './crossing-height';
 
 const geometry=new THREE.BoxGeometry();
 const danger=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,toneMapped:false,depthWrite:false});
@@ -26,7 +26,7 @@ export class GroundMarks {
     const length=Math.hypot(a.x-b.x,a.z-b.z);
     if(length<.002||m.count>=m.instanceMatrix.count)return;
     const x=(a.x+b.x)/2,z=(a.z+b.z)/2;
-    t.position.set(x,markerHeight(this.surface,x,z,Math.hypot(w,length)/2,color?.145:.105),z);
+    t.position.set(x,markerHeight(this.surface,x,z,Math.hypot(w,length)/2,color ? 0.145 : 0.105),z);
     t.rotation.y=Math.atan2(b.x-a.x,b.z-a.z);
     t.scale.set(w,.018,length+.012);t.updateMatrix();
     m.setMatrixAt(m.count,t.matrix);
@@ -103,7 +103,23 @@ export class MeleeWarning extends GroundMarks {
   private excavator(m:Charge,t:number,reduced:boolean){
     const b=m.bore!,B=boreSpec(b.variant),locked=t>=m.lock,stop=drive(m,m.end),base=borePosition(m,t);
     const progress=clamp01((t-m.lock)/(m.fire-m.lock));
-    const c=locked?red:amber,w=locked?.19:.14;
+    const c=locked?red:amber,w=locked ? 0.19 : 0.14;
+    if(b.mode==='bridge'){
+      if(t>=m.fire)return;
+      const {x,z,halfDepth:h}=decks[b.deck!];
+      for(const side of [-1,1]){
+        const at=(d:number,v=0)=>({x:x+d*side,z:z+v});
+        for(let j=0;j<10;j++){
+          const d=j*deckHalfWidth/10,end=(j+1)*deckHalfWidth/10;
+          this.line(at(d),at(end),2*h);
+          for(const edge of [-h,h])this.line(at(d,edge),at(end,edge),.19,j<progress*10?white:red);
+        }
+        this.line(at(deckHalfWidth,-h),at(deckHalfWidth,h),.17,red);
+        for(const d of [1,2.5,4])for(const v of [-1.35,1.35])
+          this.arrow(at(d,v),side*Math.PI/2,white);
+      }
+      return;
+    }
     if(b.mode==='fault'&&locked){
       // The outside band is a second impact. Leave the safe shoulder unpainted.
       const active=t>=m.fire,f=clamp01((t-m.fire)/FAULT.delay),n=40;
@@ -112,7 +128,7 @@ export class MeleeWarning extends GroundMarks {
       for(let j=0;j<n;j++){
         if(!active&&j%2)continue;
         const tint=!active?amber:j<f*n?white:red;
-        for(const radius of [FAULT.inner,FAULT.outer])this.line(at(j,radius),at(j+1,radius),active?.18:.11,tint);
+        for(const radius of [FAULT.inner,FAULT.outer])this.line(at(j,radius),at(j+1,radius),active ? 0.18 : 0.11,tint);
         if(active){
           this.line(at(j,middle),at(j+1,middle),FAULT.outer-FAULT.inner);
           if(j%4===0)this.arrow(at(j,FAULT.inner+.44),j*2*Math.PI/n+Math.PI,white);
@@ -196,7 +212,7 @@ export class MeleeWarning extends GroundMarks {
     this.marks.count=this.wash.count=0;
     this.root.visible=!!m&&t<m.end;
     if(!m||!this.root.visible)return;
-    if(m.kind==='saw')this.mill(m,t,t>=m.lock?.13:.075,reduced);
+    if(m.kind==='saw')this.mill(m,t,t>=m.lock ? 0.13 : 0.075,reduced);
     else this.excavator(m,t,reduced);
     this.flush();
   }

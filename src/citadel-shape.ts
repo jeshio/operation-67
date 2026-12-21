@@ -27,7 +27,7 @@ export const shieldActive=(op:Operation)=>!!op.fort?.stage&&op.phase<=2&&!op.iss
   op.tick-op.fort.since<(disabled(op,1)?120:240)&&(!op.attack||op.tick<op.attack.end);
 export function protection(op:Operation,e:Point,p:Point){
   if(!shieldActive(op)||Math.abs(p.x-e.x)<=Math.abs(p.z-e.z))return 1;
-  return disabled(op,1)?.8:.6;
+  return disabled(op,1) ? 0.8 : 0.6;
 }
 export function safeGap(a:Strike,p:Point,r=.64){
   const d=Math.hypot(p.x-a.origin.x,p.z-a.origin.z);

@@ -185,8 +185,8 @@ export class AssaultView{
           if(hot){
             this.face(p,t.bodyAngle);
             const extended=left>0||boost;
-            const span=side*(extended?.79+.59*open:.83);
-            const high=extended?.81+.3*open:.8;
+            const span=side*(extended ? 0.79+.59*open : 0.83);
+            const high=extended ? 0.81+.3*open : 0.8;
             const back=extended?-1.44:-1.04;
             this.box(steel,span,high,back,.55,.47,.32);
             this.box(0xff4816,span,high,back-.17,.45,.33,.07,true);
@@ -198,7 +198,7 @@ export class AssaultView{
       if(!boost&&rallying(t,now)){
         this.face(p,t.bodyAngle);
         for(const side of [-1,1])for(let j=0;j<3;j++){
-          const u=still?.5:(this.time*2.8+j/3)%1;
+          const u=still ? 0.5 : (this.time*2.8+j/3)%1;
           this.box(j===1?white:gold,side*.72,.5,-1.05-u-j*.25,.17,.085,(1-u*.72)*.63,true);
         }
       }

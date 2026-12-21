@@ -79,7 +79,7 @@ function start(s:Simulation,op:Operation,q:Pair,players:Tank[]){
   q.target=p.id;
   const v=op.siege!.tracks.find(t=>t.id===p.id)!;
   const lead={x:p.x+v.vx*.6,z:p.z+v.vz*.6};
-  q.axis=localAngle(bearing(a,b)+(q.cycle%2?.42:-.42));
+  q.axis=localAngle(bearing(a,b)+(q.cycle%2 ? 0.42 : -.42));
   const formation=move==='link'||move==='scissors'||move==='vise';
   q.center=bounded(lead,formation?6.5:PAIR.radius);
   if(formation&&dist(q.center,bounded(lead,17))>.1){

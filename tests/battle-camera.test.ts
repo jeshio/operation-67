@@ -45,6 +45,21 @@ test('a rise translates the chase lens smoothly without aiming up or rolling the
   }
 });
 
+test('a distant ground target stays under the cursor on either side of the steeper deck',()=>{
+  const layout=calculateLayout(1280,720,false),rig=new ArenaCamera(new OrthographicCamera());
+  rig.configure(layout);
+  for(const x of [9.5,-21.5]){
+    const angle=x>0?-Math.PI/2:Math.PI/2;
+    const lens=rig.perspective({...view,player:{x,z:0},angle,elevation:crossingHeight(x,0)},0,true);
+    for(const tx of [-8.5,-7.5,-6,-4.5,-3.5]){
+      const target={x:tx,z:0};
+      const screen=projectPoint(lens,layout,target,.75+crossingHeight(tx,0));
+      const aimed=groundPoint(lens,layout,screen,crossingHeight);
+      assert(Math.hypot(aimed.x-tx,aimed.z)<.0001);
+    }
+  }
+});
+
 test('cover shares its fade shader without changing the paint used on tanks or the ground',()=>{
   const model=new Mesh();
   const wall=coverFade(model.clone()),block=coverFade(model.clone());

@@ -116,7 +116,7 @@ export function buildCitadel(){
     });
     plates.forEach((plate,i)=>{
       plate.visible=op.phase<3||i!==0&&i!==11;
-      const spread=open?1:op.phase===3?.54:0;
+      const spread=open?1:op.phase===3 ? 0.54 : 0;
       plate.position.set(0,2.21-.52*spread,1.65+.34*spread);
       plate.rotation.x=.76*spread+.54*death;
     });
@@ -124,7 +124,7 @@ export function buildCitadel(){
     dish.rotation.z=disabled(op,0)?1.24:death;
     dish.rotation.y=disabled(op,0)||reduced?1:t/53;
     shields.forEach((p,i)=>p.visible=shieldActive(op)&&(!disabled(op,1)||i%3!==1));
-    core.position.y=(open?.63:op.phase===3?.32:0)-3*clamp01((death-.68)*3.4);
+    core.position.y=(open ? 0.63 : op.phase===3 ? 0.32 : 0)-3*clamp01((death-.68)*3.4);
     core.visible=death<.96;
     flash.visible=death>.75;flash.scale.setScalar(Math.max(.01,(death-.74)*23));
   }

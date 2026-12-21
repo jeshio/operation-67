@@ -58,7 +58,11 @@ test('exhaust trails stay in world space, fade, respect visibility and remain bo
   effect.draw(1);
   assert.equal(effect.mesh.visible,false);
   assert.ok(terrain(4).amount<terrain().amount);
-  assert.ok(terrain(0,true).amount<terrain(2).amount);
+  const deck=terrain(0,{x:-6,z:0});
+  assert.ok(deck.amount<terrain(2).amount);
+  assert.equal(terrain(0,{x:-1.2,z:0}),deck,'the level approach is still part of the deck');
+  assert.equal(terrain(0,{x:3.4,z:0}),terrain(),'a high snow ridge still throws snow');
+  assert.equal(terrain(0,{x:-9.5,z:4}),terrain(),'the river bank between bridges is snow');
 });
 
 test('artillery reacts to recoil along the firing axis without modifying combat state',()=>{

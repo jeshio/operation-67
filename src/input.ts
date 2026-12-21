@@ -15,6 +15,7 @@ export class Controls {
   private pointer = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.35 };
   private touch = new TouchState();
   private captures = new Map<number, HTMLElement>();
+  private moveBounds?:DOMRect;
   private tapTimers = new Map<HTMLElement, number>();
   private aimDirection?: Point;
   private chase=new ChaseControls();
@@ -220,6 +221,8 @@ export class Controls {
   get portrait() { return this.touchMode && window.innerHeight > window.innerWidth; }
   private capture(element: HTMLElement, id: number) {
     this.captures.set(id, element);
+    // The camera switch moves the pad. Keep the held finger's origin until release.
+    if(element.dataset.touchAction==='move')this.moveBounds=element.getBoundingClientRect();
     if (element instanceof HTMLButtonElement && element.classList.contains('ready')) {
       // A quick tap can start and end between frames. Only extend the visual cue.
       clearTimeout(this.tapTimers.get(element));
@@ -237,6 +240,7 @@ export class Controls {
   }
   private release(id: number, cancelled: boolean) {
     const element = this.captures.get(id); this.captures.delete(id);
+    if(element?.dataset.touchAction==='move')this.moveBounds=undefined;
     if (element?.classList.contains('pressed')) {
       element.classList.remove('pressed');
       if (cancelled) this.endTap(element);
@@ -246,7 +250,7 @@ export class Controls {
   private moveTouch(e: PointerEvent) {
     const element = this.captures.get(e.pointerId);
     if (!element || !this.active()) return;
-    const r = element.getBoundingClientRect();
+    const r = element.dataset.touchAction==='move' ? this.moveBounds! : element.getBoundingClientRect();
     this.touch.update(e.pointerId, e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2, r.width / 2);
     this.paintSticks();
   }

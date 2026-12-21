@@ -50,7 +50,7 @@ function patrolSiren(context:BaseAudioContext,rate:number){
     phase+=2*Math.PI*(590+710*rise)/rate;
     const horn=Math.sin(phase)+.36*Math.sin(2*phase)+.17*Math.sin(3*phase)+.08*Math.sin(5*phase);
     const envelope=Math.min(1,t/.04,Math.max(0,(1.72-t)/.18));
-    const reflection=i>=echo?.19*out[i-echo]:0;
+    const reflection=i>=echo ? 0.19*out[i-echo] : 0;
     out[i]=(.53*envelope*Math.tanh(horn*1.32)+reflection)*Math.min(1,(duration-t)/.05);
   }
   return buffer;
@@ -78,9 +78,9 @@ export function buildWeaponReports(context:BaseAudioContext) {
       const motor=rocket ? 190*Math.sin(Math.PI*time/profile.duration) : 0;
       phase+=2*Math.PI*(pressure+motor)/rate;
       const crack=(hiss-rumble)*profile.crack*envelope(time,.002,.023);
-      const shell=(Math.sin(phase)+.38*Math.sin(phase*2))*profile.body*envelope(time,.004,name==='cannon'?.036:.095);
-      const boom=rumble*3.1*profile.boom*envelope(time,.006,name==='cannon'?.065:.18);
-      const tail=(mid-rumble+rumble*1.35)*profile.tail*(rocket?3.5:2.2)*envelope(time,rocket?.077:.018,profile.duration*.40);
+      const shell=(Math.sin(phase)+.38*Math.sin(phase*2))*profile.body*envelope(time,.004,name==='cannon' ? 0.036 : 0.095);
+      const boom=rumble*3.1*profile.boom*envelope(time,.006,name==='cannon' ? 0.065 : 0.18);
+      const tail=(mid-rumble+rumble*1.35)*profile.tail*(rocket?3.5:2.2)*envelope(time,rocket ? 0.077 : 0.018,profile.duration*.40);
       const release=Math.min(1,(profile.duration-time)/.045);
       // A falling, detuned cry and a breath of filtered noise. Render it
       // into the same mono buffer so an entire volley uses one audio voice.

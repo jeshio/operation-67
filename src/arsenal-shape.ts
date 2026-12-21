@@ -99,7 +99,7 @@ export function fixtures(op:Operation,e:Pick<Enemy,'x'|'z'|'bodyAngle'>){
   a.parts.forEach((part,i)=>{
     if(!part.hp)return;
     const p=partMount(e,i);
-    list.push({kind:'part',p,r:i===4?.93:1.14,index:i});
+    list.push({kind:'part',p,r:i===4 ? 0.93 : 1.14,index:i});
   });
   return list;
 }

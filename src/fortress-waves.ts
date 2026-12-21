@@ -153,7 +153,7 @@ export class FortressWaves {
       const u=w.mesh.material.uniforms;
       u.reach.value=front.reach;u.edge.value=w.edge;u.fade.value=fade;
       u.intensity.value=intensity;
-      u.lift.value=w.lift;u.heat.value=(still?.52:1)*heat*Math.sqrt(intensity);u.power.value=Number(front.final);
+      u.lift.value=w.lift;u.heat.value=(still ? 0.52 : 1)*heat*Math.sqrt(intensity);u.power.value=Number(front.final);
       if(still)continue;
       moving||=w.lift>0;
       // Hot fragments expand in a short crown, cool and disperse as the wave overtakes them.

@@ -136,7 +136,7 @@ export class ScoutView{
         this.formations.delete(id);
     }
     for(const mesh of this.batches)mesh.count=0;
-    for(const mesh of [this.copies,this.lures])mesh.material.uniforms.clock.value=reduced?.76:clock;
+    for(const mesh of [this.copies,this.lures])mesh.material.uniforms.clock.value=reduced ? 0.76 : clock;
     for(const t of crew){
       if(t.role!=='scout'||t.hp<=0||t.netInactive)continue;
       const p=point(t),k=t.kit,f=k?.field;

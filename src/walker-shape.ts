@@ -136,7 +136,7 @@ export function beamClock(w:Walker,t:number){
   // moving the other lanes out of their painted warning.
   const reverse=(w.cycle-1)%8>=4;
   const damaged=w.grid.coils.some(r=>r.trip>0&&r.trip<w.since);
-  const sweep=(reverse?-1:1)*(damaged?.64:.88);
+  const sweep=(reverse?-1:1)*(damaged ? 0.64 : 0.88);
   const shift=reverse?-Math.PI/12:Math.PI/8;
   const yaw=w.angle+(low?sweep*(k-.5):second?shift:0);
   const count=w.move==='high'?8:4;
@@ -173,7 +173,7 @@ export function shotPose(w:Walker,gun:number,aim:number,index:number){
   tip.x+=pos.x;tip.z+=pos.z;tip.y+=chassisHeight(w,fire);
   // After an inward wave the two flank shots precede the centre shot.
   // Both the warning and the muzzle use the spacing locked at the start.
-  const width=w.spacing<15?.22:.29;
+  const width=w.spacing<15 ? 0.22 : 0.29;
   return {tip,angle:aim+(pincer(w)?[-width,width,0]:[0,-.19,.19])[index]};
 }
 export function walkerHint(w:Walker,t:number,armed:boolean){

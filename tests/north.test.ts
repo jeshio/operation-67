@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import {arenaId,arenaObstacles,FIELDS} from '../src/arenas';
 import {crossingLandscape} from '../src/crossing-landscape';
 import {crossingTerrain,decks} from '../src/crossing-terrain';
-import {crossingHeight,deckHalfWidth,river} from '../src/crossing-height';
+import {crossingHeight,deckHalfWidth,markerHeight,maxGrade,river} from '../src/crossing-height';
 import {crossingFloor} from '../src/district-ground';
 import {Miniature} from '../src/miniature';
 import {Career} from '../src/career';
@@ -31,7 +31,7 @@ test('the ice banks leave all three decks and horizontal firing lines open',()=>
       }
     }
     const peak=crossingHeight(river.x,z);
-    assert(peak>=.2&&peak<=.3);
+    assert(peak>=.36&&peak<=.39);
     for(const side of [-1,1]){
       const mid=crossingHeight(river.x+side*deckHalfWidth/2,z);
       assert(mid>0&&mid<peak);
@@ -48,12 +48,12 @@ test('the ice banks leave all three decks and horizontal firing lines open',()=>
   mesh.geometry.dispose();mesh.material.dispose();
 });
 
-test('the snow and deck mesh matches the vehicle surface within a centimetre, with grades up to four degrees',()=>{
+test('snow and decks stay within a centimetre of the driving surface and below seven degrees',()=>{
   const floor=crossingFloor(),p=floor.attributes.position,index=floor.index!;
   const {halfWidth:w,halfDepth:h}=FIELDS[0];
   assert.equal(floor.parameters.width,2*w);assert.equal(floor.parameters.height,2*h);
   const a=new THREE.Vector3(),b=a.clone(),c=a.clone();
-  let west=0,east=0;
+  let west=0,east=0,steepest=0;
   for(let i=0;i<index.count;i+=3){
     a.fromBufferAttribute(p,index.getX(i));
     b.fromBufferAttribute(p,index.getX(i+1));
@@ -63,10 +63,18 @@ test('the snow and deck mesh matches the vehicle surface within a centimetre, wi
     if(x<river.x-deckHalfWidth)west=Math.max(west,a.z);
     if(x>river.x+deckHalfWidth)east=Math.max(east,a.z);
     const normal=b.sub(a).cross(c.sub(a)).normalize();
-    assert(normal.z>=Math.cos(4*Math.PI/180));
+    steepest=Math.max(steepest,Math.acos(normal.z));
   }
-  assert(west>.12&&east>.12);
+  assert(west>.23&&east>.25);
+  assert(steepest>6.5*Math.PI/180&&steepest<=Math.atan(maxGrade));
+  assert(Math.atan(maxGrade)<7*Math.PI/180);
   floor.dispose();
+});
+
+test('a warning centred on an incline clears the uphill side of the deck',()=>{
+  const x=river.x-deckHalfWidth/2;
+  const y=markerHeight(crossingHeight,x,0,1,.05);
+  assert(y>=crossingHeight(x+1,0));
 });
 
 test('the crossing backdrop surrounds every heading without entering the chase camera path',()=>{

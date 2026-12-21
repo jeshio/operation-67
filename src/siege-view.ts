@@ -176,7 +176,7 @@ export class SiegeView extends StreetMeshes {
       }
       if(!still&&u.fired&&t-u.fired<7){
         const mg=v.order?.kind==='burst',q=muzzle(i,u.aim,u.barrel,mg);
-        const k=(1-(t-u.fired)/7)*(mg?.52:1);
+        const k=(1-(t-u.fired)/7)*(mg ? 0.52 : 1);
         for(let j=0;j<5;j++){
           const r=k*(.5+.3*j),d=.25+j*.2;
           this.put('lit',j?gold:white,q.x+Math.sin(u.aim)*r,q.y,q.z+Math.cos(u.aim)*r,
@@ -190,7 +190,7 @@ export class SiegeView extends StreetMeshes {
     }
     if(!still&&u.hp<v.hp*.61){
       for(let j=0;j<(u.hp?3:7);j++){
-        const f=(t/97+j*.29)%1,r=(.26+.6*f)*(u.hp?.7:1);
+        const f=(t/97+j*.29)%1,r=(.26+.6*f)*(u.hp ? 0.7 : 1);
         this.put('stone',j%2?0x29303d:0x495461,p.x+f*1.3,6+f*3.37,p.z+Math.sin(j)*.67,
           r,r*.87,r,j+f);
       }

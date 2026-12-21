@@ -101,10 +101,10 @@ export class RoleParticles {
   }
   repair(p:Point,time:number,reduced:boolean,opacity=1,station=false){
     for(let i=0;i<(station?1:3);i++){
-      const phase=reduced?.42:(time*.87+i/3)%1;
+      const phase=reduced ? 0.42 : (time*.87+i/3)%1;
       const side=i===1?1.32:i===0?-1.23:-2.02;
-      const size=i===0?.96:.76;
-      this.add(p.x+side*.76,.78+phase*2.33+(i===0?.58:0),p.z-side*.65,
+      const size=i===0 ? 0.96 : 0.76;
+      this.add(p.x+side*.76,.78+phase*2.33+(i===0 ? 0.58 : 0),p.z-side*.65,
         size,size,0,opacity*(reduced?1:Math.min(1,phase*6,(1-phase)*4)));
     }
   }
@@ -120,7 +120,7 @@ export class RoleParticles {
     const sin=Math.sin(yaw),cos=Math.cos(yaw);
     for(const side of [-1,1])for(let i=0;i<5;i++){
       const phase=age*1.75+i/5;
-      const u=phase%1,offset=side>0?.5:0;
+      const u=phase%1,offset=side>0 ? 0.5 : 0;
       const lateral=side*((extended?1.38:.83)+u*.51)+Math.sin(phase*4+offset)*.13;
       const back=(extended?1.43:1.05)+u*1.18;
       const size=.42+u*1.18;

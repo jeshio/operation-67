@@ -93,11 +93,11 @@ export class ArtilleryView {
         if(!impacted&&!(cursed&&eclipse.orb(tip,hazard.id))){
           this.scratch.position.set(tip.x,tip.y,tip.z);
           if(rocket&&(world?.expedition?.operation?.thunder||world?.expedition?.operation?.hurricane||hazard.pole)){
-            this.scratch.scale.setScalar(flight.payload==='cluster'?1.68:flight.payload==='bomblet'?.58:1);
+            this.scratch.scale.setScalar(flight.payload==='cluster'?1.68:flight.payload==='bomblet' ? 0.58 : 1);
             this.scratch.updateMatrix();
             this.missiles.setMatrixAt(missiles++,this.scratch.matrix);
           }else{
-            this.scratch.scale.set(rocket?.19:.14,rocket?.19:.14,rocket?.58:.32);
+            this.scratch.scale.set(rocket ? 0.19 : 0.14,rocket ? 0.19 : 0.14,rocket ? 0.58 : 0.32);
             this.scratch.updateMatrix();
             this.rounds.setMatrixAt(rounds,this.scratch.matrix);
             this.rounds.setColorAt(rounds++,rocket?rocketColor:shellColor);
@@ -110,10 +110,10 @@ export class ArtilleryView {
           }
         }
         for(let i=1;i<=trailCount;i++){
-          const age=i/trailCount, past=progress-age*(rocket?.53:.36);
+          const age=i/trailCount, past=progress-age*(rocket ? 0.53 : 0.36);
           if(past<0)break;
           const at=position(flight,target,past), wiggle=hazard.id*2.17+i*1.93;
-          const radius=cursed?.35-age*.19:flight.payload==='bomblet'?.1+.14*age:(rocket?.23:.14)+age*(rocket?.53:.33);
+          const radius=cursed ? 0.35-age*.19 : flight.payload==='bomblet' ? 0.1+.14*age : (rocket ? 0.23 : 0.14)+age*(rocket ? 0.53 : 0.33);
           this.scratch.position.set(at.x+Math.sin(wiggle)*radius*.31,at.y+age*.25,at.z+Math.cos(wiggle)*radius*.31);
           this.scratch.rotation.set(wiggle,age,wiggle*.31);
           this.scratch.scale.setScalar(radius*fade*(1-age*.16));

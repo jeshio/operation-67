@@ -284,7 +284,7 @@ export function buildHurricane(){
     shock.scale.setScalar((1+shockAge*10)/Math.max(.1,1-blast));
     blastCore.visible=shockAge>0&&shockAge<1;
     blastCore.position.y=1.34+shockAge*1.72;
-    blastCore.scale.setScalar((reduced?.82:2.57)*Math.sin(Math.sqrt(shockAge)*Math.PI));
+    blastCore.scale.setScalar((reduced ? 0.82 : 2.57)*Math.sin(Math.sqrt(shockAge)*Math.PI));
     body.scale.setScalar(1-blast);
   }
   return {body,turret,gun,powerGuns,vents:undefined,enter,update,retire};

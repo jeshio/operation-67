@@ -64,7 +64,7 @@ export function borerWreck(body:THREE.Group,hull:THREE.Group,bit:THREE.Group,sid
     }
     if(!reduced){
       for(const [j,section] of sections.entries()){
-        const u=age-cue.shear-(mine?.1:.043)*(2-j);
+        const u=age-cue.shear-(mine ? 0.1 : 0.043)*(2-j);
         if(u<0)section.rotation.z=angles[j]+(j===1?-1:1)*(mine?(1-Math.exp(-age*4))*5.8:(1-Math.exp(-age*15))*1.24)+shudder;
         else throwPart(section,u,[1.62,-2.24,.7][j],1.3+j*.47,1.6+j*.47,j===1?-4:5);
       }

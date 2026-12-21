@@ -933,3 +933,149 @@ test('river drill packets reject later attacks and altered bridge endpoints',()=
   cp.simulation.core.expedition!.operation!.melee!.origin={x:-6,z:-5};
   assert.ok(!validCheckpoint(cp,context));
 });
+
+function onBridge(z:number,second=false){
+  const fixture=setup(5,12,second);
+  fixture.op.firstDone=true;
+  Object.assign(fixture.p,{x:-6,z});
+  Object.assign(fixture.e,{x:5,z});
+  step(fixture.s);
+  const move=fixture.op.melee as Charge;
+  assert.equal(move.bore.mode,'bridge');
+  assert.equal(move.fire-move.start,108);
+  return {...fixture,move};
+}
+
+test('the drill locks one whole span, then hits once and shoves toward the nearest bank',()=>{
+  for(const z of [-10,0,8])for(const side of [-1,1]){
+    const {s,p,move,op}=onBridge(z);
+    p.x+=side*.2;
+    until(s,move.fire-1);
+    assert.equal(p.hp,100);
+    assert.equal(op.bridges,undefined);
+    step(s);
+    assert.equal(p.hp,76); // guard absorbs 20% of the 30 damage
+    assert.equal(Math.sign(p.knockback!.x),side);
+    assert.equal(p.knockback!.z,0);
+    assert.ok(op.bridges);
+    until(s,move.recover);
+    assert.equal(hits(s).length,1);
+    assert.ok(s.canDrive({x:-12,z},{x:0,z},.7));
+  }
+});
+
+test('both exits work after lock, and a shield prevents bridge damage and launch',()=>{
+  for(const side of [-1,1]){
+    const {s,p,move}=onBridge(0);
+    step(s,move.fire-move.start,side);
+    assert.ok(side*(p.x+6)>4.85);
+    assert.equal(p.hp,100);
+    assert.equal(p.knockback,undefined);
+  }
+  const {s,p,driver,move}=onBridge(0);
+  driver.shield=4;
+  until(s,move.fire+1);
+  assert.equal(p.hp,100);
+  assert.equal(p.knockback,undefined);
+});
+
+test('second phase drops one bridge across host transfers, clears late arrivals and leaves shots and other routes open',()=>{
+  const {s,move}=onBridge(0,true);
+  until(s,move.fire-1);
+  const next=transfer(s);
+  until(next,move.fire+17);
+  assert.equal(hits(next).length,1);
+  const after=transfer(next);
+  const tank=after.members.get(-1)!.tank;
+  Object.assign(tank,{x:-6,z:0});delete tank.knockback;
+  step(after);
+  assert.ok(after.walkable(tank.x,tank.z,CONFIG.player.radius));
+  assert.equal(tank.hp,76);
+  assert.equal(after.expedition!.operation!.bridges?.broken,1);
+  const resumed=transfer(after);
+  assert.ok(!resumed.walkable(-6,0,.7));
+  assert.ok(!resumed.canDrive({x:-12,z:0},{x:0,z:0},.7));
+  assert.ok(resumed.lineOfSight({x:-12,z:0},{x:0,z:0}));
+  assert.ok(resumed.findPath({x:-13,z:0},{x:2,z:0}).some(p=>Math.abs(p.z)>5));
+  until(resumed,move.recover);
+  Object.assign(resumed.members.get(-1)!.tank,{x:-6,z:-10});
+  step(resumed,22);
+  const op=resumed.expedition!.operation!,again=op.melee as Charge;
+  assert.equal(again.bore.mode,'bridge');
+  until(resumed,again.end);
+  assert.equal(op.bridges?.broken,1);
+  assert.equal(op.bridges?.damaged,3);
+  for(const z of [-10,8])assert.ok(resumed.canDrive({x:-12,z},{x:0,z},.7));
+  assert.ok(onLand(0,-6,0,.7));
+  transfer(resumed);
+});
+
+test('the bridge index, timing and damaged spans are checked against the boss phase',()=>{
+  const {s}=onBridge(0);
+  const h=new HostSimulation();h.context={matchId:context.matchId,round:1,hostEpoch:1};h.sim=s;h.tick=s.tick;
+  for(const change of [
+    (op:any)=>op.melee.bore.deck=3,
+    (op:any)=>op.melee.fire--,
+    (op:any)=>op.melee.origin.x+=2,
+    (op:any)=>op.bridges={damaged:2,broken:1},
+    (op:any)=>op.bridges={damaged:8},
+  ]){
+    const cp=h.checkpoint(),snap=h.snapshot();
+    change(cp.simulation.core.expedition!.operation);change(snap.state.expedition!.operation);
+    assert.ok(!validSnapshot(snap,context)&&!validCheckpoint(cp,context));
+  }
+});
+
+test('bridge impact respects a dash, hits only the marked span and never strands a second driver',()=>{
+  const {s,move,driver,p,op}=onBridge(8,true);
+  const ally=s.addMember(-2,'Друг',1);
+  s.assignRole(ally,'assault');ally.shield=0;
+  Object.assign(ally.tank,{x:-6,z:0});
+  until(s,move.fire-1);
+  driver.dashTime=.15;
+  driver.dashDirection={x:1,z:0};
+  step(s);
+  assert.equal(p.hp,100);
+  assert.equal(p.knockback,undefined);
+  assert.equal(ally.tank.hp,100);
+  assert.equal(ally.tank.knockback,undefined);
+  until(s,move.fire+18);
+  assert.equal(op.bridges?.broken,2);
+  assert.ok(s.walkable(p.x,p.z,CONFIG.player.radius));
+  assert.ok(s.walkable(ally.tank.x,ally.tank.z,CONFIG.player.radius));
+  assert.equal(ally.tank.x,-6);
+});
+
+test('a ram after collapse cannot run across the missing deck',()=>{
+  const {s,move,e,p,op}=onBridge(-10,true);
+  until(s,move.recover);
+  Object.assign(e,{x:-13,z:-10,attack:2});
+  Object.assign(p,{x:0,z:-10});
+  step(s,21);
+  assert.ok(op.melee?.kind==='drill');
+  assert.notEqual(op.melee.bore.mode,'ram');
+  transfer(s);
+});
+
+test('a driver staying on the bridge after the opening charge triggers a dive from the deck',()=>{
+  const {s,op,e,p}=setup(5,12,true);
+  Object.assign(p,{x:-6,z:0});
+  Object.assign(e,{x:6,z:0});
+  step(s);
+  const opener=op.melee as Charge;
+  assert.equal(opener.bore.mode,'ram');
+  until(s,opener.end); // a successful ram shortens the recovery
+  until(s,opener.recover);
+  Object.assign(p,{x:-9.45,z:0,hp:100});
+  step(s,20);
+  const dive=op.melee as Charge;
+  assert.equal(dive.bore.mode,'bridge');
+  assert.ok(Math.abs(dive.bore.from.x+6)<3.25);
+  until(s,dive.fire+18);
+  const next=transfer(s);
+  until(next,dive.end);
+  const boss=next.enemies[0];
+  assert.ok(next.walkable(boss.x,boss.z,RAM.radius));
+  assert.equal(next.expedition!.operation!.bridges?.broken,1);
+  transfer(next);
+});

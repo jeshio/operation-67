@@ -67,7 +67,7 @@ export class HolidayEffects {
         spark.visible=!mobile||i%2===0;
         if(effect==='tailwind'){
           const wake=(i*.39+(reducedMotion?0:age*4.8))%2.8;
-          const yaw=tank.bodyAngle, side=i%2?.83:-.83;
+          const yaw=tank.bodyAngle, side=i%2 ? 0.83 : -.83;
           spark.position.set(Math.cos(yaw)*side-Math.sin(yaw)*wake,.25+(i%3)*.17,-Math.sin(yaw)*side-Math.cos(yaw)*wake);
           spark.rotation.y=yaw;
           spark.scale.set(.092,.074,.41);

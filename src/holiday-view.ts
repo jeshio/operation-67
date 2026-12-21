@@ -164,13 +164,13 @@ export class HolidayView {
     this.santa.rig.visible=fly;
     this.trail.visible=fly&&!reducedMotion;
     if(!fly)return;
-    const progress=reducedMotion?.43:age/HOLIDAY.flyover;
+    const progress=reducedMotion ? 0.43 : age/HOLIDAY.flyover;
     this.cameraRight.setFromMatrixColumn(camera.matrixWorld,0).setY(0).normalize();
     const lateral=(progress-.5)*(width+16);
     this.heading.copy(this.cameraRight).applyAxisAngle(up,-.18);
     this.santa.rig.position.set(focus.x+this.heading.x*lateral,5.1+Math.sin(progress*Math.PI)*1.8,focus.z+this.heading.z*lateral);
     this.santa.rig.rotation.set(0,Math.atan2(this.heading.x,this.heading.z),reducedMotion?0:Math.sin(progress*Math.PI*2)*.10);
-    for(const [index,leg] of this.santa.legs.entries())leg.rotation.x=reducedMotion?.2:Math.sin(age*12+index*Math.PI*.85)*.55;
+    for(const [index,leg] of this.santa.legs.entries())leg.rotation.x=reducedMotion ? 0.2 : Math.sin(age*12+index*Math.PI*.85)*.55;
     for(let i=0;i<sparkCount&&this.trail.visible;i++){
       const progress=i/sparkCount, stagger=Math.sin(i*3.13+age*2.7), trail=this.santa.rig.position;
       this.matrix.position.set(trail.x-this.heading.x*(1+progress*9.5)+this.heading.z*stagger*progress,

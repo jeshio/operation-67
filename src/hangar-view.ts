@@ -69,15 +69,15 @@ export class HangarView {
     }
     this.age+=dt;
     const t=this.elapsed,move=dt>0;
-    const settle=move?.042*Math.exp(-this.age*5)*Math.sin(this.age*15):0;
+    const settle=move ? 0.042*Math.exp(-this.age*5)*Math.sin(this.age*15) : 0;
     const body=tank.getObjectByName('tank-chassis-0')!;
     const turret=tank.getObjectByName('tank-turret-0')!;
     const mast=turret.getObjectByName('hangar-antenna')!;
-    body.rotation.x=move?.0026*Math.sin(t*28)+settle*.4:0;
+    body.rotation.x=move ? 0.0026*Math.sin(t*28)+settle*.4 : 0;
     body.position.y=settle;
     turret.position.y=GUN.turretY+settle;
-    turret.rotation.y=.17+(move?.085*Math.sin(t*.72):0);
-    mast.rotation.z=move?.012*Math.sin(t*4)+settle*.5:0;
+    turret.rotation.y=.17+(move ? 0.085*Math.sin(t*.72) : 0);
+    mast.rotation.z=move ? 0.012*Math.sin(t*4)+settle*.5 : 0;
     this.idle.visible=move;
     if(!move)return;
     for(let i=0;i<4;i++){

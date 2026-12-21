@@ -70,7 +70,7 @@ export class ShotTrails {
       }
       const moved=Math.hypot(s.x-t.x,s.z-t.z),maxLength=s.heavy?2.45:s.tint?1.95:1.4;
       t.travel=moved>4?0:Math.min(maxLength,t.travel+moved);t.x=s.x;t.z=s.z;t.life=FADE;
-      const angle=Math.atan2(s.vx,s.vz),length=sectorReach(s,angle+Math.PI,obstacles,Math.min(reducedMotion?.65:maxLength,t.travel));
+      const angle=Math.atan2(s.vx,s.vz),length=sectorReach(s,angle+Math.PI,obstacles,Math.min(reducedMotion ? 0.65 : maxLength,t.travel));
       t.visible=length>.025;
       if(!t.visible)continue;
       t.matrix.makeRotationY(angle).scale(this.size.set(s.heavy?1.9:1,1,length));

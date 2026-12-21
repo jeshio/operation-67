@@ -169,7 +169,7 @@ function scout(t:number){
     const flash=wave===15&&!right&&u>.63;
     const lure=wave===50&&right;
     const f=lure?335-ease(t)*111:project?343:313;
-    tank(74,y,color,.88,0,hide?.36:1);
+    tank(74,y,color,.88,0,hide ? 0.36 : 1);
     foe(f,y);
     if(!flash)tank(x,y,color,.92,0,(.52+.12*Math.cos(t*tau*3))*(project?ease((u-.18)*5):1));
     if(wave===10&&right){
