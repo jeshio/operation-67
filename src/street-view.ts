@@ -1,3 +1,6 @@
+import { breachMask, quarterAlert, storefronts } from './quarter-alert';
+import { sectorReach } from './aim-sector';
+import { districtSurface, quarterHeight } from './district-height';
 import { cleared, eastPillar } from './mine-shape';
 import { millStacks, polarFreight, worksFreight } from './arenas';
 import { paintSkills } from './skill-view';
@@ -11,7 +14,6 @@ import { districtEvent } from './district-events';
 import { hauntedStreets } from './haunted-streets';
 import { INTRO, seconds } from './eclipse';
 import { sectorWeather } from './sector';
-import { crossingHeight } from './crossing-height';
 
 const white=0xffffff,cyan=0x5dfff1,iron=0x263645,coal=0x23252e,ember=0xff793b;
 const dist2=(a:Point,b:Point)=>(a.x-b.x)**2+(a.z-b.z)**2;
@@ -40,9 +42,12 @@ export class StreetView {
     for(let i=this.hits.length-1;i>=0;i--)if((this.hits[i].t+=dt)>1.65)this.hits.splice(i,1);
     const plan=streetPlan(l.key),t=still?0:l.age;
     const a=night||s.expedition?.operation?.polar||s.expedition?.operation?.mine||s.expedition?.operation?.base||s.breakTime>0?undefined:incident(l);
+    const thunder=s.expedition?.operation?.thunder;
+    const emergency=thunder&&quarterAlert(s.expedition?.operation).dark>0;
     const off=(a&&a.phase>=0&&(a.kind==='outage'||a.kind==='radar'))||
       (s.sector&&sectorWeather(s.sector,s.elapsed)==='blackout');
-    b.begin(s.expedition?.arena===0?crossingHeight:undefined);
+    b.begin(districtSurface(s.expedition?.arena));
+    if(thunder)this.evacuation(s,t,still);
     paintSkills(b,s,still,aim);
     if(!s.expedition?.operation?.base)this.barriers(s,plan,a?.kind==='crane',still);
     if(a)districtEvent(b,a,still,small);
@@ -72,13 +77,21 @@ export class StreetView {
       }
       if(kind!=='lamp'||off||night&&seconds(night)+INTRO>=Math.max(.4,3-Math.hypot(x,z)*.105))continue;
       const alarm=l.alarm>=0&&l.age-l.alarm<4;
-      const color=alarm?0xff5135:0xffe6a3;
+      const color=emergency?0xff9253:alarm?0xff5135:0xffe6a3;
       if(!hit||hit.t>.36||still){
         b.put('lit',color,x+.51*Math.cos(yaw),2.34,z-.51*Math.sin(yaw),.54,.12,.34,yaw);
         if(alarm)b.put('lit',color,x,2.7,z,.25,.27,.25,t*5);
       }
     }
     for(const block of plan.blocks){
+      if(plan.district===1&&s.expedition&&!s.obstacles.some(o=>o.id===block.id&&o.d===block.d))continue;
+      if(thunder&&block.id>=104&&block.id<=107){
+        const z=block.z-Math.sign(block.z)*(block.d/2+.09);
+        for(const side of [-1,1]){
+          const x=block.x+side*(block.w/2-.22);
+          for(let i=0;i<3;i++)b.put('lit',0xffba4d,x,.42+i*.29,z,.19,.105,.07,0,0,side*.43);
+        }
+      }
       if(s.expedition?.operation&&s.wave===20&&block.id===605)continue;
       if(s.expedition?.operation?.hurricane||s.expedition?.operation?.arsenal)continue;
       if((s.expedition?.operation?.works&&s.wave>=35||s.expedition?.operation?.polar&&s.wave>=45)&&!s.obstacles.some(o=>o.id===block.id&&o.kind==='cover'))continue;
@@ -123,6 +136,47 @@ export class StreetView {
     }
     if(night)hauntedStreets(b,night,plan,focus,still,small);
     b.end();
+  }
+  private evacuation(s:Simulation,t:number,still:boolean){
+    const b=this.b,alert=quarterAlert(s.expedition?.operation);
+    if(alert.alarm){
+      const lamp=still?1:.5+.5*Math.sin(4.4*t);
+      for(const side of [-1,1]){
+        b.put('lit',0xff381e,-6.6+side*2.24,10.48,-23.21,.34,.25+lamp*.42,.3);
+        b.put('lit',0xff6238,-6.6+side*2.24,7.24,-23.21,.27,.29,.25);
+      }
+      b.put('lit',0xff4126,-6.6,15.7,-26,.46+lamp*.29,.54,.46+lamp*.29);
+    }
+    if(alert.dark>0){
+      for(const p of s.allies??[s.player]){
+        if(p.hp<=0||p.netInactive)continue;
+        const a=p.bodyAngle,sx=Math.sin(a),sz=Math.cos(a);
+        for(const side of [-1,1]){
+          const x=p.x+side*.61*sz,z=p.z-side*.61*sx;
+          b.put('lit',0xffefc2,x+sx*1.03,.58,z+sz*1.03,.24,.16,.16,a);
+          const reach=sectorReach({x,z},a,s.obstacles,4.6);
+          if(reach<1.36)continue;
+          const d=1+(reach-1)*alert.dark/2;
+          const pitch=-Math.atan2(quarterHeight(x+sx*reach,z+sz*reach)-quarterHeight(x+sx,z+sz),reach-1);
+          b.put('beam',0xffe0a6,x+sx*d,.078,z+sz*d,1.88,1,(reach-1)*alert.dark,a,pitch);
+        }
+      }
+    }
+    const broken=breachMask(s.obstacles);
+    for(const wall of storefronts){
+      if(!(broken&(1<<(wall.id-104))))continue;
+      const {x,z,w,d}=wall,side=Math.sign(z);
+      // Jagged top, snow on the lintel and a low strip of rubble at its foot.
+      b.put('box',0x423948,x,.54,z,w,1.12,d);
+      for(let j=-3;j<=3;j++){
+        const u=x+j*.55,h=.28+.22*Math.cos(j*1.6+x);
+        b.put('box',0x885851,u,1.04+h/2,z,.53,h,d*.91);
+        b.put('box',0xa6bdc8,u,1.05+h,z,.48,.07,d*.76);
+        b.put('stone',j%2?iron:0x905548,u,.12,z-side*.87,.31,.18,.25,j);
+      }
+      b.put('box',coal,x,.74,z-side*.64,2.85,.24,.09,0,0,.13);
+      for(const k of [-1,1])b.put('lit',0xffb451,x+k*1.75,.78,z-side*.65,.18,.13,.08);
+    }
   }
   private barriers(s:Simulation,plan:StreetPlan,crane:boolean,still:boolean){
     const b=this.b,l=s.life!;

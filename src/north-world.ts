@@ -1,3 +1,5 @@
+import { breachMask, quarterAlert } from './quarter-alert';
+import { QuarterView, quarterBlocks } from './night-quarter';
 import * as THREE from 'three';
 import { coverFade } from './cover-fade';
 import { eastPillar } from './mine-shape';
@@ -105,6 +107,12 @@ export class NorthWorld {
   get floor(){return this.build.surfaces[1];}
   private solids:THREE.Mesh[]=[];
   private bridges?:BridgeEffects;
+  private quarter?:QuarterView;
+  private cityWindows?:ReturnType<typeof quarterBlocks>;
+  private shops:{id:number;first:number;last:number;start:number;end:number}[]=[];
+  private shopLights?:Float32Array;
+  private breached=0;
+  private flash?:THREE.PointLight;
   private landscape?:ReturnType<typeof crossingLandscape>;
   private vents:THREE.Vector3[]=[];
   private mist?:THREE.InstancedMesh<typeof cloud,THREE.MeshBasicMaterial>;
@@ -134,8 +142,9 @@ export class NorthWorld {
     const {halfWidth:w,halfDepth:h,sides,water}=field;
     const glow=[0xffba57,0xff728e,0xffac32,0xff6b23,0x54fcd4,0xffba57,0xffda73,0xd9a1ff,0x66e8ff][id];
     for(const o of walls){
-      const start=l.vertices;
+      const start=l.vertices,first=m.vertices;
       cover(m,l,id,o);
+      if(id===1&&o.id>=104&&o.id<=107)this.shops.push({id:o.id,first,last:m.vertices,start,end:l.vertices});
       this.circuits.push({id:o.id,start,end:l.vertices});
     }
     const wallVertices=m.vertices;
@@ -213,7 +222,8 @@ export class NorthWorld {
         for(const sign of [-1,1])gantry(m,l,s*7.4,sign*(h+2.2),sign>0?5:11);
       }
     }
-    for(const d of [-1,1]){
+    if(id===1)this.cityWindows=quarterBlocks(m,l,random);
+    else for(const d of [-1,1]){
       if(id===0){
         for(let i=0;i<32;i++){
           const x=random()*5-8.5,z=d*(16+random()*15);
@@ -224,15 +234,6 @@ export class NorthWorld {
           if(x< -10||x>0)pine(m,x, d*(h+2+random()*6),-.93,3+random()*3.4);
         }
         house(11*d,-d*(h+5),4.6);
-      }else if(id===1){
-        for(let i=-3;i<=3;i++){
-          house(i*6,d*(h+5),d>0?4+random()*2:6+random()*6);
-          house(d*(w+5),i*5.2,d>0?4:6+random()*5);
-        }
-        for(const k of [-1,1]){
-          m.block(steel,d*12,2.22,k*(h+1),.18,6.2,.18);
-          l.block(glow,d*12,5.24,k*(h+1),.55,.28,.55);
-        }
       }else if(id===2){
         for(let i=-1;i<=1;i++){
           const x=i*12+4*d,z=d*(h+4);
@@ -336,6 +337,7 @@ export class NorthWorld {
         this.walls=new Float32Array(mesh.geometry.attributes.position.array.slice(0,wallVertices*3));
       }else{
         this.lights=mesh;
+        if(id===1)this.shopLights=new Float32Array(mesh.geometry.attributes.position.array.slice(0,(this.shops.at(-1)?.end??0)*3));
         this.windows=new Float32Array(mesh.geometry.attributes.color.array);
       }
       this.solids.push(mesh);this.root.add(mesh);
@@ -345,6 +347,23 @@ export class NorthWorld {
       this.mist=new THREE.InstancedMesh(cloud,material,this.vents.length*5);
       this.mist.frustumCulled=false;this.root.add(this.mist);
     }
+  }
+  // Hide just the destroyed shop ranges in the combined meshes, without
+  // regenerating the floor textures and panorama during a missile impact.
+  private passages(mask:number){
+    if(mask===this.breached)return;
+    const hide=(mesh:THREE.Mesh,original:Float32Array,start:number,end:number,hidden:boolean)=>{
+      const p=mesh.geometry.attributes.position;
+      for(let i=start;i<end;i++)p.setY(i,hidden?-4:original[3*i+1]);
+      p.needsUpdate=true;
+    };
+    for(const shop of this.shops){
+      const bit=1<<(shop.id-104);
+      if(!((mask^this.breached)&bit))continue;
+      hide(this.structures,this.walls,shop.first,shop.last,!!(mask&bit));
+      hide(this.lights,this.shopLights!,shop.start,shop.end,!!(mask&bit));
+    }
+    this.breached=mask;
   }
   update(time:number,still:boolean,sim:Simulation,chase:boolean){
     const operation=sim.expedition?.operation;
@@ -399,7 +418,30 @@ export class NorthWorld {
     const night=sim.expedition?.eclipse,l=sim.life,action=!night&&!sim.expedition?.operation?.polar&&!sim.expedition?.operation?.mine&&!sim.expedition?.operation?.base&&l&&sim.breakTime<=0?incident(l):undefined;
     const active=action&&action.phase>=0?action:undefined;
     const power=active?.kind!=='outage'&&active?.kind!=='radar'&&!this.blackout;
-    const state=power?'on'+(l?.damaged.join(',')??''):'off';
+    const alert=quarterAlert(operation);
+    if(this.id===1){
+      this.passages(operation?.thunder?breachMask(sim.obstacles):0);
+      const visible=chase&&!night;
+      if(visible&&!this.quarter){
+        this.quarter=new QuarterView();
+        this.root.add(this.quarter.root);
+      }
+      this.quarter?.update(time,visible,still,power,alert.alarm,alert.dark,(operation?.tick??0)/60);
+      this.floor.material.color.setScalar((power?1:.56)*(1-.48*alert.dark));
+      if(operation?.thunder&&!still){
+        if(!this.flash){
+          this.flash=new THREE.PointLight(0xff9b50,0,15,2);
+          this.root.add(this.flash);
+        }
+        // Derive from the launch tick so batched salvos share one light.
+        const g=operation.ranged;
+        const last=operation.thunder.guided.at(-1)?.start??g?.fire;
+        const age=last===undefined?-1:operation.tick-last;
+        this.flash.intensity=g&&age>=0&&age<15?168*(1-age/15)**2:0;
+        if(g)this.flash.position.set(g.origin.x,3.6,g.origin.z);
+      }else if(this.flash)this.flash.intensity=0;
+    }
+    const state=power?'on'+alert.groups+'/'+(l?.damaged.join(',')??''):'off';
     if(state!==this.powerState){
       this.powerState=state;
       this.lights.material=power?lit:unlit;
@@ -407,7 +449,9 @@ export class NorthWorld {
       if(power){
         const c=this.lights.geometry.attributes.color;
         c.array.set(this.windows);
-        for(const circuit of this.circuits)if(l?.damaged.includes(circuit.id))
+        for(const row of this.cityWindows??[])if(row.group<alert.groups)
+          for(let j=row.start;j<row.end;j++)c.setXYZ(j,.008,.014,.026);
+        for(const circuit of this.circuits)if(l?.damaged.includes(circuit.id)||alert.groups===6)
           for(let j=circuit.start;j<circuit.end;j++)c.setXYZ(j,.008,.014,.026);
         c.needsUpdate=true;
       }
@@ -458,6 +502,7 @@ export class NorthWorld {
     this.siege?.dispose();
     this.orbit?.dispose();
     this.build.dispose();
+    this.quarter?.dispose();this.flash?.dispose();
     this.landscape?.geometry.dispose();this.landscape?.material.dispose();
     for(const mesh of this.solids)mesh.geometry.dispose();
     this.snow?.geometry.dispose();this.snow?.material.dispose();

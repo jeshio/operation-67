@@ -102,9 +102,20 @@ const dome=new THREE.SphereGeometry(1,16,6,0,Math.PI*2,0,Math.PI/2);
 const box=new THREE.BoxGeometry(),stone=new THREE.IcosahedronGeometry(1,0);
 const pad=new THREE.CylinderGeometry(1,1,1,28);
 const ring=new THREE.RingGeometry(.93,1,48).rotateX(-Math.PI/2);
-type Shape=PropKind|Barrier|'box'|'lit'|'stone'|'pad'|'ring'|'dome'|'holo';
+// A pair of soft, tapered pools on the asphalt. No extra shadow maps.
+const beam=new THREE.PlaneGeometry(1,1,10,8).rotateX(-Math.PI/2);
+const rgba=[];
+for(let i=0;i<beam.attributes.position.count;i++){
+  const u=beam.attributes.position.getX(i),v=beam.attributes.position.getZ(i)+.5;
+  beam.attributes.position.setX(i,u*(.34+.66*v));
+  rgba.push(1,1,1,.75*(1-v)**1.25*(1-4*u*u)**2);
+}
+beam.setAttribute('color',new THREE.Float32BufferAttribute(rgba,4));
+const headlight=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false});
+type Shape='beam'|PropKind|Barrier|'box'|'lit'|'stone'|'pad'|'ring'|'dome'|'holo';
 const pool=new Map<Shape,THREE.BufferGeometry>();
 function geometry(kind:Shape){
+  if(kind==='beam')return beam;
   if(kind==='dome')return dome;
   if(kind==='box'||kind==='lit'||kind==='holo')return box;
   if(kind==='stone')return stone;
@@ -134,7 +145,7 @@ export class StreetMeshes{
     let mesh=this.pool.get(kind);
     if(!mesh){
       const size=this.capacity[kind]??(kind==='lit'||kind==='box'?480:kind==='stone'?180:kind==='ring'?40:64);
-      const paint=kind==='holo'?ghost:kind==='dome'?veil:kind==='lit'||kind==='ring'?lit:kind==='box'||kind==='stone'||kind==='pad'?matte:material;
+      const paint=kind==='beam'?headlight:kind==='holo'?ghost:kind==='dome'?veil:kind==='lit'||kind==='ring'?lit:kind==='box'||kind==='stone'||kind==='pad'?matte:material;
       mesh=new THREE.InstancedMesh(geometry(kind),paint,size);
       if(paint===material)coverFade(mesh);
       mesh.castShadow=paint===material;mesh.receiveShadow=paint===material||paint===matte;

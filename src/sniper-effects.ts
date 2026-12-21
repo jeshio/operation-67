@@ -1,6 +1,7 @@
+import { districtSurface } from './district-height';
 import * as THREE from 'three';
 import { fieldFor } from './arenas';
-import { crossingHeight, markerHeight } from './crossing-height';
+import { markerHeight } from './crossing-height';
 import { BALANCE } from './config';
 import type { Hazard, Simulation } from './simulation';
 import { enemyModelScale, obstacleHitTime } from './tank-shape';
@@ -220,7 +221,7 @@ export class SniperEffects {
 
   update(s:Simulation,still:boolean,dim:boolean){
     this.reset();
-    const surface=s.expedition?.arena===0?crossingHeight:undefined;
+    const surface=districtSurface(s.expedition?.arena);
     let i=0;
     for(const h of s.hazards){
       if(!isSniperLine(h)||this.count>=BALANCE.hazards)continue;

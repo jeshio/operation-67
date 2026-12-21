@@ -1,3 +1,4 @@
+import { quarterHeight, drains, puddles } from './district-height';
 import { textureCanvas, type TextureContext } from './texture-canvas';
 import * as THREE from 'three';
 import {DISTRICTS,FIELDS,PAD_RADIUS,lightCount,lightRadius,polarField,launchField,type ArenaId} from './arenas';
@@ -26,7 +27,7 @@ function stripe(c:Ctx,x:number,z:number,w:number,h:number,color:string){
 function circle(c:Ctx,x:number,z:number,r:number,w:number,color:string){
   c.beginPath();c.arc(x,z,r,0,tau);c.lineWidth=w;c.strokeStyle=color;c.stroke();
 }
-function road(c:Ctx,x:number,z:number,angle:number,w:number,color:string,crossings=false){
+function road(c:Ctx,x:number,z:number,angle:number,w:number,color:string){
   c.save();c.translate(x,z);c.rotate(angle);
   stripe(c,0,0,w+.65,90,'#dae9e3aa');
   stripe(c,0,0,w,90,color);
@@ -35,7 +36,6 @@ function road(c:Ctx,x:number,z:number,angle:number,w:number,color:string,crossin
     for(let i=-35;i<35;i+=.3)stripe(c,s*.83,i,.34,.185,'#101f361f');
   }
   for(let i=-34;i<35;i+=2.6)stripe(c,0,i,.09,1.3,'#fff6ced9');
-  if(crossings)for(const d of [-11.5,-3.8,3.8,11.5])for(let i=-2.2;i<=2.3;i+=.55)stripe(c,i,d,.32,1,'#e1f4ffff');
   c.restore();
 }
 function tracks(c:Ctx,x:number,angle:number){
@@ -93,8 +93,8 @@ function outside(c:Ctx,id:ArenaId,rand:Random,field=FIELDS[id]){
     for(let r=40;r>=21;r-=2.2)circle(c,0,0,r,1.65,r%4<2?'#534466':'#655874');
   }else if(id!==6&&id!==4){
     for(const d of [-1,1]){
-      road(c,d*(w+5),0,0,5,palette[id][2]);
-      road(c,0,d*(h+6),Math.PI/2,5,palette[id][2]);
+      road(c,d*(w+(id===1?3.8:5)),0,0,5,palette[id][2]);
+      road(c,0,d*(h+(id===1?4:6)),Math.PI/2,5,palette[id][2]);
     }
   }
   scatter(c,rand,100,100,3800);
@@ -169,6 +169,44 @@ function crossingSnow(c:Ctx,rand:Random,w:number,h:number,walls:readonly Obstacl
   c.restore();
 }
 
+function quarterStreets(c:Ctx,rand:Random,asphalt:string,dark:boolean){
+  // Paving slabs, kerbs and stop lines. Keep the pad decals on top.
+  for(let i=-21;i<=21;i++)stripe(c,i,0,.034,32,'#253e624c');
+  for(let j=-16;j<=16;j++)stripe(c,0,j,42,.034,'#253e624c');
+  for(const x of [-9.7,0,9.7]){
+    road(c,x,0,0,5,asphalt);
+    for(const side of [-1,1]){
+      for(let j=-15;j<16;j++)stripe(c,x+side*2.64,j,.26,.062,'#26375061');
+      stripe(c,x+side*1.18,side*4.36,2.22,.13,'#fff1c4ba');
+    }
+  }
+  road(c,0,0,Math.PI/2,6,asphalt);
+  for(const x of [-9.7,0,9.7])for(const s of [-1,1]){
+    stripe(c,x,3.13*s,4.9,.54,asphalt);
+    for(let j=-2;j<=2;j+=.55)stripe(c,x+j,s*3.65,.29,.86,'#e1f4ffbe');
+    for(let j=-2.2;j<=2.3;j+=.55)stripe(c,x+s*3.15,j,.88,.29,'#e1f4ffbe');
+  }
+  if(!dark)for(const x of [-16,-5,5,16])wash(c,x,0,4.8,x<0?'#64eeff76':'#ffb13585');
+  for(const {x,z,rx,rz} of puddles){
+    c.save();c.translate(x,z);c.scale(rx,rz);
+    c.beginPath();
+    for(let j=0;j<42;j++){
+      const a=j*tau/42,r=.9+rand()*.18;
+      c.lineTo(Math.cos(a)*r,Math.sin(a)*r);
+    }
+    c.closePath();c.clip();
+    stripe(c,0,0,2.2,2.2,'#132849b5');
+    wash(c,.06,-.32,1.39,dark?'#6a8ba588':x<0?'#65cfffaa':'#fc8ba7aa');
+    for(let j=0;j<23;j++)stripe(c,rand()*1.46-.73,rand()*2-1,.09+rand()*.45,.025+rand()*.05,j%4?'#e7efff45':'#1d244388');
+    c.restore();
+  }
+  for(const {x,z} of drains){
+    circle(c,x,z,.31,.16,'#8796ab');
+    stripe(c,x,z,.45,.45,'#12233b');
+    for(let i=-2;i<=2;i++)stripe(c,x,z+.09*i,.5,.05,'#65788d');
+  }
+}
+
 function yard(c:Ctx,id:ArenaId,rand:Random,dark:boolean,walls:readonly Obstacle[],field=FIELDS[id]){
   const {halfWidth:w,halfDepth:h}=field,path=districtPath(id,field);
   c.clip(path,'evenodd');
@@ -178,11 +216,7 @@ function yard(c:Ctx,id:ArenaId,rand:Random,dark:boolean,walls:readonly Obstacle[
   if(id===0){
     crossingSnow(c,rand,w,h,walls);
   }else if(id===1){
-    for(const x of [-9.7,0,9.7])road(c,x,0,0,5,asphalt);
-    road(c,0,0,Math.PI/2,6,asphalt,true);
-    for(const x of [-9.7,0,9.7])for(const z of [-3.35,3.35])
-      for(let j=-2;j<=2;j+=.55)stripe(c,x+j,z,.29,1,'#e1f4ffbe');
-    if(!dark)for(const x of [-16,-5,5,16])wash(c,x,0,5,x<0?'#64eeff88':'#ffb13599');
+    quarterStreets(c,rand,asphalt,dark);
   }else if(id===2){
     road(c,0,1,-.28,5,asphalt+'9d');road(c,0,0,Math.PI*.5,4,asphalt+'a6');
     for(const d of [-1,1]){
@@ -252,7 +286,12 @@ function yard(c:Ctx,id:ArenaId,rand:Random,dark:boolean,walls:readonly Obstacle[
   scatter(c,rand,2*w,2*h,6000);
   for(const b of walls){
     stripe(c,b.x,b.z,b.w+.4,b.d+.4,'#10234044');
-    if(!dark&&(id===1||id===3||id===8))wash(c,b.x,b.z,4,id===3?'#ff8b38a6':'#9aeaff8c');
+    if(!dark&&id===1)for(const side of [-1,1]){
+      const neon=b.id%2?'#69dbff':'#ff839c';
+      wash(c,b.x,b.z+side*b.d/2,2.7,neon+'91');
+      wash(c,b.x+side*b.w/2,b.z,2.3,neon+'68');
+    }
+    if(!dark&&(id===3||id===8))wash(c,b.x,b.z,4,id===3?'#ff8b38a6':'#9aeaff8c');
   }
   c.strokeStyle='#1f3949';c.lineWidth=.52;c.stroke(path);
   c.setLineDash([1,.65]);c.lineWidth=.28;c.strokeStyle=id===0||id===4?'#318599':'#ffdc84';c.stroke(path);c.setLineDash([]);
@@ -269,15 +308,18 @@ function yard(c:Ctx,id:ArenaId,rand:Random,dark:boolean,walls:readonly Obstacle[
 }
 
 const plane=new THREE.PlaneGeometry(1,1);
-export function crossingFloor(){
-  const {halfWidth:w,halfDepth:h}=FIELDS[0];
-  const floor=new THREE.PlaneGeometry(2*w,2*h,4*w,2*h);
+export function crossingFloor(){return reliefFloor(0,crossingHeight);}
+export function quarterFloor(){return reliefFloor(1,quarterHeight);}
+function reliefFloor(id:0|1,height:(x:number,z:number)=>number){
+  const {halfWidth:w,halfDepth:h}=FIELDS[id];
+  const floor=new THREE.PlaneGeometry(2*w,2*h,4*w,id===0?2*h:4*h);
   const p=floor.attributes.position;
   // Local +Z points up after the floor is rotated into the world.
-  for(let i=0;i<p.count;i++)p.setZ(i,crossingHeight(p.getX(i),-p.getY(i)));
+  for(let i=0;i<p.count;i++)p.setZ(i,height(p.getX(i),-p.getY(i)));
   floor.computeVertexNormals();
   return floor;
 }
+let quarter:THREE.PlaneGeometry|undefined;
 let crossing:THREE.PlaneGeometry|undefined;
 // Lower only the water between the ice shelves. The banks, outer scenery
 // and the separate playable surface keep their original world coordinates.
@@ -302,7 +344,8 @@ export function ground(id:ArenaId,outer:boolean,dark:boolean,rand:Random,walls:r
   c.translate(canvas.width/2,canvas.height/2);c.scale(canvas.width/w,canvas.height/h);
   if(outer)outside(c,id,rand,field);else yard(c,id,rand,dark,walls,field);
   const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;
-  const surface=id!==0?plane:outer?bed:(crossing??=crossingFloor());
+  const surface=id===0?(outer?bed:(crossing??=crossingFloor())):
+    id===1&&!outer?(quarter??=quarterFloor()):plane;
   const mesh=new THREE.Mesh(surface,new THREE.MeshStandardMaterial({map,roughness:.92,alphaTest:outer?0:.5}));
   // The wide reveal of the launch tower can see past the scenery texture.
   // Extend only its perimeter texels, keeping the rails at world scale.

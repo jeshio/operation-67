@@ -1,3 +1,5 @@
+import { quarterAlert } from './quarter-alert';
+import { districtSurface } from './district-height';
 import { MineView } from './mine-view';
 import {BattleDetails} from './battle-details';
 import {overRiver} from './battle-contact';
@@ -92,7 +94,7 @@ import { addModuleParts } from './module-view';
 import { armorHit, bossBlastAge, DamagePulse, hitFeedback, ShotFeedback } from './feedback';
 import { ChaseHud } from './chase-hud';
 import { friendlyDriver } from './chase-awareness';
-import { alignToSurface, crossingHeight, deckRise, markerHeight } from './crossing-height';
+import { alignToSurface, deckRise, markerHeight } from './crossing-height';
 import { Suspension, DriveMotion, type DriveFrame } from './drive-motion';
 import { DriveEffects, seatArtillery, suspendHull } from './drive-effects';
 import { coverFade } from './cover-fade';
@@ -305,7 +307,7 @@ export class GameRenderer {
   private pendingPrograms:THREE.WebGLProgram[]=[];
   private shaderScene?:'lobby'|'battle';
   private activeDistrict?:NorthWorld['id'];
-  private get surface(){return this.activeDistrict===0?crossingHeight:undefined;}
+  private get surface(){return districtSurface(this.activeDistrict);}
   private elevation(p:Point){return this.surface?.(p.x,p.z)??0;}
   private hangarBuilding=depot();
   private floodlights:THREE.Mesh[]=[];
@@ -953,6 +955,15 @@ export class GameRenderer {
     if(night&&events.length&&!this.reducedMotion)this.eclipseShots.handle(events,this.clock);
     const lastTick=events.at(-1)?.tick;
     for (const e of events) {
+      if(sim?.expedition?.operation?.thunder){
+        if(e.type==='explode'&&e.artillery==='rocket'){
+          for(const at of e.impacts??[e]){
+            this.marks.impact(at,e.blastRadius??1.4);
+            if(!this.reducedMotion)this.details.smolder(at,this.clock);
+          }
+        }
+        if(!this.reducedMotion&&e.type==='scenery'&&e.owner==='facade')this.details.shatter(e,this.clock);
+      }
       const material=sim&&this.chaseEffects&&this.details.handle(e,sim,this.clock,this.crew);
       if(e.type==='rescue'&&e.target!==undefined&&sim?.soloCrew)this.roleEffects.rescue(e.target===0?sim.localId:e.target,this.clock);
       if(e.type==='hit'&&e.armorSide&&e.actorId!==undefined)
@@ -1629,6 +1640,7 @@ export class GameRenderer {
     }
     const district=sim.expedition?.arena;
     if(district!==this.activeDistrict||field===launchField&&this.north?.field!==field){
+      if(this.activeDistrict===1)this.marks.clear();
       if(this.activeDistrict!==undefined)this.fortressWaves.reset();
       this.activeDistrict=district;
       this.cameraRig.reset();this.clearTracks();
@@ -1737,6 +1749,11 @@ export class GameRenderer {
     }else if(this.eclipseWorld?.root.visible){
       this.eclipseShots.reset();this.eclipseHazards.reset();
       this.eclipseWorld.root.visible=false;this.sky.color.setHex(0xccefff);this.sky.intensity=2.4;
+    }
+    if(!night){
+      const dark=quarterAlert(operation).dark;
+      this.sky.intensity=2.4-dark*1.04;
+      this.sunlight.intensity*=1-.49*dark;
     }
     const ready=aimsAtGround(sim.player)&&(sim.elapsed>=(sim.player.kit?.next??Infinity)||canShift(sim.player,sim.elapsed)||sim.player.role==='assault'&&!!sim.player.kit?.field);
     const preview=this.aimAllowed&&ready?this.skillPreview:undefined;

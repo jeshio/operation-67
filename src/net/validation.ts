@@ -25,6 +25,7 @@ import { CORE, pattern, spans, warnings, azimuth, type Strike } from '../citadel
 import { POLE, ORBIT, FLARE, flareShots, flareDelay, lockTime, hunterMode, orderAt, poleTiming, warheads, hasPack, minimumFire, packSize, packStep, type PoleOrder } from '../pole-shape';
 import { POLAR, lightStage, receiver } from '../polar-shape';
 import { battery, HURRICANE as H, hunt, lastLaunch, lockedDriver, missiles, stagger, type Battery, timing as barrageTiming, partHP } from '../hurricane-shape';
+import { validShopLayout } from '../quarter-alert';
 import { harbourPassages, streetPassages } from '../passages';
 import { cargoMask, cleared, eastPillar, MINE, partition as mineWall, seam, seamMask } from '../mine-shape';
 import { partition, WORKS } from '../works-shape';
@@ -779,6 +780,7 @@ function validStroke(op:Data,g:Data,e:Data){
 function validThunder(v:Data,op:Data,players:Data[]){
  const h=op.thunder,t=op.tick,g=op.ranged;
  if(v.wave!==10)return h===undefined;
+ if(!validShopLayout(v.obstacles,v.life?.damaged))return false;
  const driver=(id:number)=>playerId(id)&&players.some(p=>p.present&&p.id===id);
  if(!obj(h)||!nums(h,'vx vz')||Math.hypot(h.vx,h.vz)>12.001||
     !list(h.hits,q=>obj(q)&&driver(q.id)&&integer(q.until)&&q.until>t&&q.until<=t+H.grace,NET.players)||

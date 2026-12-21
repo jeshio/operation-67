@@ -46,6 +46,8 @@ export class GameAudio {
   private nightTime?:number;
   private victory=false;
   private nextHunter=0;
+  private siren?:GainNode;
+  private sirenCycle=-1;
   private nextWallHum=0;
   private ventStroke=-1;
   private launchCue='';
@@ -149,6 +151,7 @@ export class GameAudio {
   private stopVoice() { if (this.voice) { try { this.voice.stop(); } catch {} this.voice.disconnect();this.voice = undefined; } }
   private stopSources() {
     this.approach?.stop();
+    this.siren=undefined;this.sirenCycle=-1;
     this.arrival?.pause();
     this.reactorQuiet=false;
     this.nextBrass=this.nextRicochet=0;this.ventStroke=-1;
@@ -183,6 +186,7 @@ export class GameAudio {
     gain.gain.exponentialRampToValueAtTime(.001,start+duration);
     source.connect(gain); gain.connect(panner); panner.connect(bus==='test'?ctx.destination:this.buses[bus]); source.start(start); source.stop(start + duration + 0.025); this.sources.add(source);
     const dispose=()=>{source.disconnect();gain.disconnect();panner.disconnect();this.sources.delete(source);this.cleanup.delete(source);};this.cleanup.set(source,dispose);source.onended=dispose;
+    return gain;
   }
   private tone(f: number, duration: number, type: OscillatorType = 'sine', volume = 0.3, end = f, delay = 0, pan = 0) {
     if (!this.ctx || this.options.muted) return;
@@ -943,6 +947,10 @@ export class GameAudio {
             const charge=chargeFromPeak(e.damage);
             this.weaponReport('rupture',level*(.57+.87*charge),local?0:pan,1.14-.22*charge);
           }else this.weaponReport('deploy',level*1.08,local?0:pan);
+        }else if(e.owner==='facade'&&sim.expedition?.operation?.thunder){
+          if(e.weapon==='breach')this.weaponReport('rupture',.58*volume,pan,.78);
+          this.burst(.13*volume,.29,pan);
+          for(const f of [2150,3270,4120])this.tone(f,.18,'sine',.042*volume,f*.81,(f-2100)/14000,pan);
         }else if(e.owner==='alarm'){
           for(const at of [0,.38])this.tone(236,.36,'triangle',.14,520,at);
         }else if(e.owner==='gate'){
@@ -1181,9 +1189,32 @@ export class GameAudio {
       }
     }
   }
+  private airRaid(sim:Simulation,active:boolean){
+    const ctx=this.ctx!,op=sim.expedition?.operation;
+    if(!active||!op?.thunder||op.issued||sim.breakTime>0||this.options.muted){
+      if(this.siren){
+        const gain=this.siren.gain;
+        gain.cancelScheduledValues(ctx.currentTime);
+        gain.setTargetAtTime(.001,ctx.currentTime,.11);
+        this.siren=undefined;
+      }
+      this.sirenCycle=-1;return;
+    }
+    // Leave the seeker's accelerating lock tone clear between warnings.
+    const cycle=Math.floor(op.tick/720);
+    if(cycle===this.sirenCycle||op.tick%720>60||op.thunder.locks)return;
+    this.sirenCycle=cycle;
+    const horn=ctx.createOscillator(),now=ctx.currentTime;
+    horn.type='triangle';
+    horn.frequency.setValueAtTime(275,now);
+    horn.frequency.exponentialRampToValueAtTime(623,now+1.18);
+    horn.frequency.exponentialRampToValueAtTime(307,now+2.85);
+    this.siren=this.play(horn,2.9,'sfx',cycle ? 0.048 : 0.145,0,-.26,1.35,false,.39);
+  }
   update(sim: Simulation,awareness?:ChaseAwareness,drive?:DriveFrame) {
     if (!this.ctx || this.ctx.state!=='running' || !this.buses || sim.phase === 'paused') return;
     const active = sim.phase==='playing'&&!sim.opening||sim.phase==='intro';
+    this.airRaid(sim,active);
     if(sim.expedition?.won&&!this.victory){
       this.victory=true;
       if(!sim.expedition.eclipse)[196,247,294,392,494,587].forEach((n,i)=>this.tone(n,1.7,'triangle',.18,n,i*.145));

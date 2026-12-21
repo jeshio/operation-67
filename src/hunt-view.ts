@@ -1,3 +1,4 @@
+import type { Surface } from './crossing-height';
 import * as THREE from 'three';
 import { miniature, circle } from './miniature';
 import { NET } from './net/config';
@@ -60,7 +61,7 @@ export class HuntView {
     this.smoke.frustumCulled=false;this.smoke.renderOrder=2;
     this.root.add(this.smoke,...this.rigs.map(r=>r.root));
   }
-  update(shots:Seeker[],t:number,reduced:boolean){
+  update(shots:Seeker[],t:number,reduced:boolean,ground?:Surface){
     this.root.visible=!!shots.length;
     for(const r of this.rigs)r.root.visible=false;
     const puff=this.scratch,smoke=this.smoke;
@@ -70,7 +71,7 @@ export class HuntView {
       const age=t-q.start,dy=seekerY(age+1,q)-seekerY(age,q);
       root.visible=true;
       rig.lead.visible='mode' in q&&q.mode==='lead';rig.flank.visible='mode' in q&&q.mode==='flank';
-      root.position.set(q.x,seekerY(age,q),q.z);
+      root.position.set(q.x,seekerY(age,q)+(ground?.(q.x,q.z)??0),q.z);
       root.rotation.set(-Math.atan2(dy,thrust(age)*('mode' in q?POLE.hunterSpeed:H.seekerSpeed)/60),q.angle,0,'YXZ');
       const spread=.31+.69*Math.min(1,Math.max(0,(age-9)/15));
       fins.scale.set(spread,spread,1);
@@ -87,7 +88,7 @@ export class HuntView {
         for(let i=1;i<gap;i++)path[(rig.last+i)%length].lerpVectors(before,tail,i/gap);
       }
       rig.last=age;
-      const span='mode' in q?length:32;
+      const span=ground||'mode' in q?length:32;
       for(let i=0;i<Math.min(age,reduced?5:span);i+=2){
         const u=i/span;
         puff.position.copy(path[(age-i)%length]);puff.position.y+=u*.37;

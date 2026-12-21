@@ -1,3 +1,5 @@
+import { storefront } from './night-quarter';
+import { quarterHeight } from './district-height';
 import type { ArenaId } from './arenas';
 import type { Obstacle } from './config';
 import { circle, corners, type Miniature } from './miniature';
@@ -41,6 +43,7 @@ export function crystal(m:Miniature,x:number,z:number,y:number,r:number,h:number
 /** Low profiles on the play surface keep nearby drivers visible. */
 export function cover(m:Miniature,l:Miniature,id:ArenaId,o:Obstacle){
   const {x,z,w,d}=o;
+  if(id===1)return storefront(m,l,o,quarterHeight(x,z));
   m.block(steel,x,.115,z,w,.23,d,.13);
   switch(id){
     case 0:
@@ -48,20 +51,6 @@ export function cover(m:Miniature,l:Miniature,id:ArenaId,o:Obstacle){
         [1.32,corners(w*.8,d*.82,.5),0xa1deec],[1.41,corners(w*.76,d*.78,.46),snow]]);
       m.block(snow,x-w*.22,1.46,z,w*.28,.17,d*.62,.18);
       break;
-    case 1:{
-      const neon=o.id%2?0x4ceafa:0xff819b;
-      m.block(o.id%2?0x395878:0x68486e,x,.79,z,w,1.46,d,.17);
-      m.block(black,x,1.43,z,w+.04,.28,d+.04);
-      for(const s of [-1,1]){
-        l.block(neon,x,1.36,z+s*d*.51,w*.88,.09,.04);
-        for(let i=-w/2+.52;i<w/2-.28;i+=.88)l.block(0xffcc88,x+i,.81,z+s*d*.504,.48,.5,.06);
-        for(let i=-d/2+.48;i<d/2-.3;i+=.86)l.block(neon,x+s*w*.505,.81,z+i,.055,.5,.49);
-      }
-      m.block(0xa3bad6,x,1.58,z,w-.1,.1,d-.1,.12);
-      m.block(steel,x-.45,1.73,z,.89,.24,1.31);
-      m.drum(black,x-.45,1.88,z,.34,.08);
-      break;
-    }
     case 2:{
       const n=Math.floor(Math.max(w,d)/1.8),r=Math.min(w,d)*.43;
       for(let j=0;j<n;j++){

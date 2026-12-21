@@ -1,3 +1,4 @@
+import { drains, wetRoad } from './district-height';
 import * as THREE from 'three';
 import type {Point,GameEvent,Simulation,Tank} from './simulation';
 import type {Member} from './coop';
@@ -116,9 +117,28 @@ export class BattleDetails{
     return kind;
   }
   splash(e:GameEvent,p:Point,now:number){this.mark({...e,...p},now,1.05,'splash');}
+  shatter(e:GameEvent,now:number){this.mark(e,now,.96,'glass');}
+  smolder(at:Point,now:number){this.mark({type:'explode',x:at.x,z:at.z},now,4.4,'ash');}
   private burst(m:Mark,age:number,s:Simulation,point:(t:Tank)=>Point){
     const {kind,e,angle}=m,u=age/m.life,x=e.x,z=e.z,y=this.height(e);
-    if(kind==='splash'){
+    if(kind==='ash'){
+      if(!s.expedition?.operation?.thunder)return;
+      for(let j=0;j<3;j++){
+        const f=(age*.93+j/3)%1,r=(.18+f*.25)*(1-u)*Math.sin(f*Math.PI);
+        this.add(this.mist,0x52566b,x+f*f*.62,y+.15+f*1.32,z+Math.sin(j+x)*.31,r,r*1.54,r);
+      }
+    }else if(kind==='glass'){
+      if(!s.expedition?.operation?.thunder)return;
+      const breach=e.weapon==='breach';
+      for(let j=0;j<(breach?32:18);j++){
+        const a=j*2.4,r=breach ? 0.62+u*2 : 2.2+u*1.04;
+        const h=(j%3?1:1.72)+u*(1+j%5*.46)-5*u*u;
+        if(h<=0)continue;
+        const px=x+r*Math.sin(a),pz=z+r*Math.cos(a);
+        if(j%3===0)this.add(this.mist,white,px,y+h,pz,.21,.26,.22,a);
+        else this.add(this.chips,breach&&j%2?0x994d42:0xb6eaff,px,y+h,pz,.16,.11,breach ? 0.24 : 0.037,a,age*8,age*6);
+      }
+    }else if(kind==='splash'){
       const base=-.9-riverDrop;
       for(let j=0;j<2;j++){
         const r=(u-j*.17)*1.75;
@@ -200,6 +220,13 @@ export class BattleDetails{
     for(const side of [-1,1]){
       const x=p.x+side*.72*Math.cos(a)-Math.sin(a),z=p.z-side*.72*Math.sin(a)-Math.cos(a);
       if(now<this.brake)this.add(this.chips,0xff3322,x,y+.69,z,.27,.135,.08,a);
+      if(s.expedition?.arena===1&&speed>1&&wetRoad(x,z)){
+        for(let i=0;i<5;i++){
+          const f=(now*3+i/5)%1,d=f*Math.min(1.16,speed*.18);
+          const px=x-d*Math.sin(a)+side*f*.45*Math.cos(a),pz=z-d*Math.cos(a)-side*f*.45*Math.sin(a);
+          this.add(this.chips,0x9ad9fa,px,this.height({x:px,z:pz})+.08+.24*Math.sin(f*Math.PI),pz,.055,.048,.14*(1-f),a);
+        }
+      }
       if(pad===0&&speed>1){
         for(let i=0;i<4;i++){
           const d=.35+i*.37,px=x-d*Math.sin(a),pz=z-d*Math.cos(a);
@@ -245,7 +272,7 @@ export class BattleDetails{
     for(const [id,v] of this.rounds)if(now-v.at>.13)this.rounds.delete(id);
     for(const id of this.side.keys())if(!s.enemies.some(e=>e.id===id))this.side.delete(id);
     const fly=this.flybys.sample(s);
-    if(fly&&surface&&!overRiver(s,fly))this.mark({type:'hit',x:fly.x,z:fly.z},now,.23,'snow');
+    if(fly&&s.expedition?.arena===0&&!overRiver(s,fly))this.mark({type:'hit',x:fly.x,z:fly.z},now,.23,'snow');
     for(let i=this.recent.length-1;i>=0;i--){
       const m=this.recent[i];if(now-m.at>=m.life)this.recent.splice(i,1);
     }
@@ -261,7 +288,17 @@ export class BattleDetails{
       this.add(this.chips,0x65c6b7,x,y+.89,z,1.12,.44*clamp(f*4-2),1.12,a);
       this.add(this.chips,green,x+.78*Math.sin(a),y+.9,z+.78*Math.cos(a),.24,.24,1.4*clamp(f*4-3),a);
     }
-    if(surface&&!s.expedition?.eclipse)this.valley(s,now);
+    if(s.expedition?.arena===0&&!s.expedition.eclipse)this.valley(s,now);
+    if(s.expedition?.arena===1&&!s.expedition.eclipse){
+      for(const p of drains){
+        const pulse=Math.max(0,Math.sin(now*.85+p.x));
+        if(!pulse)continue;
+        for(let i=0;i<4;i++){
+          const u=(now*.68+i/4)%1,r=(.11+u*.16)*pulse*Math.sin(u*Math.PI);
+          this.add(this.mist,0xb9cbe3,p.x+.42*u*u,this.height(p)+.08+u*.87,p.z,r,r*1.42,r);
+        }
+      }
+    }
     for(const mesh of this.batches){
       mesh.visible=mesh.count>0;
       if(mesh.visible){mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;}
