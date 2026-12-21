@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { boreSpec, FAULT, borePosition, tunnel, type Charge, blade, clamp01, DISC, drive, firstPassEnd, guiding, offset, sawBase, swingAt, wingStart, type Sweep } from './melee-shape';
 import type { Operation } from './operation';
 import type { Point } from './simulation';
-import { markerHeight, type Surface } from './crossing-height';
+import { deckHalfWidth, decks, markerHeight, type Surface } from './crossing-height';
 
 const geometry=new THREE.BoxGeometry();
 const danger=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,toneMapped:false,depthWrite:false});
@@ -104,6 +104,22 @@ export class MeleeWarning extends GroundMarks {
     const b=m.bore!,B=boreSpec(b.variant),locked=t>=m.lock,stop=drive(m,m.end),base=borePosition(m,t);
     const progress=clamp01((t-m.lock)/(m.fire-m.lock));
     const c=locked?red:amber,w=locked ? 0.19 : 0.14;
+    if(b.mode==='bridge'){
+      if(t>=m.fire)return;
+      const {x,z,halfDepth:h}=decks[b.deck!];
+      for(const side of [-1,1]){
+        const at=(d:number,v=0)=>({x:x+d*side,z:z+v});
+        for(let j=0;j<10;j++){
+          const d=j*deckHalfWidth/10,end=(j+1)*deckHalfWidth/10;
+          this.line(at(d),at(end),2*h);
+          for(const edge of [-h,h])this.line(at(d,edge),at(end,edge),.19,j<progress*10?white:red);
+        }
+        this.line(at(deckHalfWidth,-h),at(deckHalfWidth,h),.17,red);
+        for(const d of [1,2.5,4])for(const v of [-1.35,1.35])
+          this.arrow(at(d,v),side*Math.PI/2,white);
+      }
+      return;
+    }
     if(b.mode==='fault'&&locked){
       // The outside band is a second impact. Leave the safe shoulder unpainted.
       const active=t>=m.fire,f=clamp01((t-m.fire)/FAULT.delay),n=40;

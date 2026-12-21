@@ -16,8 +16,9 @@ import { gantry, serviceHall } from './launch-yard';
 import { plinthId, TABLE } from './launch-table';
 import { ground } from './district-ground';
 import { crossingLandscape } from './crossing-landscape';
+import { BridgeEffects } from './bridge-effects';
 import { crossingTerrain } from './crossing-terrain';
-import { crossingHeight, river } from './crossing-height';
+import { brokenFields, crossingHeight, river } from './crossing-height';
 import type { Obstacle } from './config';
 import { cover, crane, crystal, harbourShip, pine, rocket, timber } from './district-models';
 import { circle, corners, Miniature } from './miniature';
@@ -103,6 +104,7 @@ export class NorthWorld {
   readonly eastPass:boolean;
   get floor(){return this.build.surfaces[1];}
   private solids:THREE.Mesh[]=[];
+  private bridges?:BridgeEffects;
   private landscape?:ReturnType<typeof crossingLandscape>;
   private vents:THREE.Vector3[]=[];
   private mist?:THREE.InstancedMesh<typeof cloud,THREE.MeshBasicMaterial>;
@@ -156,7 +158,7 @@ export class NorthWorld {
         edge(river.x+offset,s.z,s.u,s.v);
       }else edge(s.x,s.z,s.u,s.v);
     }
-    if(id===0)crossingTerrain(m,walls);
+    if(id===0)crossingTerrain(m,walls,brokenFields.indexOf(field));
     // Keep a short strand of festive lights along each approach to the map.
     if(!blackout&&id!==8)for(const d of [-1,1]){
       const x=id===0?10:d*6,z=d*(h+1);
@@ -345,6 +347,12 @@ export class NorthWorld {
     }
   }
   update(time:number,still:boolean,sim:Simulation,chase:boolean){
+    const operation=sim.expedition?.operation;
+    if(this.id===0&&sim.wave===5&&!this.bridges&&(operation?.bridges||operation?.melee?.kind==='drill'&&operation.melee.bore.mode==='bridge')){
+      this.bridges=new BridgeEffects();
+      this.root.add(this.bridges.mesh);
+    }
+    this.bridges?.update(operation,still);
     const valley=this.id===0&&chase&&!sim.expedition?.eclipse;
     if(valley&&!this.landscape){
       this.landscape=crossingLandscape();
@@ -445,6 +453,7 @@ export class NorthWorld {
   }
   dispose(){
     this.root.removeFromParent();
+    this.bridges?.dispose();
     this.fort?.dispose();
     this.siege?.dispose();
     this.orbit?.dispose();

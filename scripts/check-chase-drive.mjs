@@ -44,12 +44,35 @@ try{
       return true;
     }),'guide icons stay clear of each other and the controls');
     if(touch){
+      const pad=await page.locator('#move-stick').boundingBox();
+      const arcButtons=()=>page.locator('.touch-abilities button').evaluateAll(buttons=>buttons.map(el=>{
+        const b=el.getBoundingClientRect(),x=b.left+b.width/2,y=b.top+b.height/2;
+        const halo=el.nextElementSibling,light=halo.getBoundingClientRect();
+        if(!!light.width!==(el.getAttribute('aria-disabled')==='false')||getComputedStyle(halo).pointerEvents!=='none')
+          throw Error(el.id+' readiness light');
+        if(light.width&&(Math.hypot(light.left+light.width/2-x,light.top+light.height/2-y)>1||
+          getComputedStyle(halo,'::before').backgroundImage==='none'))throw Error(el.id+' missing or misplaced glow');
+        if(!el.contains(document.elementFromPoint(x,y)))throw Error(el.id+' missed tap');
+        const turn=parseFloat(getComputedStyle(el).rotate);
+        const label=parseFloat(getComputedStyle(el.querySelector('.action-face')).rotate);
+        if(Math.abs(turn+label)>.01)throw Error(el.id+' rotated label');
+        return {x,y,right:b.right,bottom:b.bottom,shape:getComputedStyle(el).clipPath};
+      }));
+      const arc=await arcButtons(),[skill,dash,power]=arc;
+      assert(dash.x<skill.x&&skill.x<power.x&&power.y<skill.y&&skill.y<dash.y,'right thumb arc');
+      assert(skill.x>(dash.x+power.x)/2&&skill.y>(dash.y+power.y)/2,'middle sector bows towards the bottom right');
+      assert(Math.abs(width-power.right-16)<1&&Math.abs(height-dash.bottom-14)<1,'arc reaches both safe edges');
+      const centre={x:Math.round(dash.x),y:Math.round(power.y)};
+      assert(await page.evaluate(({x,y})=>[0,22.5,67.5].every(angle=>{
+        const a=angle*Math.PI/180,d=angle?90:0;
+        return document.elementFromPoint(x+d*Math.sin(a),y+d*Math.cos(a))?.matches('#arena canvas');
+      }),centre),'the centre and both gaps are open for aiming');
       const [shot]=await Promise.all([
         page.waitForFunction(()=>{
           if(JSON.parse(document.querySelector('#layout-report').textContent).cooldown>0)
             return {hidden:document.querySelector('.chase-reload').hidden};
         },null,{timeout:3000}),
-        page.touchscreen.tap(Math.round(width*.5),Math.round(height*.48)),
+        page.touchscreen.tap(centre.x,centre.y),
       ]);
       assert((await shot.jsonValue()).hidden,'no reload ring during a normal shot');
       await page.waitForFunction(()=>{
@@ -58,6 +81,12 @@ try{
           document.querySelector('.hull-hit:not([hidden]):not(.incoming) b')?.textContent==='−'+(75-Math.ceil(targetHp));
       },null,{timeout:2000});
       await camera.tap();
+      const withStick=await arcButtons(),[middle,left,top]=withStick;
+      assert(middle.x<(left.x+top.x)/2&&middle.y<(left.y+top.y)/2,'classic arc curves around the aim stick');
+      assert(withStick.every((button,i)=>button.shape===arc[i].shape),'both views share the sector shapes');
+      const classic=await page.locator('#move-stick').boundingBox();
+      const dx=pad.x-classic.x,dy=classic.y-pad.y;
+      assert(dx>=9&&dx<=20&&dy>=6&&dy<=17,'chase pad is just inside the classic position');
     }else await page.keyboard.press('c');
     await page.locator('#chase-awareness').waitFor({state:'hidden',timeout:1500});
     assert.equal(await guides.count(),0);
@@ -194,12 +223,20 @@ try{
       assert(resumed.input.fire&&Math.abs(angle(resumed.cameraYaw,held.cameraYaw))<1e-6,'re-touch must not jump');
       await field('cancel',.83);
       assert(!(await read()).input.fire);
+      await stick('move','down',0,-1);
+      const pad=page.locator('#move-stick'),heldPad=await pad.boundingBox();
       await field('down',.65);
       await camera.tap();
       assert.equal(await camera.getAttribute('data-mode'),'classic');
       assert(await page.locator('#aim-stick').isVisible());
       assert(!(await read()).input.fire,'switching from a held swipe must stop firing');
       await field('up',.65);
+      await pad.evaluate((el,r)=>el.dispatchEvent(new PointerEvent('pointermove',{
+        pointerType:'touch',pointerId:10,bubbles:true,clientX:r.x+r.width/2,clientY:r.y+1,
+      })),heldPad);
+      assert.equal(await pad.evaluate(el=>parseFloat(el.style.getPropertyValue('--stick-x'))),0,
+        'switching view under a held finger must not introduce steering');
+      await stick('move','up',0,0);
       await stick('aim','down',0,-1);
       assert((await read()).input.fire,'classic stick still fires');
       await camera.tap();
@@ -279,8 +316,16 @@ try{
       const normal=await framing('normal');
       assert.equal(normal.drive.snow,0);
       assert.equal(normal.drive.wave,false);
-      await page.locator('#touch-dash').tap();
+      const dashButton=page.locator('#touch-dash');
+      // Observe the actual tap synchronously, before the short pulse can expire.
+      await dashButton.evaluate(el=>el.addEventListener('pointerdown',()=>{
+        const pulse=el.nextElementSibling.nextElementSibling;
+        el.dataset.tapObserved=String(!!pulse.offsetWidth&&getComputedStyle(pulse,'::before').animationName!=='none');
+      },{once:true}));
+      await dashButton.tap();
+      assert.equal(await dashButton.getAttribute('data-tap-observed'),String(!still),'tap follows reduced motion preference');
       await page.waitForFunction(()=>JSON.parse(document.querySelector('#layout-report').textContent).dash>0);
+      assert(await page.locator('#touch-dash + .action-halo').isHidden(),'dash glow goes out on cooldown');
       const dash=await read(2);
       aligned(dash);
       assert(dash.drive.speed>0);

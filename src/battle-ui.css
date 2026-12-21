@@ -659,19 +659,26 @@ body[data-controls=active]:not(.battle-menu-open,.launch-overview) #battle-camer
 }
 #battle-camera[data-mode=classic] i {background:#a7f8ed;box-shadow:10px 0 #57777f}
 .touch-mode:has(#battle-camera[data-mode=chase]) #aim-stick {display:none}
-/* With field aiming there is no stick to wrap around. Keep the swipe area open. */
-.touch-mode:has(#battle-camera[data-mode=chase]) #touch-controls .touch-abilities {
+.touch-mode:has(#battle-camera[data-mode=chase]) #touch-controls {
+  --move-bottom:max(calc(var(--safe-bottom) + 6px),clamp(23px,7.2vmin,31px));
+}
+.touch-mode:has(#battle-camera[data-mode=chase]) #move-stick {
+  left:max(calc(var(--safe-left) + 9px),clamp(26px,8vmin,36px));
+  bottom:var(--move-bottom);
+}
+.touch-mode:has(#battle-camera[data-mode=chase]) #touch-controls #holiday-banner:not([hidden]) {
+  bottom:calc(var(--move-bottom) + var(--battle-stick-size,112px) + 10px);
+}
+/* Modes without the crew arc retain their compact action row. */
+.touch-mode:not(.crew-hud):has(#battle-camera[data-mode=chase]) #touch-controls .touch-abilities {
   inset:auto var(--safe-right) calc(var(--safe-bottom) + 12px) auto;
   display:flex;gap:clamp(5px,2vw,10px);width:auto;height:auto;transform:none;
 }
-.touch-mode:has(#battle-camera[data-mode=chase]) #touch-controls .touch-abilities button {
-  position:relative;inset:auto;rotate:none;clip-path:none;transform-origin:center;
+.touch-mode:not(.crew-hud):has(#battle-camera[data-mode=chase]) #touch-controls .touch-abilities button {
   width:clamp(48px,15vw,58px);height:clamp(48px,15vw,58px);border-radius:16px;
 }
-.touch-mode:has(#battle-camera[data-mode=chase]) #touch-controls .touch-abilities button::before {border-radius:inherit}
-.touch-mode:has(#battle-camera[data-mode=chase]) #touch-controls .action-face {rotate:none}
-.touch-mode:has(#battle-camera[data-mode=chase]) #touch-controls :is(.action-halo,.action-pulse) {display:none}
-.touch-mode:has(#battle-camera[data-mode=chase]) #touch-controls :is(#skill-tip,#combo-note) {
+.touch-mode:not(.crew-hud):has(#battle-camera[data-mode=chase]) #touch-controls .touch-abilities button::before {border-radius:inherit}
+.touch-mode:not(.crew-hud):has(#battle-camera[data-mode=chase]) #touch-controls :is(#skill-tip,#combo-note) {
   inset:auto 0 calc(100% + 10px) auto;transform:none;
 }
 /* The barrel stays on the centre line, even when the mouse cursor is hidden. */

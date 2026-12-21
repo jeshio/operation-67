@@ -1900,6 +1900,11 @@ export class GameRenderer {
       if(detail)v.setDetail?.(boss&&detail.detail===2?1:detail.detail);
       else if(t.netInactive)v.setDetail?.(2);
       v.root.position.set(pose.x,GUN.rootY+this.elevation(pose),pose.z);
+      const move=operation?.melee;
+      if(!this.reducedMotion&&move?.kind==='drill'&&move.bore.mode==='bridge'&&move.hit.includes(t.id)){
+        const u=(operation!.tick-move.fire)/18;
+        if(u>0&&u<1)v.root.position.y+=.64*4*u*(1-u);
+      }
       if(v.vents){
         const hot=(t as Enemy).enraged;
         v.vents.material=hot?ventHot:ventWarm;

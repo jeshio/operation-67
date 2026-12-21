@@ -750,6 +750,15 @@ export class GameAudio {
         }else if(e.weapon==='rumble'){
           this.tone(46,.33,'triangle',gain*2.1,77,0,pan);
           this.burst(.11*volume,.27,pan);
+        }else if(e.weapon==='bridge'||e.weapon==='collapse'){
+          const fall=e.weapon==='collapse';
+          this.tone(fall?89:125,.39,'triangle',gain*2.6,34,0,pan);
+          for(let i=0;i<5;i++){
+            const delay=i*.042;
+            this.burst(volume*(.24-.028*i),.09,pan,delay);
+            this.tone(360+i*53,.075,'triangle',gain,75,delay,pan);
+          }
+          if(fall)this.burst(.33*volume,.63,pan,.17);
         }else if(e.weapon==='heave'){
           this.tone(126,.21,'triangle',gain*2,38,0,pan);
           this.burst(.24*volume,.16,pan);

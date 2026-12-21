@@ -7,7 +7,8 @@ import { aliveWorld, breakLightCover, clipScenery, damageGate, terrainSpeed, typ
 import { worldKey } from './world-layout';
 import { SOUND_WAVE, isHidden, echoWaiting, type Mutation, type Shade } from './eclipse';
 import { citadelVolley, evolution, windup } from './boss-patterns';
-import { arrivalAt,fieldFor,FIELDS,launchField,onField,onPad,polarFreight } from './arenas';
+import { brokenFields } from './crossing-height';
+import { arrivalAt,fieldFor,launchField,onField,onPad,polarFreight } from './arenas';
 import { afterPairHit, pairImpact } from './omega';
 import { pairWalls } from './omega-shape';
 import { plinthId } from './launch-table';
@@ -341,7 +342,12 @@ export class Simulation {
     if (this.player.hp === 0) { this.phase = 'dying'; this.stopSupport(); this.deathTime = 0.8; this.emit('explode', this.player, undefined, 'roma', { tier: 'mini' }); }
   }
   get pvp() { return !!(this.intercept || this.sector || this.race); }
-  get districtField(){return this.expedition?.operation?.siege?launchField:this.expedition&&fieldFor(this.expedition.arena,this.expedition.operation&&this.wave);}
+  get districtField(){
+    const run=this.expedition,op=run?.operation;
+    if(op?.siege)return launchField;
+    if(op?.bridges?.broken!==undefined)return brokenFields[op.bridges.broken];
+    return run&&fieldFor(run.arena,op&&this.wave);
+  }
   get arenaBounds() { return this.race ? RACE.arena : this.sector ? SECTOR.arena : this.intercept ? INTERCEPT.arena : this.districtField??C.arena; }
   walkable(x: number, z: number, radius: number, obstacles=this.obstacles) {
     const {halfWidth, halfDepth} = this.arenaBounds;
@@ -389,7 +395,7 @@ export class Simulation {
   }
   // Open water blocks movement, but does not stop projectiles or conceal a target.
   canDrive(a:Point,b:Point,r:number,obstacles=this.obstacles){
-    return (!this.expedition||!FIELDS[this.expedition.arena].water.some(o=>obstacleHitTime(a,b,o,r)!==undefined))
+    return (!this.expedition||!this.districtField!.water.some(o=>obstacleHitTime(a,b,o,r)!==undefined))
       &&this.lineOfSight(a,b,r,undefined,obstacles);
   }
   // Small bounded grid search keeps every route inside the arena and outside cover.
@@ -407,7 +413,7 @@ export class Simulation {
     // Use its actual starting clearance for the first exit segment only.
     let clearance=Math.min(radius,halfWidth-Math.abs(from.x),halfDepth-Math.abs(from.z));
     for(const o of obstacles)clearance=Math.min(clearance,obstacleRouteClearance(from.x,from.z,o));
-    if(this.expedition)for(const o of FIELDS[this.expedition.arena].water)
+    if(this.expedition)for(const o of this.districtField!.water)
       clearance=Math.min(clearance,obstacleRouteClearance(from.x,from.z,o));
     const exitRadius=Math.max(0,clearance-1e-5);
     // With a finer grid a wide hull tucked into a corner may have to
@@ -1068,7 +1074,7 @@ export class Simulation {
     if(this.expedition?.operation?.fort&&'kind' in target&&target.kind==='citadel')return;
     if(target.hp<=0||(target.knockback?.source===source.id&&target.knockback.remaining>=.12))return;
     const dx=target.x-source.x,dz=target.z-source.z,len=Math.max(.001,Math.hypot(dx,dz));
-    const under=weapon==='burrow',bias=under?0:.55;
+    const under=weapon==='burrow',bias=under||weapon==='bridge'?0:.55;
     const x=direction.x+dx/len*bias,z=direction.z+dz/len*bias,n=Math.hypot(x,z);
     if(n<.001)return;
     const speed=under?17.5:impulse.speed;

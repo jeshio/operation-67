@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { borerEffects } from './borer-effects';
 import { borerWreck } from './borer-wreck';
 import { CONFIG } from './config';
-import { BORER as B, boreSpec, FAULT, borerCues as cue, breakerDeath, boreRun, type Charge, clamp01, tunnel, wingStart } from './melee-shape';
+import { surfaceTick, BORER as B, boreSpec, FAULT, borerCues as cue, breakerDeath, boreRun, type Charge, clamp01, tunnel, wingStart } from './melee-shape';
 import { circle, miniature } from './miniature';
 import type { Operation } from './operation';
 import type { Enemy, Point, Portal } from './simulation';
@@ -251,7 +251,7 @@ export function buildBorer(variant=2){
   function update(e:Enemy,op:Operation,reduced:boolean){
     const m=op.melee?.kind==='drill'?op.melee:undefined,t=op.tick,motor=e.excavator!;
     const diving=m?.bore&&tunnel(m.bore.mode);
-    const exit=diving?t-m.fire:Infinity;
+    const exit=diving?t-surfaceTick(m):Infinity;
     const age=m?t-m.start:0,run=m?t-boreRun(m):0,brake=m?t-wingStart(m):0;
     const thrust=m?.length?ease(run/7)*(1-ease(brake/5)):0;
     const recoil=m?.length&&brake>=0?Math.sin(Math.min(brake,16)*Math.PI/8)*Math.exp(-brake/9):0;

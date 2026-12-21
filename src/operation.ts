@@ -32,6 +32,7 @@ import { BASE, type Base, type Mechanism } from './launch-shape';
 
 export type Phase=1|2|3;
 export interface Operation {
+  bridges?:{damaged:number;broken?:number};
   siege?:Siege;
   boiler?:Boiler;
   foundry?:Foundry;

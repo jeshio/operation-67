@@ -1,19 +1,12 @@
 import { FIELDS } from './arenas';
 import type { Obstacle } from './config';
 import { corners, type Miniature, type XY } from './miniature';
-import { deckHalfWidth, river } from './crossing-height';
+import { brokenFields, deckAt, decks, river } from './crossing-height';
+export { decks } from './crossing-height';
 
-// The gaps in the existing water mask define the three crossings.
-const {water,halfWidth,halfDepth}=FIELDS[0];
-export const decks=water.slice(1).map((b,i)=>{
-  const start=water[i].z+water[i].d/2,end=b.z-b.d/2;
-  return {z:(start+end)/2,halfDepth:(end-start)/2};
-});
+const {halfWidth,halfDepth}=FIELDS[0];
 export const riverDrop=.52;
-
-export function onDeck(x:number,z:number){
-  return Math.abs(x-river.x)<=deckHalfWidth&&decks.some(d=>Math.abs(z-d.z)<=d.halfDepth);
-}
+export const onDeck=(x:number,z:number)=>deckAt(x,z)>=0;
 
 const frost=0xeaf8ff;
 function drift(m:Miniature,x:number,z:number,rx:number,rz:number,base:number,height:number){
@@ -24,7 +17,7 @@ function drift(m:Miniature,x:number,z:number,rx:number,rz:number,base:number,hei
     [height*.87,layer(.36,-.22),0xcce4f4],[height,layer(.08,-.28),frost]],false);
 }
 
-function banks(m:Miniature){
+function banks(m:Miniature,water:readonly Obstacle[]){
   for(const side of [-1,1]){
     const x=river.x+side*river.w/2;
     for(const b of water){
@@ -63,9 +56,9 @@ function banks(m:Miniature){
   }
 }
 
-function bridges(m:Miniature){
+function bridges(m:Miniature,broken:number){
   const x=river.x;
-  for(const deck of decks)for(const side of [-1,1]){
+  for(const deck of decks)if(deck!==decks[broken])for(const side of [-1,1]){
     const z=deck.z+side*(deck.halfDepth-.01);
     // Subdivide the long timbers before bending the static district mesh.
     for(const [color,y,w,h,d] of [[0x6a4836,.28,9.3,.19,.22],[0x664738,-.16,9.65,.31,.24]]){
@@ -86,9 +79,9 @@ function bridges(m:Miniature){
 }
 
 /** Fold the terrain into the district's existing static model. */
-export function crossingTerrain(m:Miniature,walls:readonly Obstacle[]){
-  banks(m);
-  bridges(m);
+export function crossingTerrain(m:Miniature,walls:readonly Obstacle[],broken=-1){
+  banks(m,brokenFields[broken]?.water??FIELDS[0].water);
+  bridges(m,broken);
   for(const wall of walls){
     const {x,z,w,d}=wall;
     const s=wall.id%2?1:-1;

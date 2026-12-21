@@ -1,8 +1,10 @@
 import { FIELDS, onLand } from './arenas';
+import { deckAt, decks, gaps, river } from './crossing-height';
+import { radiusOf } from './boss-size';
 import { CONFIG, type Obstacle } from './config';
 import { damageGate } from './living-world';
 import { advanceKnockback } from './knockback';
-import { boreSpec, FAULT, inFault, boreAlign, boreEnd, boreOpen, borePosition, boreRun, boreVent, boreHold,
+import { BRIDGE, boreSpec, FAULT, inFault, boreAlign, boreEnd, boreOpen, borePosition, boreRun, boreVent, boreHold,
   drive, offset, submerged, tunnel, wingStart, type BoreMode, type Charge } from './melee-shape';
 import { loose } from './mine-shape';
 import { shatter } from './mine';
@@ -50,8 +52,32 @@ export function riverRun(from:Point,target:Point,obs:Obstacle[]){
   const gap=distance(from,target)-B.tip-B.bit-player;
   return gap>.15&&run.length>=Math.max(1,gap);
 }
-export function validBorePath(m:Charge,phase:number,obs:Obstacle[],e:Point,t:number){
-  const walls=obs.filter(solid),b=m.bore,B=boreSpec(b.variant);
+function barriers(obs:Obstacle[],broken?:number){
+  const walls=obs.filter(solid);
+  if(broken!==undefined)walls.push(gaps[broken]);
+  return walls;
+}
+// Preserve the same return site across host changes. When starting on a
+// deck the rig has to emerge on a bank even if the bridge is still intact.
+function bridgeExit(B:Spec,from:Point,i:number,walls:Obstacle[]){
+  const bank=from.x<river.x?-1:1;
+  if(Math.abs(from.x-river.x)>=river.w/2+B.radius&&ground(B,from,walls))return from;
+  for(const side of [bank,-bank])for(const dx of [6.4,9,12])for(const dz of [0,3,-3,6,-6]){
+    const q={x:river.x+side*dx,z:decks[i].z+dz};
+    if(ground(B,q,walls))return q;
+  }
+}
+export function validBorePath(m:Charge,phase:number,obs:Obstacle[],e:Point,t:number,broken?:number){
+  const walls=barriers(obs,broken),b=m.bore,B=boreSpec(b.variant);
+  if(b.mode==='bridge'){
+    const i=b.deck!;
+    if(b.variant!==1||!Number.isInteger(i)||!decks[i]||b.careful||b.crossings.length||
+      (i===broken&&t<m.fire+BRIDGE.collapse)||!ground(B,b.from,obs.filter(solid))||
+      Math.abs(m.angle-angle(b.from,decks[i]))>1e-5)return false;
+    const exit=bridgeExit(B,b.from,i,walls);
+    return !!exit&&distance(exit,m.origin)<1e-5&&!m.length&&m.wall===false&&!m.wings.length&&distance(e,borePosition(m,t))<1e-5;
+  }
+  if(b.deck!==undefined)return false;
   if(!ground(B,m.origin,walls)||!ground(B,b.from,walls))return false;
   if(b.mode==='ford'&&(distance(b.from,m.origin)<6.4-1e-5||Math.abs(m.angle-angle(b.from,m.origin))>1e-5))return false;
   if(!tunnel(b.mode)){
@@ -145,7 +171,17 @@ function farBank(B:Spec,from:Point,aim:Point,walls:Obstacle[]){
 }
 function pose(s:Simulation,e:Enemy,p:Tank,op:Operation,m:Charge){
   const b=m.bore,mode=b.mode,from=b.from,B=boreSpec(b.variant);
-  const walls=s.obstacles.filter(solid);
+  const walls=barriers(s.obstacles,op.bridges?.broken);
+  if(mode==='bridge'){
+    const i=deckAt(p.x,p.z);
+    if(i<0||i===op.bridges?.broken||!ground(B,from,walls))return false;
+    const deck=decks[i],exit=bridgeExit(B,from,i,walls);
+    if(!exit)return false;
+    b.deck=i;m.angle=angle(from,deck);m.origin=point(exit);
+    m.fire=m.lock+boreHold(m);m.end=boreEnd(m);
+    m.recover=m.end+boreOpen(m,op.phase,e.excavator!.heat);
+    return true;
+  }
   const aim=mode==='cutoff'?forecast(e,p,50,6):mode==='hunt'||mode==='fault'||mode==='ford'?forecast(e,p,21,2.6):
     mode==='breach'?forecast(e,p,38,4.6):mode==='flank'?p:forecast(e,p,19,1.65);
   let a=angle(from,aim),o=from;
@@ -213,6 +249,13 @@ export function startBorer(s:Simulation,e:Enemy,op:Operation,dt:number,repeat=fa
   const d=distance(e,p);
   if(op.tick>=op.next){
     const river=op.variant===1;
+    const camper=river&&!repeat?targets.find(t=>{
+      const i=deckAt(t.x,t.z);
+      return i>=0&&i!==op.bridges?.broken;
+    }):undefined;
+    // Preserve the opening charge. After it, a parked driver takes priority
+    // even if another tank on the bank is closer to the drill.
+    if(camper&&op.firstDone&&begin(s,e,op,camper,'bridge'))return;
     const ambush=river?(e.attack%4===1||d<5?'ford':'hunt'):op.phase===2&&e.attack%3===2?'breach':
       op.variant===3&&(op.phase===2||e.attack%4===1)?'fault':e.attack%4===1?'hunt':'cutoff';
     const dive=!repeat&&(op.phase===2?(river?e.attack%3===1:e.attack%3!==0):e.attack%2===1);
@@ -226,6 +269,7 @@ export function startBorer(s:Simulation,e:Enemy,op:Operation,dt:number,repeat=fa
       }
     }
     if(repeat)return;
+    if(camper&&!op.firstDone&&begin(s,e,op,camper,'bridge'))return;
     const fallback=op.variant===3?'fault':'hunt';
     if((dive||d<=B.run+B.tip||op.tick-op.next>=(river?90:45))&&
       (begin(s,e,op,p,ambush)||ambush!==fallback&&begin(s,e,op,p,fallback)))return;
@@ -354,6 +398,47 @@ function impact(s:Simulation,e:Enemy,m:Charge,t:number){
   });
 }
 
+// With the warning locked the entire span is dangerous, not the path to it.
+// A shield or well-timed dash still works. No second hit on the return trip.
+function hitDeck(s:Simulation,e:Enemy,op:Operation,m:Charge){
+  const i=m.bore.deck!,state=op.bridges??={damaged:0};
+  state.damaged|=1<<i;
+  signal(s,e,'bridge',decks[i]);
+  for(const p of s.targetPlayers()){
+    if(deckAt(p.x,p.z)!==i)continue;
+    const hp=p.hp,x=p.x<river.x?-1:1;
+    s.damageTank(p,BRIDGE.damage,e.id,e.kind); // vertical impact bypasses directional plates
+    if(p.hp>=hp)continue;
+    m.hit.push(p.id);e.attackHit=true;
+    s.pushTank(e,p,{x,z:0},'bridge');
+  }
+}
+
+// After the shove, clear stragglers (including protected tanks and late
+// arrivals) before exposing the new water cutout to the next movement tick.
+function collapse(s:Simulation,e:Enemy,op:Operation,i:number){
+  const gap=gaps[i],moves:{p:Point;to:Point}[]=[];
+  const evacuate=(p:Point,r:number)=>{
+    if(Math.abs(p.x-gap.x)>=gap.w/2+r||Math.abs(p.z-gap.z)>=gap.d/2+r)return true;
+    const side=p.x<gap.x?-1:1;
+    for(const dir of [side,-side])for(let j=0;j<20;j++){
+      const x=gap.x+dir*(gap.w/2+r+.12+j*.5);
+      for(const z of [p.z,gap.z,gap.z-1.5,gap.z+1.5]){
+        if(!s.walkable(x,z,r))continue;
+        moves.push({p,to:{x,z}});return true;
+      }
+    }
+    return false;
+  };
+  for(const p of s.lootParticipants())if(!evacuate(p,player))return;
+  for(const q of [...s.enemies,...s.portals])if(q!==e&&!evacuate(q,radiusOf(q.kind,true,s.wave)))return;
+  for(const p of s.pickups)if(!evacuate(p,.3))return;
+  for(const {p,to} of moves)Object.assign(p,to);
+  op.bridges!.broken=i;
+  for(const q of s.enemies){q.path=[];q.pathTimer=0;}
+  signal(s,e,'collapse',decks[i]);
+}
+
 export function advanceBorer(s:Simulation,e:Enemy,op:Operation,m:Charge){
   const t=op.tick,b=m.bore,motor=e.excavator!,B=boreSpec(b.variant);
   delete e.knockback;
@@ -370,14 +455,18 @@ export function advanceBorer(s:Simulation,e:Enemy,op:Operation,m:Charge){
   motor.buried=submerged(m,t);
   e.angle=e.bodyAngle=m.angle;
   e.state=t<m.fire?'windup':t<m.end?'execute':'recover';
-  if(tunnel(b.mode)&&t>m.start+B.dig&&t<=m.fire)crossTanks(s,e,m,previous,t);
+  const bridge=b.mode==='bridge';
+  if(bridge&&t===m.fire)hitDeck(s,e,op,m);
+  if(bridge&&op.phase===2&&op.bridges?.broken===undefined&&t===m.fire+BRIDGE.collapse)
+    collapse(s,e,op,b.deck!);
+  if(!bridge&&tunnel(b.mode)&&t>m.start+B.dig&&t<=m.fire)crossTanks(s,e,m,previous,t);
   if(motor.buried){
-    crush(s,previous,e,B.radius*.72);
+    if(!bridge)crush(s,previous,e,B.radius*.72);
     if((t-m.start-B.dig)%18===0)signal(s,e,'rumble');
   }
   if(t===m.lock)signal(s,e,'lock',m.origin);
   if(t===m.fire){e.recoil=1;if(!tunnel(b.mode))signal(s,e,'surge');}
-  if(t>=m.fire&&t<=m.end)impact(s,e,m,t);
+  if(!bridge&&t>=m.fire&&t<=m.end)impact(s,e,m,t);
   motor.vent=boreVent(m,t,motor.heat,e.attackHit);
   if(t===m.end&&b.variant===1)m.recover=t+boreOpen(m,op.phase,motor.heat,e.attackHit);
   e.stateTime=((t<m.fire?m.fire:t<m.end?m.end:m.recover)-t)/60;

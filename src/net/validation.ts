@@ -1017,6 +1017,9 @@ function validOperation(v:Data,players:Data[],round:number){
      ||!Array.isArray(w.roster)||w.roster.length!==plan.roster.length||plan.roster.some((kind,i)=>w.roster[i]!==kind))return false;
  }
  const a=op.attack,m=op.melee,g=op.ranged,f=op.production;
+ const bridges=op.bridges;
+ if(bridges!==undefined&&(v.wave!==5||!obj(bridges)||!integer(bridges.damaged)||bridges.damaged<1||bridges.damaged>7||
+   !optional(bridges.broken,i=>op.phase===2&&integer(i)&&i>=0&&i<3&&!!(bridges.damaged&(1<<i)))))return false;
  if(excavatorWave(v.wave)){
    const drill=v.enemies.find((q:Data)=>q.kind==='drill');
    if(drill){
@@ -1158,8 +1161,10 @@ function validOperation(v:Data,players:Data[],round:number){
    }
    if(excavatorWave(v.wave)){
      const b=m.bore,c=m as Charge,motor=e.excavator,B=boreSpec(row.variant);
-     if(!obj(b)||b.variant!==row.variant||v.wave===5&&!['ram','hunt','ford'].includes(b.mode)||
-       b.mode==='ford'&&v.wave!==5||b.mode==='fault'&&v.wave!==60||!boreModes.includes(b.mode)||!within(b.from)||typeof b.careful!=='boolean'
+     if(!obj(b)||b.variant!==row.variant||v.wave===5&&!['ram','hunt','ford','bridge'].includes(b.mode)||
+       (b.mode==='ford'||b.mode==='bridge')&&v.wave!==5||
+       b.mode==='bridge'&&op.tick>=m.fire&&(!integer(b.deck)||!(bridges?.damaged&(1<<b.deck)))||
+       b.mode==='fault'&&v.wave!==60||!boreModes.includes(b.mode)||!within(b.from)||typeof b.careful!=='boolean'
        ||!list(b.crossings,q=>obj(q)&&tunnel(b.mode)&&playerId(q.id)&&players.some(p=>p.id===q.id)
          &&tick(q.tick)&&q.tick>m.start+B.dig&&q.tick<=op.tick&&q.tick<=m.fire,NET.players)
        ||new Set(b.crossings.map((q:Data)=>q.id)).size!==b.crossings.length
@@ -1171,7 +1176,7 @@ function validOperation(v:Data,players:Data[],round:number){
        ||new Set(m.pushed).size!==m.pushed.length||m.pushed.length&&(!m.wings.length||op.tick<=wingStart(c))
        ||!list(v.obstacles,o=>obj(o)&&point(o)&&nums(o,'w d')&&optional(o.yaw,finite),64))return false;
      return m.fire===m.lock+boreHold(c)&&m.end===boreEnd(c)
-       &&m.recover===m.end+boreOpen(c,op.phase,motor.heat,op.tick>=m.end&&e.attackHit)&&validBorePath(c,op.phase,v.obstacles,e,op.tick);
+       &&m.recover===m.end+boreOpen(c,op.phase,motor.heat,op.tick>=m.end&&e.attackHit)&&validBorePath(c,op.phase,v.obstacles,e,op.tick,bridges?.broken);
    }
    return false;
  }

@@ -102,16 +102,22 @@ body.touch-mode.crew-hud #battle-stack{
 .crew-hud .rescue-marker b,.crew-hud .rescue-marker span{display:none}
 .crew-hud .rescue-marker:before{content:'+';font:bold 20px/18px Arial}
 
-/* Three rounded 42° sectors share the aim stick's centre. The clip also defines the
-   hit area. Only the button rotates, so labels and the cancel hint stay level. */
+/* Three rounded 42° sectors share one pivot. The clip also defines the hit area. */
 .crew-hud #touch-controls .touch-abilities{
   --radius:calc(var(--battle-stick-size,112px) / 2);
+  --pivot:120px;--dash-turn:-90deg;--skill-turn:-45deg;--power-turn:0deg;
   inset:auto calc(var(--safe-right) + var(--radius) - 39px) calc(var(--safe-bottom) + var(--radius) - 39px) auto;
   width:159px;height:159px;transform:none;
 }
+/* With field aiming the arc bows towards the corner. Move the pivot to the
+   opposite corner of the same box, keeping dash on the left and power above. */
+.crew-hud:has(#battle-camera[data-mode=chase]) #touch-controls .touch-abilities{
+  --pivot:39px;--dash-turn:180deg;--skill-turn:135deg;--power-turn:90deg;
+  right:var(--safe-right);bottom:var(--safe-bottom);
+}
 .crew-hud #touch-controls .touch-abilities :is(button,.action-halo,.action-pulse){
-  position:absolute;right:0;top:0;width:78px;height:62px;
-  transform-origin:39px 120px;rotate:var(--turn,0deg);
+  position:absolute;left:calc(var(--pivot) - 39px);top:calc(var(--pivot) - 120px);width:78px;height:62px;
+  transform-origin:39px 120px;rotate:var(--turn);
 }
 .crew-hud #touch-controls .touch-abilities button{
   padding:0;border:0;border-radius:0;
@@ -120,23 +126,23 @@ body.touch-mode.crew-hud #battle-stack{
 }
 .crew-hud #touch-controls .action-face small{font-size:10px}
 .touch-abilities .action-face{display:block;pointer-events:none}
-.crew-hud #touch-controls .action-face{rotate:calc(0deg - var(--turn,0deg))}
+.crew-hud #touch-controls .action-face,
+.crew-hud #touch-controls #touch-skill.cancel-cast::after{rotate:calc(0deg - var(--turn))}
 .crew-hud #touch-controls .touch-abilities button::before{
   content:'';position:absolute;inset:0;height:auto;border-radius:0;z-index:-1;
   clip-path:inherit;transform:scale(.958,.95);background:var(--fill,#153846f5);
 }
-#touch-dash,#touch-dash + .action-halo,#touch-dash + .action-halo + .action-pulse{--turn:-90deg;--action-color:#58e5ff}
-#touch-skill,#touch-skill + .action-halo,#touch-skill + .action-halo + .action-pulse{--turn:-45deg;--action-color:var(--skill-color)}
-#touch-power,#touch-power + .action-halo,#touch-power + .action-halo + .action-pulse{--action-color:#ffca58}
+#touch-dash,#touch-dash + .action-halo,#touch-dash + .action-halo + .action-pulse{--turn:var(--dash-turn);--action-color:#58e5ff}
+#touch-skill,#touch-skill + .action-halo,#touch-skill + .action-halo + .action-pulse{--turn:var(--skill-turn);--action-color:var(--skill-color)}
+#touch-power,#touch-power + .action-halo,#touch-power + .action-halo + .action-pulse{--turn:var(--power-turn);--action-color:#ffca58}
 #touch-power.yard-pass{--action-color:#80f4cf}
 .crew-hud .touch-abilities button.ready{--rim:var(--action-color)}
-.crew-hud #touch-power{
-  --fill:linear-gradient(to top,#705433 var(--charge),#193644 0);
-}
 .crew-hud #touch-power.ready{--fill:#583d1d;color:#fff0c1}
 #touch-power.release #touch-power-icon{font-size:11px;line-height:20px}
 .crew-hud #touch-controls #touch-power.release small{font-size:9px}
-.crew-hud #touch-power.release{--fill:linear-gradient(to top,#705433 var(--charge),#193644 0)}
+.crew-hud #touch-power,.crew-hud #touch-power.release{
+  --fill:linear-gradient(calc(0deg - var(--turn)),#705433 var(--charge),#193644 0);
+}
 .crew-hud #touch-controls .touch-abilities button[aria-disabled=true]{--rim:#8aa7b0b3}
 .crew-hud #touch-controls #touch-skill[data-state=cooling]{
   --fill:conic-gradient(#102633 var(--arc),#244755 0);
@@ -147,7 +153,7 @@ body.touch-mode.crew-hud #battle-stack{
 .crew-hud #touch-controls #touch-skill[data-state=active]::after{content:none}
 .crew-hud #touch-controls #touch-skill[data-state=active]::before{transform:scale(.916,.9)}
 .crew-hud #touch-controls #touch-skill.cancel-cast{--fill:#5a2635;--rim:#ffa48c}
-.crew-hud #touch-controls #touch-skill.cancel-cast::after{rotate:45deg;background:none}
+.crew-hud #touch-controls #touch-skill.cancel-cast::after{background:none}
 .crew-hud #touch-skill.cancel-cast .action-face{visibility:hidden}
 .crew-hud #touch-controls #touch-skill.chain:not(.cancel-cast),.crew-hud #touch-controls #touch-power.burst{--rim:#ffc946}
 .crew-hud #touch-controls .touch-abilities button:focus-visible{--rim:white}
@@ -276,5 +282,5 @@ body.touch-mode.crew-hud #battle-stack{
 .crew-hud #touch-controls #touch-dash.rally{--rim:#ffcf75;--fill:#753216}
 .crew-hud #touch-dash.rally small{color:#fff0ac}
 .crew-hud #move-stick.overheated #move-caption{display:block;color:#ffce8a;white-space:nowrap;text-shadow:0 1px 3px #271600,0 0 4px #271600}
-.crew-hud #touch-power.redeploy.ready{--rim:#ffdf81;--fill:linear-gradient(to top,#836328 var(--charge),#354759 0)}
+.crew-hud #touch-power.redeploy.ready{--rim:#ffdf81;--fill:linear-gradient(calc(0deg - var(--turn)),#836328 var(--charge),#354759 0)}
 #touch-power.redeploy #touch-power-icon{font-size:11px;line-height:20px}

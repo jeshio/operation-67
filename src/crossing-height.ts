@@ -5,6 +5,24 @@ import { FIELDS } from './arenas';
 const {water,halfWidth,halfDepth}=FIELDS[0];
 export const river=water[0];
 export const deckHalfWidth=river.w/2+1.6;
+// Each span fills one gap between neighbouring cutouts in the water mask.
+export const decks=water.slice(1).map((b,i)=>{
+  const start=water[i].z+water[i].d/2,end=b.z-b.d/2;
+  return {x:river.x,z:(start+end)/2,halfDepth:(end-start)/2};
+});
+export const deckAt=(x:number,z:number)=>Math.abs(x-river.x)>deckHalfWidth?-1:
+  decks.findIndex(d=>Math.abs(z-d.z)<=d.halfDepth);
+
+// Keep the original field immutable. Identity is also the cache key for the
+// ground texture, scenery and minimap, including after a host transfer.
+export const gaps=decks.map((d,i)=>({...river,id:-110-i,z:d.z,d:d.halfDepth*2}));
+export const brokenFields=gaps.map((gap,i)=>{
+  const north=water[i],south=water[i+1];
+  const start=north.z-north.d/2,end=south.z+south.d/2;
+  const channel={...gap,z:(start+end)/2,d:end-start};
+  return {...FIELDS[0],water:[...water.slice(0,i),channel,...water.slice(i+2)]};
+});
+
 export const deckRise=.375;
 // The centre of each half-span has the steepest slope on the map.
 export const maxGrade=deckRise*Math.PI/(2*deckHalfWidth);

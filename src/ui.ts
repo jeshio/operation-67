@@ -188,6 +188,7 @@ export class GameUI {
   private readonly chaseDirections=new ChaseDirections();
   private readonly hudObserver?:ResizeObserver;
   private measuredLayout?:GameRenderer['layout'];
+  private chaseControls:DOMRect[]=[];
   private markerEls: HTMLElement[] = [];
   private missileMarkers=new Map<number,HTMLElement>();
   private lastStandUntil = 0; private lastStandActor?: number; private bossMarkup = '';
@@ -856,7 +857,11 @@ export class GameUI {
         mill.mode==='intercept'?'ПЕРЕХВАТ · ПОВЕРНИ!':'');
       const clock=(Math.ceil(e.stateTime*10)/10).toFixed(1).replace('.',',');
       const motor=e.excavator;
+      const bridge=tool?.kind==='drill'&&tool.bore.mode==='bridge'&&op&&op.tick<tool.end;
+      const collapse=bridge&&op.phase===2&&(op.bridges?.broken??tool.bore.deck)===tool.bore.deck;
       const dig=tool?.kind==='drill'&&tool.bore&&op&&motor?(
+        bridge?(op.tick<tool.fire?
+          (collapse?'МОСТ РУХНЕТ':'С МОСТА!')+' · '+clock+' с':collapse?'ОБВАЛ!':'УДАР СНИЗУ'):
         tool.bore.mode==='fault'&&op.tick>=tool.lock&&op.tick<tool.end?
           (op.tick<tool.fire?'РАЗЛОМ · МЕЖДУ КОЛЬЦАМИ':'РАЗЛОМ · УЙДИ С КРАСНОГО'):
         motor.vent==='engine'?(rank===1?'БЕЙ ×2 · ':'КОРМА ×2 · ')+clock+' с':motor.vent==='belly'?'БРЮХО ×1,5':
@@ -874,7 +879,7 @@ export class GameUI {
         millHint|| (step==='push'?'К КОРМЕ':step==='return'?'ЕЩЁ ВЗМАХ':tool.kind==='saw'?(tool.repeat&&op.tick<returnAt(tool)?'ДВА ВЗМАХА':'ЗА ДУГУ'):
         tool.repeat?'ЕЩЁ ТАРАН':'ВБОК!'):undefined);
       const phaseLabel=op?.boiler?(op.phase===1?'ПУСК':'РАЗГОН'):op?.foundry?['','ЗАПУСК','ФОРСАЖ','ПРОРЫВ'][op.phase]:op?.arsenal?['','СБОРКА','ШТУРМ','АВАРИЯ'][op.phase]:op?.pole&&op.changingUntil?'СМЕНА ФАЗЫ':op?.pole?['','ОСАДА','ОХОТА','ОБВАЛ'][op.phase]:op?.hurricane&&op.phase===2&&percent<=20?'АВАРИЯ':drum?.mode==='spin'?'АВАРИЯ':drum&&op&&!compact&&op.tick<drum.end?
-        'ФАЗА '+op.phase+(touch?' · ':' · НАГРЕВ ')+Math.floor(rotaryHeat(drum,op.tick)*100)+'%':motor&&!compact&&motor.heat&&motor.vent==='closed'?'ФАЗА '+op?.phase+' · НАГРЕВ '+motor.heat+'/3':e.kind==='saw'&&op&&op.variant>1&&percent<=20?'АВАРИЯ':'ФАЗА '+op?.phase;
+        'ФАЗА '+op.phase+(touch?' · ':' · НАГРЕВ ')+Math.floor(rotaryHeat(drum,op.tick)*100)+'%':motor&&!bridge&&!compact&&motor.heat&&motor.vent==='closed'?'ФАЗА '+op?.phase+' · НАГРЕВ '+motor.heat+'/3':e.kind==='saw'&&op&&op.variant>1&&percent<=20?'АВАРИЯ':'ФАЗА '+op?.phase;
       const status=op?(phaseLabel+' · '+((op.boiler&&boilerHint(op))||(op.foundry&&foundryHint(op,sim.player))||(op.arsenal&&arsenalHint(op))||(op.thunder&&thunderHint(op,sim.localId))||(op.pole&&poleHint(op,sim.localId))||(op.hurricane&&hurricaneHint(op,sim.localId))||(op.fort&&coreHint(op))||(op.mine&&mineHint(sim,op,sim.player))||(op.polar&&polarHint(sim.wave,op))||(op.works&&(!tool||op.works.spans.some(t=>t>0))&&worksHint(sim.wave,op))||(op.production&&productionHint(op.production,op.tick))||(stroke&&op.vise&&viseHint(stroke,op.tick,op.vise))||(op.ranged&&rangedHint(op.ranged,op.tick))||toolHint||action||(plate?flank+' +35%':percent+'%'))):plate&&!warning?(exposedSide(e,sim.player,sim.elapsed)?'БЕЙ! +35%':flank+' ОТКРЫТ')+' · '+Math.ceil(plate.until-sim.elapsed)+' с':trial?(compact?trial.split(' · ').at(-1):trial):compact?(
         ring?(dodge?'РЫВОК!':'ВОЛНА!'):pattern?pattern.toUpperCase()+'!':warning?(e.kind==='drill'?'ВБОК!':'АТАКА!'):
         multiplier>1?'×'+String(multiplier).replace('.',',')+' · '+Math.ceil(e.stateTime)+' с':
@@ -1092,6 +1097,7 @@ export class GameUI {
       this.measuredLayout=cache?renderer.layout:undefined;
     }
     renderer.hudExclusions.length=0;
+    if(renderer.cameraMode==='chase')renderer.hudExclusions.push(...this.chaseControls);
     this.markers(sim,renderer,0);
     this.edgeMarkers.finish();
   }
@@ -1110,13 +1116,19 @@ export class GameUI {
     stack.style.top=`${Math.round(stackTop)}px`;
     const guide=this.root.querySelector<HTMLElement>('#guide');if(guide&&guide.parentElement!==this.el['guide-slot'])this.el['guide-slot'].append(guide);
     let bottom=renderer.layout.height-(touch?160:150);
+    this.chaseControls.length=0;
     if(touch&&sim.player.hp>0){
-      // In landscape the arc sits beside the battlefield, outside the centre lane.
+      // Reserve the actual thumb controls for off-screen guides. Side buttons
+      // do not have to raise the entire lower edge of a landscape battlefield.
       const sideArc=!renderer.layout.portrait&&(document.body.classList.contains('crew-hud')||!!sim.intercept||!!sim.sector);
-      const selector=sideArc?'.touch-controls .stick':'.touch-abilities,.touch-controls .stick';
-      const rects=[...this.root.querySelectorAll<HTMLElement>(selector)]
-        .map(control=>control.getBoundingClientRect()).filter(rect=>rect.height>0);
-      if(rects.length)bottom=Math.min(...rects.map(rect=>rect.top))-(compactRace?14:22);
+      let controlTop=Infinity;
+      for(const control of this.root.querySelectorAll<HTMLElement>('.touch-abilities,.touch-controls .stick')){
+        const rect=control.getBoundingClientRect();
+        if(!rect.height)continue;
+        if(renderer.cameraMode==='chase')this.chaseControls.push(rect);
+        if(!sideArc||control.classList.contains('stick'))controlTop=Math.min(controlTop,rect.top);
+      }
+      if(Number.isFinite(controlTop))bottom=controlTop-(compactRace?14:22);
     }
     const top=stack.hidden?headerBottom:Math.max(headerBottom,stack.getBoundingClientRect().bottom+(compactRace?12:20));
     renderer.setHudBounds(top,bottom);

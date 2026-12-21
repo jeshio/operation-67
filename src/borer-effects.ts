@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FIELDS } from './arenas';
 import { CONFIG } from './config';
-import { boreSpec, BORER, FAULT, borerCues as cue, breakerDeath, boreRun, clamp01, tunnel, wingStart, type Charge } from './melee-shape';
+import { surfaceTick, boreSpec, BORER, FAULT, borerCues as cue, breakerDeath, boreRun, clamp01, tunnel, wingStart, type Charge } from './melee-shape';
 import type { Enemy, Point } from './simulation';
 
 const shard=new THREE.DodecahedronGeometry(1);
@@ -193,11 +193,11 @@ export function borerEffects(body:THREE.Group,variant:number){
     }
     const bore=m?.bore,buried=e.excavator!.buried;
     if(m&&bore){
-      const dive=tunnel(bore.mode),age=t-m.start,exit=t-m.fire;
+      const dive=tunnel(bore.mode),age=t-m.start,exit=t-surfaceTick(m);
       if(start!==m.start){
         start=m.start;last=undefined;heading=m.angle;driving=false;contact=undefined;
       }
-      if(dive&&age>=B.dig&&exit<=0){
+      if(dive&&bore.mode!=='bridge'&&age>=B.dig&&exit<=0){
         last??={...bore.from};trace(e,t,false);
       }
       if(m.length&&t>=boreRun(m)&&t<=wingStart(m)){
@@ -222,14 +222,14 @@ export function borerEffects(body:THREE.Group,variant:number){
         }
         if(dig>=1)crater(bore.from,2.64*scale,clamp01((B.dig+96-age)/34));
         if(exit>=0)crater(m.origin,B.blast,clamp01((exit+3)/8)*clamp01((m.recover-t)/18));
-        if(buried)crown(e,t,reduced);
+        if(buried&&bore.mode!=='bridge')crown(e,t,reduced);
         if(!reduced){
           if(contact)spray(contact,age-B.dig*.32,.78);
           spray(bore.from,age-B.dig*.67,1.03);
           spray(m.origin,exit+5,1.38);
           // Snow kicked out by the tracks when the chassis comes down.
           snow(e,(exit-B.rise+2)/23);
-          if(exit>=0&&exit<18){
+          if(bore.mode!=='bridge'&&exit>=0&&exit<18){
             const u=exit/18,r=B.blast*(.74+.41*Math.sqrt(u));
             for(let i=0;i<38;i++){
               const a=i*tau/38;
