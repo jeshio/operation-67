@@ -1,3 +1,5 @@
+import { OilView, pressure } from './oil-field';
+import { oilHeight } from './district-height';
 import { breachMask, quarterAlert } from './quarter-alert';
 import { QuarterView, quarterBlocks } from './night-quarter';
 import * as THREE from 'three';
@@ -118,6 +120,8 @@ export class NorthWorld {
   private mist?:THREE.InstancedMesh<typeof cloud,THREE.MeshBasicMaterial>;
   private radars:THREE.Group[]=[];
   private flares:THREE.Mesh[]=[];
+  private oil?:OilView;
+  private rods?:THREE.InstancedMesh;
   private jacks:THREE.Mesh[]=[];
   private rockets:THREE.Mesh[]=[];
   private circuits:{id:number;start:number;end:number}[]=[];
@@ -246,11 +250,24 @@ export class NorthWorld {
           const jack=new Miniature();
           jack.block(amber,.4,0,0,5.6,.65,.56);
           jack.block(rust,3,-.58,0,.68,1.7,.74);
-          jack.block(steel,3,-2.59,0,.15,3,.15);
+          // The rod slides vertically through a fixed wellhead.
+          m.drum(steel,x+7,.04,z,.42,1.84);
+          m.drum(amber,x+7,.91,z,.5,.22);
+          m.drum(steel,x+4,3.48,z,.29,1.4,'z');
+          m.drum(steel,x,3.26,z,.63,.42);
+          m.drum(amber,x,3.51,z,.69,.1);
+          for(const y of [-.23,2.76])m.drum(steel,x,y,z,2.45,.14);
           jack.drum(steel,-2,-.5,0,.97,.86,'z');
           const arm=new THREE.Mesh(jack.geometry(),matte);
           arm.position.set(x+4,3.48,z);
           this.jacks.push(arm);this.solids.push(arm);this.root.add(arm);
+        }
+        if(!this.rods){
+          const part=new Miniature();
+          part.drum(0xb5c2cd,0,.5,0,.093,1);
+          this.rods=new THREE.InstancedMesh(part.geometry(),matte,6);
+          this.rods.frustumCulled=false;
+          this.solids.push(this.rods);this.root.add(this.rods);
         }
         chimney(-d*(w+4),-6*d,9.1);
         if(!blackout){
@@ -330,7 +347,7 @@ export class NorthWorld {
       }
     }
     for(const [part,material] of [[m,matte],[l,blackout?unlit:lit]] as const){
-      const mesh=coverFade(new THREE.Mesh(part.geometry(id===0?crossingHeight:undefined),material));
+      const mesh=coverFade(new THREE.Mesh(part.geometry(id===0?crossingHeight:id===2?oilHeight:undefined),material));
       mesh.castShadow=mesh.receiveShadow=part===m;
       if(part===m){
         this.structures=mesh;
@@ -466,15 +483,35 @@ export class NorthWorld {
       this.leaning=lean;
     }
     for(const r of this.radars)if(power&&active?.kind!=='pulse')r.rotation.y=t*.62+r.position.x;
-    for(const jack of this.jacks)if(active?.kind!=='pump')jack.rotation.z=.24*Math.sin(t*1.8+jack.position.x);
+    if(this.rods){
+      const visible=chase&&!night;
+      if(visible&&!this.oil){
+        this.oil=new OilView();
+        this.root.add(this.oil.root);
+      }
+      const {load,drive}=pressure(operation);
+      if(this.oil){
+        this.oil.root.visible=visible;
+        if(visible)this.oil.update(t,drive,load);
+      }
+      for(const [i,jack] of this.jacks.entries()){
+        if(active?.kind!=='pump'||still)jack.rotation.z=.23*drive*Math.sin(t*1.8+jack.position.x);
+        const a=jack.rotation.z,rod=this.obj;
+        rod.position.set(jack.position.x+3,.9,jack.position.z);
+        rod.scale.set(1,2.58+3*Math.sin(a)-.65*Math.cos(a),1);
+        rod.rotation.set(0,0,0);rod.updateMatrix();
+        this.rods.setMatrixAt(i,rod.matrix);
+      }
+      this.rods.instanceMatrix.needsUpdate=true;
+      for(const f of this.flares){
+        f.scale.y=drive*(active?.kind==='flare'?2:1+load*1.3)*(.94+.2*Math.sin(t*10+f.position.x)+.13*Math.sin(t*6));
+        f.rotation.z=-.2-.12*Math.sin(t*5);
+      }
+    }
     for(const ship of this.rockets){
       const launch=active?.kind==='launch'?active.phase:0;
       ship.position.y=still?0:Math.min(50,launch*launch*2.7);
       ship.visible=launch<4;
-    }
-    for(const f of this.flares){
-      f.scale.y=(active?.kind==='flare'?2:1)*(.94+.2*Math.sin(t*10+f.position.x)+.13*Math.sin(t*6));
-      f.rotation.z=-.2-.12*Math.sin(t*5);
     }
     if(this.snow){
       const p=this.snow.geometry.attributes.position;
@@ -502,6 +539,7 @@ export class NorthWorld {
     this.siege?.dispose();
     this.orbit?.dispose();
     this.build.dispose();
+    this.oil?.dispose();this.rods?.dispose();
     this.quarter?.dispose();this.flash?.dispose();
     this.landscape?.geometry.dispose();this.landscape?.material.dispose();
     for(const mesh of this.solids)mesh.geometry.dispose();

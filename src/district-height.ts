@@ -13,8 +13,20 @@ export function quarterHeight(x:number,z:number){
   return .32*crown*crown*(.35+.65*block*block)*end*end*(3-2*end);
 }
 
+// Raised concrete apron with two low service embankments. Leave the
+// chamfered corners and pump foundations outside the playable slope.
+export function oilHeight(x:number,z:number){
+  const u=Math.abs(x),v=Math.abs(z);
+  if(u>=22||v>=14)return 0;
+  const ramp=(d:number)=>{
+    const k=Math.max(0,Math.min(1,d/6));
+    return k*k*(3-2*k);
+  };
+  return ramp(14-v)*(.34*ramp(11-u)+.23*ramp(6-Math.abs(u-16)));
+}
+
 export function districtSurface(id?:number):Surface|undefined{
-  return id===0?crossingHeight:id===1?quarterHeight:undefined;
+  return id===0?crossingHeight:id===1?quarterHeight:id===2?oilHeight:undefined;
 }
 
 // Paint and track spray share the same patches of meltwater.

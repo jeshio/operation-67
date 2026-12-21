@@ -1640,7 +1640,7 @@ export class GameRenderer {
     }
     const district=sim.expedition?.arena;
     if(district!==this.activeDistrict||field===launchField&&this.north?.field!==field){
-      if(this.activeDistrict===1)this.marks.clear();
+      if(this.activeDistrict===1||this.activeDistrict===2)this.marks.clear();
       if(this.activeDistrict!==undefined)this.fortressWaves.reset();
       this.activeDistrict=district;
       this.cameraRig.reset();this.clearTracks();
@@ -1787,7 +1787,7 @@ export class GameRenderer {
       if(!this.arsenalSmoke){
         this.arsenalSmoke=new ArsenalSmoke();this.scene.add(this.arsenalSmoke.mesh);
       }
-      this.arsenalSmoke.update(operation,boss,sim.player,delta,this.mobile);
+      this.arsenalSmoke.update(operation,boss,sim.player,delta,this.mobile,this.surface);
       const base=finale??boss,rate=finale||(a?.boost??0)>operation.tick?15:6;
       if(base&&Math.floor(this.clock*rate)!==Math.floor((this.clock-delta)*rate)){
         const angle=finale?.angle??boss!.bodyAngle;

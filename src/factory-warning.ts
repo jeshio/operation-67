@@ -1,3 +1,4 @@
+import { districtSurface } from './district-height';
 import * as THREE from 'three';
 import { chassis } from './foundry-shape';
 import { CONFIG } from './config';
@@ -75,7 +76,7 @@ export class FactoryWarning extends GroundMarks {
     const boss=s.enemies.find(q=>q.kind==='factory');
     if(!boss)return;
     const mark=(p:Point,y:number,r:number,c:number)=>{
-      this.pose.position.set(p.x,y,p.z);this.pose.rotation.set(-Math.PI/2,0,0);
+      this.pose.position.set(p.x,y+(this.surface?.(p.x,p.z)??0),p.z);this.pose.rotation.set(-Math.PI/2,0,0);
       this.pose.scale.setScalar(r);this.pose.updateMatrix();
       this.sights.setMatrixAt(this.sights.count,this.pose.matrix);
       this.sights.setColorAt(this.sights.count++,this.ringColor.setHex(c));
@@ -84,9 +85,10 @@ export class FactoryWarning extends GroundMarks {
       if(q.kind!=='medic'||q.shotDelay<=0||!op.production!.built.includes(q.id))continue;
       const at=offset(boss,Math.atan2(q.x-boss.x,q.z-boss.z),2.67);
       const length=distance(q,at);
-      this.pose.position.set((at.x+q.x)/2,1.25,(at.z+q.z)/2);
-      this.pose.rotation.set(-Math.atan2(.65,length),Math.atan2(at.x-q.x,at.z-q.z),0,'YXZ');
-      this.pose.scale.set(.17,.17,Math.hypot(length,.65));this.pose.updateMatrix();
+      const from=.925+(this.surface?.(q.x,q.z)??0),to=1.575+(this.surface?.(boss.x,boss.z)??0);
+      this.pose.position.set((at.x+q.x)/2,(from+to)/2,(at.z+q.z)/2);
+      this.pose.rotation.set(-Math.atan2(to-from,length),Math.atan2(at.x-q.x,at.z-q.z),0,'YXZ');
+      this.pose.scale.set(.17,.17,Math.hypot(length,to-from));this.pose.updateMatrix();
       this.welds.setMatrixAt(this.welds.count,this.pose.matrix);
       this.welds.setColorAt(this.welds.count++,this.ringColor.setHex(mint));
     }
@@ -187,6 +189,7 @@ export class FactoryWarning extends GroundMarks {
     }else for(const z of [0,.6])this.arrow(at(0,z),a,gold);
   }
   update(s:Simulation,reduced=false){
+    this.surface=districtSurface(s.expedition?.arena);
     this.steam.count=0;
     this.welds.count=this.sights.count=this.marks.count=this.wash.count=0;
     const op=s.expedition!.operation!,g=op.production?.cycle,t=op.tick;
@@ -211,7 +214,8 @@ export class FactoryWarning extends GroundMarks {
           for(let j=0;j<5;j++){
             const f=((t-g.start-FACTORY.warning)/16+j/5+i*.073)%1;
             const w=(g.lance ? .27 : .34)+f*.74;
-            this.pose.position.set(v.x+(edge.x-v.x)*f,.72+f*.65+.28*Math.sin(i+j*3+t*.31),v.z+(edge.z-v.z)*f);
+            const x=v.x+(edge.x-v.x)*f,z=v.z+(edge.z-v.z)*f;
+            this.pose.position.set(x,(this.surface?.(x,z)??0)+.72+f*.65+.28*Math.sin(i+j*3+t*.31),z);
             this.pose.rotation.set(0,g.direction,0);
             this.pose.scale.set(w,w*1.14,w*1.39);this.pose.updateMatrix();
             this.steam.setMatrixAt(this.steam.count++,this.pose.matrix);

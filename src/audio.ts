@@ -581,7 +581,13 @@ export class GameAudio {
           this.burst(.23*volume,.16,pan);
           this.tone(810,.21,'triangle',.27*volume,e.weapon==='snap'?65:465,0,pan);
         }else if(e.weapon==='motor')this.tone(53,.46,'sawtooth',.18*volume,198,0,pan);
-        else if(e.weapon==='vent-ready')this.tone(144,.86,'triangle',.23*volume,812,0,pan);
+        else if(e.weapon==='vent-ready'){
+          this.tone(144,.86,'triangle',.23*volume,812,0,pan);
+          if(sim.expedition?.operation?.boiler)for(const delay of [0,.48]){
+            this.tone(340,.24,'triangle',.16*volume,469,delay,pan);
+            this.tone(85,.16,'sine',.24*volume,52,delay,pan);
+          }
+        }
         else if(e.weapon==='vent-open')this.burst(.32*volume,.4,pan);
         continue;
       }

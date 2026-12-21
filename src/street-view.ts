@@ -1,3 +1,5 @@
+import { steamHitsShutter } from './factory-shape';
+import { pressure } from './oil-field';
 import { breachMask, quarterAlert, storefronts } from './quarter-alert';
 import { sectorReach } from './aim-sector';
 import { districtSurface, quarterHeight } from './district-height';
@@ -25,10 +27,14 @@ export class StreetView {
   private b=new StreetMeshes();
   readonly root=this.b.root;
   private hits:Impulse[]=[];
+  private repairs:Impulse[]=[];
   private key=-1;
-  reset(){this.hits.length=0;this.root.visible=false;this.key=-1;}
+  reset(){this.hits.length=this.repairs.length=0;this.root.visible=false;this.key=-1;}
   handle(events:GameEvent[]){
-    for(const e of events)if(e.type==='dash'||e.type==='scenery'||e.type==='power'||e.type==='explode'||e.type==='crate'||e.type==='phase'){
+    for(const e of events)if(e.type==='heal'&&e.owner==='enemy'){
+      if(this.repairs.length===12)this.repairs.shift();
+      this.repairs.push({e,t:0});
+    }else if(e.type==='dash'||e.type==='scenery'||e.type==='power'||e.type==='explode'||e.type==='crate'||e.type==='phase'){
       if(this.hits.length===24)this.hits.shift();
       this.hits.push({e,t:0});
     }
@@ -37,6 +43,8 @@ export class StreetView {
     const l=s.life,b=this.b,night=s.expedition?.eclipse;
     this.root.visible=!!l&&s.phase!=='menu';
     if(!l||!this.root.visible)return;
+    if(this.key!==l.key)this.repairs.length=0;
+    for(let i=this.repairs.length-1;i>=0;i--)if((this.repairs[i].t+=dt)>.45)this.repairs.splice(i,1);
     if(still||this.key!==l.key)this.hits.length=0;
     this.key=l.key;
     for(let i=this.hits.length-1;i>=0;i--)if((this.hits[i].t+=dt)>1.65)this.hits.splice(i,1);
@@ -47,6 +55,7 @@ export class StreetView {
     const off=(a&&a.phase>=0&&(a.kind==='outage'||a.kind==='radar'))||
       (s.sector&&sectorWeather(s.sector,s.elapsed)==='blackout');
     b.begin(districtSurface(s.expedition?.arena));
+    if(s.expedition?.arena===2&&!night)this.oilYard(s,t,still);
     if(thunder)this.evacuation(s,t,still);
     paintSkills(b,s,still,aim);
     if(!s.expedition?.operation?.base)this.barriers(s,plan,a?.kind==='crane',still);
@@ -84,7 +93,7 @@ export class StreetView {
       }
     }
     for(const block of plan.blocks){
-      if(plan.district===1&&s.expedition&&!s.obstacles.some(o=>o.id===block.id&&o.d===block.d))continue;
+      if((plan.district===1||plan.district===2)&&s.expedition&&!s.obstacles.some(o=>o.id===block.id&&o.d===block.d))continue;
       if(thunder&&block.id>=104&&block.id<=107){
         const z=block.z-Math.sign(block.z)*(block.d/2+.09);
         for(const side of [-1,1]){
@@ -137,6 +146,38 @@ export class StreetView {
     if(night)hauntedStreets(b,night,plan,focus,still,small);
     b.end();
   }
+  private oilYard(s:Simulation,t:number,still:boolean){
+    const b=this.b,op=s.expedition?.operation;
+    // Echo the green cross on the assembly bay at the receiving end of
+    // each weld. The Boiler already has its own persistent repair arc.
+    for(const {e,t:age} of this.repairs){
+      const from=s.enemies.find(q=>q.id===e.source&&q.kind==='medic');
+      const to=s.enemies.find(q=>q.id===e.target);
+      if(!from||!to||to.kind==='factory')continue;
+      const dx=to.x-from.x,dz=to.z-from.z,a=Math.atan2(dx,dz),mint=0x5bffbf;
+      b.put('lit',mint,from.x+dx*.5,1.09,from.z+dz*.5,.065,.065,Math.hypot(dx,dz),a);
+      const u=still?1:age/.45;
+      if(!still)b.put('lit',white,from.x+dx*u,1.09,from.z+dz*u,.15,.15,.45,a);
+      const h=1.45+u*.33;
+      b.put('lit',mint,to.x,h,to.z,.69,.15,.15);
+      b.put('lit',mint,to.x,h,to.z,.15,.15,.69);
+      b.put('lit',mint,to.x,h,to.z,.15,.69,.15);
+    }
+    if(!op?.boiler)return;
+    const {load,jet}=pressure(op);
+    if(!load)return;
+    // Both trunk lines fill towards the yard. These lamps never extend
+    // the damaging cone, whose outline is drawn by FactoryWarning.
+    for(const side of [-1,1]){
+      for(let i=0;i<10*load;i++){
+        b.put('lit',jet?white:0xffab31,side*10,.052,side*(17.4-i*1.25),.91,.038,.15);
+      }
+      if(!still&&jet)for(let i=0;i<5;i++){
+        const u=(t*1.9+i*.2)%1,w=.14+.32*u;
+        b.put('stone',0xdef3ff,10*side+u*.32,.16+u*1.61,6.3*side,w,w*1.42,w,t+i);
+      }
+    }
+  }
   private evacuation(s:Simulation,t:number,still:boolean){
     const b=this.b,alert=quarterAlert(s.expedition?.operation);
     if(alert.alarm){
@@ -180,6 +221,8 @@ export class StreetView {
   }
   private barriers(s:Simulation,plan:StreetPlan,crane:boolean,still:boolean){
     const b=this.b,l=s.life!;
+    const op=s.expedition?.operation,cycle=op?.production?.cycle;
+    const load=op?.boiler?pressure(op).load:0;
     const polar=s.wave===45||s.wave===50;
     const extra=s.expedition?.operation&&(s.wave===18||s.wave===20?millStacks:s.wave===35?worksFreight:polar?polarFreight:undefined);
     for(const gate of extra?[...plan.gates,...extra]:plan.gates){
@@ -226,9 +269,15 @@ export class StreetView {
       const length=Math.max(w,d),band=Math.min(.59,Math.min(w,d)*.58);
       b.put('box',0x1b262f,x,top*h+.088,z,length*.94,.092,band,yaw);
       const progress=(l.holds.find(q=>q.gate===id)?.time??0)/PANEL_TIME;
+      const releasing=load>0&&cycle?.kind==='steam'&&steamHitsShutter(cycle,o);
       for(let j=0;j<5;j++){
         const span=length*(j-2)*.176;
-        b.put('lit',progress>j/5?cyan:stripe,x+(vertical?0:span),top*h+.143,z+(vertical?span:0),length*.1,.034,band*.94,yaw+.25);
+        const color=progress>j/5?cyan:releasing?(load>j/5?0xfff2a2:0x844331):stripe;
+        b.put('lit',color,x+(vertical?0:span),top*h+.143,z+(vertical?span:0),length*.1,.034,band*.94,yaw+.25);
+      }
+      if(releasing&&!still)for(const side of [-1,1]){
+        const u=(l.age*2.7+side*.21+1)%1;
+        b.put('stone',0xd3f5ff,x+side*w*.4+u*.18,top*h+u*load,z,.17,.21,.17,tau*u);
       }
       if(cracked){
         for(const side of [-1,1]){

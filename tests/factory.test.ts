@@ -1,8 +1,9 @@
+import { arenaObstacles } from '../src/arenas';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { CoopSimulation } from '../src/coop';
-import { hitHinge } from '../src/factory';
-import { bay, berths, capacity, exposed, FACTORY, FIREBOX, firebox, hinge, reserved, valve, type Batch, type Steam } from '../src/factory-shape';
+import { hitHinge, steamHint } from '../src/factory';
+import { bay, berths, capacity, exposed, FACTORY, FIREBOX, firebox, hinge, reserved, steamHitsShutter, valve, type Batch, type Steam } from '../src/factory-shape';
 import { pack, unpack } from '../src/net/codec';
 import { HostSimulation } from '../src/net/host';
 import { validCheckpoint, validSnapshot } from '../src/net/validation';
@@ -361,4 +362,37 @@ test('a port batch waits for both free positions and protects them against escor
   s.portals.pop();op.firstDone=true;op.escortsAt=0;s.spawnTimer=0;
   step(s);assert.equal(f.batches,1);assert.equal(reserved(f),2);
   assert.equal(s.spawnIndex,1);
+});
+
+test('the Boiler releases only a directly struck shutter after the last damaging tick, including host transfer',()=>{
+  for(const shielded of [false,true]){
+    const {s,g,f,p,e}=setup();
+    hitHinge(s,hinge(g,g.lines[0]),0);hitHinge(s,hinge(g,g.lines[0]),0);
+    until(s,g.recover+FACTORY.travel-1);
+    Object.assign(e,{x:0,z:0});
+    Object.assign(p,{x:3.85,z:9});
+    const gates=arenaObstacles(2).filter(o=>o.id>=3000);
+    s.obstacles=gates.slice();
+    if(shielded)s.obstacles.push({id:204,x:3,z:5.9,w:6,d:.45,hp:Infinity,kind:'cover'});
+    step(s);
+    const jet=f.cycle as Steam;
+    assert.equal(jet.kind,'steam');
+    assert.equal(steamHitsShutter(jet,gates[1]),!shielded);
+    assert.equal(steamHint(s,jet,p),shielded?'ЗА УКРЫТИЕМ':'ВОРОТА ДЕРЖАТ');
+    assert.equal(steamHint(s,jet,{x:3.6,z:4}),'ВЫЙДИ ИЗ ПАРА');
+    until(s,jet.end-1);
+    assert.equal(p.hp,100);
+    assert(s.obstacles.includes(gates[1]));
+    s.drainEvents();
+    const restored=transfer(s);
+    for(const sim of [s,restored]){
+      step(sim);
+      assert.equal(sim.targetPlayers()[0].hp,100);
+      assert.equal(sim.obstacles.some(o=>o.id===3001),shielded);
+      assert(sim.obstacles.some(o=>o.id===3000));
+      assert.deepEqual(sim.life!.opened,shielded?[]:[3001]);
+      assert.equal(sim.drainEvents().filter(e=>e.owner==='gate').length,shielded?0:1);
+      transfer(sim);
+    }
+  }
 });

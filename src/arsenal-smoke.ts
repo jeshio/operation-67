@@ -1,3 +1,4 @@
+import type { Surface } from './crossing-height';
 import * as THREE from 'three';
 import { DOCK } from './arsenal-shape';
 import { exposed, FIREBOX } from './factory-shape';
@@ -94,7 +95,7 @@ export class ArsenalSmoke {
   reset(){
     this.mesh.visible=false;this.mesh.count=this.puffs.length=this.wait=this.serial=this.tick=0;
   }
-  update(op:Operation,boss:Enemy|undefined,driver:Point,dt:number,small:boolean){
+  update(op:Operation,boss:Enemy|undefined,driver:Point,dt:number,small:boolean,surface?:Surface){
     const t=op.tick,a=op.arsenal??op.foundry,g=op.production?.cycle;
     if(t<this.tick)this.reset();
     this.tick=t;
@@ -123,9 +124,9 @@ export class ArsenalSmoke {
       }
     }
     const uniforms=this.mesh.material.uniforms;
-    uniforms.driver.value.set(driver.x,1,driver.z);
+    uniforms.driver.value.set(driver.x,1+(surface?.(driver.x,driver.z)??0),driver.z);
     const hook=boss&&localPoint(boss,boss.bodyAngle,op.foundry?0:-1.34,op.foundry?5.4:3.94);
-    uniforms.release.value.set(hook?.x??0,hook?2.13:-100,hook?.z??0);
+    uniforms.release.value.set(hook?.x??0,hook?2.13+(surface?.(hook.x,hook.z)??0):-100,hook?.z??0);
     for(const side of [-1,1]){
       const mount=boss&&op.foundry&&localPoint(boss,boss.bodyAngle,side*6,3.95);
       const marker=side<0?uniforms.leftMount:uniforms.rightMount;
@@ -140,7 +141,7 @@ export class ArsenalSmoke {
       const fan=q.bank?THREE.MathUtils.smoothstep(q.age,.18,2.6):0;
       const drift=fan*q.age;
       const x=q.x+q.age*(-.52+.73*q.spread+.75*wobble)+drift*(2.38+.85*Math.cos(q.seed));
-      const y=(op.foundry?8.45:pipe.pipeY)+q.age*(2.65+.55*Math.sin(q.seed))-drift*2.06;
+      const y=(surface?.(q.x,q.z)??0)+(op.foundry?8.45:pipe.pipeY)+q.age*(2.65+.55*Math.sin(q.seed))-drift*2.06;
       const z=q.z+q.age*(-1.42-.62*q.spread+.75*Math.cos(q.seed+q.age))+drift*(3.55+.85*Math.sin(q.seed));
       const size=(op.boiler ? 0.57 : 1)*(1.64+age*(3.1+7.4*q.heat))*(1+.18*wobble);
       const width=size+fan*(9+9*q.heat);

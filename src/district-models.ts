@@ -52,11 +52,24 @@ export function cover(m:Miniature,l:Miniature,id:ArenaId,o:Obstacle){
       m.block(snow,x-w*.22,1.46,z,w*.28,.17,d*.62,.18);
       break;
     case 2:{
-      const n=Math.floor(Math.max(w,d)/1.8),r=Math.min(w,d)*.43;
+      const along=w>d,span=Math.max(w,d),n=Math.floor(span/1.8),r=Math.min(w,d)*.43;
+      const axis=along?'x':'z';
+      m.drum(rust,x,1.18,z,.125,span*.96,axis);
       for(let j=0;j<n;j++){
-        const a=x+(w>d?w*((j+.5)/n-.5):0),b=z+(w>d?0:d*((j+.5)/n-.5));
-        m.drum(0xbb683c,a,.78,b,r,1.24);m.drum(0xffc880,a,.94,b,r*1.015,.25);
-        m.drum(snow,a,1.43,b,r,.09);m.drum(steel,a,1.51,b,r*.29,.14);
+        const u=span*((j+.5)/n-.5),a=x+(along?u:0),b=z+(along?0:u);
+        m.drum(0xb7532f,a,.8,b,r,1.21,'y',12);
+        m.drum(0xffcb85,a,.94,b,r*1.015,.32,'y',12);
+        for(const y of [.36,1.34])m.drum(steel,a,y,b,r*1.045,.1,'y',12);
+        m.drum(snow,a,1.43,b,r,.11,'y',12);
+        m.drum(steel,a,1.51,b,r*.32,.16);
+        m.drum(amber,a,1.62,b,r*.25,.08);
+        m.drum(steel,a+.41,1.58,b,.065,.25);
+        m.drum(rust,a+.41,1.72,b,.155,.05);
+        for(const side of [-1,1]){
+          const dx=along?0:side,dz=along?side:0;
+          m.block(steel,a+dx*r,.83,b+dz*r,along ? 0.32 : 0.11,.66,along ? 0.11 : 0.32);
+          l.block(0xffca6c,a+dx*(r+.06),.87,b+dz*(r+.06),along ? 0.13 : 0.03,.36,along ? 0.03 : 0.13);
+        }
       }
       break;
     }

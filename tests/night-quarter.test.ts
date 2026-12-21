@@ -15,7 +15,7 @@ import { RangedWarning } from '../src/ranged-warning';
 test('Night Quarter asphalt follows the driver surface and stays within the warning height bounds',()=>{
   assert.equal(districtSurface(0),crossingHeight);
   assert.equal(districtSurface(1),quarterHeight);
-  assert.equal(districtSurface(2),undefined);
+  assert.equal(districtSurface(3),undefined);
   assert.equal(districtSurface(),undefined);
   assert(quarterHeight(0,0)>.25);
   const floor=quarterFloor(),p=floor.attributes.position;

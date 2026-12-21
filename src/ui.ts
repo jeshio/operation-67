@@ -38,6 +38,7 @@ import { PURSUIT, volleyNumber } from './omega-shape';
 import { mineHint, mineTarget } from './mine-shape';
 import { polarGuide, polarHint, POLAR, lightCooldown } from './polar-shape';
 import { worksHint, worksTarget } from './works-shape';
+import { steamHint } from './factory';
 import { dockTank, FIREBOX, portNames, productionHint, progress } from './factory-shape';
 import { millHint as foundryHint, productName, MILL, mounted, names as millNames } from './foundry-shape';
 import { arsenalHint } from './arsenal-shape';
@@ -86,11 +87,11 @@ function foundryStatus(op:Operation){
   return '<div class="polar-feeds"><strong>'+line+'</strong><small>'+(a.free?'':feed)+
     '</small><strong class="'+(recent?'restart':'')+'">'+(upgrade||'МОДУЛИ')+'　'+installed.length+'/4</strong></div>';
 }
-function boilerHint(op:Operation){
+function boilerHint(op:Operation,sim:Simulation){
   const a=op.boiler!,t=op.tick,g=op.production!.cycle;
   if(op.changingUntil)return 'ВТОРОЙ ЦЕХ';
   if(a.hot>t)return 'БЕЙ В КОТЁЛ ×2';
-  if(g?.kind==='steam')return g.lance?'СТРУЯ · ВБОК!':'ВЫЙДИ ИЗ ПАРА';
+  if(g?.kind==='steam')return steamHint(sim,g,sim.player);
   if(a.volley)return 'ЗАКЛЁПКИ · ВБОК';
   if(g?.kind==='batch'&&g.lines.some(l=>l.result==='pending'&&l.product==='medic'&&progress(l,t)>=FIREBOX.salvage))
     return 'СБЕЙ ШАРНИР · РЕМОНТ';
@@ -880,7 +881,7 @@ export class GameUI {
         tool.repeat?'ЕЩЁ ТАРАН':'ВБОК!'):undefined);
       const phaseLabel=op?.boiler?(op.phase===1?'ПУСК':'РАЗГОН'):op?.foundry?['','ЗАПУСК','ФОРСАЖ','ПРОРЫВ'][op.phase]:op?.arsenal?['','СБОРКА','ШТУРМ','АВАРИЯ'][op.phase]:op?.pole&&op.changingUntil?'СМЕНА ФАЗЫ':op?.pole?['','ОСАДА','ОХОТА','ОБВАЛ'][op.phase]:op?.hurricane&&op.phase===2&&percent<=20?'АВАРИЯ':drum?.mode==='spin'?'АВАРИЯ':drum&&op&&!compact&&op.tick<drum.end?
         'ФАЗА '+op.phase+(touch?' · ':' · НАГРЕВ ')+Math.floor(rotaryHeat(drum,op.tick)*100)+'%':motor&&!bridge&&!compact&&motor.heat&&motor.vent==='closed'?'ФАЗА '+op?.phase+' · НАГРЕВ '+motor.heat+'/3':e.kind==='saw'&&op&&op.variant>1&&percent<=20?'АВАРИЯ':'ФАЗА '+op?.phase;
-      const status=op?(phaseLabel+' · '+((op.boiler&&boilerHint(op))||(op.foundry&&foundryHint(op,sim.player))||(op.arsenal&&arsenalHint(op))||(op.thunder&&thunderHint(op,sim.localId))||(op.pole&&poleHint(op,sim.localId))||(op.hurricane&&hurricaneHint(op,sim.localId))||(op.fort&&coreHint(op))||(op.mine&&mineHint(sim,op,sim.player))||(op.polar&&polarHint(sim.wave,op))||(op.works&&(!tool||op.works.spans.some(t=>t>0))&&worksHint(sim.wave,op))||(op.production&&productionHint(op.production,op.tick))||(stroke&&op.vise&&viseHint(stroke,op.tick,op.vise))||(op.ranged&&rangedHint(op.ranged,op.tick))||toolHint||action||(plate?flank+' +35%':percent+'%'))):plate&&!warning?(exposedSide(e,sim.player,sim.elapsed)?'БЕЙ! +35%':flank+' ОТКРЫТ')+' · '+Math.ceil(plate.until-sim.elapsed)+' с':trial?(compact?trial.split(' · ').at(-1):trial):compact?(
+      const status=op?(phaseLabel+' · '+((op.boiler&&boilerHint(op,sim))||(op.foundry&&foundryHint(op,sim.player))||(op.arsenal&&arsenalHint(op))||(op.thunder&&thunderHint(op,sim.localId))||(op.pole&&poleHint(op,sim.localId))||(op.hurricane&&hurricaneHint(op,sim.localId))||(op.fort&&coreHint(op))||(op.mine&&mineHint(sim,op,sim.player))||(op.polar&&polarHint(sim.wave,op))||(op.works&&(!tool||op.works.spans.some(t=>t>0))&&worksHint(sim.wave,op))||(op.production&&productionHint(op.production,op.tick))||(stroke&&op.vise&&viseHint(stroke,op.tick,op.vise))||(op.ranged&&rangedHint(op.ranged,op.tick))||toolHint||action||(plate?flank+' +35%':percent+'%'))):plate&&!warning?(exposedSide(e,sim.player,sim.elapsed)?'БЕЙ! +35%':flank+' ОТКРЫТ')+' · '+Math.ceil(plate.until-sim.elapsed)+' с':trial?(compact?trial.split(' · ').at(-1):trial):compact?(
         ring?(dodge?'РЫВОК!':'ВОЛНА!'):pattern?pattern.toUpperCase()+'!':warning?(e.kind==='drill'?'ВБОК!':'АТАКА!'):
         multiplier>1?'×'+String(multiplier).replace('.',',')+' · '+Math.ceil(e.stateTime)+' с':
         (e.enraged&&e.kind!=='citadel'?'II · ':'')+percent+'%'

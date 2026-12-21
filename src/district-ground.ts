@@ -1,4 +1,4 @@
-import { quarterHeight, drains, puddles } from './district-height';
+import { oilHeight, quarterHeight, drains, puddles } from './district-height';
 import { textureCanvas, type TextureContext } from './texture-canvas';
 import * as THREE from 'three';
 import {DISTRICTS,FIELDS,PAD_RADIUS,lightCount,lightRadius,polarField,launchField,type ArenaId} from './arenas';
@@ -11,7 +11,7 @@ import type { Obstacle } from './config';
 type Ctx=TextureContext;
 type Random=()=>number;
 const palette=[
-  ['#507f9b','#a1d5e0','#4787ac'],['#182b4b','#62799b','#2d435f'],['#90806d','#d5c2a8','#8e7c66'],
+  ['#507f9b','#a1d5e0','#4787ac'],['#182b4b','#62799b','#2d435f'],['#ada9ae','#d3d5d2','#727786'],
   ['#543e42','#ae8271','#5b5055'],['#75b9cf','#dff7fc','#8ac6d5'],['#164e6b','#8da4a7','#526776'],
   ['#365c59','#c1ccac','#9d825e'],['#382e46','#8c7698','#574b66'],['#263d63','#a0b2c8','#394d67'],
 ];
@@ -93,7 +93,7 @@ function outside(c:Ctx,id:ArenaId,rand:Random,field=FIELDS[id]){
     for(let r=40;r>=21;r-=2.2)circle(c,0,0,r,1.65,r%4<2?'#534466':'#655874');
   }else if(id!==6&&id!==4){
     for(const d of [-1,1]){
-      road(c,d*(w+(id===1?3.8:5)),0,0,5,palette[id][2]);
+      road(c,d*(w+(id===1?3.8:id===2?7:5)),0,0,5,palette[id][2]);
       road(c,0,d*(h+(id===1?4:6)),Math.PI/2,5,palette[id][2]);
     }
   }
@@ -207,6 +207,65 @@ function quarterStreets(c:Ctx,rand:Random,asphalt:string,dark:boolean){
   }
 }
 
+// Service roads, buried heating mains and the concrete loading apron.
+// Keep the darkest markings at the sides, clear of the fire lanes.
+function oilYard(c:Ctx,rand:Random,asphalt:string,walls:readonly Obstacle[]){
+  for(const side of [-1,1]){
+    road(c,side*14,0,0,4.4,asphalt+'b5');
+    c.save();c.scale(side,side);
+    for(let i=0;i<80;i++){
+      const x=8+rand()*14,z=rand()*34-17;
+      wash(c,x,z,.6+rand()*2.4,i%2?'#e8f3ffba':'#84726366');
+    }
+    c.restore();
+  }
+  road(c,0,0,0,5.4,asphalt+'cc');
+  road(c,0,0,Math.PI/2,5,asphalt+'cb');
+  stripe(c,0,0,9.6,10.8,'#adb0ab');
+  for(let k=-1;k<=1;k++){
+    for(const side of [-1,1]){
+      stripe(c,side*1.6,k*1.8,.055,10.8/3,'#65707766');
+      stripe(c,k*3.2,side*1.8,3.2,.05,'#65707766');
+      stripe(c,side*4.62,k*3.6,.13,3.4,'#fff2c1');
+    }
+  }
+  for(const side of [-1,1]){
+    c.save();c.scale(side,side);
+    for(const x of [0,14])for(const k of [-1,1]){
+      stripe(c,x+k*.83,0,.43,36,'#473b3b23');
+      for(let j=-18;j<18;j+=.29)stripe(c,x+k*.83,j,.38,.14,'#342b371f');
+    }
+    stripe(c,3.86,5.15,1.62,.21,'#ffd079');
+    for(let i=0;i<6;i++)stripe(c,3.13+i*.29,4.84,.13,.24,'#fff9d5');
+    // A pair of insulated pipes visible through slits in flush steel plates.
+    stripe(c,10,11.6,1.44,13,'#384453');
+    for(const k of [-1,1]){
+      stripe(c,10+k*.28,11.6,.38,13,'#bb6338');
+      stripe(c,9.94+k*.28,11.6,.095,13,'#ffd091');
+      stripe(c,10+k*.65,11.6,.08,13,'#f8c974');
+    }
+    for(let j=5.1;j<18;j+=.27)stripe(c,10,j,1.24,.14,'#737982');
+    for(let j=5.1;j<18;j+=1.89)stripe(c,10,j,1.44,.15,'#404853');
+    for(let j=0;j<7;j++){
+      const x=rand()*5+16.7,z=rand()*21-10;
+      wash(c,x,z,1+rand(),'#574439b3');
+      for(let i=0;i<9;i++){
+        c.fillStyle=i%3?'#384250ad':'#656380ad';
+        c.beginPath();c.ellipse(x+rand()-.5,z+rand()-.5,.2+rand()*.71,.12+rand()*.21,-.25,0,tau);c.fill();
+      }
+      stripe(c,x-.13,z,.57,.06,'#aacae5');
+    }
+    c.restore();
+  }
+  for(const o of walls){
+    wash(c,o.x,o.z,Math.max(o.w,o.d)*.91,'#503523b0');
+    for(const side of [-1,1]){
+      stripe(c,o.x,o.z+side*(o.d/2+.18),o.w+.5,.12,'#ffcd72');
+      stripe(c,o.x+side*(o.w/2+.18),o.z,.12,o.d+.5,'#ffcd72');
+    }
+  }
+}
+
 function yard(c:Ctx,id:ArenaId,rand:Random,dark:boolean,walls:readonly Obstacle[],field=FIELDS[id]){
   const {halfWidth:w,halfDepth:h}=field,path=districtPath(id,field);
   c.clip(path,'evenodd');
@@ -218,11 +277,7 @@ function yard(c:Ctx,id:ArenaId,rand:Random,dark:boolean,walls:readonly Obstacle[
   }else if(id===1){
     quarterStreets(c,rand,asphalt,dark);
   }else if(id===2){
-    road(c,0,1,-.28,5,asphalt+'9d');road(c,0,0,Math.PI*.5,4,asphalt+'a6');
-    for(const d of [-1,1]){
-      for(let k=0;k<4;k++)circle(c,15*d,9*d,3+k*.64,.22,'#86644364');
-      stripe(c,12*d,0,.2,36,'#d78945');
-    }
+    oilYard(c,rand,asphalt,walls);
   }else if(field===launchField){
     paintTable(c,w,h);
   }else if(id===3||id===5||id===8){
@@ -310,7 +365,9 @@ function yard(c:Ctx,id:ArenaId,rand:Random,dark:boolean,walls:readonly Obstacle[
 const plane=new THREE.PlaneGeometry(1,1);
 export function crossingFloor(){return reliefFloor(0,crossingHeight);}
 export function quarterFloor(){return reliefFloor(1,quarterHeight);}
-function reliefFloor(id:0|1,height:(x:number,z:number)=>number){
+export function oilFloor(){return reliefFloor(2,oilHeight);}
+let oil:THREE.PlaneGeometry|undefined;
+function reliefFloor(id:0|1|2,height:(x:number,z:number)=>number){
   const {halfWidth:w,halfDepth:h}=FIELDS[id];
   const floor=new THREE.PlaneGeometry(2*w,2*h,4*w,id===0?2*h:4*h);
   const p=floor.attributes.position;
@@ -345,7 +402,7 @@ export function ground(id:ArenaId,outer:boolean,dark:boolean,rand:Random,walls:r
   if(outer)outside(c,id,rand,field);else yard(c,id,rand,dark,walls,field);
   const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;
   const surface=id===0?(outer?bed:(crossing??=crossingFloor())):
-    id===1&&!outer?(quarter??=quarterFloor()):plane;
+    id===1&&!outer?(quarter??=quarterFloor()):id===2&&!outer?(oil??=oilFloor()):plane;
   const mesh=new THREE.Mesh(surface,new THREE.MeshStandardMaterial({map,roughness:.92,alphaTest:outer?0:.5}));
   // The wide reveal of the launch tower can see past the scenery texture.
   // Extend only its perimeter texels, keeping the rails at world scale.

@@ -87,6 +87,16 @@ export const exposed=(l:Line,t:number)=>l.result==='pending'&&t>=l.start&&t<=l.s
 export const progress=(l:Line,t:number)=>clamp01((t-l.start)/(l.frames??FACTORY.build));
 export const valve=(g:Pick<Steam,'origin'|'angle'|'side'>)=>localPoint(g.origin,g.angle,g.side*2.76,2.35);
 export const spread=(g:Steam)=>g.lance?FIREBOX.arc:FACTORY.arc;
+// The stored rim already accounts for every intervening wall and crate.
+// Only a ray ending on a shutter can trip its pressure release.
+export function steamHitsShutter(g:Steam,o:Obstacle){
+  if(o.kind!=='crate'||o.id<3000)return false;
+  return g.ranges.some((d,i)=>{
+    if(d<=0)return false;
+    const p=rim(g,i);
+    return Math.abs(p.x-o.x)<=o.w/2+.0001&&Math.abs(p.z-o.z)<=o.d/2+.0001;
+  });
+}
 export function rim(g:Steam,i:number){
   return offset(valve(g),g.direction+(i/FACTORY.slices-.5)*spread(g),g.ranges[i]);
 }
