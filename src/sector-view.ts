@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { coverFade } from './cover-fade';
 import { circle, miniature } from './miniature';
 import type { Yard } from './intercept';
 import { SECTOR, SECTORS, secondSite, sectorPhase, sectorPoint, sectorRadius, stationCover, type SectorState } from './sector';
@@ -38,7 +39,7 @@ function district(id:Yard,decal:Decal){
   }
   const title=decal(name.toUpperCase(),10,1.15,'#2d4d62');
   title.position.set(0,.026,id===1||id===3?-19:19);root.add(title);
-  root.add(miniature('sector-scenery-'+id,m=>{
+  const buildings=miniature('sector-scenery-'+id,m=>{
     for(const {kind,x,z,w,d} of stationCover(id)){
       if(kind==='crate')continue;
       m.block(navy,x,.18,z,w,.36,d,.13);
@@ -102,7 +103,8 @@ function district(id:Yard,decal:Decal){
         m.block(navy,x+4.9,5.6,z,.13,2.8,.13);
       }
     }
-  }));
+  });
+  root.add(coverFade(buildings));
   return root;
 }
 

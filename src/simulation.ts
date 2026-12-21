@@ -77,7 +77,12 @@ export interface Hazard extends Point { pole?:import("./pole").Warhead; echo?:'s
 export interface Pickup extends Point { id: number; kind: 'heal' | 'charge' | 'rapid' | 'module'; life: number; module?: ModuleId; flight?: { from: Point; remaining: number; delay: number }; landedAt?: number; batchId?: number; deliveryId?:number; reward?:'mini'|'boss'|'emergency'; }
 export interface LootBatch { id:number; eligible:number[]; claimed:number[]; }
 export interface Capture extends Point { name: string; progress: number; hold: number; duration: number; status: 'capture' | 'hold' | 'contested' | 'away' | 'complete'; }
-export interface GameEvent extends Point { armorSide?:HullSide; siegeHit?:'plate'|'breach'; surface?:Obstacle['kind']; shotId?: string; type: 'scenery' | 'shot' | 'launch' | 'hit' | 'explode' | 'heal' | 'power' | 'ready' | 'holiday' | 'wave' | 'over' | 'line' | 'crate' | 'shield' | 'dash' | 'pickup' | 'capture' | 'warning' | 'phase' | 'achievement' | 'lastStand' | 'landing' | 'upgrade' | 'supply' | 'supplyLand' | 'zoneRepair' | 'knockback' | 'rescue' | 'evade'; owner?: string; text?: string; source?: number; target?: number; weapon?: string; damage?: number; hpAfter?: number; maxHp?: number; tier?: 'regular' | 'mini' | 'boss'; module?: ModuleId; pickupKind?: Pickup['kind']; amount?: number; callout?: Callout; actorId?: number; eventId?: number; tick?: number; powered?: boolean; y?:number; artillery?:ArtilleryKind; holiday?:HolidayEffect; blastRadius?:number; impacts?:Point[]; muzzles?: (Muzzle & { bulletId: number; vx: number; vz: number })[]; }
+export interface GameEvent extends Point { incomingYaw?:number; armorSide?:HullSide; siegeHit?:'plate'|'breach'; surface?:Obstacle['kind']; shotId?: string; type: 'scenery' | 'shot' | 'launch' | 'hit' | 'explode' | 'heal' | 'power' | 'ready' | 'holiday' | 'wave' | 'over' | 'line' | 'crate' | 'shield' | 'dash' | 'pickup' | 'capture' | 'warning' | 'phase' | 'achievement' | 'lastStand' | 'landing' | 'upgrade' | 'supply' | 'supplyLand' | 'zoneRepair' | 'knockback' | 'rescue' | 'evade'; owner?: string; text?: string; source?: number; target?: number; weapon?: string; damage?: number; hpAfter?: number; maxHp?: number; tier?: 'regular' | 'mini' | 'boss'; module?: ModuleId; pickupKind?: Pickup['kind']; amount?: number; callout?: Callout; actorId?: number; eventId?: number; tick?: number; powered?: boolean; y?:number; artillery?:ArtilleryKind; holiday?:HolidayEffect; blastRadius?:number; impacts?:Point[]; muzzles?: (Muzzle & { bulletId: number; vx: number; vz: number })[]; }
+
+// Preserve the direction of the impact even if the shooter moves or dies in flight.
+export function hitDirection(from?:Point){
+  return from&&(from.x||from.z)?{incomingYaw:Math.atan2(from.x,from.z)}:{};
+}
 export const emptyInput = (): Input => ({ x: 0, z: 0, aim: { x: 0, z: -4 }, fire: false, power: false, dash: false });
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const tank = (id: number, x: number, z: number, hp: number): Tank => ({ id, x, z, hp, maxHp: hp, angle: Math.PI, bodyAngle: Math.PI, cooldown: 0, recoil: 0 });
@@ -115,7 +120,7 @@ export class Simulation {
   creditDamage(_source: number | undefined, _damage:number) {}
   targetPlayers(): Tank[] { return [this.player]; }
   restoreSquadDash(){this.dashCooldown=0;}
-  damageTank(t: Tank, amount: number, source?: number, weapon?: string, _incoming?:Point) { if(t.id===this.player.id)this.damagePlayer(amount,source,weapon); }
+  damageTank(t: Tank, amount: number, source?: number, weapon?: string, incoming?:Point) { if(t.id===this.player.id)this.damagePlayer(amount,source,weapon,incoming); }
   protected scoutWing(_dt:number,_aim:Point):Ghost[]{return [];}
   protected comboPierce(_t:Tank){return false;}
   creditArea(_t: Tank,_hits: number) {}
@@ -325,12 +330,12 @@ export class Simulation {
     this.dashDirection = len ? { x: input.x / len, z: input.z / len } : { x: Math.sin(this.player.bodyAngle), z: Math.cos(this.player.bodyAngle) };
     this.dashTime = B.dash.duration; if(this.dashCooldown<=0)this.dashCooldown = tankStats(this.player).dashCooldown; this.player.ramHits = []; this.emit('dash'); return true;
   }
-  damagePlayer(amount: number, source?: number, weapon?: string) {
+  damagePlayer(amount: number, source?: number, weapon?: string, incoming?:Point) {
     if (this.phase !== 'playing' || amount <= 0) return;
     const gift=holidayShield(this.holiday.event??undefined,this.elapsed,this.player);
     if (this.powerTime > 0 || this.dashTime > 0 || gift===1) { this.emit('shield', this.player, undefined, 'roma', { source, target: 0, weapon, damage: 0 }); return; }
     const damage = Math.min(this.player.hp, amount*(1-gift)); this.player.hp -= damage; this.player.lastDamageAt=this.elapsed; this.streak = 0;
-    this.emit('hit', this.player, undefined, 'roma', { damage, source, target: 0, weapon, hpAfter:this.player.hp,maxHp:this.player.maxHp });
+    this.emit('hit', this.player, undefined, 'roma', { damage, source, target: 0, weapon, hpAfter:this.player.hp,maxHp:this.player.maxHp, ...hitDirection(incoming) });
     if (this.player.hp === 0) { this.phase = 'dying'; this.stopSupport(); this.deathTime = 0.8; this.emit('explode', this.player, undefined, 'roma', { tier: 'mini' }); }
   }
   get pvp() { return !!(this.intercept || this.sector || this.race); }

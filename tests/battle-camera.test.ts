@@ -1,14 +1,73 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
+import { Mesh, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
 import { ArenaCamera, cameraFrame, cameraModes, groundPoint, projectPoint, stickDirection, viewWidth } from '../src/camera';
 import { ChaseControls } from '../src/chase-controls';
+import { coverFade } from '../src/cover-fade';
 import { MotionFrames } from '../src/motion';
 import { calculateLayout, fitHud, inside, targetingBounds } from '../src/view';
 
 const player={x:3,z:-7};
 const view={player,angle:Math.PI,zoom:1,obstacles:[]};
 const close=(x:number,y:number)=>assert(Math.abs(x-y)<1e-7,`${x} != ${y}`);
+
+test('cover shares its fade shader without changing the paint used on tanks or the ground',()=>{
+  const model=new Mesh();
+  const wall=coverFade(model.clone()),block=coverFade(model.clone());
+  assert.equal(model.material.transparent,false);
+  assert.notEqual(wall.material,model.material);
+  assert.equal(wall.material,block.material);
+  assert.equal(wall.material.transparent,true);
+  assert.equal(wall.material.depthWrite,true);
+  assert.equal(wall.geometry,model.geometry);
+});
+
+test('dash, encirclement and boss framing keep the barrel centred and the worker in sync',()=>{
+  for(const [width,height] of [[390,844],[844,390],[1280,720]]){
+    const rig=new ArenaCamera(new OrthographicCamera()),worker=new ArenaCamera(new OrthographicCamera());
+    const layout=calculateLayout(width,height,width<1000);
+    rig.configure(layout);
+    const portrait=height>width,base=portrait?69:60,distance=portrait?11:8.5;
+    const pivot=new Vector3(player.x,.75,player.z);
+    const lens=rig.perspective(view,1/60);
+    const pitch=()=>Math.asin(lens.matrixWorld.elements[9])*180/Math.PI;
+    const baseline=cameraFrame(lens),normal=pitch();
+    close(lens.fov,base);
+    const chase={...view,dashing:true,bossProximity:1,surrounding:1,angle:1.5};
+    rig.perspective(chase,1/60);
+    assert(lens.fov>base&&lens.fov<base+2);
+    assert(pitch()>normal&&pitch()<normal+1);
+    const first=cameraFrame(lens);
+    rig.perspective({...view,angle:chase.angle},0);
+    assert.deepEqual(cameraFrame(lens),first);
+    for(let i=0;i<180;i++){
+      const angle=chase.angle+i/50;
+      rig.perspective({...chase,angle},1/60);
+      close(projectPoint(lens,layout,{x:player.x+5*Math.sin(angle),z:player.z+5*Math.cos(angle)}).x,width/2);
+      assert(inside(projectPoint(lens,layout,player),targetingBounds(layout)));
+    }
+    close(lens.fov,base+(portrait?5:6));
+    assert(Math.abs(pitch()-normal-8)<.01);
+    assert(Math.abs(lens.position.distanceTo(pivot)-distance/.85)<.01);
+    const copy=worker.restore(cameraFrame(lens),layout);
+    assert.deepEqual(copy.projectionMatrix.elements,lens.projectionMatrix.elements);
+    assert.deepEqual(copy.matrixWorld.elements,lens.matrixWorld.elements);
+    rig.perspective(view,1/60);
+    assert(lens.fov>base&&lens.fov<base+(portrait?5:6));
+    for(let i=0;i<320;i++)rig.perspective(view,1/60);
+    assert(Math.abs(pitch()-normal)<.01);
+    close(lens.fov,base);
+    rig.perspective({...chase,angle:view.angle},1/60,true);
+    assert.deepEqual(cameraFrame(lens),baseline);
+    rig.perspective(chase,1/60);
+    rig.update(player,'playing',1/60);
+    rig.perspective(view,1/60);
+    assert.deepEqual(cameraFrame(lens),baseline);
+    rig.reset();
+    rig.perspective({...chase,zoom:.8},1/60);
+    close(lens.position.distanceTo(pivot),distance/.8);
+  }
+});
 
 test('the chase lens keeps the tank in view, cursor and stick aligned, including after resize',()=>{
   const rig=new ArenaCamera(new OrthographicCamera());

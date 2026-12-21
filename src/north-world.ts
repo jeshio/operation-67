@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { coverFade } from './cover-fade';
 import { eastPillar } from './mine-shape';
 import { incident } from './living-world';
 import { seconds } from './eclipse';
@@ -318,7 +319,7 @@ export class NorthWorld {
       }
     }
     for(const [part,material] of [[m,matte],[l,blackout?unlit:lit]] as const){
-      const mesh=new THREE.Mesh(part.geometry(),material);
+      const mesh=coverFade(new THREE.Mesh(part.geometry(),material));
       mesh.castShadow=mesh.receiveShadow=part===m;
       if(part===m){
         this.structures=mesh;
@@ -380,6 +381,7 @@ export class NorthWorld {
     if(state!==this.powerState){
       this.powerState=state;
       this.lights.material=power?lit:unlit;
+      coverFade(this.lights);
       if(power){
         const c=this.lights.geometry.attributes.color;
         c.array.set(this.windows);

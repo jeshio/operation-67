@@ -58,9 +58,9 @@ export abstract class PvpSimulation extends CoopSimulation {
     return true;
   }
 
-  override damageTank(tank: Tank, amount: number, source?: number, weapon?: string) {
+  override damageTank(tank: Tank, amount: number, source?: number, weapon?: string, incoming?:Point) {
     const wasAlive = tank.hp > 0;
-    super.damageTank(tank, amount, source, weapon);
+    super.damageTank(tank, amount, source, weapon, incoming);
     if (wasAlive && tank.hp === 0) this.respawns[tank.id] = this.elapsed + RESPAWN_DELAY;
   }
 

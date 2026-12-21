@@ -137,7 +137,7 @@ try {
     if(frameReset){previous=now;accumulator=0;sampleTime=now;frameCount=0;frameReset=false;}
     network?.recordFrame(now-previous);
     const dt = Math.min((now - previous) / 1000, 0.1); previous = now;
-    const input = qaInput?.() ?? controls.read(simulation.player);
+    const input = qaInput?.() ?? controls.read(simulation.player,{sim:simulation,dt,settings:storage.touchAim});
     renderer.setAim(simulation.player,input);
     // A render frame can be shorter than a simulation tick. Keep the point from release.
     if(input.skill)queuedSkill??=input.skillAim??input.aim;
@@ -162,7 +162,6 @@ try {
     const events = network?network.events.splice(0):simulation.drainEvents();
     const audible=!ui.settingsOpen&&(!network||!onlineUI?.blocked);
     renderer.handle(events,simulation);
-    if(audible){audio.handle(events,simulation);audio.update(simulation);}
     ui.handle(events,simulation);guide.handle(events,simulation);
     // Prepare the arena under the lobby before the host starts sending battle frames.
     renderer.kit=profile.career.equipped;
@@ -170,6 +169,11 @@ try {
     const controllable=simulation.phase==='playing'&&!simulation.opening&&alive&&!ui.settingsOpen&&(!network||!onlineUI?.controlsBlocked);
     renderer.aimAllowed=controllable;renderer.aiming=controllable&&(controls.aiming||!!input.firePressed);
     if(!graphicsLost)renderer.render(simulation, dt, network?1:accumulator*60,network?.state?.players);
+    if(audible){
+      const awareness=graphicsLost?undefined:renderer.awareness;
+      audio.handle(events,simulation,awareness?.yaw);
+      audio.update(simulation,awareness,graphicsLost?undefined:renderer.drive);
+    }
     const layout=controls.touchMode&&controllable?renderer.layout:undefined;
     const pass=hudSchedule.advance(simulation,dt,events,layout,!!(input.skill||input.power||input.dash||renderer.skillPreview));
     if(pass.hud)ui.update(simulation,pass.elapsed,renderer,!!layout);

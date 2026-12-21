@@ -675,13 +675,130 @@ body[data-controls=active]:not(.battle-menu-open,.launch-overview) #battle-camer
   inset:auto 0 calc(100% + 10px) auto;transform:none;
 }
 /* The barrel stays on the centre line, even when the mouse cursor is hidden. */
+#arena {--sight-y:43%}
+#arena .shot-confirm {display:none}
+body[data-controls=active]:not(.battle-menu-open,.launch-overview):has(#battle-camera[data-mode=chase]) #arena::after,
+body[data-controls=active]:not(.battle-menu-open,.launch-overview):has(#battle-camera[data-mode=chase]) #arena .shot-confirm {
+  display:block;position:absolute;pointer-events:none;left:50%;top:var(--sight-y);transform:translate(-50%,-50%);
+}
 body[data-controls=active]:not(.battle-menu-open,.launch-overview):has(#battle-camera[data-mode=chase]) #arena::after {
-  content:"";position:absolute;pointer-events:none;left:50%;top:43%;
-  width:24px;height:14px;transform:translate(-50%,-50%);
+  content:"";width:24px;height:14px;
   background:linear-gradient(#fff,#fff) left center/7px 2px no-repeat,
     linear-gradient(#fff,#fff) right center/7px 2px no-repeat,
     radial-gradient(circle,#c0fff2 1.5px,transparent 2px);
   filter:drop-shadow(0 1px 2px #061624);
+}
+.shot-confirm {
+  --arm:9px;--weight:2.5px;width:34px;height:34px;color:#fff;
+}
+.shot-confirm[data-result=kill] {
+  --arm:12px;--weight:3.5px;width:42px;height:42px;color:#ff473c;
+}
+.shot-confirm::before,.shot-confirm::after {content:"";position:absolute;inset:0;opacity:0}
+.shot-confirm::before {
+  background:radial-gradient(closest-side,#fff 8%,#ffe79bdd 26%,#ff983400);
+  animation:shot-flash 120ms ease-out;
+}
+.shot-confirm::after {
+  --line:linear-gradient(currentColor,currentColor);
+  background:var(--line) left center/var(--arm) var(--weight) no-repeat,
+    var(--line) right center/var(--arm) var(--weight) no-repeat,
+    var(--line) center top/var(--weight) var(--arm) no-repeat,
+    var(--line) center bottom/var(--weight) var(--arm) no-repeat;
+  transform:rotate(45deg);
+  filter:drop-shadow(0 0 1px #091721) drop-shadow(0 1px 1px #091721);
+  animation:shot-confirm var(--duration) ease-out;
+}
+@keyframes shot-flash {from {opacity:1} to {opacity:0}}
+@keyframes shot-confirm {
+  0% {opacity:1;transform:rotate(45deg) scale(1.26)}
+  30%,60% {opacity:1;transform:rotate(45deg)}
+  100% {opacity:0;transform:rotate(45deg) scale(.91)}
+}
+@media (prefers-reduced-motion:reduce) {
+  .shot-confirm::before {display:none}
+  .shot-confirm::after {opacity:1}
+}
+#chase-awareness {
+  --ring-size:clamp(100px,19vmin,146px);
+  position:absolute;inset:0;pointer-events:none;overflow:hidden;
+}
+.edge-marker.chase-guide,
+body:has(#battle-camera[data-mode=chase]) .edge-marker:is(.point-marker:not(.race-boss-target),.supply-marker) {
+  width:28px;height:28px;gap:0;color:#ffdc80;background:#102938eb;
+  border:1.5px solid currentColor;border-radius:50%;box-shadow:0 1px 4px #09243282;
+}
+.edge-marker.chase-guide .ui-icon {width:16px;height:16px}
+.edge-marker.chase-guide[data-kind=ally] {color:#84e7ff}
+.edge-marker.chase-guide[data-kind=heal],
+body:has(#battle-camera[data-mode=chase]) .edge-marker.supply-marker {color:#75ffbb}
+.edge-marker.chase-guide[data-kind=rapid] {color:#ffac69}
+.edge-marker.chase-guide[data-kind=module] {color:#e1b6ff}
+.edge-marker.chase-guide i,
+body:has(#battle-camera[data-mode=chase]) .edge-marker:is(.point-marker:not(.race-boss-target),.supply-marker) i {
+  position:absolute;inset:0;font-size:0;filter:drop-shadow(0 1px 1px #061624);
+}
+.edge-marker.chase-guide i::before,
+body:has(#battle-camera[data-mode=chase]) .edge-marker:is(.point-marker:not(.race-boss-target),.supply-marker) i::before {
+  content:"";position:absolute;left:50%;top:-9px;transform:translateX(-50%);
+  width:12px;height:7px;background:currentColor;clip-path:polygon(0 100%,50% 0,100% 100%,50% 76%);
+}
+.chase-reload {
+  position:absolute;left:50%;top:var(--sight-y);transform:translate(-50%,-50%);
+  width:40px;height:40px;filter:drop-shadow(0 1px 1px #06162488);
+}
+.chase-reload svg {width:100%;height:100%}
+.chase-hp {
+  position:absolute;top:0;left:0;width:42px;height:6px;
+  border:1.5px solid #192738;border-radius:4px;background:#3a2632;
+  box-shadow:0 1px 2px #00142555,inset 0 0 0 .5px #ffffff4d;
+}
+.chase-hp i {display:block;height:100%;border-radius:3px;background:#ff695f;transform-origin:left center}
+.chase-hp.focused {width:66px;height:8px;border:2px solid #182737;box-shadow:0 0 0 1px #ffda83,0 1px 3px #08152288}
+.chase-hp.focused i {background:#ff735a}
+.chase-hp.focused span {
+  position:absolute;bottom:100%;left:50%;transform:translateX(-50%);
+  white-space:nowrap;min-width:45px;text-align:center;padding:2px 6px 3px;
+  border-radius:6px 6px 0 0;background:#182737;color:#fff5d8;font:800 11px/1.08 Arial,sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+.chase-focus {
+  --line:linear-gradient(#ffdb74,#ffdb74);
+  position:absolute;top:0;left:0;filter:drop-shadow(0 1px 1.5px #341504bf);
+  background:
+    var(--line) top left,var(--line) top right,var(--line) bottom left,var(--line) bottom right,
+    var(--line) top left,var(--line) top right,var(--line) bottom left,var(--line) bottom right;
+  background-size:11px 2.5px,11px 2.5px,11px 2.5px,11px 2.5px,2.5px 10px,2.5px 10px,2.5px 10px,2.5px 10px;
+  background-repeat:no-repeat;
+}
+body:not([data-controls=active]) #chase-awareness,
+body:is(.battle-menu-open,.settings-open,.launch-overview,.tank-dead) #chase-awareness {display:none}
+.incoming-fire {
+  position:absolute;left:50%;top:var(--sight-y);transform:translate(-50%,-50%);
+  width:var(--ring-size);height:var(--ring-size);
+  fill:#ff3b30;stroke:#801b25;stroke-width:1.4;filter:drop-shadow(0 1px 1px #26131aaa);
+}
+.rear-alert {
+  position:absolute;top:calc(var(--sight-y) + var(--ring-size) * .49);left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;gap:4px;border-radius:12px;padding:3px 8px 3px 6px;
+  background:#43171aee;border:1px solid #ff796b;color:#fff3eb;
+  font:800 11px/1 Arial,sans-serif;letter-spacing:.06em;box-shadow:0 2px 4px #24131a42;
+}
+.rear-alert svg {width:14px;height:14px;fill:none;stroke:#ff7666;stroke-width:2.6;stroke-linecap:round}
+.chase-radar {display:none}
+.touch-mode .chase-radar {
+  display:block;position:absolute;left:var(--safe-left);
+  top:clamp(calc(var(--safe-top) + 94px),var(--view-top),25%);
+  width:clamp(72px,23vmin,94px);aspect-ratio:1;
+}
+.radar-blips {stroke:#0c2532;stroke-width:1.3;fill:#ff6260}
+.radar-blips .ally {fill:#63f1ec}
+.radar-blips .boss {fill:#ffb743}
+.radar-blips .rear {stroke:#fff1d9;stroke-width:2;fill:#ff3827}
+@media(max-height:540px) {
+  .touch-mode .chase-radar {top:calc(var(--safe-top) + 53px);width:clamp(62px,20dvh,84px)}
+  #chase-awareness {--ring-size:90px}
+  .rear-alert {font-size:10px;padding-block:1px}
 }
 #battle-camera kbd,#battle-camera span {display:none}
 @media(min-width:1160px) {

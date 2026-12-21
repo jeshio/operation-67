@@ -10,6 +10,7 @@ import { openCareer } from './career-view';
 import { DistrictMap } from './district-map';
 import { ARENAS, DISTRICTS, arenaId, arrivalAt } from './arenas';
 import { EdgeMarkers, hudNumber, setHidden, setLabel, setText } from './hud-dom';
+import { ChaseDirections } from './chase-directions';
 import { PhoneHudClock, bonusLabel, nearbyModule, nextDelivery, phoneStatus, pickupCaption, rescueName } from './phone-hud';
 import { icon } from './ui-icons';
 import appIcon from './app-icon.svg?no-inline';
@@ -49,7 +50,7 @@ import { BORER, RAM, firstPassEnd, guiding, meleeStage, returnAt } from './melee
 import { stage as strikeStage, type Operation } from './operation';
 import { bossCaption, planWave } from './waves';
 import type { Simulation, GameEvent } from './simulation';
-import type { GameStorage } from './storage';
+import { swipeSensitivity, type GameStorage } from './storage';
 import { BattleRecords, recordSummary } from './records';
 function poleStatus(op:Operation,sim:Simulation){
   const b=op.pole!,w=op.polar!,t=op.tick;
@@ -184,6 +185,7 @@ export class GameUI {
 
   private shots = new Map<number, number>();
   private readonly edgeMarkers=new EdgeMarkers();
+  private readonly chaseDirections=new ChaseDirections();
   private readonly hudObserver?:ResizeObserver;
   private measuredLayout?:GameRenderer['layout'];
   private markerEls: HTMLElement[] = [];
@@ -208,7 +210,16 @@ export class GameUI {
         </div>
       </header>
       ${hangarMenu(emblem)}
-      <div id="settings" class="settings-backdrop" hidden><section class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settings-title"><header><h2 id="settings-title">Настройки</h2><button id="settings-close" class="gear-button" aria-label="Закрыть настройки">${icon('close')}</button></header><form id="settings-profile" class="profile-field" novalidate><label for="settings-name">Имя в отряде</label><div class="name-edit"><input id="settings-name" maxlength="16" autocomplete="nickname" aria-describedby="settings-name-hint settings-name-error"><button class="text-button" type="submit">Сохранить</button></div><small id="settings-name-hint">Для следующего входа в комнату</small><small id="settings-name-error" class="field-error" role="status"></small></form><div class="settings-channels"><button id="sound"><span>Эффекты</span><i></i></button><button id="music"><span>Музыка</span><i></i></button><button id="narrator"><span>Диктор</span><i></i></button></div><button id="sound-check" class="secondary-button">Проверить звук</button>
+      <div id="settings" class="settings-backdrop" hidden><section class="settings-card" role="dialog" aria-modal="true" aria-labelledby="settings-title"><header><h2 id="settings-title">Настройки</h2><button id="settings-close" class="gear-button" aria-label="Закрыть настройки">${icon('close')}</button></header>
+        <section class="settings-channels touch-aim-settings" aria-labelledby="touch-aim-title">
+          <h3 id="touch-aim-title">Вид «За танком»</h3>
+          <div><label for="swipe-sensitivity">Чувствительность свайпа</label><output for="swipe-sensitivity" id="swipe-value"></output></div>
+          <input type="range" id="swipe-sensitivity" min="${swipeSensitivity.min}" max="${swipeSensitivity.max}" step="${swipeSensitivity.step}">
+          <button type="button" id="aim-assist" aria-describedby="aim-assist-hint"><span>Помощь в прицеливании</span><i></i></button>
+          <small id="aim-assist-hint">Рядом с целью башня поворачивается чуть медленнее. Быстрые свайпы работают как обычно.</small>
+        </section>
+        <form id="settings-profile" class="profile-field" novalidate><label for="settings-name">Имя в отряде</label><div class="name-edit"><input id="settings-name" maxlength="16" autocomplete="nickname" aria-describedby="settings-name-hint settings-name-error"><button class="text-button" type="submit">Сохранить</button></div><small id="settings-name-hint">Для следующего входа в комнату</small><small id="settings-name-error" class="field-error" role="status"></small></form>
+        <div class="settings-channels"><button id="sound"><span>Эффекты</span><i></i></button><button id="music"><span>Музыка</span><i></i></button><button id="narrator"><span>Диктор</span><i></i></button></div><button id="sound-check" class="secondary-button">Проверить звук</button>
         <small id="sound-result" role="status"></small>
         <button id="install-help" class="secondary-button" aria-haspopup="dialog" hidden>Как добавить игру на экран</button>
         <button id="settings-guide" class="secondary-button">Повторить подсказки</button><small id="settings-note" role="status"></small></section></div>
@@ -256,6 +267,20 @@ export class GameUI {
     for (const [id, fn] of Object.entries({ pause: actions.pause, resume: actions.resume, restart: actions.restart, skip: actions.skip, sound: actions.mute, music: actions.music, narrator: actions.narrator, "menu-settings":actions.settings,"pause-settings":actions.settings,"solo-menu":actions.menu })) this.el[id].addEventListener('click', () => { fn(); if (id !== 'pause' && document.activeElement===this.el[id]) this.el[id].blur(); });
     this.el['career-open'].onclick=()=>openCareer(profile.career,this.account,()=>this.el['account-open'].click());
     this.el['settings-close'].onclick=()=>this.settings(false);
+    const slider=this.el['swipe-sensitivity'] as HTMLInputElement,assist=this.el['aim-assist'];
+    const paintAim=()=>{
+      const label=storage.touchAim.sensitivity+'%';
+      this.el['swipe-value'].textContent=label;
+      slider.setAttribute('aria-valuetext',label);
+      const {min,max}=swipeSensitivity;
+      slider.style.setProperty('--fill',100*(storage.touchAim.sensitivity-min)/(max-min)+'%');
+      assist.setAttribute('aria-pressed',String(storage.touchAim.assist));
+    };
+    slider.value=String(storage.touchAim.sensitivity);
+    slider.oninput=()=>{storage.touchAim.sensitivity=slider.valueAsNumber;paintAim();};
+    slider.onchange=()=>storage.save();
+    assist.onclick=()=>{storage.touchAim.assist=!storage.touchAim.assist;paintAim();storage.save();};
+    paintAim();
     this.el['settings-profile'].onsubmit=e=>{e.preventDefault();const input=this.el['settings-name'] as HTMLInputElement;
       const ok=profile.rename(input.value);input.setAttribute('aria-invalid',String(!ok));
       this.el['settings-name-error'].textContent=ok?'Имя сохранено':NAME_ERROR;if(ok){input.value=profile.name;this.paintProfile();}
@@ -386,7 +411,8 @@ export class GameUI {
     if(sim.phase!=='paused' && sim.phase!=='over')for(const [id,time] of this.shots) { if(time<=dt)this.shots.delete(id);else this.shots.set(id,time-dt); }
     const layout=renderer.layout, playing=sim.phase==='playing',touch=document.body.classList.contains('touch-mode');
     const destination=nextDelivery(sim);
-    if(playing&&destination){
+    const chase=renderer.drive!==undefined;
+    if(playing&&destination&&!chase){
       const target=renderer.screen(destination),r=layout.free;
       const panelsBottom=Math.max(0,...['boss-bars','objective','support-status','adrenaline-status','break-note'].filter(id=>!this.el[id].hidden).map(id=>this.el[id].getBoundingClientRect().bottom));
       const rect={left:layout.portrait?r.left+14:touch?150:40,right:layout.portrait?r.right-14:layout.width-(touch?180:40),top:Math.max(r.top+14,panelsBottom+20,70),bottom:layout.portrait?r.bottom-14:layout.height-(touch?100:160)};
@@ -413,6 +439,7 @@ export class GameUI {
           this.missileMarkers.set(q.slot,el);
         }
         this.edgeMarkers.place(el,pos);
+        if(chase)renderer.hudExclusions.push({left:pos.x-16,top:pos.y-16,width:32,height:32});
         el.style.color='mode' in q?q.mode==='lead'?'#6dbcff':q.mode==='flank'?'#ffdc44':'#ff6042':'';
         el.style.transform='translate(-50%,-50%) rotate('+(Math.atan2(target.y-origin.y,target.x-origin.x)+Math.PI/2)+'rad)';
       }
@@ -435,7 +462,7 @@ export class GameUI {
           }
         }
         // The 28px marker and its count badge must stay clear of pickup labels.
-        if(sim.pickups.length)renderer.hudExclusions.push({left:marker.x-14,top:marker.y-14,width:32,height:32});
+        if(chase||sim.pickups.length)renderer.hudExclusions.push({left:marker.x-14,top:marker.y-14,width:32,height:32});
         const el=this.markerEls[marker.sector];this.edgeMarkers.place(el,marker);
         el.classList.toggle('attacking',marker.attacking);el.classList.toggle('boss',marker.boss);el.classList.toggle('portal',marker.portal);
         el.querySelector('i')!.style.transform=`rotate(${marker.angle+Math.PI/2}rad)`;
@@ -447,17 +474,23 @@ export class GameUI {
     const task=sim.expedition?.operation;
     const guide=task?.base?baseGuide(sim.wave,task,sim.player):task?.mine?mineTarget(sim.wave,task,sim.player):task?.polar?polarGuide(sim.wave,task,sim.player):task?.works&&worksTarget(sim.wave,task,sim.player);
     const marker=guide?.point??railBoss??(lane!==undefined&&sim.race?railPoint(lane,sim.race.carts[lane].x,sim.race.map)
-      :(layout.portrait||layout.phoneLandscape||sim.sector||sim.expedition)&&sim.capture?.status!=='complete'?sim.capture:null);
+      :(chase||layout.portrait||layout.phoneLandscape||sim.sector||sim.expedition)&&sim.capture?.status!=='complete'?sim.capture:null);
     const second=sim.sector&&secondSite(sim.sector);
     const relay=sim.sector&&sim.sector.finalAt===null&&sim.elapsed>=sim.sector.relayReady&&!second;
     const flag=this.el['point-marker'].querySelector('b')!;
     this.el['point-marker'].classList.toggle('race-boss-target',!!railBoss);
     const label=guide?guide.label:railBoss?'БОСС · '+Math.ceil(Math.hypot(railBoss.x-sim.player.x,railBoss.z-sim.player.z))+' м':second?'А':'⚑';
     if(flag.textContent!==label)flag.textContent=label;
+    const goals=[['point-marker',marker],['second-marker',second],['relay-marker',relay&&SECTOR.relay]] as const;
+    if(chase){
+      this.chaseDirections.show(sim,renderer,this.edgeMarkers,this.el['edge-markers'],
+        [...goals.map(([id,point])=>[this.el[id],point] as const),[this.el['supply-marker'],destination]],destination);
+      return;
+    }
     // The sticks leave a corridor between them below the usual safe rectangle.
     const short=sim.sector&&!layout.portrait&&touch;
     let first:{x:number;y:number}|undefined;
-    for(const [id,point] of [['point-marker',marker],['second-marker',second],['relay-marker',relay&&SECTOR.relay]] as const) {
+    for(const [id,point] of goals) {
       if(!point)continue;
       const target=renderer.screen(point);
       const bounds=railBoss?{...layout.free,left:layout.free.left+21,right:layout.free.right-21}:layout.free;

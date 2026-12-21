@@ -67,9 +67,9 @@ export class SectorSimulation extends PvpSimulation {
 
   override beginWave(){this.obstacles=stationCover(this.sector.map);}
 
-  override damageTank(tank:Tank,amount:number,source?:number,weapon?:string){
+  override damageTank(tank:Tank,amount:number,source?:number,weapon?:string,incoming?:Point){
     const armored=this.sector.roles[tank.id]==='guardian'&&inSector(this.sector,this.elapsed,tank);
-    super.damageTank(tank,armored?amount*.85:amount,source,weapon);
+    super.damageTank(tank,armored?amount*.85:amount,source,weapon,incoming);
   }
 
   private activateSite(site:number){

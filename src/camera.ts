@@ -61,6 +61,10 @@ interface FollowView {
   player:Point;
   angle:number;
   zoom:number;
+  recoil?:number;
+  dashing?:boolean;
+  surrounding?:number;
+  bossProximity?:number;
   obstacles:readonly Obstacle[];
 }
 
@@ -102,33 +106,44 @@ export class ArenaCamera {
   private lastMode?:CameraMode;
   private pitch=0;
   private distance=0;
+  private dash=0;
+  private lift=0;
   constructor(readonly camera: THREE.OrthographicCamera) {}
   configure(layout: ArenaLayout) {
     if(this.layout?.phoneLandscape!==layout.phoneLandscape)this.focus=undefined;
     this.layout=layout;this.dirty=true;
   }
-  reset() {this.focus=undefined;this.dirty=true;this.lastMode=undefined;}
+  reset() {this.focus=undefined;this.dirty=true;this.lastMode=undefined;this.dash=this.lift=0;}
   private select(mode:CameraMode) {
     if(mode!==this.lastMode)this.reset();
     this.lastMode=mode;
   }
-  perspective({player,angle:yaw,zoom,obstacles}:FollowView,dt:number,still=false){
+  perspective({player,angle:yaw,zoom,obstacles,recoil=0,dashing=false,surrounding=0,bossProximity=0}:FollowView,dt:number,still=false){
     const fresh=this.lastMode!=='chase';
     this.select('chase');
     const {width,height,free,portrait,phoneLandscape}=this.layout, lens=this.lens;
+    if(still)this.dash=this.lift=0;
+    else{
+      this.dash+=(Number(dashing)-this.dash)*(1-Math.exp(-dt/(dashing ? .06 : .21)));
+      this.lift+=(surrounding-this.lift)*(1-Math.exp(-dt/(surrounding>this.lift ? .32 : .58)));
+    }
     // The turret already has its heading for this frame. A second turn filter
     // would leave the sight trailing the barrel after the player stops aiming.
     const normal=THREE.MathUtils.degToRad(portrait?30:26);
-    const pitch=coverPitch(player,yaw,obstacles,normal);
+    const pitch=Math.max(coverPitch(player,yaw,obstacles,normal),normal+THREE.MathUtils.degToRad(8)*this.lift);
     if(fresh||still)this.pitch=pitch;
     else this.pitch+=(pitch-this.pitch)*(1-Math.exp(-dt/(pitch>this.pitch?.08:.3)));
-    const targetDistance=(portrait?11:8.5)/clamp(zoom,.8,1);
+    // Scripted boss sequences already pull back. Use the wider framing once.
+    const framing=still?zoom:Math.min(zoom,1-.15*bossProximity);
+    const targetDistance=(portrait?11:8.5)/clamp(framing,.8,1);
     if(fresh||still)this.distance=targetDistance;
     else this.distance+=(targetDistance-this.distance)*(1-Math.exp(-dt/.42));
-    const back=this.distance*Math.cos(this.pitch);
-    lens.position.set(player.x-Math.sin(yaw)*back,.75+this.distance*Math.sin(this.pitch),player.z-Math.cos(yaw)*back);
+    // Move along the optical axis only. Steering and turret yaw stay independent of recoil.
+    const distance=this.distance*(1+(still?0:recoil));
+    const back=distance*Math.cos(this.pitch);
+    lens.position.set(player.x-Math.sin(yaw)*back,.75+distance*Math.sin(this.pitch),player.z-Math.cos(yaw)*back);
     lens.lookAt(player.x,.75,player.z);
-    lens.fov=portrait?65:56;
+    lens.fov=(portrait?69:60)+this.dash*(portrait?5:6);
     // Remove foreground scenery close to the lens without cutting the visible floor.
     lens.near=this.distance*.43;
     lens.zoom=1;
