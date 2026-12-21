@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { FortressWaves } from '../src/fortress-waves';
+import { crossingFloor } from '../src/district-ground';
 import { travelTime } from '../src/fortress-front';
 import { fortressBlast, fortressDamage, powerDuration } from '../src/roles';
 import { fortressPhase, stowTurret } from '../src/fortress-view';
@@ -322,6 +323,26 @@ test('a weak finale lifts less ground than deployment, a full one lifts more at 
     assert(weak[key]<half[key]&&half[key]<full[key],key);
   }
   assert.equal(weak.edge,full.edge);
+});
+
+test('Fortress raises the crossing on top of the road grade without flattening or accumulating height',()=>{
+  const waves=new FortressWaves(new THREE.Scene()),base=crossingFloor(),floor=new THREE.Mesh(base);
+  const blast=[{x:8,z:1,at:1,final:true,reach:11}];
+  waves.update(blast,1.32,false,false,floor);
+  const p=floor.geometry.attributes.position,b=base.attributes.position;
+  assert.equal(p.count,b.count);
+  let raised=0;
+  for(let i=0;i<p.count;i++){
+    assert.equal(p.getX(i),b.getX(i));assert.equal(p.getY(i),b.getY(i));
+    assert(p.getZ(i)>=b.getZ(i));
+    if(p.getX(i)===-6)assert.equal(p.getZ(i),b.getZ(i));
+    if(p.getZ(i)>b.getZ(i))raised++;
+  }
+  assert(raised>0);
+  const first=p.array.slice();
+  waves.update(blast,1.32,false,false,floor);
+  assert.deepEqual(p.array,first);
+  waves.reset();assert.equal(floor.geometry,base);
 });
 
 test('Fortress raises the actual arena floor, releases fragments and leaves the original mesh intact',()=>{

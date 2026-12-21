@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BALANCE, CONFIG } from './config';
 import { BULLET_LIFETIME } from './weapons';
+import type { Surface } from './crossing-height';
 import type { Bullet, GameEvent, Point } from './simulation';
 
 // Share a draw call across the entire volley. Keep space for every live round
@@ -209,7 +210,9 @@ export class EclipseShots {
     }
     if(this.flashes.length>flashLimit)this.flashes.splice(0,this.flashes.length-flashLimit);
   }
-  begin(time:number,reduced:boolean,dim=false){
+  private surface?:Surface;
+  begin(time:number,reduced:boolean,dim=false,surface?:Surface){
+    this.surface=surface;
     this.mesh.material.depthTest=!dim;
     this.count=this.bullets=0;
     this.mesh.material.uniforms.clock.value=reduced?0:time;
@@ -218,7 +221,7 @@ export class EclipseShots {
       const age=(time-flash.born)/flash.duration;
       if(age>=1||reduced)continue;
       this.flashes[live++]=flash;
-      this.origin.setXYZ(this.count,flash.x,flash.y,flash.z);
+      this.origin.setXYZ(this.count,flash.x,flash.y+(surface?.(flash.x,flash.z)??0),flash.z);
       this.flight.setXYZW(this.count,1,0,flash.size,0);
       this.style.setXYZ(this.count,flash.kind,flash.seed,age);
       this.count++;
@@ -243,7 +246,7 @@ export class EclipseShots {
     // The host sweeps a straight segment through cover. Restrict the wake to
     // distance already flown, including when a peer first sees it mid-flight.
     const travel=Math.max(0,(BULLET_LIFETIME-b.life)*speed-Math.hypot(b.x-pose.x,b.z-pose.z));
-    this.origin.setXYZ(this.count,pose.x,b.y??.75,pose.z);
+    this.origin.setXYZ(this.count,pose.x,(b.y??.75)+(this.surface?.(pose.x,pose.z)??0),pose.z);
     this.flight.setXYZW(this.count,b.vx/speed,b.vz/speed,size,Math.min(length,travel));
     this.style.setXYZ(this.count,kind,b.id%31,-1);
     this.bullets++;this.count++;

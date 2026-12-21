@@ -3,6 +3,7 @@ import { clamp, type ArenaLayout, type ScreenPoint } from './view';
 import type { Point, Phase } from './simulation';
 import type { Obstacle } from './config';
 import { obstacleHitTime } from './tank-shape';
+import type { Surface } from './crossing-height';
 
 export const cameraModes = ['classic', 'chase'] as const;
 export type CameraMode = typeof cameraModes[number];
@@ -18,12 +19,19 @@ export function projectPoint(camera: BattleCamera, layout: ArenaLayout, point: P
   p.applyMatrix4(camera.projectionMatrix);
   return {x:(p.x+1)*layout.width/2,y:(1-p.y)*layout.height/2};
 }
-export function groundPoint(camera: BattleCamera, layout: ArenaLayout, point: ScreenPoint): Point {
+export function groundPoint(camera: BattleCamera, layout: ArenaLayout, point: ScreenPoint,surface?:Surface): Point {
   const ray=new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(point.x/layout.width*2-1,1-point.y/layout.height*2),camera);
   const {origin,direction}=ray.ray;
   // A cursor at or above the horizon should still aim forwards.
-  const distance=(origin.y-.75)/Math.max(.0001,-direction.y);
-  const t=camera instanceof THREE.PerspectiveCamera?Math.min(distance,100):distance;
+  const down=Math.max(.0001,-direction.y);
+  const distance=(origin.y-.75)/down;
+  let t=camera instanceof THREE.PerspectiveCamera?Math.min(distance,100):distance;
+  // Refine the ground intersection only for rays steeper than the terrain.
+  if(surface&&down>.08&&t===distance)for(let i=0;i<8;i++){
+    const next=distance-surface(origin.x+direction.x*t,origin.z+direction.z*t)/down;
+    if(Math.abs(t-next)<.00001)break;
+    t=next;
+  }
   return {x:origin.x+direction.x*t,z:origin.z+direction.z*t};
 }
 
@@ -46,19 +54,20 @@ export function stickDirection(camera:BattleCamera, _layout:ArenaLayout, stick:S
 
 type CameraPose={x:number;y:number;z:number;rotation:number[];zoom:number};
 export type CameraFrame = CameraPose & (
-  {left:number;right:number;top:number;bottom:number} | {fov:number;offsetY:number;near:number}
+  {left:number;right:number;top:number;bottom:number} | {fov:number;offsetY:number;near:number;elevation?:number}
 );
 export function cameraFrame(camera:BattleCamera):CameraFrame{
   const {position:{x,y,z},zoom}=camera;
   const pose={x,y,z,rotation:camera.quaternion.toArray(),zoom};
   if(camera instanceof THREE.PerspectiveCamera)
-    return {...pose,fov:camera.fov,near:camera.near,offsetY:camera.view?.offsetY??0};
+    return {...pose,fov:camera.fov,near:camera.near,offsetY:camera.view?.offsetY??0,elevation:camera.userData.elevation};
   const {left,right,top,bottom}=camera;
   return {...pose,left,right,top,bottom};
 }
 
 interface FollowView {
   player:Point;
+  elevation?:number;
   angle:number;
   zoom:number;
   recoil?:number;
@@ -105,6 +114,7 @@ export class ArenaCamera {
   private lens=new THREE.PerspectiveCamera(50,1,.1,180);
   private lastMode?:CameraMode;
   private pitch=0;
+  private elevation=0;
   private distance=0;
   private dash=0;
   private lift=0;
@@ -118,7 +128,7 @@ export class ArenaCamera {
     if(mode!==this.lastMode)this.reset();
     this.lastMode=mode;
   }
-  perspective({player,angle:yaw,zoom,obstacles,recoil=0,dashing=false,surrounding=0,bossProximity=0}:FollowView,dt:number,still=false){
+  perspective({player,elevation=0,angle:yaw,zoom,obstacles,recoil=0,dashing=false,surrounding=0,bossProximity=0}:FollowView,dt:number,still=false){
     const fresh=this.lastMode!=='chase';
     this.select('chase');
     const {width,height,free,portrait,phoneLandscape}=this.layout, lens=this.lens;
@@ -141,8 +151,14 @@ export class ArenaCamera {
     // Move along the optical axis only. Steering and turret yaw stay independent of recoil.
     const distance=this.distance*(1+(still?0:recoil));
     const back=distance*Math.cos(this.pitch);
-    lens.position.set(player.x-Math.sin(yaw)*back,.75+distance*Math.sin(this.pitch),player.z-Math.cos(yaw)*back);
-    lens.lookAt(player.x,.75,player.z);
+    // Lift both ends of the optical axis together. The lens never inherits
+    // the slope, the suspension bounce or the chassis roll.
+    if(fresh||still)this.elevation=elevation;
+    else this.elevation+=(elevation-this.elevation)*(1-Math.exp(-dt/.085));
+    const pivot=.75+this.elevation;
+    lens.userData.elevation=this.elevation;
+    lens.position.set(player.x-Math.sin(yaw)*back,pivot+distance*Math.sin(this.pitch),player.z-Math.cos(yaw)*back);
+    lens.lookAt(player.x,pivot,player.z);
     lens.fov=(portrait?93:64)+this.dash*(portrait?5:6);
     // Remove foreground scenery close to the lens without cutting the visible floor.
     lens.near=this.distance*.43;
@@ -164,6 +180,7 @@ export class ArenaCamera {
       const {width,height}=layout;
       this.lens.fov=frame.fov;
       this.lens.near=frame.near;
+      this.lens.userData.elevation=frame.elevation;
       this.lens.setViewOffset(width,height,0,frame.offsetY,width,height);
     }else{
       const {left,right,top,bottom}=frame;

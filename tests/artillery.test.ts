@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { artilleryPosition, mortarMuzzle, playerMuzzle } from '../src/artillery';
 import { ArtilleryView } from '../src/artillery-view';
+import { crossingHeight } from '../src/crossing-height';
+import { seatArtillery } from '../src/drive-effects';
 import { buildTankModel } from '../src/tank-model';
 import { GUN, ARTILLERY_GUN } from '../src/weapons';
 import { practiceDistrict } from '../src/qa-eclipse-scenario';
@@ -44,7 +46,14 @@ test('player shells leave the recoiling model, arc independently of the tank and
     rounds.getMatrixAt(0,matrix);
     return new THREE.Vector3().setFromMatrixPosition(matrix);
   }
-  assert(sample(sim.elapsed).distanceTo(from)<1e-5);
+  model.turret.position.y+=crossingHeight(t.x,t.z);
+  seatArtillery(model.gun,t,t.angle,crossingHeight);
+  const raised=model.gun.localToWorld(new THREE.Vector3(0,GUN.y,GUN.normalTip));
+  assert(sample(sim.elapsed).distanceTo(raised)<1e-5);
+  assert(Math.abs(raised.y-from.y-crossingHeight(from.x,from.z))<1e-6);
+  assert.deepEqual(cast.from,from);
+  seatArtillery(model.gun,t,t.angle);
+  assert.equal(model.gun.position.y,0);
   t.x-=4;t.z+=1;t.angle+=Math.PI;
   const mid=sample(cast.until-.23);
   assert(mid.y>from.y);

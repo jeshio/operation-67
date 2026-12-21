@@ -1,5 +1,4 @@
 import { BALANCE, CONFIG } from './config';
-import { bridgeSlope } from './crossing-terrain';
 import type { MotionPose } from './motion';
 import { clamp } from './view';
 
@@ -54,7 +53,7 @@ export class DriveMotion {
     f.dashAge=waveDuration;
   }
 
-  update(pose:MotionPose,dt:number,dashTime:number,crossing=false){
+  update(pose:MotionPose,dt:number,dashTime:number){
     const yaw=pose.bodyAngle??0,f=this.frame,last=this.previous;
     const dx=pose.x-(last?.x??pose.x),dz=pose.z-(last?.z??pose.z);
     const travel=Math.hypot(dx,dz);
@@ -86,9 +85,8 @@ export class DriveMotion {
     this.distance+=travel;
     const moving=clamp(f.speed/CONFIG.player.speed,0,1);
     const tread=moving*Math.sin(this.distance*5.2);
-    const slope=crossing?bridgeSlope(pose.x,pose.z)*Math.min(1,Math.abs(this.vx)/CONFIG.player.speed):0;
-    f.pitch=this.pitch.step(-.061*surge+.009*tread-slope*sin,dt);
-    f.roll=this.roll.step(.084*lateral+slope*cos,dt);
+    f.pitch=this.pitch.step(-.061*surge+.009*tread,dt);
+    f.roll=this.roll.step(.084*lateral,dt);
     f.heave=this.heave.step(.019*tread-.036*Math.abs(surge)-.018*Math.abs(lateral),dt);
     f.spray=clamp(.85*Math.abs(surge)+Math.abs(lateral)+.14*Math.abs(f.turn),0,1);
     if(dashTime>0&&!this.dashing){

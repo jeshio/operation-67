@@ -6,7 +6,8 @@ import { Miniature, circle } from './miniature';
 import { BALANCE } from './config';
 import { NET } from './net/config';
 import type { EclipseShots } from './eclipse-shots';
-import type { Hazard, Simulation } from './simulation';
+import type { Hazard, Point, Simulation } from './simulation';
+import { crossingHeight } from './crossing-height';
 
 const samples=12, maxFlights=BALANCE.hazards*4+NET.players+2;
 const puff=new THREE.IcosahedronGeometry(1,1);
@@ -66,6 +67,12 @@ export class ArtilleryView {
   }
 
   update(hazards:Hazard[],dt:number,reducedMotion:boolean,eclipse?:EclipseShots,world?:Pick<Simulation,'elapsed'|'pvp'|'player'|'allies'|'expedition'>){
+    const surface=world?.expedition?.arena===0?crossingHeight:undefined;
+    const position=(flight:ArtilleryFlight,target:Point,t:number)=>{
+      const p=artilleryPosition(flight,target,t);
+      if(surface)p.y+=surface(p.x,p.z);
+      return p;
+    };
     let missiles=0,smokes=0, rounds=0, flames=0;
     const present=new Set<number>();
     for(const hazard of hazards){
@@ -77,8 +84,8 @@ export class ArtilleryView {
       const fade=THREE.MathUtils.clamp(1+hazard.delay/.25,0,1);
       const trailCount=reducedMotion?6:samples;
       for(const target of artilleryImpacts(hazard)){
-        const tip=artilleryPosition(flight,target,progress);
-        const behind=artilleryPosition(flight,target,progress-.021);
+        const tip=position(flight,target,progress);
+        const behind=position(flight,target,progress-.021);
         this.along.set(tip.x-behind.x,tip.y-behind.y,tip.z-behind.z);
         if(this.along.lengthSq()<1e-8)this.along.set(target.x-tip.x,.7,target.z-tip.z);
         this.scratch.quaternion.setFromUnitVectors(up,this.along.normalize());
@@ -105,7 +112,7 @@ export class ArtilleryView {
         for(let i=1;i<=trailCount;i++){
           const age=i/trailCount, past=progress-age*(rocket?.53:.36);
           if(past<0)break;
-          const at=artilleryPosition(flight,target,past), wiggle=hazard.id*2.17+i*1.93;
+          const at=position(flight,target,past), wiggle=hazard.id*2.17+i*1.93;
           const radius=cursed?.35-age*.19:flight.payload==='bomblet'?.1+.14*age:(rocket?.23:.14)+age*(rocket?.53:.33);
           this.scratch.position.set(at.x+Math.sin(wiggle)*radius*.31,at.y+age*.25,at.z+Math.cos(wiggle)*radius*.31);
           this.scratch.rotation.set(wiggle,age,wiggle*.31);
@@ -134,7 +141,7 @@ export class ArtilleryView {
       present.add(t.id);
       const flight:ArtilleryFlight={from:a.from,duration:a.duration??playerFlightTime(world.pvp),style:'shell'};
       const progress=THREE.MathUtils.clamp(1-this.remaining(t.id,a.until-world.elapsed,dt)/flight.duration,0,.997);
-      const tip=artilleryPosition(flight,a,progress),ahead=artilleryPosition(flight,a,progress+.002);
+      const tip=position(flight,a,progress),ahead=position(flight,a,progress+.002);
       this.along.set(ahead.x-tip.x,ahead.y-tip.y,ahead.z-tip.z).normalize();
       this.scratch.quaternion.setFromUnitVectors(up,this.along);
       this.scratch.position.set(tip.x,tip.y,tip.z);
@@ -147,7 +154,7 @@ export class ArtilleryView {
       this.scratch.updateMatrix();
       this.flames.setMatrixAt(flames++,this.scratch.matrix);
 
-      this.scratch.position.set(tip.x,.075,tip.z);
+      this.scratch.position.set(tip.x,.075+(surface?.(tip.x,tip.z)??0),tip.z);
       this.scratch.quaternion.identity();
       this.scratch.scale.set(.33,.018,.33);
       this.scratch.updateMatrix();
@@ -159,7 +166,7 @@ export class ArtilleryView {
       let end=tip;
       for(let i=1;i<=n;i++){
         const age=i/n,past=Math.max(0,progress-age*(reducedMotion ? .19 : .46));
-        const start=artilleryPosition(flight,a,past);
+        const start=position(flight,a,past);
         this.along.set(end.x-start.x,end.y-start.y,end.z-start.z);
         const length=this.along.length();
         if(length<1e-6)break;

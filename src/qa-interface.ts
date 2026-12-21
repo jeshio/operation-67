@@ -2,6 +2,7 @@
 import type { InstancedMesh } from 'three';
 import { MIRRORS, infect, shadeKind, type Shade } from './eclipse';
 import {isArena,arenaObstacles} from './arenas';
+import { alignToSurface, crossingHeight } from './crossing-height';
 import { RaceSimulation } from './race-simulation';
 import { RACE, railPoint, raceStart } from './race';
 import { CHOICE_SECONDS, talentWindow } from './tactics';
@@ -627,11 +628,15 @@ function frame(now:number){const dt=Math.max(0,Math.min(.05,(now-last)/1000));la
  const hull=livePhone?{x:s.player.x,z:s.player.z,angle:s.player.bodyAngle}:undefined;
  const turret=livePhone?r.scene.getObjectByName('tank-turret-'+s.localId)?.rotation.y:undefined;
  const chassis=livePhone?r.scene.getObjectByName('tank-chassis-'+s.localId):undefined;
+ const at=chassis?.parent?.position;
+ const grade=chassis&&at?alignToSurface(chassis.rotation.clone(),at.x,at.z,chassis.rotation.y,s.expedition?.arena===0?crossingHeight:undefined):undefined;
  const drive=chassis&&r.drive?{speed:r.drive.speed,pitch:chassis.rotation.x,roll:chassis.rotation.z,
+   gradePitch:grade?.x,gradeRoll:grade?.z,height:at?.y,
    heave:r.drive.heave,snow:(r.scene.getObjectByName('tread-snow') as {count?:number}|undefined)?.count??0,
    wave:!!r.scene.getObjectByName('dash-wave')?.visible}:undefined;
  const lens=livePhone&&'fov' in r.camera?{fov:r.camera.fov,pitch:Math.asin(r.camera.matrixWorld.elements[9])*180/Math.PI,
-   distance:Math.hypot(r.camera.position.x-s.player.x,r.camera.position.y-.75,r.camera.position.z-s.player.z)}:undefined;
+   elevation:r.camera.userData.elevation,
+   distance:Math.hypot(r.camera.position.x-s.player.x,r.camera.position.y-.75-r.camera.userData.elevation,r.camera.position.z-s.player.z)}:undefined;
  document.getElementById('layout-report')!.textContent=JSON.stringify({input,bearing,cameraYaw,hull,turret,lens,drive,rotation,free:r.layout.free,player:r.screen(s.player),stats:r.stats(),preview:r.skillPreview,cursor:r.skillPreview&&r.screen(r.skillPreview),
    cooldown:cameraCase?s.player.cooldown:undefined,targetHp:cameraCase==='hud'?s.enemies[0]?.hp:undefined,
    targetPoint:cameraCase==='hud'&&s.enemies[0]?r.screen(s.enemies[0]):undefined,

@@ -89,7 +89,7 @@ export class FortressWaves {
   private color=new THREE.Color();
   private surface?:Surface;
   private flat?:THREE.PlaneGeometry;
-  private grid?:THREE.PlaneGeometry;
+  private grids=new WeakMap<THREE.PlaneGeometry,THREE.PlaneGeometry>();
 
 
   constructor(scene:THREE.Scene){
@@ -112,10 +112,16 @@ export class FortressWaves {
   private deform(surface:Surface){
     if(surface!==this.surface){
       this.restore();this.surface=surface;this.flat=surface.geometry;
-      this.grid??=new THREE.PlaneGeometry(1,1,128,96);
-      surface.geometry=this.grid;
+      // Preserve the footprint and undeformed heights of sculpted districts.
+      let grid=this.grids.get(this.flat);
+      if(!grid){
+        grid=this.flat.attributes.position.count>4?this.flat.clone():new THREE.PlaneGeometry(1,1,128,96);
+        this.grids.set(this.flat,grid);
+      }
+      surface.geometry=grid;
     }
     const grid=surface.geometry,pos=grid.attributes.position;
+    const base=this.flat!.attributes.position;
     for(let i=0;i<pos.count;i++){
       const x=pos.getX(i)*surface.scale.x,z=-pos.getY(i)*surface.scale.y;
       let height=0;
@@ -125,7 +131,7 @@ export class FortressWaves {
         const u=(Math.sqrt(dx*dx+dz*dz)-w.edge)*.69;
         if(Math.abs(u)<1)height=Math.max(height,w.lift*(1-u*u)**2);
       }
-      pos.setZ(i,height);
+      pos.setZ(i,height+(base.count===pos.count?base.getZ(i):0));
     }
     pos.needsUpdate=true;grid.computeVertexNormals();
   }

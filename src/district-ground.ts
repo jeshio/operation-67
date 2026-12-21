@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import {DISTRICTS,FIELDS,PAD_RADIUS,lightCount,lightRadius,polarField,launchField,type ArenaId} from './arenas';
 import { paintTable, serviceTrack } from './launch-yard';
 import { TABLE } from './launch-table';
-import { deckHalfWidth, decks, river, riverDrop } from './crossing-terrain';
+import { decks, riverDrop } from './crossing-terrain';
+import { crossingHeight, deckHalfWidth, river } from './crossing-height';
 import type { Obstacle } from './config';
 
 type Ctx=TextureContext;
@@ -268,6 +269,16 @@ function yard(c:Ctx,id:ArenaId,rand:Random,dark:boolean,walls:readonly Obstacle[
 }
 
 const plane=new THREE.PlaneGeometry(1,1);
+export function crossingFloor(){
+  const {halfWidth:w,halfDepth:h}=FIELDS[0];
+  const floor=new THREE.PlaneGeometry(2*w,2*h,4*w,2*h);
+  const p=floor.attributes.position;
+  // Local +Z points up after the floor is rotated into the world.
+  for(let i=0;i<p.count;i++)p.setZ(i,crossingHeight(p.getX(i),-p.getY(i)));
+  floor.computeVertexNormals();
+  return floor;
+}
+let crossing:THREE.PlaneGeometry|undefined;
 // Lower only the water between the ice shelves. The banks, outer scenery
 // and the separate playable surface keep their original world coordinates.
 function riverBed(){
@@ -291,7 +302,8 @@ export function ground(id:ArenaId,outer:boolean,dark:boolean,rand:Random,walls:r
   c.translate(canvas.width/2,canvas.height/2);c.scale(canvas.width/w,canvas.height/h);
   if(outer)outside(c,id,rand,field);else yard(c,id,rand,dark,walls,field);
   const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;
-  const mesh=new THREE.Mesh(outer&&id===0?bed:plane,new THREE.MeshStandardMaterial({map,roughness:.92,alphaTest:outer?0:.5}));
+  const surface=id!==0?plane:outer?bed:(crossing??=crossingFloor());
+  const mesh=new THREE.Mesh(surface,new THREE.MeshStandardMaterial({map,roughness:.92,alphaTest:outer?0:.5}));
   // The wide reveal of the launch tower can see past the scenery texture.
   // Extend only its perimeter texels, keeping the rails at world scale.
   const extent=outer&&id===8?2:1;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Point } from './simulation';
 import type { Boundary } from './skill-zones';
+import { markerHeight, type Surface } from './crossing-height';
 
 export type AimArea={center:Point;r:number;color:number;wallAngle?:number};
 
@@ -76,12 +77,12 @@ export class ZoneView {
     this.hide();
   }
   hide(){this.mesh.visible=false;}
-  update(p:Point,hint?:Boundary,aim?:AimArea){
+  update(p:Point,hint?:Boundary,aim?:AimArea,surface?:Surface){
     if(aim?.wallAngle!==undefined||!aim&&!hint){this.hide();return;}
     const m=this.mesh,u=this.uniforms;
     m.visible=true;
     if(aim){
-      m.position.set(aim.center.x,.12,aim.center.z);
+      m.position.set(aim.center.x,markerHeight(surface,aim.center.x,aim.center.z,aim.r,.12),aim.center.z);
       m.scale.set(aim.r,1,aim.r);
       m.rotation.y=0;
       u.tint.value.setHex(aim.color).convertLinearToSRGB();
@@ -89,7 +90,7 @@ export class ZoneView {
       u.distanceToCenter.value=-1;
     }else if(hint){
       const {field,distance,opacity,arrow}=hint;
-      m.position.set(p.x,.14,p.z);
+      m.position.set(p.x,markerHeight(surface,p.x,p.z,4,.14),p.z);
       m.scale.set(4,1,4);
       m.rotation.y=Math.atan2(p.x-field.center.x,p.z-field.center.z);
       u.tint.value.setHex(field.kind==='shield'?0x00baff:0x00ef99).convertLinearToSRGB();

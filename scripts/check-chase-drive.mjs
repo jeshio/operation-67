@@ -298,7 +298,8 @@ try{
       assert(dash.drive.speed>0);
       if(still){
         assert.equal(dash.lens.fov,normal.lens.fov);
-        assert.equal(dash.drive.pitch,0);
+        assert.equal(dash.drive.pitch,dash.drive.gradePitch,'reduced motion follows the road without suspension pitch');
+        assert.equal(dash.drive.roll,dash.drive.gradeRoll,'reduced motion follows the road without suspension roll');
         assert.equal(dash.drive.snow,0);
         assert.equal(dash.drive.wave,false);
       }else{

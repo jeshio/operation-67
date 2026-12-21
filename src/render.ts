@@ -87,8 +87,9 @@ import { addModuleParts } from './module-view';
 import { armorHit, bossBlastAge, DamagePulse, hitFeedback, ShotFeedback } from './feedback';
 import { ChaseHud } from './chase-hud';
 import { friendlyDriver } from './chase-awareness';
+import { alignToSurface, crossingHeight, deckRise, markerHeight } from './crossing-height';
 import { DriveMotion, type DriveFrame } from './drive-motion';
-import { DriveEffects, suspendHull } from './drive-effects';
+import { DriveEffects, seatArtillery, suspendHull } from './drive-effects';
 import { coverFade } from './cover-fade';
 import { makePickup, updatePickup } from './pickup-view';
 import { ARTILLERY_GUN, GUN, HEAVY_SHELL, isHeavyShell, isSniperLine, SNIPER } from './weapons';
@@ -265,6 +266,8 @@ export class GameRenderer {
   private pendingPrograms:THREE.WebGLProgram[]=[];
   private shaderScene?:'lobby'|'battle';
   private activeDistrict?:NorthWorld['id'];
+  private get surface(){return this.activeDistrict===0?crossingHeight:undefined;}
+  private elevation(p:Point){return this.surface?.(p.x,p.z)??0;}
   private hangarBuilding=depot();
   private floodlights:THREE.Mesh[]=[];
   private eclipseWorld?:EclipseWorld;
@@ -599,7 +602,7 @@ export class GameRenderer {
     }
   }
   aimDirection(player: Point, screenDirection: { x: number; y: number }): Point {
-    const center = projectPoint(this.camera,this.layout,player), rect = this.renderer.domElement.getBoundingClientRect();
+    const center = projectPoint(this.camera,this.layout,player,.75+this.elevation(player)), rect = this.renderer.domElement.getBoundingClientRect();
     const target = this.aim(rect.left + center.x + screenDirection.x * 100, rect.top + center.y + screenDirection.y * 100);
     const x = target.x - player.x, z = target.z - player.z, length = Math.hypot(x, z) || 1;
     return { x: x / length, z: z / length };
@@ -618,7 +621,7 @@ export class GameRenderer {
   }
   aim(clientX: number, clientY: number): Point {
     const rect=this.renderer.domElement.getBoundingClientRect();
-    return groundPoint(this.camera,this.layout,{x:clientX-rect.left,y:clientY-rect.top});
+    return groundPoint(this.camera,this.layout,{x:clientX-rect.left,y:clientY-rect.top},this.surface);
   }
   setHudBounds(top:number,bottom:number){
     const next=fitHud(this.layout,Math.round(top),Math.round(bottom));
@@ -626,8 +629,14 @@ export class GameRenderer {
     this.layout=next;this.cameraRig.configure(next);
     document.body.style.setProperty('--view-top',`${this.layout.free.top}px`);document.body.style.setProperty('--view-bottom',`${this.layout.free.bottom}px`);
   }
-  screen(point: Point,height=.75) { return projectPoint(this.camera,this.layout,this.motion.point(point),height); }
-  pixelsPerUnit(tank:Tank){return this.layout.width/viewWidth(this.camera,this.motion.point(tank));}
+  screen(point: Point,height=.75) {
+    const p=this.motion.point(point);
+    return projectPoint(this.camera,this.layout,p,height+this.elevation(p));
+  }
+  pixelsPerUnit(tank:Tank){
+    const p=this.motion.point(tank);
+    return this.layout.width/viewWidth(this.camera,p,.75+this.elevation(p));
+  }
   stickDirection(stick: { x: number; y: number }) { return stickDirection(this.camera, this.layout, stick); }
   captureMotion(sim: Simulation) { this.motion.capture([...(sim.allies??[sim.player,sim.lev]),...sim.enemies,...sim.bullets]); }
   movement(x:number,y:number):Point {
@@ -731,7 +740,7 @@ export class GameRenderer {
     const metal=mode==='debris'||mode==='plate';
     mesh.geometry = mode === 'ring' ? ringGeometry : metal ? boxGeometry : sphereGeometry;
     mesh.material = blue ? materials.glass : mode === 'smoke' ? this.smokeMat : mode === 'fire' ? this.fireMat : mode === 'ring' ? this.ringMat : metal ? materials.metal : this.particleMat;
-    mesh.rotation.set(mode === 'ring' ? -Math.PI / 2 : 0, 0, 0, 'XYZ'); mesh.scale.setScalar(size); mesh.position.set(at.x, at.y ?? (mode === 'ring' ? 0.08 : 0.8), at.z);
+    mesh.rotation.set(mode === 'ring' ? -Math.PI / 2 : 0, 0, 0, 'XYZ'); mesh.scale.setScalar(size); mesh.position.set(at.x, (at.y ?? (mode === 'ring' ? 0.08 : 0.8))+this.elevation(at), at.z);
     const airborne = mode === 'spark' || mode === 'debris';
     const particle={ mesh, mode, size, life, max: life, vx: airborne ? (Math.random() - 0.5) * 9 : 0, vz: airborne ? (Math.random() - 0.5) * 9 : 0, vy: airborne ? 3 + Math.random() * 6 : mode === 'smoke' ? 1.8 : 0 };
     this.particles.push(particle);
@@ -1207,7 +1216,9 @@ export class GameRenderer {
     }
     if (this.zone && c && this.flag) {
       this.zone.visible = true;
-      this.zone.position.set(c.x,.05,c.z);
+      this.zone.position.set(c.x,markerHeight(this.surface,c.x,c.z,B.capture.radius,.05),c.z);
+      const mast=this.zone.children[3];
+      if(this.surface)mast.position.y=.05+this.surface(c.x+mast.position.x,c.z)-this.zone.position.y;
       for(let i=0;i<3;i++)this.zone.children[i].visible=!sim.sector;
       if(sim.sector)this.zone.children[3].position.x=.3-sectorRadius(sim.sector,sim.elapsed);
       const progress = Math.min(1, (c.progress + c.hold) / c.duration);
@@ -1220,7 +1231,7 @@ export class GameRenderer {
       (this.zone.children[0] as THREE.Mesh).material = c.status === 'contested' ? this.warningMat : this.zoneMat;
     }
     const night=sim.expedition?.eclipse;
-    if(night)this.eclipseHazards.update(sim.hazards,this.reducedMotion,dim,sim.arenaBounds);
+    if(night)this.eclipseHazards.update(sim.hazards,this.reducedMotion,dim,sim.arenaBounds,this.surface?deckRise:0);
     this.sniperEffects.update(sim,this.reducedMotion,dim);
     const op=sim.expedition?.operation;
     if(op?.mine){
@@ -1258,7 +1269,7 @@ export class GameRenderer {
         this.toolWarning=new MeleeWarning();
         this.scene.add(this.toolWarning.root);
       }
-      this.toolWarning.update(op,this.reducedMotion);
+      this.toolWarning.update(op,this.reducedMotion,this.surface);
     }else if(this.toolWarning)this.toolWarning.root.visible=false;
     if(op?.attack){
       if(!this.strikeView){this.strikeView=new CoreWarning();this.scene.add(this.strikeView.root);}
@@ -1296,7 +1307,9 @@ export class GameRenderer {
             if(i<count-1)g.add(fill.clone());
           }
         }
-        g.add(fill); g.position.set(h.x, 0.11, h.z); g.rotation.y = h.kind==='line'?h.angle:0; this.scene.add(g); this.hazardViews.set(h.id, g);
+        const span=h.kind==='line'?h.length+h.radius:h.radius;
+        g.add(fill); g.position.set(h.x,markerHeight(this.surface,h.x,h.z,span,.11),h.z);
+        g.rotation.y = h.kind==='line'?h.angle:0; this.scene.add(g); this.hazardViews.set(h.id, g);
       }
       if(missile){
         const u=1-h.delay/missile.duration,point=artilleryPosition(missile,h,u);
@@ -1325,6 +1338,7 @@ export class GameRenderer {
         g.visible=false;continue;
       }
       updatePickup(g,p,this.clock,viewWidth(this.camera,p)/this.layout.width,this.mobile,this.reducedMotion,sim.elapsed,this.layout.phoneLandscape);
+      g.position.y+=this.elevation(g.position);
     }
     // On touch the crate itself is the legend. Skip all texture, projection and packing work.
     if(this.mobile||!sim.pickups.length)return;
@@ -1412,7 +1426,7 @@ export class GameRenderer {
     const chaseYaw=driving&&(this.cameraMode==='chase'||this.remoteCamera)?this.chaseYaw:undefined;
     const playerPose=this.motion.sample(sim.player,alpha,!moving,chaseYaw);
     if(!this.remoteCamera){
-      if(driving&&this.cameraMode==='chase')this.drive=this.driveMotion.update(playerPose,delta,sim.dashTime,sim.expedition?.arena===0);
+      if(driving&&this.cameraMode==='chase')this.drive=this.driveMotion.update(playerPose,delta,sim.dashTime);
       else if(this.drive){this.driveMotion.reset();this.drive=undefined;}
     }
     const tankPose=(tank:Tank)=>tank.id===sim.player.id?playerPose:this.motion.sample(tank,alpha,!moving);
@@ -1554,7 +1568,7 @@ export class GameRenderer {
       }else{
         const angle='angle' in focus&&typeof focus.angle==='number'?focus.angle:sim.player.angle;
         this.camera=this.cameraRig.perspective({
-          player:focus,angle,zoom:framingZoom,recoil,
+          player:focus,elevation:this.elevation(focus),angle,zoom:framingZoom,recoil,
           dashing:driving&&sim.dashTime>0,
           surrounding:this.awareness?.surrounding,
           bossProximity:Math.max(this.awareness?.bossProximity??0,this.showingBossBlast?this.blastFraming:0),
@@ -1662,7 +1676,7 @@ export class GameRenderer {
     if (signature !== this.obstacleSignature) {
       for (const [id, group] of this.obstacleViews) if (!props.some(o => o.id === id)) { this.disposeGroup(group); this.obstacleViews.delete(id); }
       for (const o of props) if (!sim.race&&!this.obstacleViews.has(o.id)) {
-        const group = new THREE.Group(); group.position.set(o.x, 0, o.z);
+        const group = new THREE.Group(); group.position.set(o.x, this.elevation(o), o.z);
         const model=(operation?.arsenal||operation?.hurricane)&&o.id>=500&&o.id<512?portContainer(o):obstacleModel(o,!!sim.intercept);
         group.add(coverFade(model));
         this.scene.add(group); this.obstacleViews.set(o.id, group);
@@ -1799,7 +1813,7 @@ export class GameRenderer {
       }
       const local=t.id===sim.localId;
       const v=this.tanks.get(t.id)??this.makeTank(t.id,kind,t,true,kit,form,operation,local&&!this.reducedMotion);
-      v.root.position.set(pose.x,GUN.rootY,pose.z);
+      v.root.position.set(pose.x,GUN.rootY+this.elevation(pose),pose.z);
       if(v.vents){
         const hot=(t as Enemy).enraged;
         v.vents.material=hot?ventHot:ventWarm;
@@ -1810,14 +1824,24 @@ export class GameRenderer {
         t.id===sim.player.id?this.damagePulse.armor:0,sim.elapsed);
       v.body.rotation.y = t.id > 1 ? pose.bodyAngle! : turn(v.body.rotation.y,pose.bodyAngle!,1-Math.exp(-delta/.065));
       if(v.tracks){
-        suspendHull(v.body,v.turret,v.tracks,local?drive:undefined);
+        suspendHull(v.body,v.turret,v.tracks,local?drive:undefined,this.surface);
         if(local&&drive){
           this.driveEffects??=new DriveEffects(this.scene);
-          this.driveEffects.update(drive,pose,v.body.rotation.y,delta,this.mobile);
+          this.driveEffects.update(drive,pose,v.body.rotation.y,delta,this.mobile,this.surface);
         }
+      }else if(!v.machine){
+        // Remote tanks and reduced-motion models have the tracks baked into the hull.
+        alignToSurface(v.body.rotation,pose.x,pose.z,v.body.rotation.y,this.surface);
       }
       v.turret.rotation.y=pose.angle!;
+      if(!v.machine&&kind!=='mortar'&&t.role!=='artillery'){
+        // Stabilise the turret and pitch just the barrel towards its visual muzzle.
+        const yaw=pose.angle!,length=GUN.normalTip*v.root.scale.x;
+        const tip=this.surface?.(pose.x+Math.sin(yaw)*length,pose.z+Math.cos(yaw)*length)??0;
+        v.gun.rotation.x=v.powerGuns.rotation.x=Math.atan2(v.root.position.y-GUN.rootY-tip,length);
+      }
       v.gun.position.z = -t.recoil * (t.role==='artillery'?ARTILLERY_GUN.recoil:GUN.normalRecoil); v.powerGuns.position.z = -t.recoil * GUN.powerRecoil;
+      if(t.role==='artillery'||kind==='mortar')seatArtillery(v.gun,pose,pose.angle!,this.surface);
       if(t.id<0&&t.role==='guardian'){
         const stowed=stowTurret(fortressPhase(t,this.reducedMotion));
         v.turret.scale.setScalar(1-.98*stowed);
@@ -1856,7 +1880,7 @@ export class GameRenderer {
         // Snow masks the rig pixel by pixel. Radar contact only controls the map.
         if(!operation.pole&&!operation.hurricane&&(operation.foundry||operation.arsenal||operation.fort||operation.melee||operation.ranged||operation.vise?.chase||operation.production?.cycle)){
           v.body.rotation.y=e.bodyAngle;
-          v.root.position.set(e.x,GUN.rootY,e.z);
+          v.root.position.set(e.x,GUN.rootY+this.elevation(e),e.z);
         }
         v.machine.update(e,operation,this.reducedMotion);
       }
@@ -1880,7 +1904,7 @@ export class GameRenderer {
       v.health.scale.x = 1.3 * t.hp / t.maxHp;
       if(shadows&&v.root.visible&&!isHidden(t as Enemy)&&kind!=='citadel'){
         const scale=v.machine&&principalKind(kind)?principalSize(kind,sim.wave).radius:v.root.scale.x;
-        shadows.add(v.root.position,v.body.rotation.y,scale);
+        shadows.add(v.root.position,v.body.rotation.y,scale,this.surface);
       }
       return v;
     };
@@ -1895,7 +1919,7 @@ export class GameRenderer {
     const showArea=!!preview||(this.aiming&&sim.player.role!=='assault');
     const guide=sim.phase==='playing'&&!sim.breakTime&&!sim.opening&&sim.player.hp>0
       ?{id:sim.localId,aim:showArea?area:undefined}:undefined;
-    this.roleEffects.update(displayed,this.clock,this.reducedMotion,sim.soloCrew&&friends.length===1,t=>this.motion.point(t),sim.wave,sim.elapsed,guide,members);
+    this.roleEffects.update(displayed,this.clock,this.reducedMotion,sim.soloCrew&&friends.length===1,t=>this.motion.point(t),sim.wave,sim.elapsed,guide,members,this.surface);
     const bossIds=new Set<number>();
     for(const enemy of sim.enemies){
       if(operation?.siege&&enemy.kind==='citadel')continue;
@@ -1917,9 +1941,9 @@ export class GameRenderer {
       this.disposeGroup(view.root);
       this.raceBossViews.delete(id);
     }
-    if(night)this.eclipseShots.begin(this.clock,this.reducedMotion,!!dim);
+    if(night)this.eclipseShots.begin(this.clock,this.reducedMotion,!!dim,this.surface);
     this.artilleryView.update(sim.hazards,delta,this.reducedMotion,night?this.eclipseShots:undefined,sim);
-    this.aimSector.update({ ...playerPose, recoil:sim.player.recoil, angle: playerPose.angle ?? sim.player.angle }, sim.obstacles, !tactical && !sim.fortressActive && this.aimAllowed && sim.player.hp > 0 && sim.phase === 'playing', sim.powerTime > 0&&fury(sim.player),delta,this.reducedMotion,this.aiming);
+    this.aimSector.update({ ...playerPose, recoil:sim.player.recoil, angle: playerPose.angle ?? sim.player.angle }, sim.obstacles, !tactical && !sim.fortressActive && this.aimAllowed && sim.player.hp > 0 && sim.phase === 'playing', sim.powerTime > 0&&fury(sim.player),delta,this.reducedMotion,this.aiming,this.surface);
     const open = sim.phase === 'menu' ? 0.85 : sim.phase === 'intro' || (sim.phase === 'paused' && sim.previousPhase === 'intro') ? Math.min(1, sim.introTime / 1.5) : 1;
     this.doorLeft.position.x = -1.48 - open * 2.4; this.doorRight.position.x = 1.48 + open * 2.4;
     this.squallRounds.begin(this.clock-delta,this.reducedMotion,operation?.variant);
@@ -1969,14 +1993,16 @@ export class GameRenderer {
       }
       const speed=Math.hypot(b.vx,b.vz)||1;
       const behind=mesh.scale.z/2-(heavy?HEAVY_SHELL.radius:PROJECTILE.radius);
-      mesh.position.set(pose.x-b.vx/speed*behind, b.y ?? .75, pose.z-b.vz/speed*behind); mesh.rotation.y = Math.atan2(b.vx, b.vz);
+      const x=pose.x-b.vx/speed*behind,z=pose.z-b.vz/speed*behind;
+      mesh.position.set(x,(b.y??.75)+(this.surface?.(x,z)??0),z);
+      alignToSurface(mesh.rotation,x,z,Math.atan2(b.vx,b.vz),this.surface);
       if(own||heavy||gun||plasma)traces.push({id:b.id,tint:plasma?(b.source===operation?.siege?.source?0xff5926:0x44daff):gun?0xff921e:undefined,x:pose.x,z:pose.z,y:b.y??.75,vx:b.vx,vz:b.vz,power:b.power,heavy});
     }
     this.squallRounds.flush();
     if(night)this.eclipseShots.flush();
     for (const [id, mesh] of this.bulletViews) if (!bulletIds.has(id)) { this.scene.remove(mesh); this.bulletViews.delete(id); }
     this.shotTrails.root.renderOrder=dim?1:0;
-    this.shotTrails.update(traces,sim.obstacles,delta,this.reducedMotion);
+    this.shotTrails.update(traces,sim.obstacles,delta,this.reducedMotion,this.surface);
     const portalIds = new Set(sim.portals.map(p => p.id));
     for (const [id, group] of this.portalViews) if (!portalIds.has(id)) { this.disposeGroup(group); group.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); if (o.material instanceof THREE.Material) o.material.dispose(); } }); this.portalViews.delete(id); }
     for (const p of sim.portals) {
@@ -2016,14 +2042,14 @@ export class GameRenderer {
         tag.position.y=boss?2.1:1.4;group.add(tag);
         this.scene.add(group);this.portalViews.set(p.id,group);
       }
-      group.position.set(p.x,.07,p.z);
+      group.position.set(p.x,.07+this.elevation(p),p.z);
       group.scale.setScalar((operation&&principalKind(p.kind)?principalSize(p.kind,sim.wave).radius:boss?1.38:1)+(this.reducedMotion?0:Math.sin(this.clock*10)*.06));
       const stripe=group.getObjectByName('patrol-ring');
       if(stripe)stripe.rotation.z=this.reducedMotion?0:p.remaining*5;
       const column=group.getObjectByName('column');
       if(column){column.scale.y=this.reducedMotion?1:1.8-1.6*p.remaining/C.waves.warning;column.position.y=column.scale.y/2;}
     }
-    this.objectives(sim,!!dim);this.supportView.update(sim,this.reducedMotion,delta);
+    this.objectives(sim,!!dim);this.supportView.update(sim,this.reducedMotion,delta,this.surface);
     if(dim){
       this.blindness??=new EclipseDarkness(this.scene);
       this.blindness.update(dim,this.camera,sim.focus??sim.player,friends,sim.enemies,this.tanks,members,sim.elapsed,this.reducedMotion);
@@ -2052,8 +2078,9 @@ export class GameRenderer {
         p.mesh.rotation.z+=step*p.vz*2;
       }
       p.mesh.position.x += p.vx * step; p.mesh.position.y += p.vy * step; p.mesh.position.z += p.vz * step;
-      if (p.mesh.position.y < 0.1 && p.mode !== 'ring') {
-        p.mesh.position.y = 0.1; p.vy *= -0.3;
+      const floor=.1+this.elevation(p.mesh.position);
+      if (p.mesh.position.y < floor && p.mode !== 'ring') {
+        p.mesh.position.y = floor; p.vy *= -0.3;
         if(p.mode==='plate'){p.vx*=.45;p.vz*=.45;}
       }
       p.mesh.scale.setScalar(p.size * (p.mode === 'ring' ? 0.3 + progress * 3 : p.mode === 'smoke' ? (0.3 + progress * 2) * Math.min(1, (1 - progress) * 4) : p.mode === 'fire' ? 1 - progress : Math.min(1, (1 - progress) * 4)));
@@ -2063,7 +2090,7 @@ export class GameRenderer {
     }
     this.particles = this.particles.filter(p => p.life > 0);
     this.effects.update(this.particles);
-    this.marks.update(delta);
+    this.marks.update(delta,this.surface);
     this.trackTimer += delta;
     if (this.trackTimer > 0.07 && sim.phase === 'playing') {
       this.trackTimer = 0;
@@ -2088,7 +2115,15 @@ export class GameRenderer {
       }
       for (const [t, prev] of [[sim.player, this.lastPlayer], [sim.lev, this.lastLev]] as const) {
         if (Math.hypot(t.x - prev.x, t.z - prev.z) > 0.2) {
-          for (const offset of [-0.64, 0.64]) { this.scratch.position.set(t.x + Math.cos(t.bodyAngle) * offset, 0.009, t.z - Math.sin(t.bodyAngle) * offset); this.scratch.rotation.set(0, t.bodyAngle, 0); this.scratch.scale.set(0.27, 0.008, 0.35); this.scratch.updateMatrix(); const index = this.trackIndex++ % C.limits.tracks; this.trackMesh.setMatrixAt(index, this.scratch.matrix); this.trackMesh.setColorAt(index, t.id===sim.localId?(sim.powerTime>0?materials.glass.color:kitPaint[this.kit].color):kitPaint[0].color); }
+          for (const offset of [-0.64, 0.64]) {
+            const x=t.x+Math.cos(t.bodyAngle)*offset,z=t.z-Math.sin(t.bodyAngle)*offset;
+            this.scratch.position.set(x,.009+(this.surface?.(x,z)??0),z);
+            alignToSurface(this.scratch.rotation,x,z,t.bodyAngle,this.surface);
+            this.scratch.scale.set(.27,.008,.35);this.scratch.updateMatrix();
+            const index=this.trackIndex++%C.limits.tracks;
+            this.trackMesh.setMatrixAt(index,this.scratch.matrix);
+            this.trackMesh.setColorAt(index,t.id===sim.localId?(sim.powerTime>0?materials.glass.color:kitPaint[this.kit].color):kitPaint[0].color);
+          }
           prev.x = t.x; prev.z = t.z;
         }
       }

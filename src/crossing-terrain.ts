@@ -1,27 +1,15 @@
 import { FIELDS } from './arenas';
 import type { Obstacle } from './config';
-import type { Miniature, XY } from './miniature';
+import { corners, type Miniature, type XY } from './miniature';
+import { river } from './crossing-height';
 
-// The gaps in the existing water mask define the three level crossings.
+// The gaps in the existing water mask define the three crossings.
 const {water,halfWidth,halfDepth}=FIELDS[0];
-export const river=water[0];
-export const deckHalfWidth=river.w/2+1.6;
 export const decks=water.slice(1).map((b,i)=>{
   const start=water[i].z+water[i].d/2,end=b.z-b.d/2;
   return {z:(start+end)/2,halfDepth:(end-start)/2};
 });
 export const riverDrop=.52;
-
-// Only the suspension samples this short ramp. The turret, tracks and
-// camera all retain their original reference plane.
-export function bridgeSlope(x:number,z:number){
-  const dx=x-river.x,t=Math.abs(Math.abs(dx)-deckHalfWidth)/1.1;
-  if(t>=1)return 0;
-  for(const deck of decks){
-    if(Math.abs(z-deck.z)<deck.halfDepth)return -Math.sign(dx)*.035*(1-t*t)**2;
-  }
-  return 0;
-}
 
 const frost=0xeaf8ff;
 function drift(m:Miniature,x:number,z:number,rx:number,rz:number,base:number,height:number){
@@ -75,8 +63,11 @@ function bridges(m:Miniature){
   const x=river.x;
   for(const deck of decks)for(const side of [-1,1]){
     const z=deck.z+side*(deck.halfDepth-.01);
-    m.block(0x6a4836,x,.28,z,9.3,.19,.22);
-    m.block(0x664738,x,-.16,z,9.65,.31,.24);
+    // Subdivide the long timbers before bending the static district mesh.
+    for(const [color,y,w,h,d] of [[0x6a4836,.28,9.3,.19,.22],[0x664738,-.16,9.65,.31,.24]]){
+      const ring=corners(d,h,0);
+      m.loft('x',x,y,z,color,Array.from({length:17},(_,i)=>[w*(i/16-.5),ring]));
+    }
     for(const j of [-1,0,1]){
       m.block(0x89502b,x+j*4.4,.11,z,.29,1.26,.3);
       m.block(frost,x+j*4.4,.76,z,.32,.08,.33,.035);

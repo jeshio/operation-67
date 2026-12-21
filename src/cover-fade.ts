@@ -12,8 +12,11 @@ export function coverFade<T extends THREE.Mesh>(mesh:T):T{
     paint=base.clone();
     paint.transparent=true;
     paint.depthWrite=true;
+    const pivot={value:.75};
+    paint.onBeforeRender=(_renderer,_scene,camera)=>{pivot.value=.75+(camera.userData.elevation??0);};
     paint.onBeforeCompile=shader=>{
-      shader.vertexShader='varying vec4 coverOffset;\n'+shader.vertexShader.replace(
+      shader.uniforms.coverPivot=pivot;
+      shader.vertexShader='uniform float coverPivot;\nvarying vec4 coverOffset;\n'+shader.vertexShader.replace(
         '#include <project_vertex>',`
         #include <project_vertex>
         coverOffset=vec4(0.);
@@ -22,7 +25,7 @@ export function coverFade<T extends THREE.Mesh>(mesh:T):T{
           // Its view offset changes the projection, not this optical axis.
           vec2 up=viewMatrix[1].yz;
           vec3 relative=mvPosition.xyz;
-          relative.z+=(cameraPosition.y-.75)/up.y;
+          relative.z+=(cameraPosition.y-coverPivot)/up.y;
           float behind=dot(relative.yz,vec2(-up.y,up.x));
           coverOffset=vec4(relative.xy,behind,.75+dot(relative.yz,up));
         }`);

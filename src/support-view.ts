@@ -1,4 +1,5 @@
 import { RESCUE } from './tactics';
+import { markerHeight, type Surface } from './crossing-height';
 import * as THREE from 'three';
 import type { Simulation } from './simulation';
 const cube=new THREE.BoxGeometry(1,1,1), sphere=new THREE.SphereGeometry(1,12,6,0,Math.PI*2,0,Math.PI/2),ring=new THREE.RingGeometry(.94,1,40),disc=new THREE.CircleGeometry(1,40);
@@ -21,11 +22,11 @@ export class SupportView {
  readonly root=new THREE.Group();private flights=new Map<number,ReturnType<typeof makeDelivery>>();private time=0;private zone=ground(new THREE.Group(),2.6);
  constructor(){mark(this.zone);this.zone.position.y=.13;this.root.add(this.zone);this.zone.visible=false;}
  reset(){for(const beacon of this.beacons)beacon.visible=false;this.time=0;for(const v of this.flights.values())this.root.remove(v.root);this.flights.clear();this.zone.visible=false;}
- update(sim:Simulation,reduced:boolean,dt=0){
+ update(sim:Simulation,reduced:boolean,dt=0,surface?:Surface){
   this.time=Math.max(sim.elapsed,Math.min(sim.elapsed+.05,this.time+dt));
   const active=sim.phase==='playing'||sim.phase==='paused';this.root.visible=active;
   const ids=new Set(sim.deliveries.map(d=>d.id));for(const [id,v] of this.flights)if(!ids.has(id)){this.root.remove(v.root);this.flights.delete(id);}
-  for(const d of sim.deliveries){let v=this.flights.get(d.id);if(!v){v=makeDelivery();this.flights.set(d.id,v);this.root.add(v.root);}v.root.position.set(d.x,0,d.z);
+  for(const d of sim.deliveries){let v=this.flights.get(d.id);if(!v){v=makeDelivery();this.flights.set(d.id,v);this.root.add(v.root);}v.root.position.set(d.x,surface?.(d.x,d.z)??0,d.z);
    const age=this.time-d.startAt;v.plane.visible=!reduced&&age>=0&&age<2;v.crate.visible=!reduced&&age>=1&&age<3;
    v.plane.position.set(-27+age*27,8,0);v.crate.position.set(0,.6+Math.max(0,3-age)*3,0);v.target.visible=true;
   }
@@ -39,8 +40,9 @@ export class SupportView {
     this.beacons.push(beacon);this.root.add(beacon);
    }
    beacon.visible=!!point;
-   if(point)beacon.position.set(point.x,.11,point.z);
+   if(point)beacon.position.set(point.x,markerHeight(surface,point.x,point.z,RESCUE.radius,.11),point.z);
   }
-  this.zone.visible=!!sim.repairZone;if(sim.repairZone)this.zone.position.set(sim.repairZone.x,.13,sim.repairZone.z);
+  const zone=sim.repairZone;
+  this.zone.visible=!!zone;if(zone)this.zone.position.set(zone.x,markerHeight(surface,zone.x,zone.z,2.6,.13),zone.z);
  }
 }

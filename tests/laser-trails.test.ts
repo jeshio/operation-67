@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { AimSector } from '../src/aim-sector';
 import { ShotTrails, type TrailShot } from '../src/shot-trails';
 import { muzzles } from '../src/weapons';
+import { crossingHeight } from '../src/crossing-height';
 import type { Obstacle } from '../src/config';
 test('lasers originate at displayed muzzles with recoil in all directions, including twin guns',()=>{
  const laser=new AimSector();
@@ -26,6 +27,28 @@ test('only nearby cover gets a contact dot; no laser behind cover intersecting t
  v.update(p,[],true,false,.1,false,false);assert(!v.root.visible,'old aim never resumes after death/menu');
 });
 const shot=(id=1,x=0,z=2):TrailShot=>({id,x,z,y:1.13,vx:0,vz:30,power:false});
+test('laser and projectile wake follow both sides of a bridge without moving the shot in XZ',()=>{
+  const laser=new AimSector(),trails=new ShotTrails(),batch=trails.root.children[0] as THREE.InstancedMesh;
+  const p={x:-11,z:0,angle:Math.PI/2,recoil:0};
+  laser.update(p,[],true,false,.1,false,true,crossingHeight);
+  const tip=muzzles(p,false)[0],beam=laser.root.children[0];
+  for(const u of [0,1]){
+    const q=beam.localToWorld(new THREE.Vector3(0,0,u));
+    assert(Math.abs(q.x-tip.x-u*3.8)<1e-6&&Math.abs(q.z)<1e-6);
+    assert(Math.abs(q.y-tip.y-crossingHeight(q.x,q.z))<1e-6);
+  }
+  for(let x=-10;x<=-2;x++){
+    const s={...shot(1,x,0),vx:30,vz:0};
+    trails.update([s],[],.016,false,crossingHeight);
+    if(x===-10)continue;
+    const matrix=new THREE.Matrix4();batch.getMatrixAt(0,matrix);
+    for(const u of [0,1]){
+      const q=new THREE.Vector3(0,0,u).applyMatrix4(matrix);
+      assert(Math.abs(q.x-x+(1-u)*Math.min(x+10,1.4))<1e-6&&Math.abs(q.z)<1e-6);
+      assert(Math.abs(q.y-s.y-crossingHeight(q.x,q.z))<1e-6);
+    }
+  }
+});
 function pose(batch:THREE.InstancedMesh,index=0){
   const matrix=new THREE.Matrix4();
   batch.getMatrixAt(index,matrix);

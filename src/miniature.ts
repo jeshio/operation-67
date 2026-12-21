@@ -60,9 +60,14 @@ export class Miniature {
     const ring=circle(r,sides);
     this.loft(axis,x,y,z,c,[[-h/2,ring],[h/2,ring]]);
   }
-  geometry(){
+  geometry(surface?:(x:number,z:number)=>number){
     const geometry=new THREE.BufferGeometry();
-    geometry.setAttribute('position',new THREE.Float32BufferAttribute(this.positions,3));
+    const p=new THREE.Float32BufferAttribute(this.positions,3);
+    // Keep submerged foundations on the bed. Do this once, before normals.
+    if(surface)for(let i=0;i<p.count;i++){
+      if(p.getY(i)>-.6)p.setY(i,p.getY(i)+surface(p.getX(i),p.getZ(i)));
+    }
+    geometry.setAttribute('position',p);
     geometry.setAttribute('color',new THREE.Float32BufferAttribute(this.colors,3));
     geometry.setIndex(this.indices);geometry.computeVertexNormals();
     return geometry;

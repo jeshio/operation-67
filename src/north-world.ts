@@ -16,7 +16,8 @@ import { gantry, serviceHall } from './launch-yard';
 import { plinthId, TABLE } from './launch-table';
 import { ground } from './district-ground';
 import { crossingLandscape } from './crossing-landscape';
-import { crossingTerrain, river } from './crossing-terrain';
+import { crossingTerrain } from './crossing-terrain';
+import { crossingHeight, river } from './crossing-height';
 import type { Obstacle } from './config';
 import { cover, crane, crystal, harbourShip, pine, rocket, timber } from './district-models';
 import { circle, corners, Miniature } from './miniature';
@@ -326,7 +327,7 @@ export class NorthWorld {
       }
     }
     for(const [part,material] of [[m,matte],[l,blackout?unlit:lit]] as const){
-      const mesh=coverFade(new THREE.Mesh(part.geometry(),material));
+      const mesh=coverFade(new THREE.Mesh(part.geometry(id===0?crossingHeight:undefined),material));
       mesh.castShadow=mesh.receiveShadow=part===m;
       if(part===m){
         this.structures=mesh;

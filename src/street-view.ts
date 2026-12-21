@@ -10,6 +10,7 @@ import { districtEvent } from './district-events';
 import { hauntedStreets } from './haunted-streets';
 import { INTRO, seconds } from './eclipse';
 import { sectorWeather } from './sector';
+import { crossingHeight } from './crossing-height';
 
 const white=0xffffff,cyan=0x5dfff1,iron=0x263645,coal=0x23252e,ember=0xff793b;
 const dist2=(a:Point,b:Point)=>(a.x-b.x)**2+(a.z-b.z)**2;
@@ -40,7 +41,7 @@ export class StreetView {
     const a=night||s.expedition?.operation?.polar||s.expedition?.operation?.mine||s.expedition?.operation?.base||s.breakTime>0?undefined:incident(l);
     const off=(a&&a.phase>=0&&(a.kind==='outage'||a.kind==='radar'))||
       (s.sector&&sectorWeather(s.sector,s.elapsed)==='blackout');
-    b.begin();
+    b.begin(s.expedition?.arena===0?crossingHeight:undefined);
     paintSkills(b,s,still,aim);
     if(!s.expedition?.operation?.base)this.barriers(s,plan,a?.kind==='crane',still);
     if(a)districtEvent(b,a,still,small);
