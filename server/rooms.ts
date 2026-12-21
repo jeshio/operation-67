@@ -16,7 +16,8 @@ import { normalizeRoomCode, ROOM_CODE_LENGTH, validMatchId } from '../src/room-c
 import { object, validSignal } from './security';
 type ReturnMode='resume'|'rejoin';
 export type NetworkEvent={
-  event:'route'|'disconnect'|'leave'|'return'|'recovery'|'handoff'|'host-ready'|'client-drop'|'stall';
+  event:'route'|'disconnect'|'leave'|'return'|'recovery'|'handoff'|'host-ready'|'client-drop'|'stall'|'link-check';
+  probe?:unknown;
   timing?:unknown;receiptGapMs?:number;
   id:number;peerId?:number;route?:'relay'|'direct';cause?:unknown;closeCode?:number;
 };
@@ -67,13 +68,17 @@ export class BattleRoom extends Room<{state:RoomState}> {
     this.setMetadata({code,public:options.public,version:NET.version});
     this.clock.setInterval(()=>this.coordinator.tick(),50);
     this.onMessage('hello',(client,data)=>{
-      if(!this.limit(client,data?.timing===undefined?32:128))return;const id=this.id(client);if(id===undefined)return;
+      if(!this.limit(client,data?.probe!==undefined?512:data?.timing===undefined?32:128))return;const id=this.id(client);if(id===undefined)return;
       client.send('joined',{id,info:this.coordinator.info});
       if(data?.cause==='send-pressure'||data?.cause==='pong-timeout'||data?.cause==='socket-closed'){
-        this.registry.onNetworkEvent?.(this,{event:'client-drop',id,cause:data.cause,timing:data.timing});
+        this.registry.onNetworkEvent?.(this,{event:'client-drop',id,cause:data.cause,timing:data.timing,probe:data.probe});
       }
     });
     this.onMessage('ping',(client,data)=>{if(this.limit(client,32)&&Number.isFinite(data?.at))client.send('pong',{at:data.at,receivedAt:Math.round(performance.now())});});
+    this.onMessage('link-check',(client,data)=>{
+      if(!this.limit(client,32)||this.id(client)===undefined||!Number.isSafeInteger(data?.seq)||data.seq<=0)return;
+      client.send('link-check',{seq:data.seq,receivedAt:Math.round(performance.now())});
+    });
     this.onMessage('start',client=>{if(this.limit(client,32)){const id=this.id(client);if(id!==undefined)this.coordinator.start(id);}});
     this.onMessage('yard-choice',(client,data)=>{if(this.limit(client,96)){const id=this.id(client);if(id!==undefined)this.coordinator.chooseYard(id,data);}});
     this.onMessage('eclipse-plan',(client,data)=>{if(this.limit(client,96)){const id=this.id(client);if(id!==undefined)this.coordinator.selectPlan(id,data);}});
@@ -92,8 +97,8 @@ export class BattleRoom extends Room<{state:RoomState}> {
         this.coordinator.checkpoint(id,cp,type==='host-stopped');
       }catch{this.invalid(client);}
     });
-    this.onMessage('health',(client,data:HealthReport)=>{
-      const id=this.id(client);if(id===undefined||!this.limit(client,512)||!data||typeof data.foreground!=='boolean'||!Array.isArray(data.links)||data.links.length>3)return;
+    this.onMessage('health',(client,data:HealthReport&{probe?:unknown})=>{
+      const id=this.id(client);if(id===undefined||!this.limit(client,data?.probe===undefined?512:896)||!data||typeof data.foreground!=='boolean'||!Array.isArray(data.links)||data.links.length>3)return;
       const metric=(n:unknown)=>n===null||typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=10000;
       if(!metric(data.stepP95)||!metric(data.serverRtt)||!data.links.every(l=>l&&Number.isSafeInteger(l.peerId)&&metric(l.directRtt)&&metric(l.relayRtt)&&Number.isFinite(l.loss)&&l.loss>=0&&l.loss<=1))return;
       if(data.frameP95Ms!==undefined&&!metric(data.frameP95Ms)||data.fps!==undefined&&(data.fps!==null&&(!Number.isFinite(data.fps)||data.fps<0||data.fps>1000)))return;
@@ -104,8 +109,11 @@ export class BattleRoom extends Room<{state:RoomState}> {
       const receiptGapMs=data.foreground&&seat?.foreground&&seat.healthAt!==undefined
         ?this.coordinator.operatorNow()-seat.healthAt:undefined;
       if(!data.foreground||!readTiming(data.timing))delete data.timing;
+      const probe=data.probe;
+      if(probe!==undefined)delete data.probe;
       this.coordinator.health(id,data);
       if(data.foreground)this.registry.onNetworkEvent?.(this,{event:'stall',id,receiptGapMs,timing:data.timing});
+      if(data.foreground&&probe!==undefined)this.registry.onNetworkEvent?.(this,{event:'link-check',id,receiptGapMs,probe});
     });
     this.onMessage('relay',(client,data)=>{
       const id=this.id(client);if(id===undefined||!Array.isArray(data?.targets)||data.targets.length>3||!(data.bytes instanceof Uint8Array)||!this.limit(client,data.bytes.length))return;

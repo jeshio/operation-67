@@ -20,6 +20,7 @@ import { ClientPrediction } from './net/prediction';
 import type { HostCommand } from './net/host-worker';
 import { FrameMetrics } from './net/frame-metrics';
 import { StallMetrics } from './net/stall-metrics';
+import { LinkProbe, type LinkSample } from './net/link-probe';
 import { InterpolationClock } from './net/interpolation';
 import { raceSnapshotCover } from './race-map';
 import { forgetRoom, readLastRoom, rememberRoom } from './last-room';
@@ -58,8 +59,9 @@ export class NetworkGame {
   private commandTimes=new Map<number,number>();private acknowledgementMs:number[]=[];private pauseMs:number[]=[];private commitReceivedAt=0;private benchmarkAt=-Infinity;
   private blockedAt=0;private lastReplyAt=0;private lastCommit=-1;
   private stalls=new StallMetrics();
+  private probe:LinkProbe;
   private awakeSince=0;
-  private lastDrop?:{cause:'send-pressure'|'pong-timeout'|'socket-closed';timing:(number|null)[]};
+  private lastDrop?:{cause:'send-pressure'|'pong-timeout'|'socket-closed';timing:(number|null)[];probe?:LinkSample};
   private webrtcSessions=new Set<string>();
   private signalInbox:{sessionId:string;data:any}[]=[];
   private mesh?:RouteMesh;private host?:HostPort;private hostPending?:Promise<HostPort>;private portGeneration=0;private hostSerial=0;private assignment?:HostAssignment;private leaseUntil=0;private authorityUntil=0;
@@ -74,6 +76,7 @@ export class NetworkGame {
   private connectGeneration=0;private recoveryAt=0;private receivedBytes=0;private sentBytes=0;private transitions:{at:number;reason:string}[]=[];
   constructor(private storage:Storage|null,private key:string,private now=()=>performance.timeOrigin+performance.now(),private options:NetworkOptions={}){
     this.endpoint=options.endpoint??networkEndpoint();this.client=new Client(this.endpoint);this.view.network=true;
+    this.probe=new LinkProbe(this.endpoint,this.now,seq=>this.buffered()<=NET.snapshotQueueBytes&&this.send('link-check',{seq}));
     try{this.token=storage?.getItem(key)??'';}catch{}
     primeNetwork(this.endpoint);this.timer=setInterval(()=>this.maintenance(),50);this.timer.unref?.();
   }
@@ -110,6 +113,7 @@ export class NetworkGame {
     }
   }
   private bind(channel:ClientRoom<any,any>){
+    this.probe.clear();
     this.stalls=new StallMetrics();
     this.channel=channel;
     // Count complete WebSocket messages, including schema and coordinator traffic.
@@ -158,6 +162,7 @@ export class NetworkGame {
     on<string>('webrtc:peer-joined',session=>{this.webrtcSessions.add(session);this.updateMeshPeers();});
     on<string>('webrtc:peer-left',session=>{this.webrtcSessions.delete(session);this.updateMeshPeers();});
     channel.onStateChange((state:any)=>{if(this.channel===channel&&state.matchId){const info=state.toJSON();this.receiveInfo({...info,countdown:info.countdown<0?null:info.countdown,nextMode:info.nextMode||null,players:Object.values<Participant>(info.players).map(unpackSeat)} as RoomInfo);}});
+    on<{seq:number;receivedAt:number}>('link-check',m=>this.probe.echo(m.seq,m.receivedAt,this.stalls));
     on<{at:number;receivedAt?:number}>('pong',m=>{
       const now=this.now(),rtt=now-m.at;
       if(rtt>=0&&rtt<10000){
@@ -175,7 +180,8 @@ export class NetworkGame {
     channel.onError((_code,message)=>{if(this.channel===channel)this.status=message??'Проблема соединения';});
     const dropped=()=>{
       if(this.channel!==channel||this.stopped)return;
-      if(!this.background&&!this.lastDrop)this.lastDrop={cause:'socket-closed',timing:this.timing(this.now(),true)};
+      if(!this.background&&!this.lastDrop)this.lastDrop={cause:'socket-closed',timing:this.timing(this.now(),true),probe:this.probe.report(true)};
+      this.probe.clear();
       this.channel=undefined;this.connected=false;this.bootstrap=true;this.recovering=true;this.needsResume=true;
       this.mesh?.close();this.mesh=undefined;this.webrtcSessions.clear();this.recoveryAt ||= this.now();
       this.resetPrediction();this.onConnectionLoss();this.scheduleReconnect();
@@ -384,7 +390,7 @@ export class NetworkGame {
     this.flush(immediate);
   }
   releaseInput(){this.outgoing=[];if(this.room&&this.connected&&!this.background&&!this.recovering){this.step({...emptyInput(),aim:{x:this.view.player.x,z:this.view.player.z-1}});this.flush(true);}}
-  sleep(){if(this.background)return;this.frameMetrics.clear();this.awayPhase=this.state?.phase;this.releaseInput();this.background=true;this.needsResume=!!this.room;this.resetPrediction();this.report();if(this.room?.host===this.id)this.host?.postMessage({type:'stop',checkpoint:true});}
+  sleep(){if(this.background)return;this.probe.clear();this.frameMetrics.clear();this.awayPhase=this.state?.phase;this.releaseInput();this.background=true;this.needsResume=!!this.room;this.resetPrediction();this.report();if(this.room?.host===this.id)this.host?.postMessage({type:'stop',checkpoint:true});}
   wake(){
     if(!this.background)return;
     this.stalls=new StallMetrics();this.background=false;this.bootstrap=true;this.recovering=!!this.room;
@@ -417,9 +423,11 @@ export class NetworkGame {
     const active=this.connected&&!this.background;
     if(active)this.stalls.mark('healthGapMs',now);
     const timing=active?this.timing(now):undefined;
+    const probe=active?this.probe.report():undefined;
     this.reportAt=now;this.frameBytes=this.checkpointBytes=this.queuePeak=0;
     const sent=this.send('health',{foreground:!this.background,stepP95:this.stepP95,serverRtt:this.serverRtt,...this.frameMetrics.read(now),links:this.mesh?.stats()??[],
-      capacityBps:this.mesh?.capacityBps()??null,queuePeakBytes,frameBps,checkpointBps,timing});
+      capacityBps:this.mesh?.capacityBps()??null,queuePeakBytes,frameBps,checkpointBps,timing,...(probe?{probe}:{})});
+    if(sent&&probe)this.probe.sent();
     if(sent&&active)this.stalls.sent(now);
   }
   recordFrame(ms:number){if(!this.background){this.frameMetrics.record(ms,this.now());this.stalls.peak('frameGapMs',ms);}}
@@ -428,6 +436,9 @@ export class NetworkGame {
     if(this.connected&&!this.background)this.stalls.mark('timerGapMs',this.now());
     this.mesh?.tick();
     if(this.now()-this.heartbeatAt>=NET.heartbeatMs)this.renew();
+    if(this.connected&&!this.background&&this.room&&this.lastReplyAt&&!this.lastDrop){
+      this.probe.tick(this.now()-this.lastReplyAt,this.room.host===this.id&&this.leaseUntil>0,this.buffered());
+    }
     if(this.now()-this.reportAt>=NET.probeMs){this.report();this.send('ping',{at:this.now()});}
     this.checkConnection();
   }
@@ -443,14 +454,14 @@ export class NetworkGame {
     const waitForSolo=silent&&now-this.lastReplyAt<=NET.soloReplyTimeoutMs&&this.room.host===this.id&&
       !this.room.players.some(p=>p.id!==this.id&&p.connected&&p.foreground&&p.present);
     if(this.connected&&(blocked||silent&&!waitForSolo)){
-      this.lastDrop??={cause:blocked?'send-pressure':'pong-timeout',timing:this.timing(now,true)};
+      this.lastDrop??={cause:blocked?'send-pressure':'pong-timeout',timing:this.timing(now,true),probe:this.probe.report(true)};
       this.channel?.connection.close(1000,'Connection stalled');return;
     }
     if(this.recoveryAt&&now-this.recoveryAt>=NET.reconnectMs)this.finish('Не удалось восстановить бой. Попробуй вернуться в комнату из ангара.');
   }
   get connectionNotice(){if(this.recovering)return 'Восстанавливаем бой…';if(!this.connected)return this.status;return this.snapshotAt&&this.now()-this.snapshotAt>750?'Команды задерживаются…':'';}
   private scheduleReconnect(){if(this.retry||this.stopped)return;this.status='Восстанавливаем связь…';this.retry=setTimeout(()=>{this.retry=undefined;void this.connect();},500);}
-  stop(){this.stopped=true;this.lastDrop=undefined;this.joining=false;this.connectGeneration++;this.hostSerial++;this.portGeneration++;this.hostPending=undefined;clearInterval(this.timer);clearTimeout(this.retry);this.retry=undefined;this.mesh?.close();this.host?.terminate();this.host=undefined;const c=this.channel;this.channel=undefined;this.connected=false;if(c)void c.leave().catch(()=>{});}
+  stop(){this.stopped=true;this.probe.clear();this.lastDrop=undefined;this.joining=false;this.connectGeneration++;this.hostSerial++;this.portGeneration++;this.hostPending=undefined;clearInterval(this.timer);clearTimeout(this.retry);this.retry=undefined;this.mesh?.close();this.host?.terminate();this.host=undefined;const c=this.channel;this.channel=undefined;this.connected=false;if(c)void c.leave().catch(()=>{});}
   leave(){if(this.leaving)return;this.leaving=true;if(this.room)forgetRoom(this.storage,this.key,this.room.matchId);this.send('leave');this.stop();this.onLeave();}
   private finish(reason:string){this.error=reason;this.stop();this.onLeave(reason);}
   private transition(event:{at:number;reason:string}){this.transitions.push(event);if(this.transitions.length>200)this.transitions.shift();}
