@@ -1,3 +1,4 @@
+import { millHeight, mineHeight } from './district-height';
 import * as THREE from 'three';
 import { FIELDS } from './arenas';
 import { CONFIG } from './config';
@@ -9,8 +10,8 @@ const facet=new THREE.OctahedronGeometry(1);
 const earth=new THREE.MeshStandardMaterial({flatShading:true,roughness:1});
 const powder=new THREE.MeshBasicMaterial({transparent:true,opacity:.28,depthWrite:false});
 const hot=new THREE.MeshBasicMaterial({toneMapped:false});
-const rock=[0x482e28,0x80513a,0x643e33,0xa57952,0x474052];
-const ice=[0xcde1e8,0xf4efe0,0x92afbe];
+const earthTones=[0x482e28,0x80513a,0x643e33,0xa57952,0x474052];
+const snowTones=[0xcde1e8,0xf4efe0,0x92afbe];
 const noise=(i:number)=>{const n=Math.sin(i*37.19+4.3)*823.18;return n-Math.floor(n);};
 const tau=Math.PI*2;
 interface Print extends Point { angle:number; tick:number; track:boolean; seed:number }
@@ -18,6 +19,9 @@ interface Print extends Point { angle:number; tick:number; track:boolean; seed:n
 // Three batches for all ground effects. Keep the world coordinates of actual
 // contact points so changing the future exit never rotates the old trench.
 export function borerEffects(body:THREE.Group,variant:number){
+  const rock=variant===3?[0x423456,0x5f446d,0x48314b,0x976958,0x332749]:earthTones;
+  const chips=variant===3?[0xc799ff,0xebe1ff,0x9973cd]:snowTones;
+  const surface=variant===2?millHeight:variant===3?mineHeight:undefined;
   const B=boreSpec(variant),scale=B.radius/BORER.radius;
   const root=new THREE.Group(),transform=new THREE.Object3D(),tint=new THREE.Color();
   const soil=new THREE.InstancedMesh(shard,earth,variant===3?540:410);
@@ -33,7 +37,7 @@ export function borerEffects(body:THREE.Group,variant:number){
   let last:Point|undefined;
   function put(batch:THREE.InstancedMesh,c:number,x:number,y:number,z:number,w:number,h:number,d:number,a=0,pitch=0,roll=0){
     if(batch.count>=batch.instanceMatrix.count||h<.001)return;
-    transform.position.set(x,y,z);
+    transform.position.set(x,y+(surface?.(x,z)??0),z);
     transform.rotation.set(pitch,a,roll,'YXZ');
     transform.scale.set(w,h,d);transform.updateMatrix();
     batch.setMatrixAt(batch.count,transform.matrix);
@@ -50,7 +54,7 @@ export function borerEffects(body:THREE.Group,variant:number){
       const d=r*(.79+.2*noise(i+4));
       const x=p.x+Math.sin(a)*d,z=p.z+Math.cos(a)*d;
       put(soil,rock[i%5],x,h*.4,z,r*.28,h,r*.23,a,.3);
-      if(i%3)put(soil,ice[i%3],x,h*1.2,z,r*.2,h*.32,r*.18,a,-.4);
+      if(i%3)put(soil,chips[i%3],x,h*1.2,z,r*.2,h*.32,r*.18,a,-.4);
       if(i%2)put(soil,rock[i%5],p.x+Math.sin(a)*r*.64,h*.22,p.z+Math.cos(a)*r*.64,
         r*.17,h*.47,r*.14,a,.25);
     }
@@ -66,7 +70,7 @@ export function borerEffects(body:THREE.Group,variant:number){
       const w=scale*(.08+noise(i+3)*.22)*Math.min(1,(1-u)*6);
       const x=p.x+Math.sin(a)*r,z=p.z+Math.cos(a)*r;
       if(i%4===0)put(light,0xffaa34,x,y,z,w*.32,w*.34,w*2.3,a,u*2-1);
-      else put(soil,i%3?rock[i%5]:ice[i%3],x,y,z,w,w*.7,w*1.34,a,u*7,k+u*11);
+      else put(soil,i%3?rock[i%5]:chips[i%3],x,y,z,w,w*.7,w*1.34,a,u*7,k+u*11);
     }
     for(let i=0;i<18;i++){
       const u=(time-i%7)/38;
@@ -120,7 +124,7 @@ export function borerEffects(body:THREE.Group,variant:number){
         const d=k*(.71+noise(i+k*4)*.34+.29*u);
         const x=p.x+dx*d,z=p.z+dz*d;
         put(soil,rock[(i+2+k)%5],x,h*.5,z,.52,h,.58,a,0,k*.35);
-        if(i%3)put(soil,ice[(i+1+k)%3],x+dx*k*.24,h*1.27,z,.39,h*.36,.47,a+.35,k*.24,k*.52);
+        if(i%3)put(soil,chips[(i+1+k)%3],x+dx*k*.24,h*1.27,z,.39,h*.36,.47,a+.35,k*.24,k*.52);
       }
     }
   }
@@ -131,7 +135,7 @@ export function borerEffects(body:THREE.Group,variant:number){
       const a=i*2.4,u=reduced?noise(i):(t/26+noise(i))%1;
       const d=.12+u*B.mound,h=.3+Math.sin(u*Math.PI)*(.32+.67*noise(i+2));
       const x=p.x+Math.sin(a)*d,z=p.z+Math.cos(a)*d,r=.31+noise(i+4)*.28;
-      put(soil,wet?(i%3?0x66c2eb:0xe4fbff):i%4?rock[i%5]:ice[i%3],x,h,z,r,r*.72,r*1.15,a,u*2.7,u*1.5);
+      put(soil,wet?(i%3?0x66c2eb:0xe4fbff):i%4?rock[i%5]:chips[i%3],x,h,z,r,r*.72,r*1.15,a,u*2.7,u*1.5);
       if(!reduced&&i%2){
         const f=u,dist=B.mound+f*.96,size=.18*(1-f);
         put(soil,wet?0xe4fbff:i%3?0x79513c:0xfdf4d4,p.x+Math.sin(a)*dist,.15+4*f*(1-f),p.z+Math.cos(a)*dist,size,size,size,a,f*9);
@@ -156,7 +160,7 @@ export function borerEffects(body:THREE.Group,variant:number){
     // The parent follows the machine. Cancel its yaw and position for
     // debris that has already left the tracks.
     root.rotation.y=-body.rotation.y;
-    root.position.set(-p.x,0,-p.z).applyAxisAngle(up,-body.rotation.y);
+    root.position.set(-p.x,-(surface?.(p.x,p.z)??0),-p.z).applyAxisAngle(up,-body.rotation.y);
   }
   // These teeth sit within the warned annulus. They crumble immediately
   // after the single damage tick and never become solid obstacles.
@@ -179,7 +183,7 @@ export function borerEffects(body:THREE.Group,variant:number){
           const f=age/36,w=.72*Math.sin(Math.PI*f);
           put(mist,0xecc8a4,x,.25+f,z,w,w*.85,w,a);
           const r=d+f*(noise(j+1)-.5)*3.25,k=.22*(1-f);
-          put(soil,ice[j%3],p.x+Math.sin(a)*r,4*f*(1-f)*3.52,p.z+Math.cos(a)*r,k,k,k*1.49,a,7*f);
+          put(soil,chips[j%3],p.x+Math.sin(a)*r,4*f*(1-f)*3.52,p.z+Math.cos(a)*r,k,k,k*1.49,a,7*f);
         }
       }
     }
@@ -315,7 +319,7 @@ export function borerEffects(body:THREE.Group,variant:number){
       }
       if(!reduced&&u<cue.breakthrough){
         const h=spread*(.21+.22*noise(i)+.06*Math.sin(u*49+i));
-        put(soil,ice[i%3],x,h*.32,z,.44*spread,h,.37*spread,a,h*1.7);
+        put(soil,chips[i%3],x,h*.32,z,.44*spread,h,.37*spread,a,h*1.7);
       }
     }
     if(reduced)crater(p,2,1);

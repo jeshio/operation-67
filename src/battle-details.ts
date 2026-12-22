@@ -139,7 +139,7 @@ export class BattleDetails{
         else this.add(this.chips,breach&&j%2?0x994d42:0xb6eaff,px,y+h,pz,.16,.11,breach ? 0.24 : 0.037,a,age*8,age*6);
       }
     }else if(kind==='splash'){
-      const base=-.9-riverDrop;
+      const base=-.89-(s.expedition?.arena===0?riverDrop:0);
       for(let j=0;j<2;j++){
         const r=(u-j*.17)*1.75;
         if(r>0&&u<.86+j*.14)this.add(this.rings,j?ice:white,x,base+.018,z,r,1,r);

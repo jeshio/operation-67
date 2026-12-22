@@ -5,7 +5,7 @@ import { blockadePassages, occupied, restorePassages } from './passages';
 import { cutVisePower } from './vise';
 import { CONFIG, type Obstacle } from './config';
 import { obstacleClearance, segmentCircle } from './tank-shape';
-import { GRID, pulseLeft, inLane, anchors, eastPillar, cargoMask, drops, junction, lift, loose, MINE, partition, relays, cleared, seam, seamMask, under, unlocked } from './mine-shape';
+import { GRID, pulseLeft, inLane, anchors, eastPillar, cargoMask, drops, junction, lift, loose, MINE, partition, relays, cleared, seam, seamMask, tunnelSites, under, unlocked } from './mine-shape';
 
 const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z);
 function signal(s:Simulation,p:Point,weapon:string){
@@ -37,7 +37,7 @@ export function tunnelEntry(s:Simulation,r:number,players:Point[],occupied:Point
   if(s.wave!==52&&s.wave!==53&&s.wave!==56&&s.wave!==58)return;
   const side=s.spawnIndex%2?1:-1;
   const sites=s.wave===56?[{x:side*1.35,z:-3.8},{x:side*6.7,z:-5}]:
-    [{x:side*11.8,z:1.25},{x:side*15,z:-3},{x:side*14,z:6.7}];
+    tunnelSites.map(({x,z})=>({x:side*x,z}));
   return sites.find(p=>players.every(q=>distance(p,q)>6)&&occupied.every(q=>distance(p,q)>2.8)&&
     (!s.capture||distance(s.capture,p)>r+3)&&s.walkable(p.x,p.z,r));
 }

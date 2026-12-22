@@ -13,6 +13,7 @@ export const relays=[{x:-2,z:2.4},{x:5.8,z:7.35}];
 export const anchors=[{x:6.34,z:-4.64},{x:6.36,z:7.34}];
 export const drops=[{x:0,z:-1.5},{x:3,z:5.55}];
 export const junction={x:0,z:4.8},lift={x:-6.6,z:.35};
+export const tunnelSites=[{x:11.8,z:1.25},{x:15,z:-3},{x:14,z:6.7}];
 const walls=[{x:0,z:0,w:6,d:.45},{x:5.55,z:5,w:3.9,d:.45}];
 const seams=[{x:0,z:1.87,w:5.9,d:.92},{x:-5.8,z:6,w:.96,d:3.9}];
 export const partition=(i:number):Obstacle=>({...walls[i],kind:'cover',hp:Infinity,id:750+i});

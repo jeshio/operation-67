@@ -221,7 +221,7 @@ export class SniperEffects {
 
   update(s:Simulation,still:boolean,dim:boolean){
     this.reset();
-    const surface=districtSurface(s.expedition?.arena);
+    const surface=districtSurface(s.expedition?.arena,s.districtField);
     let i=0;
     for(const h of s.hazards){
       if(!isSniperLine(h)||this.count>=BALANCE.hazards)continue;

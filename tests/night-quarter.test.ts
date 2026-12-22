@@ -6,7 +6,7 @@ import { Matrix4, OrthographicCamera } from 'three';
 import { ArenaCamera, groundPoint, projectPoint } from '../src/camera';
 import { calculateLayout } from '../src/view';
 import { crossingHeight, deckRise, maxGrade } from '../src/crossing-height';
-import { districtSurface, quarterHeight, puddles, wetRoad } from '../src/district-height';
+import { districtSurface, quarterHeight, puddles, wetRoad, worksHeight } from '../src/district-height';
 import { quarterFloor } from '../src/district-ground';
 import { QuarterView } from '../src/night-quarter';
 import { practiceCampaign } from '../src/qa-eclipse-scenario';
@@ -15,7 +15,7 @@ import { RangedWarning } from '../src/ranged-warning';
 test('Night Quarter asphalt follows the driver surface and stays within the warning height bounds',()=>{
   assert.equal(districtSurface(0),crossingHeight);
   assert.equal(districtSurface(1),quarterHeight);
-  assert.equal(districtSurface(3),undefined);
+  assert.equal(districtSurface(3),worksHeight);
   assert.equal(districtSurface(),undefined);
   assert(quarterHeight(0,0)>.25);
   const floor=quarterFloor(),p=floor.attributes.position;

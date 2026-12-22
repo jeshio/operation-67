@@ -35,10 +35,11 @@ export class FactoryWarning extends GroundMarks {
       if(k==='dockWelder'&&(repair||active)){
         const at=e.target,end=repair?(e.dockPart===4?4.4:e.dockPart!<2?2.7:1.2):.78;
         const begin=offset(e,e.angle,1.13),span=distance(begin,at);
-        this.pose.position.set((begin.x+at.x)/2,(1.05+end)/2,(begin.z+at.z)/2);
-        this.pose.rotation.set(-Math.atan2(end-1.05,span),e.angle,0,'YXZ');
+        const y0=1.05+(this.surface?.(e.x,e.z)??0),y1=end+(this.surface?.(at.x,at.z)??0);
+        this.pose.position.set((begin.x+at.x)/2,(y0+y1)/2,(begin.z+at.z)/2);
+        this.pose.rotation.set(-Math.atan2(y1-y0,span),e.angle,0,'YXZ');
         const width=repair ? .09+.045*Math.sin(e.stateTime*37):.27;
-        this.pose.scale.set(width,width,Math.hypot(span,end-1.05));this.pose.updateMatrix();
+        this.pose.scale.set(width,width,Math.hypot(span,y1-y0));this.pose.updateMatrix();
         this.welds.setMatrixAt(this.welds.count,this.pose.matrix);
         this.welds.setColorAt(this.welds.count++,this.ringColor.setHex(repair?mint:0xff7041));
         continue;
@@ -124,7 +125,7 @@ export class FactoryWarning extends GroundMarks {
       const high=q.p.y!==undefined;
       if(high&&distance(e,q.p)<4.5)continue;
       const y=q.p.y!==undefined?q.p.y+2.2:q.kind==='joint'?2.76:q.kind==='tank'?2.36:2.13;
-      this.pose.position.set(q.p.x,y,q.p.z);this.pose.rotation.x=-Math.PI/2;
+      this.pose.position.set(q.p.x,y+(this.surface?.(q.p.x,q.p.z)??0),q.p.z);this.pose.rotation.x=-Math.PI/2;
       this.pose.scale.setScalar(q.r*(high?1.06:.91));this.pose.updateMatrix();
       this.sights.setMatrixAt(this.sights.count,this.pose.matrix);
       this.sights.setColorAt(this.sights.count++,this.ringColor.setHex(q.kind==='tank'?red:q.kind==='joint'?gold:mint));
@@ -133,6 +134,16 @@ export class FactoryWarning extends GroundMarks {
     if(this.sights.instanceColor)this.sights.instanceColor.needsUpdate=true;
     if(!m)return;
     const {angle,start,fire,end,origin,mode}=m;
+    // The camera can lose the cargo above the screen. Track its actual
+    // footprint separately from the circular blast at the destination.
+    if(m.cargo){
+      const {x,z,y}=loadAt(m,t),color=m.cut||mode==='throw'&&t>=fire?red:gold;
+      if(y>.3)for(const u of [-1,1])for(const v of [-1,1]){
+        const corner={x:x+u*m.cargo.w/2,z:z+v*m.cargo.d/2};
+        this.line(corner,{x:corner.x-u*.57,z:corner.z},.14,color);
+        this.line(corner,{x:corner.x,z:corner.z-v*.46},.14,color);
+      }
+    }
     if(m.cut||mode==='throw'||mode==='press'){
       const at=m.cut??m.target,r=mode==='press'?3.6:DOCK.blast;
       const u=progressAt(t,m.cut?.at??start,(m.cut?end:mode==='press'?fire:end)-(m.cut?.at??start));
@@ -142,7 +153,6 @@ export class FactoryWarning extends GroundMarks {
         if(i%2===0)this.line(at,offset(at,dir,r),.52);
         if(i%8===0)this.arrow(offset(at,dir,r-.4),dir+Math.PI,white);
       }
-      if(m.cargo)this.ring(loadAt(m,t),1.32,0);
     }else if(mode==='ram'){
       for(const k of [-1,1]){
         const edge=localPoint(origin,angle,k*4.75,0);
@@ -189,7 +199,7 @@ export class FactoryWarning extends GroundMarks {
     }else for(const z of [0,.6])this.arrow(at(0,z),a,gold);
   }
   update(s:Simulation,reduced=false){
-    this.surface=districtSurface(s.expedition?.arena);
+    this.surface=districtSurface(s.expedition?.arena,s.districtField);
     this.steam.count=0;
     this.welds.count=this.sights.count=this.marks.count=this.wash.count=0;
     const op=s.expedition!.operation!,g=op.production?.cycle,t=op.tick;

@@ -5,6 +5,7 @@ import { localPoint } from './ranged-shape';
 import type { Operation } from './operation';
 import type { Point } from './simulation';
 
+export const crusherPull={radius:17,halfAngle:.65};
 export const BASTION={width:3.24,depth:.41,z:1.07} as const;
 export const MILL={width:15,depth:11,rail:14,track:8,breakout:138,hold:36,limit:3,
   lines:4,reserve:12,cool:24,travel:6,fit:78,melt:96,open:145,magnet:180,rupture:6.4,clear:8.5,choice:9,
@@ -109,6 +110,7 @@ export function millHint(op:Operation,p:Point){
     gate:'ЗАСЛОНКА · ОТОЙДИ',torch:'ОГНЕМЁТ · ВБОК',rocket:'РАКЕТЫ · СМЕНИ ПОЗИЦИЮ',crusher:'ДРОБИЛКА · УХОДИ ВБОК',
     ram:'СНОС · В СТОРОНУ',slag:'ШЛАК · СМЕНИ ПОЗИЦИЮ',steam:'ПРОДУВКА · ОТОЙДИ'}[warn.kind];
   if(a.panic)return 'ПЕРЕПЛАВКА · ЯДРО ×3';
+  if(op.works&&op.works.hotUntil>t)return 'БЕЙ В КОТЁЛ · ×2';
   if(a.pull>t)return 'МАГНИТ · БЕЙ ПО ЛОМУ ИЛИ КАТУШКЕ';
   if(a.zones.some(q=>pressMissed(q,t)))return 'БЕЙ ПО ЦИЛИНДРАМ ПРЕССА';
   if(g?.kind==='batch'){

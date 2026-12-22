@@ -5,7 +5,7 @@ import type { MillMove } from './melee-shape';
 import type { Operation } from './operation';
 import type { Point } from './simulation';
 
-export const WORKS={fall:96,jam:120,hold:45,radius:1.5,supply:114,divert:36,hot:120,cart:360};
+export const WORKS={fall:96,halfLength:4.2,halfWidth:.8,jam:120,hold:45,radius:1.5,supply:114,divert:36,hot:120,cart:360};
 export const mill={x:0,z:14},boiler={x:0,z:7.82},panel={x:1.65,z:2.9},generator={x:-1.65,z:2.9};
 export const spans=[
   {x:8.9,z:2.65,gateX:12,gateZ:2.65,w:.72,d:4.3},

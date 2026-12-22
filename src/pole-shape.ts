@@ -58,6 +58,13 @@ export function pole():Pole{
     lastPanel:-1,turn:0,speed:0,travel:0,crew:1,cycle:0,motion:[],guided:[],hits:[],craters:[]};
 }
 export const poleSalvo=(op:Operation)=>op.pole&&op.ranged?.kind==='hail'?op.ranged:undefined;
+// Presentation follows the host lock, including any delay in a snow cloud.
+export function orbitSignal(op:Operation){
+  const g=poleSalvo(op);
+  if(!g?.orbital||op.pole?.order?.muted||op.tick>=g.fire+ORBIT.flight||op.tick>=g.end)return;
+  if(op.tick<g.fire-ORBIT.lift)return 'tracking';
+  return g.orbital.returned?'returned':'locked';
+}
 export function orderAt(phase:number,series:number):PoleAction{
   const cycle:PoleAction[]=phase===3?['fall','divide','curtain']:phase===2?
     ['orbit','curtain','orbit','divide','trace','pack']:['orbit','trace','orbit','curtain','pack'];

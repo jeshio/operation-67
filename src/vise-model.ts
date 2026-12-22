@@ -170,6 +170,17 @@ export function buildVise(variant=2){
     }
   },light);
   body.add(hull,engine,clutch,coils);
+  // Repeat the roof opening on the nose and rear grilles. At turret
+  // height the two raised shutters otherwise hide the exposed engine.
+  const exposed=heavy?miniature('blockade/open',m=>{
+    m.drum(0x52ffca,0,1.72,3.145,.5,.08,'z');
+    m.drum(white,0,1.72,3.195,.24,.06,'z');
+    for(const k of [-1,1]){
+      m.block(0x52ffca,k*.54,1.58,-2.98,.82,.19,.09);
+      m.block(0x52ffca,k*2.94,1.74,-.4,.11,.12,1.65);
+    }
+  },light):undefined;
+  if(exposed){exposed.name='blockade-open';exposed.visible=false;body.add(exposed);}
   const beacon=patrol?patrolBar():undefined;
   if(beacon)body.add(beacon.roof);
   const arms=[-1,1].map(side=>{
@@ -298,6 +309,7 @@ export function buildVise(variant=2){
     if(!v)return;
     const phase=op.phase===2?1:op.changingUntil?clamp01(1-(op.changingUntil-t)/48):0;
     const open=g&&coreOpen(g,t)?clamp01(Math.min(t-g.end,g.recover-t)/9):0;
+    if(exposed)exposed.visible=!!g&&!death&&coreOpen(g,t)&&t<g.recover;
     const crush=g&&clutchExposed(g,t);
     const surge=!g?.press.jam&&g?.press.action==='discharge'&&t<g.end;
     const shock=death||!g||reduced?0:Math.sin(Math.PI*clamp01((t-g.fire)/13));

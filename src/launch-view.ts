@@ -1,3 +1,4 @@
+import type { BattleCamera } from './camera';
 import * as THREE from 'three';
 import { BASE, shortcut, systems, unlockedBase } from './launch-shape';
 import { launchFort } from './launch-fort';
@@ -25,7 +26,7 @@ export class LaunchView extends StreetMeshes {
   private fort=launchFort(true);
   private beams=[new THREE.Mesh(beamShape,beamLight),new THREE.Mesh(beamShape,beamLight)];
   constructor(){
-    super();
+    super({},true);
     this.fort.root.position.z=TABLE.approach;
     this.root.add(this.fort.root,...this.beams);
   }
@@ -48,6 +49,24 @@ export class LaunchView extends StreetMeshes {
       const a=j*tau/24;
       this.put('lit',mint,p.x+1.33*Math.sin(a),.14,p.z+1.33*Math.cos(a),.32,.08,.21,a);
     }
+  }
+  // Read the switch while the tank covers the floor dial. On unlock the
+  // same strip counts down, with a separate cell for each remaining hit.
+  private gauge(eye:Point,p:Point,y:number,tint:number,value:number,total=0,hp=0){
+    const {x,z}=p,yaw=Math.atan2(eye.x-x,eye.z-z);
+    const strip=(dx:number,dy:number,w:number,h:number,c:number)=>{
+      this.put('lit',c,x+dx*Math.cos(yaw)+.09*Math.sin(yaw),y+dy,
+        z-dx*Math.sin(yaw)+.09*Math.cos(yaw),w,h,.06,yaw);
+    };
+    const dy=total?-.14:0;
+    this.put('box',ink,x,y,z,2.58,total ? 0.54 : 0.32,.11,yaw);
+    strip(0,dy,2.37,.13,iron);
+    if(value>0){
+      const w=2.37*value;
+      this.put('lit',tint,x+(w-2.37)*.5*Math.cos(yaw)+.16*Math.sin(yaw),y+dy,
+        z-(w-2.37)*.5*Math.sin(yaw)+.16*Math.cos(yaw),w,.13,.04,yaw);
+    }
+    for(let i=0;i<total;i++)strip((i+.5-total/2)*2.4/total,.09,2.12/total,.17,i<hp?amber:iron);
   }
   private lastWave=0;
   private lastDown=0;
@@ -167,7 +186,8 @@ export class LaunchView extends StreetMeshes {
       }
     }else if(p.chassis>.01)this.truck(x,.05,z+1.92*p.chassis,.91*p.chassis);
   }
-  update(s:Simulation,still:boolean){
+  update(s:Simulation,still:boolean,camera?:BattleCamera){
+    const eye=camera&&'fov' in camera?camera.position:undefined;
     this.begin();this.root.visible=true;
     const op=s.expedition!.operation!,b=op.base!,wave=s.wave;
     const p=approachPose(s,still),{t}=p,tank=s.focus??s.player;
@@ -197,6 +217,7 @@ export class LaunchView extends StreetMeshes {
         const h=1.4*(1-p.plates);
         this.put('box',j%2?ink:amber,-6,h/2,3+side*((j+.5)*.46+1.1*p.plates),1,h+.04,.45);
       }
+      if(eye&&!b.opened)this.gauge(eye,{x:-6,z:3},1.83,mint,b.demo/BASE.hold);
       if(!still&&b.opened)this.steam(-6,.27,3,p.signalAge,.93);
     }
     systems.forEach(({x,z,panel},i)=>{
@@ -229,7 +250,18 @@ export class LaunchView extends StreetMeshes {
       }
       if(wave===65&&!b.closed){
         this.put('ring',open?mint:ink,x,.12,z,1.87,1,1.87);
-        for(let j=0;j<b.hits;j++)this.put('lit',j<q.hp?amber:ink,x+(j-(b.hits-1)/2)*2.5/b.hits,3.27,z,2.22/b.hits,.21,.16);
+        if(eye){
+          const value=open?(q.activeUntil-op.tick)/BASE.open:q.held/BASE.hold;
+          this.gauge(eye,q,i===0?3.86:i===1?3.34:2.87,open?mint:c,value,open?b.hits:0,q.hp);
+          // Show the exact hittable face from any approach.
+          if(open){
+            const yaw=Math.atan2(eye.x-x,eye.z-z);
+            for(const side of [-1,1]){
+              const a=yaw+side*1.27;
+              this.put('lit',mint,x+BASE.hit*Math.sin(a),1.03,z+BASE.hit*Math.cos(a),.14,1.53,.14,yaw);
+            }
+          }
+        }else for(let j=0;j<b.hits;j++)this.put('lit',j<q.hp?amber:ink,x+(j-(b.hits-1)/2)*2.5/b.hits,3.27,z,2.22/b.hits,.21,.16);
         if(open)for(let j=0;j<32*(q.activeUntil-op.tick)/BASE.open;j++){
           const a=j*tau/32;
           this.put('lit',mint,x+1.65*Math.sin(a),.16,z+1.65*Math.cos(a),.25,.09,.14,a);

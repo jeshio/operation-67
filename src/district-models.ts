@@ -18,8 +18,11 @@ function logs(m:Miniature,x:number,z:number,y:number,w:number,d:number){
   for(let row=0;row<Math.min(n,3);row++)for(let j=0;j<n-row;j++){
     const a=z-d/2+d/n*(j+.5+row*.5),b=y+r+row*r*1.6;
     m.drum(0x854529,x,b,a,r,w,'x',8);
-    m.drum(0xf2bc73,x+w/2,b,a,r*.84,.04,'x',8);
-    m.drum(0xa3673e,x+w/2+.03,b,a,r*.4,.04,'x',8);
+    for(const side of [-1,1]){
+      m.drum(0xf2bc73,x+side*w/2,b,a,r*.84,.04,'x',8);
+      m.drum(0xa3673e,x+side*(w/2+.03),b,a,r*.44,.04,'x',8);
+      m.drum(0xe7ab5f,x+side*(w/2+.06),b,a,r*.29,.04,'x',8);
+    }
     m.block(snow,x,b+r*.86,a,w*.9,.09,r*.66);
   }
 }
@@ -31,13 +34,25 @@ function container(m:Miniature,x:number,z:number,y:number,w:number,d:number,colo
     m.block(color,x+i,y+1.07,z,.13,.06,d-.12);
   }
   for(const s of [-1,1]){
-    m.block(steel,x+w/2+.03,y+.59,z+s*d*.21,.055,.87,d*.38);
-    m.block(0xd0d5d4,x+w/2+.07,y+.6,z+s*d*.18,.04,.74,.065);
+    for(const end of [-1,1]){
+      m.block(steel,x+end*(w/2+.03),y+.59,z+s*d*.21,.055,.87,d*.38);
+      m.block(0xd0d5d4,x+end*(w/2+.07),y+.6,z+s*d*.18,.04,.74,.065);
+      m.block(amber,x+end*(w/2+.1),y+.53,z+s*d*.16,.04,.085,.25);
+    }
+    m.block(snow,x-w*.29,y+.83,z+s*(d/2+.05),.63,.24,.075);
+    m.block(steel,x-w*.29,y+.82,z+s*(d/2+.09),.5,.06,.02);
   }
   m.block(snow,x-w*.06,y+1.12,z-d*.06,w*.8,.065,d*.55,.16);
 }
-export function crystal(m:Miniature,x:number,z:number,y:number,r:number,h:number,color:number){
-  m.loft('y',x,0,z,color,[[y,circle(r,5)],[y+h*.66,circle(r*.86,5)],[y+h,circle(.02,5),0xdac6ff]]);
+// Lit facets are baked into the same buffer as the other district lamps.
+export function amethyst(m:Miniature,x:number,y:number,z:number,r:number,h:number,lean:number){
+  const ring=circle(r,6),tone=[0xad4bf2,0x7a35cb,0xc071ff,0xf2b8ff,0xac59ff,0x893cef];
+  for(let j=0;j<6;j++){
+    const [a,b]=ring[j],[u,v]=ring[(j+1)%6];
+    const dx=x+lean*.72,t=y+h*.72;
+    m.face(tone[j],[x+a,y,z+b],[dx+a,t,z+b],[dx+u,t,z+v],[x+u,y,z+v]);
+    m.face(j%3?0xe6adff:0xffddff,[dx+a,t,z+b],[x+lean,y+h,z],[dx+u,t,z+v]);
+  }
 }
 
 /** Low profiles on the play surface keep nearby drivers visible. */
@@ -74,18 +89,32 @@ export function cover(m:Miniature,l:Miniature,id:ArenaId,o:Obstacle){
       break;
     }
     case 3:{
+      m.block(black,x,.18,z,w+.08,.38,d+.08,.13);
       m.block(0x66383a,x,.69,z,w,1,d);
       l.block(0xff7629,x,.73,z,w+.03,.33,d+.04);
       for(const s of [-1,1]){
         for(let j=-w/2+.26;j<w/2;j+=.63)m.block(steel,x+j,.69,z+s*d/2,.22,1.2,.11);
         for(let j=-d/2+.26;j<d/2;j+=.63)m.block(steel,x+s*w/2,.69,z+j,.11,1.2,.22);
       }
-      m.block(steel,x,1.22,z,w, .3,d,.14);
-      for(let i=-.5;i<.6;i+=.5)m.block(rust,x,1.42,z+i*d*.56,w*.92,.17,.28);
+      m.block(steel,x,1.22,z,w,.3,d,.14);
+      for(const k of [-1,0,1]){
+        if(w>d)m.drum(k?rust:black,x,1.42,z+k*.43,.18,w*.93,'x',8);
+        else m.drum(k?rust:black,x+k*.43,1.42,z,.18,d*.93,'z',8);
+      }
+      for(const side of [-1,1]){
+        if(w>d)m.block(black,x+side*w*.29,1.54,z,.21,.24,d*.85);
+        else m.block(black,x,1.54,z+side*d*.29,w*.85,.24,.21);
+      }
       break;
     }
     case 4:
-      m.block(0x227e90,x,.71,z,w,1.15,d,.28);
+      m.block(0x25496b,x,.68,z,w,1.31,d,.28);
+      m.block(0x228498,x,1.09,z,w+.02,.34,d+.02,.28);
+      for(const k of [-1,1]){
+        const dx=w>d?k*(w/2-.47):0,dz=w>d?0:k*(d/2-.47);
+        m.block(black,x+dx,.71,z+dz,dx ? 0.22 : w+.08,1.16,dz ? 0.22 : d+.08);
+        l.block(0xffab44,x+dx,1.13,z+dz,dx ? 0.24 : w+.09,.19,dz ? 0.24 : d+.09);
+      }
       l.block(0x70ffea,x,.83,z,w+.034,.2,d+.035,.29);
       m.block(snow,x,1.35,z,w,.44,d,.35,.1);
       m.badge(0x3f98a7,x,1.58,z,.39,1.21);m.badge(0x3f98a7,x,1.59,z,1.21,.39);
@@ -93,15 +122,28 @@ export function cover(m:Miniature,l:Miniature,id:ArenaId,o:Obstacle){
     case 5:
       container(m,x,z,.15,w,d,[0xbf4f37,0x228583,0xe29b33,0x50659d][o.id%4]);break;
     case 6:
-      if(w>d)logs(m,x,z,.2,w,d);
-      else {
-        m.block(0x426658,x,.48,z,w,.75,d,.4);
-        for(const s of [-1,1])pine(m,x,z+d*s*.23,.47,2.1);
+      if(w>d){
+        logs(m,x,z,.2,w,d);
+        for(const side of [-1,1])for(const k of [-1,1]){
+          m.block(steel,x+side*w*.34,.84,z+k*(d/2-.1),.17,1.36,.22);
+          m.block(snow,x+side*w*.34,1.54,z+k*(d/2-.1),.21,.08,.28);
+        }
+      }else{
+        m.loft('y',x,0,z,0x465563,[[.18,corners(w,d,.23)],[.81,corners(w*.9,d*.95,.38)],
+          [.93,corners(w*.88,d*.92,.41),snow]]);
+        for(const s of [-1,1]){
+          pine(m,x,z+d*s*.23,.8,s<0?1.8:2.28);
+          m.block(steel,x+s*(w*.5-.08),.54,z,.22,.88,1);
+          for(const k of [-1,1])m.block(0xffbd55,x+s*w*.5,.56,z+k*.22,.13,.41,.17);
+        }
       }
       break;
     case 7:
-      m.loft('y',x,0,z,0x534559,[[.15,corners(w,d,.23)],[1.15,corners(w*.94,d*.9,.5)],[1.4,corners(w*.7,d*.72,.41),0x93799b]]);
-      for(let i=-1;i<=1;i++)crystal(l,x+w*i*.21,z+i*.17,1.22,.34,i===0?1:.64,0xad66fb);
+      m.loft('y',x,0,z,0x403550,[[.02,corners(w,d,.23)],[.45,corners(w,d,.32)],
+        [.56,corners(w*.96,d*.96,.39),0x836a95],[.64,corners(w*.94,d*.95,.32),0x332839],
+        [1.19,corners(w*.91,d*.89,.44),0x645279],[1.34,corners(w*.78,d*.73,.43),0xa999bc],
+        [1.4,corners(w*.7,d*.69,.34),0xd0caef]]);
+      for(let i=-1;i<=1;i++)amethyst(l,x+w*i*.21,1.32,z+d*i*.16,.29,i===0?1:.62,.19*i);
       break;
     case 8:
       m.block(0x4d637a,x,.69,z,w,1.09,d,.23);
@@ -122,7 +164,11 @@ export function harbourShip(m:Miniature,l:Miniature,x:number,z:number){
   m.block(black,x-2,5.5,z,.24,3.25,.25);
   m.block(snow,x-2,6.6,z,2,.19,.16);
   l.block(0xff654b,x-2,7.19,z,.32,.38,.32);
-  for(let i=-3;i<=-1;i++)l.block(0xffdf8f,x+i,3.57,z+1.86,.68,.39,.1);
+  for(const side of [-1,1]){
+    for(let i=-3;i<=-1;i++)l.block(0xffdf8f,x+i,3.57,z+side*1.86,.68,.39,.1);
+    for(let i=-4;i<=4;i++)m.drum(steel,x+i*1.46,.09,z+side*2.58,.19,.08,'z');
+    l.block(side<0?0xff6746:0x5affca,x+6,1.19,z+side*2.31,.24,.25,.26);
+  }
   for(let i=0;i<3;i++)m.block(0x526d7f,x+1+i*2,1.28,z,1.7,.5,3.2);
   for(const d of [-1,1])m.drum(black,x-5,2.27,z+d*.68,.48,2.5);
 }
@@ -135,7 +181,17 @@ export function crane(m:Miniature,l:Miniature,x:number,z:number){
   m.block(amber,x+1,5,z,10.6,.65,1);
   m.block(steel,x-3,5.71,z,2.1,.84,1.24);
   m.block(0xd87629,x,6.1,z,.46,2,.69);
-  l.block(0xff6042,x,7.16,z,.26,.26,.26);
+  m.block(steel,x,7.19,z,.48,.22,.52);
+  m.block(steel,x+1.27,4.17,z,1.47,1.35,1.45,.1);
+  l.block(0xffcf7a,x+1.27,4.27,z,1.51,.65,1.48,.13);
+  for(const side of [-1,1]){
+    m.block(steel,x+1.27,4.27,z+side*.75,.09,.69,.08);
+    for(const end of [-1,1]){
+      const u=x+(end<0?-3.99:5.9);
+      m.loft('y',0,0,0,steel,[[5.3,corners(.095,.09,0).map(([a,b])=>[a+u,b+z+side*.32])],
+        [7,corners(.095,.09,0).map(([a,b])=>[a+x,b+z+side*.32])]]);
+    }
+  }
   for(const d of [-1,1])m.block(steel,x+4.4+d*.91,3.9,z,.081,2,.09);
   container(m,x+4.4,z,1.85,3.4,1.45,0xb84730);
 }

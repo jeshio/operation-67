@@ -66,8 +66,8 @@ export class ArtilleryView {
     return Math.max(0,delay-phase.drawnFor);
   }
 
-  update(hazards:Hazard[],dt:number,reducedMotion:boolean,eclipse?:EclipseShots,world?:Pick<Simulation,'elapsed'|'pvp'|'player'|'allies'|'expedition'>){
-    const surface=districtSurface(world?.expedition?.arena);
+  update(hazards:Hazard[],dt:number,reducedMotion:boolean,eclipse?:EclipseShots,world?:Pick<Simulation,'elapsed'|'pvp'|'player'|'allies'|'expedition'>&Partial<Pick<Simulation,'districtField'>>){
+    const surface=districtSurface(world?.expedition?.arena,world?.districtField);
     const position=(flight:ArtilleryFlight,target:Point,t:number)=>{
       const p=artilleryPosition(flight,target,t);
       if(surface)p.y+=surface(p.x,p.z);

@@ -1,12 +1,12 @@
 import { FIREBOX } from './factory-shape';
-import { launchField } from './arenas';
+import { launchField, millStacks } from './arenas';
 import { TABLE } from './launch-table';
 import { WALK } from './walker-shape';
 import { approachPose } from './launch-sequence';
 import { orbitAge, ORBIT } from './orbit';
 import { OrbitAudio } from './orbit-audio';
 import { PURSUIT } from './omega-shape';
-import { DOCK } from './arsenal-shape';
+import { DOCK, freight } from './arsenal-shape';
 import { RACK } from './ranged-shape';
 import { POLE } from './pole-shape';
 import { seekersOf, HURRICANE } from './hurricane-shape';
@@ -1017,6 +1017,17 @@ export class GameAudio {
         this.tone(104,.55,'sine',volume*.76,27,.025,pan);
         this.burst(volume*.36,.38,pan,.08);
       } else if (e.type === 'explode' || e.type === 'crate') {
+        if(e.type==='crate'&&sim.expedition?.arena===5&&e.target!==undefined&&freight(e.target)){
+          this.weaponReport('steel',.66*volume,pan,.72);
+          this.weaponReport('steel',.37*volume,pan,1.27,.12);
+          this.burst(.18*volume,.21,pan);
+          continue;
+        }
+        if(e.type==='crate'&&sim.expedition?.arena===6&&millStacks.some(o=>o.id===e.target)){
+          this.burst(.24*volume,.18,pan);
+          for(const [i,f] of [340,182,118].entries())this.tone(f,.13,'triangle',volume*.37,f*.38,i*.073,pan);
+          continue;
+        }
         if(overRiver(sim,e)){this.burst(.28*volume,.38,pan);this.tone(151,.22,'sine',.23*volume,48,0,pan);continue;}
         const size = e.blastRadius!==undefined?Math.min(1.7,.9+e.blastRadius*.19):e.tier==='boss'?2.4:e.tier==='mini'?1.5:1;
         this.tone(60 + Math.random() * 30, 0.4 * size, 'sine', volume * 0.7, 22, 0, pan); this.burst(volume * 0.3 * size, 0.3 * size, pan);

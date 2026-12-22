@@ -21,14 +21,14 @@ export class GroundMarks {
     this.marks.renderOrder=5;this.wash.renderOrder=4;
     for(const m of [this.marks,this.wash]){m.frustumCulled=false;m.count=0;}
   }
-  protected line(a:Point,b:Point,w:number,color?:number){
+  protected line(a:Point,b:Point,w:number,color?:number,elevation?:number,height=.018){
     const t=this.transform,m=color?this.marks:this.wash;
     const length=Math.hypot(a.x-b.x,a.z-b.z);
     if(length<.002||m.count>=m.instanceMatrix.count)return;
     const x=(a.x+b.x)/2,z=(a.z+b.z)/2;
-    t.position.set(x,markerHeight(this.surface,x,z,Math.hypot(w,length)/2,color ? 0.145 : 0.105),z);
+    t.position.set(x,elevation??markerHeight(this.surface,x,z,Math.hypot(w,length)/2,color ? 0.145 : 0.105),z);
     t.rotation.y=Math.atan2(b.x-a.x,b.z-a.z);
-    t.scale.set(w,.018,length+.012);t.updateMatrix();
+    t.scale.set(w,height,length+.012);t.updateMatrix();
     m.setMatrixAt(m.count,t.matrix);
     if(color)m.setColorAt(m.count,this.tint.setHex(color));
     m.count++;

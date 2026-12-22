@@ -51,7 +51,7 @@ export class RangedWarning extends GroundMarks {
       const pose=this.flamePose;
       for(const core of [false,true]){
         const y=height*(core ? 0.65 : 1),r=(core ? 0.33 : 0.4)*fade;
-        pose.position.set(p.x,.15+y/2,p.z);
+        pose.position.set(p.x,.15+y/2+(this.surface?.(p.x,p.z)??0),p.z);
         pose.rotation.set(.16*Math.cos(phase),phase,core ? 0.21 : -.23);
         pose.scale.set(r,y,r);pose.updateMatrix();
         this.flames.setMatrixAt(this.flames.count,pose.matrix);
@@ -377,7 +377,7 @@ export class RangedWarning extends GroundMarks {
     }
   }
   update(s:Simulation,reduced=false){
-    this.surface=districtSurface(s.expedition?.arena);
+    this.surface=districtSurface(s.expedition?.arena,s.districtField);
     const op=s.expedition!.operation!,g=op.ranged,t=op.tick;
     this.marks.count=this.wash.count=0;
     this.flames.count=0;

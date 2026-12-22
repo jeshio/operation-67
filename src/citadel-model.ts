@@ -36,7 +36,20 @@ export function buildCitadel(){
     m.drum(0xff6229,0,3.94,0,1.11,.22);
     m.drum(hot,0,4.09,0,.78,.16);
   },light);
-  body.add(chassis,drive,core);
+  // Match the exposed heart to the boss bar, even when the driver is
+  // close enough for the gun housing to obscure the centre of the tower.
+  const exposed=miniature('citadel-exposed',m=>{
+    m.drum(0x36ffc0,0,3.48,0,1.34,1.54,'y',12);
+    for(const y of [3.32,3.72,4.12])m.drum(0xf1ffdd,0,y,0,1.36,.13,'y',12);
+    m.drum(0xeaffc4,0,4.51,0,1.1,.48);
+    for(let i=0;i<24;i++){
+      const yaw=i*Math.PI/12;
+      m.drum(0x59ffbf,Math.sin(yaw)*3.83,1.22,Math.cos(yaw)*3.83,.26,.17);
+    }
+  },light);
+  exposed.name='citadel-exposed';
+  exposed.visible=false;
+  body.add(chassis,drive,core,exposed);
   const stations=Array.from({length:4},(_,i)=>{
     const mount=new THREE.Group();
     const barrel=miniature('citadel-beamer',m=>{
@@ -125,7 +138,8 @@ export function buildCitadel(){
     dish.rotation.y=disabled(op,0)||reduced?1:t/53;
     shields.forEach((p,i)=>p.visible=shieldActive(op)&&(!disabled(op,1)||i%3!==1));
     core.position.y=(open ? 0.63 : op.phase===3 ? 0.32 : 0)-3*clamp01((death-.68)*3.4);
-    core.visible=death<.96;
+    exposed.visible=open&&death===0;
+    core.visible=!exposed.visible&&death<.96;
     flash.visible=death>.75;flash.scale.setScalar(Math.max(.01,(death-.74)*23));
   }
   return {body,turret,gun,powerGuns,vents:undefined,update};

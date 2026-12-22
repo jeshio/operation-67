@@ -80,16 +80,17 @@ interface FollowView {
   surrounding?:number;
   bossProximity?:number;
   obstacles:readonly Obstacle[];
+  tallCrate?:(o:Obstacle)=>boolean;
 }
 
 /** Lift the sightline over the nearest wall behind the tank. */
-function coverPitch(player:Point,yaw:number,obstacles:readonly Obstacle[],normal:number){
+function coverPitch(player:Point,yaw:number,obstacles:readonly Obstacle[],normal:number,tallCrate?:FollowView['tallCrate']){
   const backX=-Math.sin(yaw),backZ=-Math.cos(yaw);
   const rear={x:player.x+4*backX,z:player.z+4*backZ};
   const limit=Math.PI/3,margin=.15,slope=Math.tan(normal);
   let pitch=normal;
   for(const o of obstacles){
-    const rise=o.kind==='crate' ? 0.55 : 1.22;
+    const rise=o.kind!=='crate'?1.22:tallCrate?.(o)?1.46:.55;
     const dx=o.x-player.x,dz=o.z-player.z,w=o.w/2+margin,d=o.d/2+margin;
     const reach=rise/slope;
     if(Math.abs(dx)>w+d+reach||Math.abs(dz)>w+d+reach)continue;
@@ -133,7 +134,7 @@ export class ArenaCamera {
     if(mode!==this.lastMode)this.reset();
     this.lastMode=mode;
   }
-  perspective({player,elevation=0,angle:yaw,zoom,obstacles,recoil=0,dashing=false,surrounding=0,bossProximity=0}:FollowView,dt:number,still=false){
+  perspective({player,elevation=0,angle:yaw,zoom,obstacles,tallCrate,recoil=0,dashing=false,surrounding=0,bossProximity=0}:FollowView,dt:number,still=false){
     const fresh=this.lastMode!=='chase';
     this.select('chase');
     const {width,height,free,portrait,phoneLandscape}=this.layout, lens=this.lens;
@@ -145,7 +146,7 @@ export class ArenaCamera {
     // The turret already has its heading for this frame. A second turn filter
     // would leave the sight trailing the barrel after the player stops aiming.
     const normal=THREE.MathUtils.degToRad(portrait?35:23);
-    const pitch=Math.max(coverPitch(player,yaw,obstacles,normal),normal+THREE.MathUtils.degToRad(8)*this.lift);
+    const pitch=Math.max(coverPitch(player,yaw,obstacles,normal,tallCrate),normal+THREE.MathUtils.degToRad(8)*this.lift);
     if(fresh||still)this.pitch=pitch;
     else this.pitch+=(pitch-this.pitch)*(1-Math.exp(-dt/(pitch>this.pitch ? 0.08 : 0.3)));
     // Scripted boss sequences already pull back. Use the wider framing once.

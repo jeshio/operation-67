@@ -1,5 +1,11 @@
+import { Spaceport } from './spaceport';
+import { galleries, Quarry } from './quarry';
+import { IceStation, outpost } from './ice-station';
+import { Steelworks, furnaces } from './steelworks';
+import { Harbour, wharf } from './harbour';
 import { OilView, pressure } from './oil-field';
-import { oilHeight } from './district-height';
+import { MillValley, millBuildings } from './mill-valley';
+import { districtSurface } from './district-height';
 import { breachMask, quarterAlert } from './quarter-alert';
 import { QuarterView, quarterBlocks } from './night-quarter';
 import * as THREE from 'three';
@@ -22,9 +28,9 @@ import { ground } from './district-ground';
 import { crossingLandscape } from './crossing-landscape';
 import { BridgeEffects } from './bridge-effects';
 import { crossingTerrain } from './crossing-terrain';
-import { brokenFields, crossingHeight, river } from './crossing-height';
+import { brokenFields, river } from './crossing-height';
 import type { Obstacle } from './config';
-import { cover, crane, crystal, harbourShip, pine, rocket, timber } from './district-models';
+import { cover, crane, harbourShip, pine, rocket, timber } from './district-models';
 import { circle, corners, Miniature } from './miniature';
 
 const sky=[0x88afc0,0x263e62,0x947d79,0xbc745d,0x45949d,0x457dab,0x7d9271,0x604e78,0x2d3d72];
@@ -121,6 +127,12 @@ export class NorthWorld {
   private radars:THREE.Group[]=[];
   private flares:THREE.Mesh[]=[];
   private oil?:OilView;
+  private spaceport?:Spaceport;
+  private quarry?:Quarry;
+  private station?:IceStation;
+  private steelworks?:Steelworks;
+  private harbour?:Harbour;
+  private valley?:MillValley;
   private rods?:THREE.InstancedMesh;
   private jacks:THREE.Mesh[]=[];
   private rockets:THREE.Mesh[]=[];
@@ -169,6 +181,15 @@ export class NorthWorld {
         const offset=Math.sign(s.u-s.x)*river.w/2;
         edge(s.x,s.z,river.x-offset,s.z);
         edge(river.x+offset,s.z,s.u,s.v);
+      }else if(id===5&&s.z===s.v){
+        // Follow the lip of each slip, leaving the mouth open to the sea.
+        const sign=Math.sign(s.u-s.x);
+        let start=s.x;
+        for(const b of water.filter(b=>b.z*s.z>0).sort((a,b)=>sign*(a.x-b.x))){
+          edge(start,s.z,b.x-sign*b.w/2,s.z);
+          start=b.x+sign*b.w/2;
+        }
+        edge(start,s.z,s.u,s.v);
       }else edge(s.x,s.z,s.u,s.v);
     }
     if(id===0)crossingTerrain(m,walls,brokenFields.indexOf(field));
@@ -211,6 +232,8 @@ export class NorthWorld {
       m.loft('y',x,0,z,snow,[[2.2,circle(3.21,12)],[3.6,circle(2.92,12)],[4.71,circle(2,12)],[5.3,circle(.72,12)]]);
       m.block(steel,x+3.3,2.5,z,.21,6.8,.21);l.block(0xff7d4d,x+3.3,6,z,.43,.38,.43);
     };
+    if(id===7)galleries(m,l);
+    if(id===4)outpost(m,l,w);
     if(id===4&&!blackout){
       const g=new THREE.BufferGeometry();
       g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(550*3),3));
@@ -225,6 +248,15 @@ export class NorthWorld {
         serviceHall(m,l,s*(w+4),-s*7);
         for(const sign of [-1,1])gantry(m,l,s*7.4,sign*(h+2.2),sign>0?5:11);
       }
+    }
+    if(id===3){
+      furnaces(m,l,w,h);
+      for(const d of [-1,1])this.vents.push(new THREE.Vector3(-w-10,13.2,d*8));
+    }
+    if(id===5)wharf(m,l);
+    if(id===6){
+      millBuildings(m,l);
+      this.vents.push(new THREE.Vector3(-9.69,10.68,-29.7),new THREE.Vector3(-34.56,10.1,.3));
     }
     if(id===1)this.cityWindows=quarterBlocks(m,l,random);
     else for(const d of [-1,1]){
@@ -280,9 +312,7 @@ export class NorthWorld {
         }
       }else if(id===3){
         const x=d*12,z=-d*(h+4.3);
-        m.block(0x994535,x,1.18,z,11,4.12,6);
-        for(let j=-4;j<=4;j++)l.block(0xff771e,x+j,1.1,z+3.04,.63,1.69,.06);
-        for(const s of [-1,1])chimney(x+s*2.9,z,10+s);
+        for(const s of [-1,1])chimney(x+s*2.9,z,12+s*1.6);
         for(let i=0;i<3;i++)m.drum(i===1?rust:steel,d*(w+2+i*.9),.61,d*2,.47,28,'z');
         chimney(-d*(w+4),d*6,7);
       }else if(id===4){
@@ -306,30 +336,16 @@ export class NorthWorld {
         }
       }else if(id===5){
         crane(m,l,-d*14,d*19);crane(m,l,d*14,d*19);
-        harbourShip(m,l,-d*3,d*23);
+        if(d<0)harbourShip(m,l,3,-23);
       }else if(id===6){
-        for(let i=0;i<29;i++){
-          const a=(i+random())*Math.PI/29;
-          pine(m,d*Math.cos(a)*(w+4+4*random()),d*Math.sin(a)*(h+5+6*random()),-.91,4+random()*4.6,i%2?0x18564b:0x2f6657);
+        for(let i=0;i<30;i++){
+          const a=(i+random())*Math.PI/30,x=d*Math.cos(a)*(w+4+5*random()),z=d*Math.sin(a)*(h+5+6*random());
+          if(z< -19&&x> -13&&x<18||z>19&&Math.abs(x)<14||x< -25&&z> -16&&z<7||x>25&&Math.abs(z)<4)continue;
+          pine(m,x,z,-.91,4+random()*5.8,i%2?0x18564b:0x2f6657);
         }
-        for(const k of [-1,1])timber(m,k*10,d*(h+2.6));
-        house(d*5,d*24,4.6);
-      }else if(id===7){
-        for(let i=0;i<24;i++){
-          const a=(i+random())*Math.PI/24,x=d*Math.cos(a)*26,z=d*Math.sin(a)*22;
-          const r=1+random()*2;
-          m.loft('y',x,0,z,i%2?0x514561:0x766585,[[-1,circle(r*1.3,6)],[random()*3,circle(r*.82,6)],[3.8,circle(.45,6)]]);
-          if(i%4===0)crystal(l,x-1,z,-.67,1.15,5,0xa178fc);
-        }
-        const x=12*d,z=-16*d;
-        for(const s of [-1,1])m.block(0x805945,x+s*2,1.6,z,.89,5,.88);
-        m.block(0xb27142,x,4.11,z,6,1,1.18);l.block(amber,x,3.42,z,.6,.4,.56);
-        m.block(black,x,1.21,z-.5,3.5,4.86,.42);
-        for(let i=0;i<2;i++){
-          m.block(rust,x+4+i*3,.16,z,2.54,1.24,1.7,.14);
-          m.block(black,x+4+i*3,.82,z,2.18,.16,1.46);
-        }
-      }else{
+        timber(m,d*10,21.6);
+        timber(m,d*17,-19.5);
+      }else if(id===8){
         const x=d*(field===launchField?22:d>0?24:17),z=-d*(h+6);
         const body=new Miniature();
         rocket(m,l,body,x,z);
@@ -347,7 +363,7 @@ export class NorthWorld {
       }
     }
     for(const [part,material] of [[m,matte],[l,blackout?unlit:lit]] as const){
-      const mesh=coverFade(new THREE.Mesh(part.geometry(id===0?crossingHeight:id===2?oilHeight:undefined),material));
+      const mesh=coverFade(new THREE.Mesh(part.geometry(id===1?undefined:districtSurface(id,field)),material));
       mesh.castShadow=mesh.receiveShadow=part===m;
       if(part===m){
         this.structures=mesh;
@@ -483,6 +499,72 @@ export class NorthWorld {
       this.leaning=lean;
     }
     for(const r of this.radars)if(power&&active?.kind!=='pulse')r.rotation.y=t*.62+r.position.x;
+    if(this.id===8&&this.field!==launchField){
+      const visible=chase&&!night;
+      if(visible&&!this.spaceport){
+        this.spaceport=new Spaceport();
+        this.root.add(this.spaceport.root);
+      }
+      if(this.spaceport){
+        this.spaceport.root.visible=visible;
+        if(visible)this.spaceport.update(t,operation);
+      }
+    }
+    if(this.id===7){
+      const visible=chase&&!night;
+      if(visible&&!this.quarry){
+        this.quarry=new Quarry();
+        this.root.add(this.quarry.root);
+      }
+      if(this.quarry){
+        this.quarry.root.visible=visible;
+        if(visible)this.quarry.update(t,operation);
+      }
+    }
+    if(this.id===4){
+      const visible=chase&&!night;
+      if(visible&&!this.station){
+        this.station=new IceStation(this.field.halfWidth);
+        this.root.add(this.station.root);
+      }
+      if(this.station){
+        this.station.root.visible=visible;
+        if(visible)this.station.update(t,operation);
+      }
+    }
+    if(this.id===3){
+      const visible=chase&&!night;
+      if(visible&&!this.steelworks){
+        this.steelworks=new Steelworks(this.field.halfDepth);
+        this.root.add(this.steelworks.root);
+      }
+      if(this.steelworks){
+        this.steelworks.root.visible=visible;
+        if(visible)this.steelworks.update(t,operation);
+      }
+    }
+    if(this.id===5){
+      const visible=chase&&!night;
+      if(visible&&!this.harbour){
+        this.harbour=new Harbour();
+        this.root.add(this.harbour.root);
+      }
+      if(this.harbour){
+        this.harbour.root.visible=visible;
+        if(visible)this.harbour.update(t,operation);
+      }
+    }
+    if(this.id===6){
+      const visible=chase&&!night;
+      if(visible&&!this.valley){
+        this.valley=new MillValley();
+        this.root.add(this.valley.root);
+      }
+      if(this.valley){
+        this.valley.root.visible=visible;
+        if(visible)this.valley.update(t,operation);
+      }
+    }
     if(this.rods){
       const visible=chase&&!night;
       if(visible&&!this.oil){
@@ -539,6 +621,12 @@ export class NorthWorld {
     this.siege?.dispose();
     this.orbit?.dispose();
     this.build.dispose();
+    this.spaceport?.dispose();
+    this.quarry?.dispose();
+    this.station?.dispose();
+    this.steelworks?.dispose();
+    this.harbour?.dispose();
+    this.valley?.dispose();
     this.oil?.dispose();this.rods?.dispose();
     this.quarter?.dispose();this.flash?.dispose();
     this.landscape?.geometry.dispose();this.landscape?.material.dispose();
