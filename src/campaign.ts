@@ -80,7 +80,7 @@ const slots:Slot[]=[
   clear(2,'shortcut','Перехвати медиков'),
   clear(3,'loose-rock','Открой путь через породу'),
   point(2,'lift','Оставь свободный выезд'),
-  clear(2,'collapse-demo','Найди прочную опору'),
+  clear(2,'collapse-demo','Сбей крепление с ромбом'),
   fight('drill',3,2,'collapse','Замани Бура под груз и сбей крепление'),
 
   clear(3,'defenses','Изучи системы обороны'),

@@ -1,3 +1,4 @@
+import { breachShop } from './quarter-alert';
 import { RACK } from './ranged-shape';
 import { hunterStep } from './pole-guidance';
 import { POLE, protectedAt, type Hunter } from './pole-shape';
@@ -385,7 +386,8 @@ export function advanceSeekers(s:CoopSimulation,op:Operation,backfire=returned){
     if(!guard&&!cover&&!victim&&age<life&&withinOutline(field,q.x,q.z))continue;
     h.guided.splice(h.guided.indexOf(q as Hunter),1);
     if(guard)continue;
-    if(cover)damageGate(s,cover,op.pole?cover.hp:82,false,'hail');
+    if(cover&&op.thunder&&cover.kind==='cover')breachShop(s,cover);
+    else if(cover)damageGate(s,cover,op.pole?cover.hp:82,false,'hail');
     if(victim&&acceptBlast(op,victim.id))s.damageTank(victim,damage,q.source,'seeker');
     s.emit('explode',q,undefined,'hazard',{source:q.source,tier:'regular',weapon:'seeker',artillery:'rocket',blastRadius:1});
   }

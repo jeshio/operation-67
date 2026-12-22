@@ -1,6 +1,6 @@
 import { onLand } from './arenas';
 import { bearing, distance, wrap } from './arsenal-shape';
-import { attacks, barrel, cartStops, chassis, face, flameEnd, gateBox, hazardLimit, MILL, mounted, socket, steelRun, trolley,
+import { attacks, barrel, cartStops, chassis, crusherPull, face, flameEnd, gateBox, hazardLimit, MILL, mounted, socket, steelRun, trolley,
   type Danger, type Foundry, type HazardZone } from './foundry-shape';
 import { millCue } from './foundry-production';
 import { damageGate } from './living-world';
@@ -55,7 +55,7 @@ export function resolveZones(s:Simulation,e:Enemy,op:Operation){
       continue;
     }
     if(z.kind==='crusher'&&a.broken<=t){
-      for(const p of s.targetPlayers())if(distance(p,e)<17&&Math.abs(wrap(bearing(e,p)-e.bodyAngle))<.65)
+      for(const p of s.targetPlayers())if(distance(p,e)<crusherPull.radius&&Math.abs(wrap(bearing(e,p)-e.bodyAngle))<crusherPull.halfAngle)
         pull(s,e,p,fitted(a,'magnet',t)?3.25:2.2);
     }
     if(t<z.fire||z.kind==='press'&&t>=z.fire+14)continue;

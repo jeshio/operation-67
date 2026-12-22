@@ -42,6 +42,7 @@ export function arsenal():Arsenal{
     guns:Array.from({length:3},()=>({angle:0,fired:0}))};
 }
 export const freight=(id:number)=>id>=500&&id<512;
+export const dockFreight=(o:Obstacle)=>o.kind==='crate'&&freight(o.id);
 export const dockHull=(e:Point&{bodyAngle:number}):Obstacle=>({x:e.x,z:e.z,w:DOCK.width,d:DOCK.length,
   yaw:e.bodyAngle,id:0,kind:'cover',hp:Infinity});
 export const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z);

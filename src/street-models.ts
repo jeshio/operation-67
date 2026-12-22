@@ -102,13 +102,24 @@ const dome=new THREE.SphereGeometry(1,16,6,0,Math.PI*2,0,Math.PI/2);
 const box=new THREE.BoxGeometry(),stone=new THREE.IcosahedronGeometry(1,0);
 const pad=new THREE.CylinderGeometry(1,1,1,28);
 const ring=new THREE.RingGeometry(.93,1,48).rotateX(-Math.PI/2);
-type Shape=PropKind|Barrier|'box'|'lit'|'stone'|'pad'|'ring'|'dome'|'holo';
+// A pair of soft, tapered pools on the asphalt. No extra shadow maps.
+const beam=new THREE.PlaneGeometry(1,1,10,8).rotateX(-Math.PI/2);
+const rgba=[];
+for(let i=0;i<beam.attributes.position.count;i++){
+  const u=beam.attributes.position.getX(i),v=beam.attributes.position.getZ(i)+.5;
+  beam.attributes.position.setX(i,u*(.34+.66*v));
+  rgba.push(1,1,1,.75*(1-v)**1.25*(1-4*u*u)**2);
+}
+beam.setAttribute('color',new THREE.Float32BufferAttribute(rgba,4));
+const headlight=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false});
+type Shape='beam'|PropKind|Barrier|'box'|'lit'|'stone'|'pad'|'ring'|'dome'|'holo'|'ghostPad';
 const pool=new Map<Shape,THREE.BufferGeometry>();
 function geometry(kind:Shape){
+  if(kind==='beam')return beam;
   if(kind==='dome')return dome;
   if(kind==='box'||kind==='lit'||kind==='holo')return box;
   if(kind==='stone')return stone;
-  if(kind==='pad')return pad;
+  if(kind==='pad'||kind==='ghostPad')return pad;
   if(kind==='ring')return ring;
   let g=pool.get(kind);
   if(!g){
@@ -120,7 +131,7 @@ function geometry(kind:Shape){
 
 /** Fixed instance budgets shared by all maps. Shards, lights and dust never create per-frame meshes. */
 export class StreetMeshes{
-  constructor(private capacity:Partial<Record<Shape,number>>={}){}
+  constructor(private capacity:Partial<Record<Shape,number>>={},private fadeStructures=false){}
   readonly root=new THREE.Group();
   private pool=new Map<Shape,THREE.InstancedMesh>();
   private pose=new THREE.Object3D();
@@ -134,9 +145,9 @@ export class StreetMeshes{
     let mesh=this.pool.get(kind);
     if(!mesh){
       const size=this.capacity[kind]??(kind==='lit'||kind==='box'?480:kind==='stone'?180:kind==='ring'?40:64);
-      const paint=kind==='holo'?ghost:kind==='dome'?veil:kind==='lit'||kind==='ring'?lit:kind==='box'||kind==='stone'||kind==='pad'?matte:material;
+      const paint=kind==='beam'?headlight:kind==='holo'||kind==='ghostPad'?ghost:kind==='dome'?veil:kind==='lit'||kind==='ring'?lit:kind==='box'||kind==='stone'||kind==='pad'?matte:material;
       mesh=new THREE.InstancedMesh(geometry(kind),paint,size);
-      if(paint===material)coverFade(mesh);
+      if(paint===material||this.fadeStructures&&(kind==='box'||kind==='lit'||kind==='stone'))coverFade(mesh);
       mesh.castShadow=paint===material;mesh.receiveShadow=paint===material||paint===matte;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled=false;mesh.count=0;

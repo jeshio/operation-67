@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { districtSurface, stationHeight } from './district-height';
 import { FlareView } from './flare-view';
 import { CONFIG } from './config';
-import { cloudsAt, consoles, ORBIT, POLE, poleSalvo, wallBurns, impactCenter, combined } from './pole-shape';
+import { cloudsAt, consoles, ORBIT, orbitSignal, POLE, poleSalvo, wallBurns, impactCenter, combined } from './pole-shape';
 import { relative } from './hurricane-shape';
 import { artilleryPosition } from './artillery';
 import { clamp01, offset } from './melee-shape';
@@ -9,7 +10,7 @@ import { circle, miniature } from './miniature';
 import type { Operation } from './operation';
 import { beams, dish, junction, lightOn, lightStage, panelsAvailable, POLAR, practiceFan,
   receiver, snow, ringLights, stationPanels, lightCooldown } from './polar-shape';
-import { gunOffline, rotorRay, volley } from './squall-shape';
+import { gunOffline, radiatorOpen, rotorRay, volley } from './squall-shape';
 import { FAN, fanOrder, fanRay } from './ranged-shape';
 import { clipped, Searchlights } from './ranged-warning';
 import type { Point, Simulation } from './simulation';
@@ -26,16 +27,28 @@ function drift(){
     transparent:true,depthWrite:false,toneMapped:false,
     uniforms:{contact:{value:new THREE.Vector3()},cloudCount:{value:0},banks:{value:Array.from({length:5},()=>new THREE.Vector4())},
       tanks:{value:Array.from({length:4},()=>new THREE.Vector2())},clock:{value:0},wind:{value:0},focus:{value:new THREE.Vector2()},
-      flashes:{value:[new THREE.Vector3(),new THREE.Vector3()]},
+      flashHeight:{value:[0,0]},flashes:{value:[new THREE.Vector3(),new THREE.Vector3()]},
       whiteout:{value:false},beacons:{value:ringLights.map(p=>new THREE.Vector2(p.x,p.z))},
       a:{value:new THREE.Vector4()},b:{value:new THREE.Vector4()},count:{value:0}},
-    vertexShader:`varying vec2 at;
+    vertexShader:`varying vec2 ground;
+      varying vec3 sight;
+      uniform bool whiteout;
+      uniform float cloudCount;
       void main(){
         vec4 world=modelMatrix*vec4(position,1.);
-        at=world.xz;
-        gl_Position=projectionMatrix*viewMatrix*world;
+        if(whiteout||cloudCount>0.)world.y=.071;
+        ground=world.xz;
+        vec2 clip=uv*2.-1.;
+        vec2 screen=(clip+projectionMatrix[2].xy)/vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
+        sight=vec3(screen,-1.)*mat3(viewMatrix);
+        gl_Position=!isOrthographic&&(whiteout||cloudCount>0.)?
+          vec4(clip,0.,1.):projectionMatrix*viewMatrix*world;
       }`,
-    fragmentShader:`varying vec2 at;
+    fragmentShader:`varying vec2 ground;
+      varying vec3 sight;
+      vec2 at;
+      vec3 ray;
+      uniform float flashHeight[2];
       uniform float wind,clock,count,cloudCount;
       uniform vec4 banks[5];
       uniform vec3 contact;
@@ -62,18 +75,34 @@ function drift(){
         vec2 d=fract(p)-.18-.64*vec2(seed,hash(cell+15.));
         return smoothstep(.48,.91,fract(27.1*seed))*(1.-smoothstep(.02,.185,length(d)));
       }
+      // In chase view a ground-plane offset cannot follow a barrel as
+      // the camera turns. Measure distance to the real 3D viewing ray.
+      float gap(vec2 xz,float height){
+        vec3 v=vec3(xz.x,height,xz.y)-cameraPosition;
+        return length(v-ray*max(0.,dot(ray,v)));
+      }
       float beam(vec4 light){
         vec2 edge=light.zw-light.xy, v=at-light.xy;
         float u=clamp(dot(edge,v)/max(.01,dot(edge,edge)),0.,1.);
         float d=length(v-u*edge);
         if(!whiteout)return smoothstep(.65,2.75,d);
         float corridor=smoothstep(1.+u,3.+2.*u,d);
-        // Allow for the top of the radar projecting beyond the hull.
-        float target=smoothstep(3.6,6.2,length(at-light.zw+vec2(1.,1.2)));
+        float hull=isOrthographic?length(at-light.zw+vec2(1.,1.2)):gap(light.zw,2.25);
+        float target=smoothstep(3.6,6.2,hull);
         return mix(.035,1.,min(corridor,target));
       }
       void main(){
+        at=ground;
+        ray=normalize(sight);
+        if(!isOrthographic&&(whiteout||cloudCount>0.)){
+          // Stop the texture before it aliases at the horizon. Fade into
+          // airborne snow above it, keeping the near field transparent.
+          float height=whiteout ? .07 : 1.24;
+          float travel=min(68.,max(.1,cameraPosition.y-height)/max(.001,-ray.y));
+          at=cameraPosition.xz+ray.xz*travel;
+        }
         if(cloudCount>0.){
+          if(!isOrthographic&&ray.y>=0.)discard;
           vec2 p=at-vec2(.95,.32)*clock;
           float a=gust(.34*p), b=gust(.68*p+vec2(a,clock*.51));
           float edge=(a*.7+b*.3-.5)*.54;
@@ -88,7 +117,8 @@ function drift(){
           }
           if(shade+mist<.01)discard;
           float feather=1.;
-          for(int j=0;j<4;j++)feather=min(feather,smoothstep(.95,2.65,distance(at,tanks[j])));
+          for(int j=0;j<4;j++)feather=min(feather,smoothstep(.95,2.65,
+            isOrthographic?distance(at,tanks[j]-vec2(.36,.46)):gap(tanks[j],.9)));
           float flake=flakes(at*vec2(1.74,2.7)-clock*vec2(6.,2.)+b);
           vec3 fog=mix(vec3(.53,.69,.86),vec3(1.),.22+.49*a+.26*b+.5*flake);
           vec3 color=mix(vec3(.08,.21,.37),fog,smoothstep(.03,.53,mist));
@@ -96,9 +126,9 @@ function drift(){
             vec3 f=flashes[j];
             color=mix(color,vec3(1.,.67,.28),f.z*(1.-smoothstep(.1,3.7,distance(at,f.xy))));
           }
-          // The dish projects towards the top left of the hull. Let a
-          // friendly radar reading gradually show through the moving fog.
-          float hull=1.-smoothstep(3.2,8.6,length(at-contact.xy+vec2(1.7,2.)));
+          // A radar return opens only a soft window in the passing cloud.
+          float hull=1.-smoothstep(3.2,8.6,isOrthographic?
+            length(at-contact.xy+vec2(1.7,2.)):gap(contact.xy,2.54));
           float fogAlpha=mix(.08,1.,feather)*max(mist*.94,shade*.34);
           gl_FragColor=vec4(color,fogAlpha*(1.-.46*hull*contact.z));
           return;
@@ -114,16 +144,28 @@ function drift(){
           float distanceFade=smoothstep(2.75,9.4,length(at-focus)+4.2*(cloud-.5));
           float opacity=mix(.035,.945+.05*cloud,distanceFade);
           float beacon=100.;
-          for(int i=0;i<${ringLights.length};i++)beacon=min(beacon,distance(at,beacons[i]));
+          for(int i=0;i<${ringLights.length};i++){
+            vec2 p=beacons[i];
+            float d=distance(at,p);
+            if(!isOrthographic)d=min(d,gap(p*1.084,2.2));
+            beacon=min(beacon,d);
+          }
           opacity*=mix(.37,1.,smoothstep(.45,2.25,beacon));
+          if(!isOrthographic)opacity*=mix(.07,1.,smoothstep(1.03,2.2,gap(focus,.93)));
           if(count>0.)opacity*=beam(a);
           if(count>1.)opacity*=beam(b);
           vec3 color=mix(vec3(.56,.72,.84),vec3(1.,1.,1.),cloud);
           color+=vec3(.052)*smoothstep(.61,.94,spindrift);
           color=mix(color,vec3(1.),flake*.68);
+          if(!isOrthographic){
+            float sky=smoothstep(-.26,-.055,ray.y);
+            color=mix(color,vec3(.75,.84,.94)-.23*max(ray.y,0.),sky);
+            opacity*=1.-.51*smoothstep(.02,.35,ray.y);
+          }
           for(int i=0;i<2;i++){
             vec3 f=flashes[i];
-            float light=f.z*(1.-smoothstep(.08,1.72,distance(f.xy,at)));
+            float d=isOrthographic?distance(f.xy-flashHeight[i]*vec2(29.,34.)/43.,at):gap(f.xy,flashHeight[i]);
+            float light=f.z*(1.-smoothstep(.08,isOrthographic?1.72:1.03,d));
             color=mix(color,vec3(1.,.52,.13),light*light);
           }
           gl_FragColor=vec4(color,wind*opacity);
@@ -139,7 +181,17 @@ function drift(){
         gl_FragColor=vec4(haze,strength);
       }`,
   });
-  const mesh=new THREE.Mesh(new THREE.PlaneGeometry(86,86),shader);
+  // Only the two banks need subdivisions. Extend the flat border in
+  // four strips, keeping UVs linear for the full-screen boss passes.
+  const sheet=new THREE.PlaneGeometry(86,86,42,16);
+  const {position,uv}=sheet.attributes;
+  for(let j=0;j<=16;j++)for(let i=0;i<=42;i++){
+    const n=j*43+i,x=i===0?-43:i===42?43:i-21,z=j===0?-43:j===16?43:j-8;
+    position.setXYZ(n,x,-z,stationHeight(x,z));
+    uv.setXY(n,.5+x/86,.5-z/86);
+  }
+  const mesh=new THREE.Mesh(sheet,shader);
+  mesh.frustumCulled=false;
   mesh.rotation.x=-Math.PI/2;mesh.position.y=.071;mesh.renderOrder=1;
   return mesh;
 }
@@ -169,7 +221,17 @@ function fallingRelay(){
   model.visible=false;
   return model;
 }
+// These fixtures can be driven through. Keep the ground markings when
+// passing between a beacon and the chase camera.
+function foreground(p:Point,eye:Point,driver:Point){
+  const x=eye.x-driver.x,z=eye.z-driver.z;
+  const u=((p.x-driver.x)*x+(p.z-driver.z)*z)/Math.max(.01,x*x+z*z);
+  return u>=0&&u<=1&&Math.hypot(p.x-driver.x-x*u,p.z-driver.z-z*u)<1.18;
+}
+
 export class PolarView extends StreetMeshes {
+  private eye?:Point;
+  private driver!:Point;
   private relay=fallingRelay();
   private flares=new FlareView();
   private contactTick=-100;
@@ -198,7 +260,8 @@ export class PolarView extends StreetMeshes {
       this.put('lit',c,q.x,y+.04,q.z,.135,.035,.68,a);
     }
   }
-  private pedestal(p:Point,angle:number,on:boolean,tall=false){
+  private pedestal(p:Point,angle:number,on:boolean,tall=false,color=amber,charge=0){
+    if(this.eye&&foreground(p,this.eye,this.driver))return;
     const h=tall?2.68:1.53;
     this.put('pad',ink,p.x,.18,p.z,.49,.36,.49);
     this.put('pad',steel,p.x,h/2,p.z,.14,h,.14);
@@ -207,7 +270,19 @@ export class PolarView extends StreetMeshes {
       const q=offset(offset(p,angle,.48),angle+tau/4,side*.24);
       this.put('lit',on?0xfff8c1:steel,q.x,h+.01,q.z,.38,.5,.15,angle);
     }
-    this.put('box',amber,p.x,h+.41,p.z,.91,.11,.68,angle);
+    this.put('lit',color,p.x,h+.41,p.z,1.07,.12,.89,angle);
+    if(!tall)return;
+    // Side rails and a rear repeater can be seen from the approach,
+    // even while the projector itself is aiming away from the driver.
+    const back=offset(p,angle,-.44);
+    for(const side of [-1,1]){
+      const wing=offset(p,angle+tau/4,side*.58);
+      this.put('lit',color,wing.x,h,wing.z,.1,.48,.44,angle);
+      const q=offset(back,angle+tau/4,side*.19);
+      this.put('lit',color,q.x,h,q.z,.46,.12,.08,angle,0,side*.62);
+    }
+    this.put('box',ink,p.x,1.34,p.z,.36,1.96,.36,angle);
+    for(let j=0;j<5;j++)this.put('lit',j<5*charge?color:steel,p.x,.62+.33*j,p.z,.38,.1,.38,angle);
   }
   private control(op:Operation,p:Point,i:number,lights:boolean,boss?:Point){
     const w=op.polar!,on=lightOn(op,i),active=lights?on:!!w.ready;
@@ -215,16 +290,17 @@ export class PolarView extends StreetMeshes {
     const c=active?mint:cooldown?steel:amber;
     this.put('pad',ink,p.x,.045,p.z,POLAR.radius,.08,POLAR.radius);
     this.ring(p,POLAR.radius,c);
+    const duration=lights?POLAR.lightHold:POLAR.hold;
+    const u=on?(w.until[i]-op.tick)/POLAR.light:cooldown?1-cooldown/(POLAR.light+POLAR.recharge):
+      active?1:w.hold[i]<duration?w.hold[i]/duration:0;
     for(let j=0;j<20;j++){
       const a=j*tau/20,q=offset(p,a,1.26);
-      const u=on?(w.until[i]-op.tick)/POLAR.light:cooldown?1-cooldown/(POLAR.light+POLAR.recharge):
-        w.hold[i]/(lights?POLAR.lightHold:POLAR.hold);
       this.put('lit',j<20*u?ice:steel,q.x,.14,q.z,.29,.045,.18,a);
     }
     if(lights){
       const aim=boss??{x:p.x,z:-10};
       const mast=w.guns?{x:p.x*1.084,z:p.z*1.084}:{x:p.x+Math.sign(p.x)*1.25,z:p.z+.6};
-      this.pedestal(mast,bearing(mast,aim),on,true);
+      this.pedestal(mast,bearing(mast,aim),on,true,c,u);
       const shaft=this.shafts[i];
       shaft.visible=on;
       if(on){
@@ -241,14 +317,40 @@ export class PolarView extends StreetMeshes {
       this.ring(p,.51,c,.19);
     }
     else{
+      this.console(p,0,c,u,false);
       this.reticle(p,.61,c);
       this.put('pad',c,p.x,.18,p.z,.18,.21,.18);
       const a=bearing(p,dish);
       for(let j=0;j<6;j++){
         const q=offset(p,a,1.82+j*.44);
-        this.put('lit',j===Math.floor(w.hold[i]/16)||active?mint:steel,q.x,.097,q.z,.13,.025,.32,a);
+        this.put('lit',j<6*u?mint:steel,q.x,.097,q.z,.13,.025,.32,a);
       }
     }
+  }
+  // Repeat the floor glyph above the outer edge of a panel. The sign
+  // faces the driver and uses the same shared charge as the ground ring.
+  private console(p:Point,index:number,color:number,progress:number,disabled:boolean){
+    if(!this.eye)return;
+    const base=offset(p,bearing({x:0,z:0},p),1.42);
+    if(foreground(base,this.eye,this.driver))return;
+    const a=bearing(base,this.eye);
+    const bar=(x:number,y:number,w:number,h:number,roll=0)=>{
+      const q=offset(offset(base,a,.135),a+tau/4,x);
+      this.put('lit',color,q.x,y,q.z,w,h,.07,a,0,roll);
+    };
+    this.put('box',ink,base.x,.81,base.z,.13,1.58,.14,a);
+    this.put('box',ink,base.x,1.95,base.z,1.09,1.04,.22,a);
+    if(disabled)for(const d of [-1,1])bar(0,1.95,.13,.99,d*.79);
+    else if(index===1)for(let k=-2;k<=2;k++)bar(k*.183,1.95,.104,k%2 ? 0.4 : k ? 0.25 : 0.76);
+    else{
+      const sides=index===2?6:8;
+      for(let j=0;j<sides;j++){
+        const b=tau*j/sides;
+        bar(.34*Math.sin(b),1.95+.34*Math.cos(b),index===2 ? 0.43 : 0.32,.098,-b);
+      }
+      if(!index)bar(0,1.95,.18,.18);
+    }
+    for(let j=0;j<5;j++)this.put('lit',j<5*progress?ice:steel,base.x,.46+j*.19,base.z,.23,.115,.21,a);
   }
   private tutorialFan(t:number){
     const g=practiceFan();
@@ -295,7 +397,7 @@ export class PolarView extends StreetMeshes {
     const team=s.allies??s.targetPlayers();
     for(let i=0;i<4;i++){
       const q=team[i]??s.player;
-      u.tanks.value[i].set(q.x-.36,q.z-.46);
+      u.tanks.value[i].set(q.x,q.z);
     }
     const boss=s.enemies.find(e=>e.kind==='hail'),site=s.portals.find(e=>e.kind==='hail');
     const fx=p.guided.filter(q=>t-q.start<15);
@@ -314,11 +416,13 @@ export class PolarView extends StreetMeshes {
     }
     if(!op.issued&&!op.settled)consoles.forEach((q,i)=>{
       const active=[!!w.ready,p.suppress>t,p.dome>t][i];
-      const disabled=p.disabled[i]>t||!i&&op.phase===3,cool=p.energy>t;
+      const disabled=p.disabled[i]>t||!i&&(op.phase===3||op.pending===3),cool=p.energy>t;
       const color=disabled?hot:active?mint:cool?steel:[amber,0xed8aff,0x39c9ff][i];
       this.put('pad',ink,q.x,.057,q.z,1.54,.12,1.54);
       this.ring(q,1.55,color);
-      const progress=disabled?0:active?1:cool?1-(p.energy-t)/POLE.recharge:w.hold[i]/POLE.hold;
+      const progress=disabled?0:active?1:cool?1-(p.energy-t)/POLE.recharge:
+        w.hold[i]<POLE.hold?w.hold[i]/POLE.hold:0;
+      this.console(q,i,color,progress,disabled);
       for(let j=0;j<18;j++){
         const a=j*tau/18,pos=offset(q,a,1.21);
         this.put('lit',j<18*progress?ice:steel,pos.x,.18,pos.z,.32,.055,.15,a);
@@ -355,9 +459,9 @@ export class PolarView extends StreetMeshes {
     const fade=t<this.contactTick||dt>60?reveal:contact.z+(reveal-contact.z)*(1-Math.exp(-dt/14));
     this.contactTick=t;
     contact.set(boss?.x??0,boss?.z??0,boss?fade:0);
-    const orbit=g?.orbital;
-    if(g&&orbit&&t<g.end&&!p.order?.muted){
-      const locked=t>=g.fire-ORBIT.lift,hit=t-g.fire-ORBIT.flight;
+    const orbit=g?.orbital,signal=orbitSignal(op);
+    if(g&&orbit&&signal){
+      const locked=signal!=='tracking',hit=t-g.fire-ORBIT.flight;
       if(boss&&t<g.fire&&fade>.01)
         this.put('holo',0x46daff,boss.x,10,boss.z,.34*fade,13,.34*fade);
       const points=locked&&combined(g)?[impactCenter(g)]:orbit.second?[g.center,orbit.second]:[g.center];
@@ -372,8 +476,14 @@ export class PolarView extends StreetMeshes {
             this.put('lit',amber,pt.x,.19,pt.z,.44,.06,.12,a);
           }
         }else{
-          const c=orbit.returned?mint:hot;
+          const c=signal==='returned'?mint:hot;
           this.put('holo',c,at.x,7.04,at.z,.56,14,.56);
+          // The last pulse descends only after the strike point is fixed.
+          // It stays above the hull if the ground circle is out of view.
+          if(this.eye){
+            const y=still?2.5:1.94-4.7*hit/(ORBIT.lift+ORBIT.flight);
+            this.ring(at,.59,c,y);this.ring(at,.46,ice,y+.11);
+          }
           if(hit>-16)this.put('lit',ice,at.x,7,at.z,.15,14,.15);
         }
       }
@@ -420,12 +530,14 @@ export class PolarView extends StreetMeshes {
       }
     }
   }
-  update(s:Simulation,still:boolean,low:boolean){
+  update(s:Simulation,still:boolean,low:boolean,camera?:THREE.Camera){
+    this.eye=camera instanceof THREE.PerspectiveCamera?camera.position:undefined;
+    this.driver=s.focus??s.player;
     const op=s.expedition!.operation!,w=op.polar!,g=op.ranged,t=op.tick;
     const light=lightStage(s.wave),strength=snow(s.wave,op);
     const boss=s.enemies.find(e=>e.kind==='squall');
     const rays=light?beams(s.wave,op,boss):[];
-    this.begin();this.root.visible=true;this.relay.visible=false;this.flares.root.visible=false;
+    this.begin(districtSurface(4,s.districtField));this.root.visible=true;this.relay.visible=false;this.flares.root.visible=false;
     this.lights.update(s,rays,low);
     this.wind.visible=!!op.pole||strength>0;
     const u=this.wind.material.uniforms,whiteout=s.wave===45;
@@ -435,8 +547,7 @@ export class PolarView extends StreetMeshes {
     this.wind.scale.setScalar(whiteout?2:1);
     u.whiteout.value=whiteout;
     u.wind.value=strength;u.clock.value=still?0:t/60;u.count.value=rays.length;
-    const focus=s.focus??s.player;
-    u.focus.value.set(focus.x,focus.z);
+    u.focus.value.set(this.driver.x,this.driver.z);
     rays.forEach(({origin,aim},i)=>{
       const end=whiteout?aim:clipped(s,origin,bearing(origin,aim),Math.hypot(aim.x-origin.x,aim.z-origin.z));
       (i?u.b:u.a).value.set(origin.x,origin.z,end.x,end.z);
@@ -453,8 +564,8 @@ export class PolarView extends StreetMeshes {
           if(age<0||j%2!==i)continue;
           if(age<6){
             const {tip}=rotorRay(g,side,t,op);
-            // Project the elevated flash onto the ground-aligned snow sheet.
-            v.set(tip.x-tip.y*29/43,tip.z-tip.y*34/43,still ? 0.62 : 1-age/6);
+            u.flashHeight.value[i]=tip.y;
+            v.set(tip.x,tip.z,still ? 0.62 : 1-age/6);
           }
           break;
         }
@@ -477,8 +588,18 @@ export class PolarView extends StreetMeshes {
     if(op.pole){this.antenna.visible=false;this.pole(s,op,still);this.end();return;}
     if(panelsAvailable(s.wave,op))stationPanels(s.wave).forEach((p,i)=>this.control(op,p,i,light,boss));
     if(boss&&rays.length){
-      this.ring(boss,3.87,ink);this.ring(boss,3.74,amber,.18);
-      for(const side of [-1,1])this.put('lit',amber,boss.x+side*.44,5.36,boss.z,.91,.14,.18,0,0,side*.62);
+      const open=radiatorOpen(op,boss.id,boss.kind);
+      const color=open?mint:amber;
+      this.ring(boss,3.87,ink);this.ring(boss,3.74,color,.18);
+      for(const side of [-1,1])this.put('lit',color,boss.x+side*.44,5.36,boss.z,.91,.14,.18,0,0,side*.62);
+      if(open){
+        const left=Math.max((w.stoppedUntil-t)/POLAR.brake,
+          g?.kind==='squall'&&g.hot&&t>=g.end?(g.recover-t)/(g.recover-g.end):0);
+        for(let j=0;j<24*clamp01(left);j++){
+          const a=tau*j/24,p=offset(boss,a,3.98);
+          this.put('lit',mint,p.x,.24,p.z,.73,.095,.21,a);
+        }
+      }
     }
     if(s.wave===44)this.tutorialFan(t);
     if(s.capture){

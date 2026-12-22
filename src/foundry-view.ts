@@ -6,7 +6,7 @@ import { miniature } from './miniature';
 import { StreetMeshes } from './street-models';
 import { bearing, distance, progressAt } from './arsenal-shape';
 import { bay, beltX, hinge, interceptPad, progress } from './factory-shape';
-import { attacks, BASTION, exitPoint, hatchTime, hatchX, hatchZ, ports, type Hatch, cartStops, capturable, coil, cylinders, pressMissed, face, socketX, flameEnd, furnace, MILL, steelRun, trolley } from './foundry-shape';
+import { attacks, BASTION, crusherPull, exitPoint, hatchTime, hatchX, hatchZ, ports, type Hatch, cartStops, capturable, coil, cylinders, pressMissed, face, socketX, flameEnd, furnace, MILL, steelRun, trolley } from './foundry-shape';
 import { clamp01, offset } from './melee-shape';
 import type { Point, Simulation } from './simulation';
 
@@ -38,6 +38,19 @@ export class FoundryView extends StreetMeshes{
     for(let i=0;i<12*u;i++){
       const angle=i*Math.PI/6,q=offset(p,angle,r*.84);
       this.put('lit',white,q.x,.21,q.z,r*.31,.04,.11,angle);
+    }
+  }
+  // The red ring marks contact damage. The wider blue intake remains
+  // dangerous from windup until the jaws stop or the magnet is broken.
+  private intake(s:Simulation,boss:Point&{bodyAngle:number},clock:number){
+    const {radius,halfAngle}=crusherPull,blue=0x6bdeff;
+    const at=(j:number,d:number)=>offset(boss,boss.bodyAngle+j*halfAngle/6,d);
+    for(const side of sides)this.stripe(at(6*side,8.8),at(6*side,radius),blue,.115,.18);
+    for(let i=-6;i<6;i++)this.stripe(at(i,radius),at(i+1,radius),blue,.115,.18);
+    for(const row of [-4,0,4])for(const k of [0,1]){
+      const p=at(row,15.96-(clock%52)/15-3.5*k);
+      if(!s.lineOfSight(boss,p))continue;
+      for(const d of sides)this.stripe(p,offset(p,boss.bodyAngle+row*halfAngle/6+d*.68,.8),blue,.165,.23);
     }
   }
   private launch(boss:Point&{bodyAngle:number},h:Hatch,t:number){
@@ -130,7 +143,12 @@ export class FoundryView extends StreetMeshes{
       this.put('box',o.id>=368?iron:0x884728,o.x,.74,o.z,o.w,1.48,o.d);
       for(const k of sides)this.put('box',steel,o.x+k*o.w*.39,.81,o.z,.17,1.64,o.d+.06);
       this.put('box',dark,o.x,1.5,o.z,o.w*.61,.08,o.d*.72);
-      for(let j=-2;j<=2;j++)this.put('box',gold,o.x+j*o.w*.11,1.55,o.z,.16,.05,o.d*.55,.32);
+      const latch=o.kind==='cover'?steel:o.hp<68?red:gold;
+      for(let j=-2;j<=2;j++)this.put('box',latch,o.x+j*o.w*.11,1.55,o.z,.16,.05,o.d*.55,.32);
+      for(const k of sides){
+        this.put('box',dark,o.x,.81,o.z+k*o.d*.5,o.w*.64,.4,.09);
+        for(const j of sides)this.put('lit',latch,o.x+j*o.w*.26,.81,o.z+k*(o.d*.5+.06),.19,.23,.065);
+      }
     }
     for(const k of sides){
       const x=k*8;
@@ -226,6 +244,18 @@ export class FoundryView extends StreetMeshes{
         }
         this.put('box',dark,v.x,.7,h.z,4,1.14,2.32);
         this.put('box',orange,v.x,1.54,h.z,3.76,1.2,2.21);
+        this.put('box',iron,v.x,2.14,h.z,3.21,.21,1.91);
+        this.put('lit',gold,v.x,2.26,h.z,2.84,.08,1.57);
+        for(const side of sides){
+          const front=v.x+Math.sign(h.angle)*2;
+          this.put('lit',white,front,1.58,h.z+side*.73,.15,.26,.37);
+          for(const k of sides)this.put('box',steel,v.x+1.17*k,.49,h.z+side*1.16,.57,.66,.2);
+          if(active&&!reduced)for(let j=0;j<4;j++){
+            const f=(clock/9+.25*j)%1;
+            this.put('lit',gold,v.x-Math.sign(h.angle)*(2+1.56*f),.23+.46*Math.sin(Math.PI*f),
+              h.z+side*(.78+.55*f),.5*(1-f),.07,.08,side*.32);
+          }
+        }
         for(const k of sides)this.put('lit',red,v.x+k*1.7,2.17,h.z,.28,.12,2.1);
       }else if(h.kind==='steel'||h.kind==='gate'){
         const gate=h.kind==='gate';
@@ -253,7 +283,10 @@ export class FoundryView extends StreetMeshes{
         if(h.kind!=='press'||!active||t<h.fire+14)this.circle(h,r,red,u);
         if(h.kind==='press'){
           const open=pressMissed(h,t);
-          const y=active ? 0.67 : 0.67+4.2*(1-u**10);
+          const release=progressAt(t,h.fire+14,18);
+          if(!open&&release>=1)continue;
+          const y=.67+4.2*(active?(open?0:release**2):1-u**10);
+          const under=distance(s.focus??s.player,h)<r+.6;
           if(open)for(const p of cylinders(h)){
             this.put('pad',gold,p.x,1,p.z,.62,1.9,.62);
             this.put('ring',white,p.x,1.98,p.z,.57,1,.57);
@@ -267,16 +300,26 @@ export class FoundryView extends StreetMeshes{
             this.put('lit',gold,x,y+.48,z,.49,.11,.49);
           }
           if(active||u>.86){
-            this.put('pad',iron,h.x,y,h.z,r*.83,.78,r*.83);
-            this.put('pad',dark,h.x,y+.43,h.z,r*.6,.25,r*.6);
-            this.put('pad',gold,h.x,y+1,h.z,.74,1.3,.74);
+            if(under){
+              this.put('ghostPad',0x58687f,h.x,y,h.z,r*.83,.78,r*.83);
+            }else{
+              this.put('pad',iron,h.x,y,h.z,r*.83,.78,r*.83);
+              this.put('pad',dark,h.x,y+.43,h.z,r*.6,.25,r*.6);
+              this.put('pad',gold,h.x,y+1,h.z,.74,1.3,.74);
+            }
+            for(let i=0;i<16;i++){
+              const angle=i*Math.PI/8,p=offset(h,angle,r*.83);
+              this.put('box',i%2?dark:gold,p.x,y,p.z,.83,.39,.12,angle,0,.28);
+            }
           }
         }else if(h.kind==='rocket'||h.kind==='slag'){
           const x=h.origin.x+(h.x-h.origin.x)*u,z=h.origin.z+(h.z-h.origin.z)*u;
           this.put('stone',hotColor(clock),x,2.32*(1-u)+22*u*(1-u)+.38,z,.57,.71,.57,clock*.14);
+        }else if(h.kind==='crusher'){
+          if(boss&&a.broken<=t)this.intake(s,boss,clock);
         }else for(let j=0;j<12;j++){
           const q=offset(h,j*Math.PI/6,r*(clock%35)/35);
-          this.put('dome',h.kind==='steam'?white:0x6ccaff,q.x,.26,q.z,.67,.76,.67);
+          this.put('dome',white,q.x,.26,q.z,.67,.76,.67);
         }
       }
     }

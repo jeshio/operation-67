@@ -1,3 +1,4 @@
+import { districtSurface } from './district-height';
 import { seekersOf } from './hurricane-shape';
 import * as THREE from 'three';
 import { artilleryImpacts, artilleryPosition, playerFlightTime, type ArtilleryFlight } from './artillery';
@@ -7,7 +8,6 @@ import { BALANCE } from './config';
 import { NET } from './net/config';
 import type { EclipseShots } from './eclipse-shots';
 import type { Hazard, Point, Simulation } from './simulation';
-import { crossingHeight } from './crossing-height';
 
 const samples=12, maxFlights=BALANCE.hazards*4+NET.players+2;
 const puff=new THREE.IcosahedronGeometry(1,1);
@@ -66,8 +66,8 @@ export class ArtilleryView {
     return Math.max(0,delay-phase.drawnFor);
   }
 
-  update(hazards:Hazard[],dt:number,reducedMotion:boolean,eclipse?:EclipseShots,world?:Pick<Simulation,'elapsed'|'pvp'|'player'|'allies'|'expedition'>){
-    const surface=world?.expedition?.arena===0?crossingHeight:undefined;
+  update(hazards:Hazard[],dt:number,reducedMotion:boolean,eclipse?:EclipseShots,world?:Pick<Simulation,'elapsed'|'pvp'|'player'|'allies'|'expedition'>&Partial<Pick<Simulation,'districtField'>>){
+    const surface=districtSurface(world?.expedition?.arena,world?.districtField);
     const position=(flight:ArtilleryFlight,target:Point,t:number)=>{
       const p=artilleryPosition(flight,target,t);
       if(surface)p.y+=surface(p.x,p.z);
@@ -128,7 +128,7 @@ export class ArtilleryView {
     const guided=seekersOf(op);
     if(op&&guided?.length){
       if(!this.hunt){this.hunt=new HuntView();this.root.add(this.hunt.root);}
-      this.hunt.update(guided,op.tick,reducedMotion);
+      this.hunt.update(guided,op.tick,reducedMotion,surface);
     }else if(this.hunt)this.hunt.root.visible=false;
     // Crew IDs are negative. Each tank can have only one shell in flight.
     // Use the frozen origin even if the driver has moved since launch.

@@ -1,3 +1,4 @@
+import { arenaObstacles } from '../src/arenas';
 import { advancePrincipal } from '../src/operation';
 import { campaign } from '../src/campaign';
 import { sizes } from '../src/boss-size';
@@ -424,4 +425,31 @@ test('leaving a first district attack preserves its geometry and remaps its targ
     assert.ok(validSnapshot(unpack(pack(h.snapshot())),{...context,players}));
     assert.ok(validCheckpoint(unpack(pack(h.checkpoint())),{...context,players}));
   }
+});
+
+test('a low seeker opens a real passage through a shop and leaves a solid rear wall after handoff',()=>{
+  const {s,e,op}=setup(10,false,16);
+  e.attack=1;
+  const shop=arenaObstacles(1).find(o=>o.id===106)!;
+  s.obstacles=arenaObstacles(1);
+  const across=(z:number)=>s.canDrive({x:-2,z},{x:-10,z},.65);
+  assert(!across(6));
+  step(s);until(s,op.ranged!.fire+HURRICANE.low-1);
+  const q=op.thunder!.guided[0];
+  Object.assign(q,{x:-3.69,z:6,angle:-Math.PI/2});
+  step(s);
+  assert(!op.thunder!.guided.length);
+  assert(across(6));
+  assert(!across(8.35));
+  assert(s.life!.damaged.includes(shop.id));
+  assert.equal(s.drainEvents().filter(v=>v.weapon==='breach').length,1);
+  const next=transferCrew(s);
+  assert.deepEqual(next.obstacles,s.obstacles);
+  assert(next.lineOfSight({x:-2,z:6},{x:-10,z:6}));
+  assert(!next.lineOfSight({x:-2,z:8.35},{x:-10,z:8.35}));
+  const {snap,cp,context}=packets(s);
+  snap.state.obstacles.find(o=>o.id===shop.id)!.z+=.5;
+  cp.simulation.core.obstacles.find(o=>o.id===shop.id)!.d=.25;
+  assert(!validSnapshot(snap,context));
+  assert(!validCheckpoint(cp,context));
 });

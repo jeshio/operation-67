@@ -1,3 +1,4 @@
+import { districtSurface } from './district-height';
 import * as THREE from 'three';
 import { CONFIG } from './config';
 import { gunOffline, markedGap, rotarySpec, rotorRay, spinTravel, type Rotary } from './squall-shape';
@@ -50,7 +51,7 @@ export class RangedWarning extends GroundMarks {
       const pose=this.flamePose;
       for(const core of [false,true]){
         const y=height*(core ? 0.65 : 1),r=(core ? 0.33 : 0.4)*fade;
-        pose.position.set(p.x,.15+y/2,p.z);
+        pose.position.set(p.x,.15+y/2+(this.surface?.(p.x,p.z)??0),p.z);
         pose.rotation.set(.16*Math.cos(phase),phase,core ? 0.21 : -.23);
         pose.scale.set(r,y,r);pose.updateMatrix();
         this.flames.setMatrixAt(this.flames.count,pose.matrix);
@@ -79,7 +80,7 @@ export class RangedWarning extends GroundMarks {
     const vertices=this.field.geometry.attributes.position;
     if(active&&s.player.hp>0&&inPullField(s,g,s.player)){
       this.driver.visible=true;
-      this.driver.position.set(s.player.x,.76,s.player.z);
+      this.driver.position.set(s.player.x,.76+(this.surface?.(s.player.x,s.player.z)??0),s.player.z);
       this.driver.material.color.setHex(violet);
     }
     // Trace the same unobstructed sector used by the controlled tank.
@@ -88,8 +89,8 @@ export class RangedWarning extends GroundMarks {
       const tip=clipped(s,g.origin,a,far,.06);
       const end=Math.hypot(tip.x-g.origin.x,tip.z-g.origin.z),base=ray(Math.min(near,end));
       const index=2*(i+8);
-      vertices.setXYZ(index,base.x,.072,base.z);
-      vertices.setXYZ(index+1,tip.x,.072,tip.z);
+      vertices.setXYZ(index,base.x,.072+(this.surface?.(base.x,base.z)??0),base.z);
+      vertices.setXYZ(index+1,tip.x,.072+(this.surface?.(tip.x,tip.z)??0),tip.z);
       if(end<=near)continue;
       if(Math.abs(i)===8)this.line(base,tip,.18,color);
       const edge=(d:number)=>offset(ray(d),a+Math.PI/2,d*arc/16);
@@ -376,6 +377,7 @@ export class RangedWarning extends GroundMarks {
     }
   }
   update(s:Simulation,reduced=false){
+    this.surface=districtSurface(s.expedition?.arena,s.districtField);
     const op=s.expedition!.operation!,g=op.ranged,t=op.tick;
     this.marks.count=this.wash.count=0;
     this.flames.count=0;
@@ -384,7 +386,7 @@ export class RangedWarning extends GroundMarks {
     this.field.visible=false;
     this.driver.visible=!!g&&isStroke(g)&&s.player.hp>0&&Math.hypot(g.origin.x-s.player.x,g.origin.z-s.player.z)<7;
     this.driver.material.color.setHex(teal);
-    if(this.driver.visible)this.driver.position.set(s.player.x,.76,s.player.z);
+    if(this.driver.visible)this.driver.position.set(s.player.x,.76+(this.surface?.(s.player.x,s.player.z)??0),s.player.z);
     if(op.thunder){this.thunder(s,op,reduced);this.flush();return;}
     if(op.pole){this.pole(s,op);this.flush();return;}
     if(op.hurricane){

@@ -57,7 +57,7 @@ function impact(s:Simulation,op:Operation,i:number){
   for(const e of s.enemies){e.path=[];e.pathTimer=0;}
   cue(s,p,'beam-down');
   if(i===2)return;
-  const under=(q:Point,r:number)=>Math.hypot(Math.max(0,Math.abs(p.x-q.x)-4.2),Math.max(0,Math.abs(p.z-q.z)-.8))<=r;
+  const under=(q:Point,r:number)=>Math.hypot(Math.max(0,Math.abs(p.x-q.x)-WORKS.halfLength),Math.max(0,Math.abs(p.z-q.z)-WORKS.halfWidth))<=r;
   for(const t of s.targetPlayers())if(under(t,.64))s.damageTank(t,24,undefined,'beam');
   const saw=s.enemies.find(e=>e.kind==='saw');
   if(!saw||!under(saw,1.65))return;

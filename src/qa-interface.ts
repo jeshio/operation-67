@@ -1,8 +1,9 @@
+import { districtSurface } from './district-height';
 // Local, static fixtures using the real UI/renderer. Excluded from the production entry.
 import type { InstancedMesh } from 'three';
 import { MIRRORS, infect, shadeKind, type Shade } from './eclipse';
 import {isArena,arenaObstacles} from './arenas';
-import { alignToSurface, crossingHeight } from './crossing-height';
+import { alignToSurface } from './crossing-height';
 import { RaceSimulation } from './race-simulation';
 import { RACE, railPoint, raceStart } from './race';
 import { CHOICE_SECONDS, talentWindow } from './tactics';
@@ -631,7 +632,7 @@ function frame(now:number){const dt=Math.max(0,Math.min(.05,(now-last)/1000));la
  const turret=livePhone?r.scene.getObjectByName('tank-turret-'+s.localId)?.rotation.y:undefined;
  const chassis=livePhone?r.scene.getObjectByName('tank-chassis-'+s.localId):undefined;
  const at=chassis?.parent?.position;
- const grade=chassis&&at?alignToSurface(chassis.rotation.clone(),at.x,at.z,chassis.rotation.y,s.expedition?.arena===0?crossingHeight:undefined):undefined;
+ const grade=chassis&&at?alignToSurface(chassis.rotation.clone(),at.x,at.z,chassis.rotation.y,districtSurface(s.expedition?.arena,s.districtField)):undefined;
  const drive=chassis&&r.drive?{speed:r.drive.speed,pitch:chassis.rotation.x,roll:chassis.rotation.z,
    gradePitch:grade?.x,gradeRoll:grade?.z,height:at?.y,
    heave:r.drive.heave,snow:(r.scene.getObjectByName('tread-snow') as {count?:number}|undefined)?.count??0,

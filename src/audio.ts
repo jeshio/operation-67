@@ -1,12 +1,12 @@
 import { FIREBOX } from './factory-shape';
-import { launchField } from './arenas';
+import { launchField, millStacks } from './arenas';
 import { TABLE } from './launch-table';
 import { WALK } from './walker-shape';
 import { approachPose } from './launch-sequence';
 import { orbitAge, ORBIT } from './orbit';
 import { OrbitAudio } from './orbit-audio';
 import { PURSUIT } from './omega-shape';
-import { DOCK } from './arsenal-shape';
+import { DOCK, freight } from './arsenal-shape';
 import { RACK } from './ranged-shape';
 import { POLE } from './pole-shape';
 import { seekersOf, HURRICANE } from './hurricane-shape';
@@ -46,6 +46,8 @@ export class GameAudio {
   private nightTime?:number;
   private victory=false;
   private nextHunter=0;
+  private siren?:GainNode;
+  private sirenCycle=-1;
   private nextWallHum=0;
   private ventStroke=-1;
   private launchCue='';
@@ -149,6 +151,7 @@ export class GameAudio {
   private stopVoice() { if (this.voice) { try { this.voice.stop(); } catch {} this.voice.disconnect();this.voice = undefined; } }
   private stopSources() {
     this.approach?.stop();
+    this.siren=undefined;this.sirenCycle=-1;
     this.arrival?.pause();
     this.reactorQuiet=false;
     this.nextBrass=this.nextRicochet=0;this.ventStroke=-1;
@@ -183,6 +186,7 @@ export class GameAudio {
     gain.gain.exponentialRampToValueAtTime(.001,start+duration);
     source.connect(gain); gain.connect(panner); panner.connect(bus==='test'?ctx.destination:this.buses[bus]); source.start(start); source.stop(start + duration + 0.025); this.sources.add(source);
     const dispose=()=>{source.disconnect();gain.disconnect();panner.disconnect();this.sources.delete(source);this.cleanup.delete(source);};this.cleanup.set(source,dispose);source.onended=dispose;
+    return gain;
   }
   private tone(f: number, duration: number, type: OscillatorType = 'sine', volume = 0.3, end = f, delay = 0, pan = 0) {
     if (!this.ctx || this.options.muted) return;
@@ -577,7 +581,13 @@ export class GameAudio {
           this.burst(.23*volume,.16,pan);
           this.tone(810,.21,'triangle',.27*volume,e.weapon==='snap'?65:465,0,pan);
         }else if(e.weapon==='motor')this.tone(53,.46,'sawtooth',.18*volume,198,0,pan);
-        else if(e.weapon==='vent-ready')this.tone(144,.86,'triangle',.23*volume,812,0,pan);
+        else if(e.weapon==='vent-ready'){
+          this.tone(144,.86,'triangle',.23*volume,812,0,pan);
+          if(sim.expedition?.operation?.boiler)for(const delay of [0,.48]){
+            this.tone(340,.24,'triangle',.16*volume,469,delay,pan);
+            this.tone(85,.16,'sine',.24*volume,52,delay,pan);
+          }
+        }
         else if(e.weapon==='vent-open')this.burst(.32*volume,.4,pan);
         continue;
       }
@@ -943,6 +953,10 @@ export class GameAudio {
             const charge=chargeFromPeak(e.damage);
             this.weaponReport('rupture',level*(.57+.87*charge),local?0:pan,1.14-.22*charge);
           }else this.weaponReport('deploy',level*1.08,local?0:pan);
+        }else if(e.owner==='facade'&&sim.expedition?.operation?.thunder){
+          if(e.weapon==='breach')this.weaponReport('rupture',.58*volume,pan,.78);
+          this.burst(.13*volume,.29,pan);
+          for(const f of [2150,3270,4120])this.tone(f,.18,'sine',.042*volume,f*.81,(f-2100)/14000,pan);
         }else if(e.owner==='alarm'){
           for(const at of [0,.38])this.tone(236,.36,'triangle',.14,520,at);
         }else if(e.owner==='gate'){
@@ -1003,6 +1017,17 @@ export class GameAudio {
         this.tone(104,.55,'sine',volume*.76,27,.025,pan);
         this.burst(volume*.36,.38,pan,.08);
       } else if (e.type === 'explode' || e.type === 'crate') {
+        if(e.type==='crate'&&sim.expedition?.arena===5&&e.target!==undefined&&freight(e.target)){
+          this.weaponReport('steel',.66*volume,pan,.72);
+          this.weaponReport('steel',.37*volume,pan,1.27,.12);
+          this.burst(.18*volume,.21,pan);
+          continue;
+        }
+        if(e.type==='crate'&&sim.expedition?.arena===6&&millStacks.some(o=>o.id===e.target)){
+          this.burst(.24*volume,.18,pan);
+          for(const [i,f] of [340,182,118].entries())this.tone(f,.13,'triangle',volume*.37,f*.38,i*.073,pan);
+          continue;
+        }
         if(overRiver(sim,e)){this.burst(.28*volume,.38,pan);this.tone(151,.22,'sine',.23*volume,48,0,pan);continue;}
         const size = e.blastRadius!==undefined?Math.min(1.7,.9+e.blastRadius*.19):e.tier==='boss'?2.4:e.tier==='mini'?1.5:1;
         this.tone(60 + Math.random() * 30, 0.4 * size, 'sine', volume * 0.7, 22, 0, pan); this.burst(volume * 0.3 * size, 0.3 * size, pan);
@@ -1181,9 +1206,32 @@ export class GameAudio {
       }
     }
   }
+  private airRaid(sim:Simulation,active:boolean){
+    const ctx=this.ctx!,op=sim.expedition?.operation;
+    if(!active||!op?.thunder||op.issued||sim.breakTime>0||this.options.muted){
+      if(this.siren){
+        const gain=this.siren.gain;
+        gain.cancelScheduledValues(ctx.currentTime);
+        gain.setTargetAtTime(.001,ctx.currentTime,.11);
+        this.siren=undefined;
+      }
+      this.sirenCycle=-1;return;
+    }
+    // Leave the seeker's accelerating lock tone clear between warnings.
+    const cycle=Math.floor(op.tick/720);
+    if(cycle===this.sirenCycle||op.tick%720>60||op.thunder.locks)return;
+    this.sirenCycle=cycle;
+    const horn=ctx.createOscillator(),now=ctx.currentTime;
+    horn.type='triangle';
+    horn.frequency.setValueAtTime(275,now);
+    horn.frequency.exponentialRampToValueAtTime(623,now+1.18);
+    horn.frequency.exponentialRampToValueAtTime(307,now+2.85);
+    this.siren=this.play(horn,2.9,'sfx',cycle ? 0.048 : 0.145,0,-.26,1.35,false,.39);
+  }
   update(sim: Simulation,awareness?:ChaseAwareness,drive?:DriveFrame) {
     if (!this.ctx || this.ctx.state!=='running' || !this.buses || sim.phase === 'paused') return;
     const active = sim.phase==='playing'&&!sim.opening||sim.phase==='intro';
+    this.airRaid(sim,active);
     if(sim.expedition?.won&&!this.victory){
       this.victory=true;
       if(!sim.expedition.eclipse)[196,247,294,392,494,587].forEach((n,i)=>this.tone(n,1.7,'triangle',.18,n,i*.145));

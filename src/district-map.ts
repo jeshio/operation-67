@@ -1,3 +1,4 @@
+import { breachMask } from './quarter-alert';
 import { consoles, cloudsAt } from './pole-shape';
 import { ringLights, lightOn, lightCooldown } from './polar-shape';
 import { DISTRICTS, type Field, PAD_RADIUS } from './arenas';
@@ -16,6 +17,7 @@ export class DistrictMap {
   private base=document.createElement('canvas');
   private last=-1;
   private field?:Field;
+  private streets=-1;
   private scale=1;
   constructor(){
     this.canvas.id='district-map';this.canvas.hidden=true;
@@ -33,7 +35,9 @@ export class DistrictMap {
     const op=run.operation;
     if(!this.canvas.hidden&&this.field===field&&sim.elapsed>=this.last&&sim.elapsed-this.last<.1)return;
     this.last=sim.elapsed;this.canvas.hidden=false;
-    if(this.field!==field){
+    const streets=run.arena===1?(sim.wave===9?16:breachMask(sim.obstacles)):0;
+    if(this.field!==field||this.streets!==streets){
+      this.streets=streets;
       this.field=field;
       const c=this.base.getContext('2d')!;
       c.resetTransform();c.clearRect(0,0,this.base.width,this.base.height);

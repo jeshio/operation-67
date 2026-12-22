@@ -5,7 +5,7 @@ import { sizes } from './boss-size';
 import { CONFIG } from './config';
 import { bearing, distance, wrap } from './arsenal-shape';
 import { damageGate } from './living-world';
-import { bay, bombLimit, capacity, exposed, hinge, reserved, rim, FACTORY, FIREBOX, firebox, firingWindow, nozzle, progress, spread, valve,
+import { bay, bombLimit, capacity, exposed, hinge, reserved, rim, FACTORY, FIREBOX, firebox, firingWindow, nozzle, progress, spread, steamHitsShutter, valve,
   type Batch, type Line, type Production, type Steam } from './factory-shape';
 import { offset } from './melee-shape';
 import type { Operation } from './operation';
@@ -150,6 +150,14 @@ export function startFactory(s:Simulation,e:Enemy,op:Operation,dt:number){
   cue(s,e.id,g.kind==='steam'?'vent-ready':'conveyor',e);
 }
 
+export function steamHint(s:Simulation,g:Steam,p:Point){
+  const v=valve(g);
+  if(!s.lineOfSight(v,p,0)){
+    const gate=s.obstacles.some(o=>o.id>=3000&&obstacleHitTime(v,p,o,0)!==undefined&&steamHitsShutter(g,o));
+    return gate?'ВОРОТА ДЕРЖАТ':'ЗА УКРЫТИЕМ';
+  }
+  return g.lance?'СТРУЯ · ВБОК!':'ВЫЙДИ ИЗ ПАРА';
+}
 function inCone(g:Steam,p:Point){
   const from=valve(g),angle=bearing(from,p)-g.direction;
   const u=(Math.atan2(Math.sin(angle),Math.cos(angle))/spread(g)+.5)*FACTORY.slices;
@@ -164,7 +172,11 @@ export function advanceFactory(s:Simulation,e:Enemy,op:Operation,f:Production){
   if(g.kind==='steam'){
     const fire=g.start+FACTORY.warning;
     if(t===fire)cue(s,e.id,'vent-open',valve(g));
-    if(t===g.end)vent(s,e,op,FACTORY.cool);
+    if(t===g.end){
+      // Keep line of sight blocked for the entire advertised damage window.
+      if(op.boiler)for(const o of s.obstacles)if(steamHitsShutter(g,o))damageGate(s,o,o.hp,true);
+      vent(s,e,op,FACTORY.cool);
+    }
     if(t>=fire&&t<g.end)for(const p of s.targetPlayers()){
       if(g.hit.includes(p.id)||!inCone(g,p)||!s.lineOfSight(valve(g),p,0))continue;
       g.hit.push(p.id);

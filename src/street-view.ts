@@ -1,3 +1,9 @@
+import { MillEffects, splinters } from './mill-effects';
+import { steamHitsShutter } from './factory-shape';
+import { pressure } from './oil-field';
+import { breachMask, quarterAlert, storefronts } from './quarter-alert';
+import { sectorReach } from './aim-sector';
+import { districtSurface, quarterHeight } from './district-height';
 import { cleared, eastPillar } from './mine-shape';
 import { millStacks, polarFreight, worksFreight } from './arenas';
 import { paintSkills } from './skill-view';
@@ -11,7 +17,6 @@ import { districtEvent } from './district-events';
 import { hauntedStreets } from './haunted-streets';
 import { INTRO, seconds } from './eclipse';
 import { sectorWeather } from './sector';
-import { crossingHeight } from './crossing-height';
 
 const white=0xffffff,cyan=0x5dfff1,iron=0x263645,coal=0x23252e,ember=0xff793b;
 const dist2=(a:Point,b:Point)=>(a.x-b.x)**2+(a.z-b.z)**2;
@@ -21,12 +26,17 @@ const tau=Math.PI*2;
 type Impulse={e:GameEvent;t:number};
 export class StreetView {
   private b=new StreetMeshes();
+  private mill?:MillEffects;
   readonly root=this.b.root;
   private hits:Impulse[]=[];
+  private repairs:Impulse[]=[];
   private key=-1;
-  reset(){this.hits.length=0;this.root.visible=false;this.key=-1;}
+  reset(){this.mill=undefined;this.hits.length=this.repairs.length=0;this.root.visible=false;this.key=-1;}
   handle(events:GameEvent[]){
-    for(const e of events)if(e.type==='dash'||e.type==='scenery'||e.type==='power'||e.type==='explode'||e.type==='crate'||e.type==='phase'){
+    for(const e of events)if(e.type==='heal'&&e.owner==='enemy'){
+      if(this.repairs.length===12)this.repairs.shift();
+      this.repairs.push({e,t:0});
+    }else if(e.type==='dash'||e.type==='scenery'||e.type==='power'||e.type==='explode'||e.type==='crate'||e.type==='phase'){
       if(this.hits.length===24)this.hits.shift();
       this.hits.push({e,t:0});
     }
@@ -35,20 +45,52 @@ export class StreetView {
     const l=s.life,b=this.b,night=s.expedition?.eclipse;
     this.root.visible=!!l&&s.phase!=='menu';
     if(!l||!this.root.visible)return;
+    if(this.key!==l.key)this.repairs.length=0;
+    for(let i=this.repairs.length-1;i>=0;i--)if((this.repairs[i].t+=dt)>.45)this.repairs.splice(i,1);
     if(still||this.key!==l.key)this.hits.length=0;
     this.key=l.key;
     for(let i=this.hits.length-1;i>=0;i--)if((this.hits[i].t+=dt)>1.65)this.hits.splice(i,1);
     const plan=streetPlan(l.key),t=still?0:l.age;
     const a=night||s.expedition?.operation?.polar||s.expedition?.operation?.mine||s.expedition?.operation?.base||s.breakTime>0?undefined:incident(l);
+    const thunder=s.expedition?.operation?.thunder;
+    const emergency=thunder&&quarterAlert(s.expedition?.operation).dark>0;
     const off=(a&&a.phase>=0&&(a.kind==='outage'||a.kind==='radar'))||
       (s.sector&&sectorWeather(s.sector,s.elapsed)==='blackout');
-    b.begin(s.expedition?.arena===0?crossingHeight:undefined);
+    b.begin(districtSurface(s.expedition?.arena,s.districtField));
+    if(s.expedition?.arena===2&&!night)this.oilYard(s,t,still);
+    const operation=s.expedition?.operation;
+    if(s.expedition?.arena===6&&operation&&!night){
+      if(s.wave===18||s.wave===20)(this.mill??=new MillEffects()).update(b,operation,still);
+      else this.mill=undefined;
+      if(s.wave>=18)for(const stack of millStacks){
+        if(s.obstacles.some(o=>o.id===stack.id))continue;
+        const hit=this.hits.find(h=>h.e.type==='crate'&&h.e.target===stack.id);
+        if(hit)splinters(b,stack,hit.t,small,hit.e.weapon==='drill');
+        for(const side of [-1,1]){
+          const x=stack.x+side*stack.w*.39;
+          b.put('pad',0xb38761,x,.028,stack.z,.46,.046,stack.d*.53);
+          for(let j=-1;j<=1;j++)b.put('box',j?0xe0b06d:0x784633,x+.21*j,.084,stack.z+j*.64,.48,.13,.16,j*2.41);
+        }
+      }
+    }else this.mill=undefined;
+    if(thunder)this.evacuation(s,t,still);
     paintSkills(b,s,still,aim);
     if(!s.expedition?.operation?.base)this.barriers(s,plan,a?.kind==='crane',still);
     if(a)districtEvent(b,a,still,small);
     if(!s.expedition?.operation?.siege)for(const [i,p] of plan.props.entries()){
       if(!close(p,focus))continue;
       const {x,z,kind,yaw}=p;
+      // Keep the same destructible prop slots but clear sightlines down
+      // the live conveyors. A sheared marker leaves only its mounting foot.
+      if(operation?.works&&(operation.foundry||kind==='tree'||kind==='shrub'||Math.abs(x)<3)){
+        const low=operation.foundry||Math.abs(x)<3;
+        b.put('box',iron,x,.075,z,.49,.15,.47,yaw);
+        if(!l.fallen.includes(i)){
+          if(!low)b.put('box',0xca782e,x,.32,z,.28,.4,.28,yaw);
+          b.put('lit',off?iron:low?0x97a9b7:0xffda86,x,low ? .18 : .57,z,.31,.09,low ? .14 : .31,yaw);
+        }
+        continue;
+      }
       if(l.fallen.includes(i)){
         const hit=this.hits.find(h=>h.e.owner==='prop'&&h.e.target===i);
         if(hit&&hit.t<.4)b.put(kind,white,x,0,z,1,1,1,yaw,hit.t*hit.t*9);
@@ -64,7 +106,8 @@ export class StreetView {
       const hit=this.hits.find(h=>h.t<.56&&dist2(h.e,p)<32);
       const shake=hit ? .15*(1-hit.t/.56)*Math.sin(22*hit.t) : 0;
       b.put(kind,white,x,0,z,1,1,1,yaw,shake);
-      if(kind==='tree'&&plan.district===0&&hit?.e.type==='explode'&&hit.t<.55&&!still){
+      if(kind==='tree'&&hit&&hit.t<.55&&!still&&(plan.district===0&&hit.e.type==='explode'||
+          this.mill&&(hit.e.owner==='drill'||hit.e.type==='crate'||hit.e.type==='explode'))){
         for(let j=0;j<(small?4:8);j++){
           const r=.6+hit.t*.7,a=j*2.4;
           b.put('stone',0xe6faff,x+r*Math.sin(a),1.55+j%3*.22-4*hit.t*hit.t,z+r*Math.cos(a),.12,.09,.12,a);
@@ -72,15 +115,22 @@ export class StreetView {
       }
       if(kind!=='lamp'||off||night&&seconds(night)+INTRO>=Math.max(.4,3-Math.hypot(x,z)*.105))continue;
       const alarm=l.alarm>=0&&l.age-l.alarm<4;
-      const color=alarm?0xff5135:0xffe6a3;
+      const color=emergency?0xff9253:alarm?0xff5135:0xffe6a3;
       if(!hit||hit.t>.36||still){
         b.put('lit',color,x+.51*Math.cos(yaw),2.34,z-.51*Math.sin(yaw),.54,.12,.34,yaw);
         if(alarm)b.put('lit',color,x,2.7,z,.25,.27,.25,t*5);
       }
     }
     for(const block of plan.blocks){
-      if(s.expedition?.operation&&s.wave===20&&block.id===605)continue;
-      if(s.expedition?.operation?.hurricane||s.expedition?.operation?.arsenal)continue;
+      if((plan.district===1||plan.district===2)&&s.expedition&&!s.obstacles.some(o=>o.id===block.id&&o.d===block.d))continue;
+      if(thunder&&block.id>=104&&block.id<=107){
+        const z=block.z-Math.sign(block.z)*(block.d/2+.09);
+        for(const side of [-1,1]){
+          const x=block.x+side*(block.w/2-.22);
+          for(let i=0;i<3;i++)b.put('lit',0xffba4d,x,.42+i*.29,z,.19,.105,.07,0,0,side*.43);
+        }
+      }
+      if((s.expedition?.arena===5||s.expedition?.arena===6)&&!s.obstacles.some(o=>o.id===block.id&&o.kind==='cover'))continue;
       if((s.expedition?.operation?.works&&s.wave>=35||s.expedition?.operation?.polar&&s.wave>=45)&&!s.obstacles.some(o=>o.id===block.id&&o.kind==='cover'))continue;
       if(s.expedition?.operation?.base&&block.id>=813&&block.id<=816)continue;
       if(!close(block,focus)||!l.damaged.includes(block.id)||s.expedition?.operation?.mine&&cleared(s.wave,block.id))continue;
@@ -124,8 +174,83 @@ export class StreetView {
     if(night)hauntedStreets(b,night,plan,focus,still,small);
     b.end();
   }
+  private oilYard(s:Simulation,t:number,still:boolean){
+    const b=this.b,op=s.expedition?.operation;
+    // Echo the green cross on the assembly bay at the receiving end of
+    // each weld. The Boiler already has its own persistent repair arc.
+    for(const {e,t:age} of this.repairs){
+      const from=s.enemies.find(q=>q.id===e.source&&q.kind==='medic');
+      const to=s.enemies.find(q=>q.id===e.target);
+      if(!from||!to||to.kind==='factory')continue;
+      const dx=to.x-from.x,dz=to.z-from.z,a=Math.atan2(dx,dz),mint=0x5bffbf;
+      b.put('lit',mint,from.x+dx*.5,1.09,from.z+dz*.5,.065,.065,Math.hypot(dx,dz),a);
+      const u=still?1:age/.45;
+      if(!still)b.put('lit',white,from.x+dx*u,1.09,from.z+dz*u,.15,.15,.45,a);
+      const h=1.45+u*.33;
+      b.put('lit',mint,to.x,h,to.z,.69,.15,.15);
+      b.put('lit',mint,to.x,h,to.z,.15,.15,.69);
+      b.put('lit',mint,to.x,h,to.z,.15,.69,.15);
+    }
+    if(!op?.boiler)return;
+    const {load,jet}=pressure(op);
+    if(!load)return;
+    // Both trunk lines fill towards the yard. These lamps never extend
+    // the damaging cone, whose outline is drawn by FactoryWarning.
+    for(const side of [-1,1]){
+      for(let i=0;i<10*load;i++){
+        b.put('lit',jet?white:0xffab31,side*10,.052,side*(17.4-i*1.25),.91,.038,.15);
+      }
+      if(!still&&jet)for(let i=0;i<5;i++){
+        const u=(t*1.9+i*.2)%1,w=.14+.32*u;
+        b.put('stone',0xdef3ff,10*side+u*.32,.16+u*1.61,6.3*side,w,w*1.42,w,t+i);
+      }
+    }
+  }
+  private evacuation(s:Simulation,t:number,still:boolean){
+    const b=this.b,alert=quarterAlert(s.expedition?.operation);
+    if(alert.alarm){
+      const lamp=still?1:.5+.5*Math.sin(4.4*t);
+      for(const side of [-1,1]){
+        b.put('lit',0xff381e,-6.6+side*2.24,10.48,-23.21,.34,.25+lamp*.42,.3);
+        b.put('lit',0xff6238,-6.6+side*2.24,7.24,-23.21,.27,.29,.25);
+      }
+      b.put('lit',0xff4126,-6.6,15.7,-26,.46+lamp*.29,.54,.46+lamp*.29);
+    }
+    if(alert.dark>0){
+      for(const p of s.allies??[s.player]){
+        if(p.hp<=0||p.netInactive)continue;
+        const a=p.bodyAngle,sx=Math.sin(a),sz=Math.cos(a);
+        for(const side of [-1,1]){
+          const x=p.x+side*.61*sz,z=p.z-side*.61*sx;
+          b.put('lit',0xffefc2,x+sx*1.03,.58,z+sz*1.03,.24,.16,.16,a);
+          const reach=sectorReach({x,z},a,s.obstacles,4.6);
+          if(reach<1.36)continue;
+          const d=1+(reach-1)*alert.dark/2;
+          const pitch=-Math.atan2(quarterHeight(x+sx*reach,z+sz*reach)-quarterHeight(x+sx,z+sz),reach-1);
+          b.put('beam',0xffe0a6,x+sx*d,.078,z+sz*d,1.88,1,(reach-1)*alert.dark,a,pitch);
+        }
+      }
+    }
+    const broken=breachMask(s.obstacles);
+    for(const wall of storefronts){
+      if(!(broken&(1<<(wall.id-104))))continue;
+      const {x,z,w,d}=wall,side=Math.sign(z);
+      // Jagged top, snow on the lintel and a low strip of rubble at its foot.
+      b.put('box',0x423948,x,.54,z,w,1.12,d);
+      for(let j=-3;j<=3;j++){
+        const u=x+j*.55,h=.28+.22*Math.cos(j*1.6+x);
+        b.put('box',0x885851,u,1.04+h/2,z,.53,h,d*.91);
+        b.put('box',0xa6bdc8,u,1.05+h,z,.48,.07,d*.76);
+        b.put('stone',j%2?iron:0x905548,u,.12,z-side*.87,.31,.18,.25,j);
+      }
+      b.put('box',coal,x,.74,z-side*.64,2.85,.24,.09,0,0,.13);
+      for(const k of [-1,1])b.put('lit',0xffb451,x+k*1.75,.78,z-side*.65,.18,.13,.08);
+    }
+  }
   private barriers(s:Simulation,plan:StreetPlan,crane:boolean,still:boolean){
     const b=this.b,l=s.life!;
+    const op=s.expedition?.operation,cycle=op?.production?.cycle;
+    const load=op?.boiler?pressure(op).load:0;
     const polar=s.wave===45||s.wave===50;
     const extra=s.expedition?.operation&&(s.wave===18||s.wave===20?millStacks:s.wave===35?worksFreight:polar?polarFreight:undefined);
     for(const gate of extra?[...plan.gates,...extra]:plan.gates){
@@ -135,6 +260,8 @@ export class StreetView {
       const o=s.obstacles.find(v=>v.id===id);
       const vertical=d>w,yaw=vertical?Math.PI/2:0;
       if(!o){
+        if(op?.foundry||op?.works&&id===313)continue;
+        if(type==='logs'&&this.mill)continue;
         const lift=this.hits.find(h=>h.e.owner==='gate'&&h.e.target===id);
         if(lift&&lift.t<.67){
           const f=lift.t/.67;
@@ -169,12 +296,19 @@ export class StreetView {
       const stripe=critical?(still||Math.floor(l.age*4)%2?0xff2e17:0x9e1e16):0xffb120;
       b.put(type,fraction<.67?0xc6b7b4:white,x,0,z,Math.max(w,d),h,Math.min(w,d),yaw);
       const top=barrierHeight(type);
+      if(type==='logs')this.mill?.warning(b,id,o,w,d,top*h);
       const length=Math.max(w,d),band=Math.min(.59,Math.min(w,d)*.58);
       b.put('box',0x1b262f,x,top*h+.088,z,length*.94,.092,band,yaw);
       const progress=(l.holds.find(q=>q.gate===id)?.time??0)/PANEL_TIME;
+      const releasing=load>0&&cycle?.kind==='steam'&&steamHitsShutter(cycle,o);
       for(let j=0;j<5;j++){
         const span=length*(j-2)*.176;
-        b.put('lit',progress>j/5?cyan:stripe,x+(vertical?0:span),top*h+.143,z+(vertical?span:0),length*.1,.034,band*.94,yaw+.25);
+        const color=progress>j/5?cyan:releasing?(load>j/5?0xfff2a2:0x844331):stripe;
+        b.put('lit',color,x+(vertical?0:span),top*h+.143,z+(vertical?span:0),length*.1,.034,band*.94,yaw+.25);
+      }
+      if(releasing&&!still)for(const side of [-1,1]){
+        const u=(l.age*2.7+side*.21+1)%1;
+        b.put('stone',0xd3f5ff,x+side*w*.4+u*.18,top*h+u*load,z,.17,.21,.17,tau*u);
       }
       if(cracked){
         for(const side of [-1,1]){

@@ -1,14 +1,17 @@
 import type {GameEvent,Point,Simulation} from './simulation';
+import {freight} from './arsenal-shape';
 import {streetPlan} from './world-layout';
 import {barrierType} from './street-models';
 
 export function overRiver(s:Simulation,p:Point){
-  return s.expedition?.arena===0&&!!s.districtField?.water.some(w=>
+  return (s.expedition?.arena===0||s.expedition?.arena===5)&&!!s.districtField?.water.some(w=>
     Math.abs(p.x-w.x)<w.w/2&&Math.abs(p.z-w.z)<w.d/2);
 }
 
 export function impactMaterial(s:Simulation,e:GameEvent){
   if(e.type==='scenery'&&e.owner==='prop'){
+    const op=s.expedition?.operation;
+    if(op?.works&&(op.foundry||e.weapon==='tree'||e.weapon==='shrub'||Math.abs(e.x)<3))return 'steel';
     if(e.weapon==='fence'||e.weapon==='tree')return 'wood';
     if(e.weapon==='lamp'||e.weapon==='sign')return 'steel';
   }
@@ -16,6 +19,9 @@ export function impactMaterial(s:Simulation,e:GameEvent){
   const o=s.obstacles.find(b=>Math.abs(b.x-e.x)<=b.w/2+.35&&Math.abs(b.z-e.z)<=b.d/2+.35);
   if(!o||o.yaw||!s.life)return;
   const district=streetPlan(s.life.key).district;
+  if(s.expedition?.arena===5&&freight(o.id))return 'steel';
+  if(s.expedition?.operation?.works&&(o.id<308||o.id>=350&&o.id<370))return 'steel';
+  if(s.expedition?.arena===6&&o.kind==='cover'&&o.w>o.d)return 'wood';
   if(o.kind!=='crate')return district===0?'snow':'steel';
   const type=barrierType(district,o.id);
   if(type==='brick')return 'brick';

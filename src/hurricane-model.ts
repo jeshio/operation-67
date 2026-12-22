@@ -300,7 +300,15 @@ export function portContainer(o:{id:number;w:number;d:number}){
     for(const k of [-1,1]){
       m.block(steel,0,1.97,.97*k,5.97,.13,.14);
       m.block(iron,k*2.86,1,0,.19,2.08,2.07,.035);
-      for(const s of [-1,1])m.block(amber,k*2.87,2.06,s*.85,.22,.11,.36);
+      // Matching locks and straps on the standing and airborne container.
+      m.block(steel,k*2.34,1,0,.15,2.04,2.1);
+      m.block(amber,k*2.34,1.55,0,.18,.33,2.12);
+      for(const s of [-1,1]){
+        m.block(amber,k*2.87,2.06,s*.85,.22,.11,.36);
+        m.block(tint,k*2.97,1,s*.47,.06,1.72,.87);
+        m.block(steel,k*3.01,1,s*.44,.05,1.77,.09);
+        m.block(amber,k*3.05,.91,s*.37,.08,.14,.38);
+      }
     }
   });
   box.scale.set(Math.max(o.w,o.d)/6,1,Math.min(o.w,o.d)/2);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { harbourHeight } from './district-height';
 import { DOCK as D, fireJet, loadAt, progressAt, vulnerableCable } from './arsenal-shape';
 import { CONFIG } from './config';
 import { workshop } from './factory-model';
@@ -107,7 +108,7 @@ function hoist(){
     const t=op?.tick??0,m=op?.arsenal?.load;
     const attached=!!m&&!m.cut&&(m.mode==='swing'||m.mode==='throw'&&t<m.fire);
     const load=m?.cargo&&loadAt(m,t),u=m?progressAt(t,m.start,m.fire-m.start):0;
-    const local=(p:Point,y:number)=>at.set(p.x-e.x,y,p.z-e.z).applyAxisAngle(up,-e.bodyAngle);
+    const local=(p:Point,y:number)=>at.set(p.x-e.x,y+harbourHeight(p.x,p.z)-harbourHeight(e.x,e.z),p.z-e.z).applyAxisAngle(up,-e.bodyAngle);
     press.visible=m?.mode==='press'||m?.mode==='magnet';
     arc.visible=m?.mode==='weld'&&t>=m.fire;
     line.visible=clamp.visible=attached||press.visible;
@@ -119,7 +120,7 @@ function hoist(){
       mesh.rotation.y=(w>d?0:Math.PI/2)-e.bodyAngle;
       if(attached){
         const reach=progressAt(t,m.start,16);
-        tip.position.copy(mesh.position).setY(Math.max(7,load.y+3.81)).lerp(rest,(1-reach)**2);
+        tip.position.copy(mesh.position).setY(Math.max(7,mesh.position.y+3.81)).lerp(rest,(1-reach)**2);
         clamp.position.copy(mesh.position).y+=2.33;
         clamp.position.lerp(tip.position,1-reach);
       }else{
@@ -199,9 +200,9 @@ export function buildArsenal(){
     for(const k of [-1,1])m.block(0xfff4bc,k*2.22,1.57,3.49,.57,.31,.17);
   },lit);
   const cable=miniature('arsenal/release',m=>{
-    m.drum(red,0,0,0,.69,.35,'z',12);
-    m.drum(ivory,0,0,.19,.41,.12,'z');
-    for(const k of [-1,1])m.block(red,k*.57,0,0,.19,.13,1.21);
+    m.drum(0x3fffc3,0,0,0,.69,.35,'z',12);
+    m.drum(black,0,0,.19,.41,.12,'z');
+    for(const k of [-1,1])m.block(0x3fffc3,k*.57,0,0,.19,.13,1.21);
   },lit);
   cable.position.set(-1.34,2.12,3.94);
   const crane=hoist(),shops=[workshop(-1),workshop(1)],trucks=[crawler(-1),crawler(1)];
