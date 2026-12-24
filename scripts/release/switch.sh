@@ -15,7 +15,7 @@ flock -n 8
 checkhash(){ printf '%s  %s\n' "$1" "$2" | sha256sum --status -c -; }
 checkhash 6cac83c2bc888a3645a5d2791cc0f845cdcb10384a7234b1a512b5cb31643699 operator/archive.py
 test "$(stat -c '%U:%G %a' operator/archive.py)" = 'root:root 644'
-overlay=08c15f2526a9de8a01a062785000e2181eeb76b9c3bca2dbc620a31900ed5700
+overlay=1e30c8cd5a4270e8545a31997bfdb42dc4d3db1685a2e444646f4afd239b3d4c
 checkhash "$overlay" compose.override.yaml
 prior=$(docker inspect --format '{{.Image}}' operation67-game)
 [[ $prior =~ ^sha256:[0-9a-f]{64}$ ]]
@@ -35,7 +35,7 @@ else
 fi
 
 base=http://172.31.67.3:5179
-origin=https://67.jeshio.ru
+origin=https://sector67.ru
 checkgame(){
   python3 -I - "$1" "$2" "$base" "$origin" <<'PY'
 import urllib.request as req,json,sys,hashlib,pathlib

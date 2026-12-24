@@ -81,7 +81,7 @@ threading.Thread(target=server.serve_forever,daemon=True).start()
 url = 'http://127.0.0.1:'+str(server.server_port)
 script = (source/'scripts/release/switch.sh').read_text().replace(
     '# DOCKERFILE_RUNTIME',(source/'deploy/firstvds/Dockerfile.runtime').read_text().rstrip()
-).replace('http://172.31.67.3:5179',url).replace('https://67.jeshio.ru',url)
+).replace('http://172.31.67.3:5179',url).replace('https://sector67.ru',url)
 for case,starts in [('checksum',0),('busy',0),('race',0),('mismatch',2),('success',3),('repeat',3)]:
     name = 'incoming-'+new+'.12345678'
     shutil.copy(archive,root/'artifacts'/name)

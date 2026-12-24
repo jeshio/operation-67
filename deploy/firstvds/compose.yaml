@@ -14,7 +14,7 @@ services:
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: "5179"
-      ALLOWED_ORIGINS: https://67.jeshio.ru
+      ALLOWED_ORIGINS: https://sector67.ru
       TRUSTED_PROXY_IPS: 172.31.67.2
       # Preserve the existing limit; migration smoke is not a capacity benchmark.
       MAX_ROOMS: "64"
