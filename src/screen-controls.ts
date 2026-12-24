@@ -1,4 +1,5 @@
 import type { AccountClient } from './account-client';
+import { CONFIG } from './config';
 import { icon } from './ui-icons';
 import './screen-controls.css';
 
@@ -38,12 +39,12 @@ function showHelp(client: AccountClient, failure = '') {
         <section><h3>Запуск без панели</h3>
           <ol><li>В Safari нажми <b>«Поделиться»</b> → <b>На экран «Домой»</b>.</li>
           <li>Включи «Открыть как веб-приложение», если этот пункт есть, и нажми «Добавить».</li>
-          <li>Открывай игру с иконки <b>«Операция 67»</b>.</li></ol>
+          <li>Открывай игру с иконки <b>«${CONFIG.title}»</b>.</li></ol>
         </section><p class="screen-progress"></p>` : ''}
       ${platform === 'android' ? `
         <ol><li>Открой игру в <b>Chrome</b>.</li>
         <li>В меню <b>⋮</b> выбери «Добавить на главный экран» или «Установить и создать ярлык». Нажми <b>«Установить»</b>.</li>
-        <li>Запускай игру с иконки «Операция 67».</li></ol>
+        <li>Запускай игру с иконки «${CONFIG.title}».</li></ol>
         <p>Если доступен только ярлык, игра может открываться в обычной вкладке.</p>` : ''}
     </div>`;
   const progress = dialog.querySelector('.screen-progress');

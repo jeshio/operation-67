@@ -29,7 +29,7 @@ const title=before?'Исходная версия':'Танки с LOD';
 const html=`<!doctype html><html lang="ru"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:">
-<title>Операция 67 · ${title}</title>
+<title>СЕКТОР 67 · ${title}</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#dbf0ff;color:#f1f9ff;font:15px system-ui}
 main{position:fixed;inset:0}canvas{display:block}
@@ -44,7 +44,7 @@ pre{font:13px/1.5 ui-monospace,monospace;white-space:pre-wrap}
 [hidden]{display:none}
 </style>
 <main></main><output hidden></output><button id="end" hidden>Стоп</button>
-<section><b>ОПЕРАЦИЯ 67 · 4 + 12</b><h1>${title}</h1>
+<section><b>СЕКТОР 67 · 4 + 12</b><h1>${title}</h1>
 <p>Две камеры по очереди. Для сравнения проведите оба замера на одном устройстве, в одинаковой ориентации и при одинаковой яркости. Не сворачивайте экран во время теста.</p>
 <button data-duration="60">Быстрый замер · 1 мин</button>
 <button data-duration="1200">Долгий замер · 20 мин</button>

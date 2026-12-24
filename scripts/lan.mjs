@@ -18,7 +18,7 @@ for (const args of [['node_modules/typescript/bin/tsc','--noEmit'], [vite,'build
   const result = spawnSync(process.execPath,args,{stdio:'inherit'});
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
-console.log('\nРОМА: ОПЕРАЦИЯ 67 — ИГРА НА ТЕЛЕФОНЕ');
+console.log('\nСЕКТОР 67 — ИГРА НА ТЕЛЕФОНЕ');
 console.log('Подключите телефон к тому же Wi-Fi и откройте в Safari или Chrome:');
 for (const { name, address } of addresses) console.log(`  http://${address}:5178/  (${name === wifi ? 'Wi-Fi' : name})`);
 console.log('Можно играть вертикально или горизонтально. Оставьте компьютер и это окно включёнными.');

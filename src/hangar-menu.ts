@@ -21,7 +21,7 @@ const arrow=icon('forward');
 export function hangarMenu(emblem:string){
   return `<section id="menu" class="hangar-menu">
     <header class="hangar-header">
-      <div class="hangar-logo">${emblem}<strong>ОПЕРАЦИЯ <em>67</em></strong><span>Ангар</span></div>
+      <div class="hangar-logo">${emblem}<strong>СЕКТОР <em>67</em></strong><span>Ангар</span></div>
       <div class="hangar-tools">
         <button id="compare-roles" aria-label="Сравнить роли" aria-haspopup="dialog">${icon('compare')}<span>Сравнить<span> роли</span></span></button>
         <button id="career-open" aria-label="Карьера и оформление танка" aria-haspopup="dialog">${icon('trophy')}<span class="career-label">Карьера</span><span id="career-level"></span></button>

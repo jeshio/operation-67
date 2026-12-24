@@ -20,11 +20,11 @@ if [[ ! -f node_modules/vite/bin/vite.js ]]; then
 fi
 
 existing_page="$(curl --connect-timeout 1 --max-time 2 -fs http://127.0.0.1:5177/ 2>/dev/null || true)"
-if [[ "$existing_page" == *'Рома: операция 67'* ]]; then
+if [[ "$existing_page" == *'<title>СЕКТОР 67</title>'* ]]; then
   open http://127.0.0.1:5177/
   exit 0
 fi
 
-print 'Операция 67 запущена. Оставьте это окно открытым, пока играете.'
+print 'Игра «СЕКТОР 67» запущена. Оставьте это окно открытым, пока играете.'
 print 'Чтобы остановить игру, нажмите Control+C.'
 exec node --import tsx scripts/dev.mjs --open

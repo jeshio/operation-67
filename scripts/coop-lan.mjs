@@ -5,7 +5,7 @@ process.chdir(fileURLToPath(new URL('../',import.meta.url)));
 if(Number(process.versions.node.split('.')[0])<22){console.error('Для нового мультиплеера нужен Node.js 22.12+ или 24. Установите его и повторите запуск.');process.exit(1);}
 const build=spawnSync('pnpm',['build'],{stdio:'inherit'});
 if(build.status!==0)process.exit(build.status??1);
-console.log('\nОПЕРАЦИЯ 67 · ИГРАЕМ ВМЕСТЕ');
+console.log('\nСЕКТОР 67 · ИГРАЕМ ВМЕСТЕ');
 console.log('На компьютере: http://localhost:5179/');
 console.log('Для телефона в том же Wi-Fi:');
 for(const [name,entries] of Object.entries(networkInterfaces()))if(!/^(utun|tun|tap|bridge|docker|veth)/.test(name))for(const e of entries??[])if(e.family==='IPv4'&&!e.internal)console.log(`http://${e.address}:5179/`);
