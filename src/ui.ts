@@ -170,7 +170,7 @@ import { jobs,branch,skillDescription,strength } from './skills';
 import { visibleComposition,chargePercent } from './cohesion';
 import { PAIRS,pairIndex,PRECISION } from './pairings';
 import { canChain,COMBO_NOTICE,comboPercent,comboSize } from './combo';
-const emblem = `<svg class="brand-mark" viewBox="16 9 480 480" role="img" aria-label="Операция 67"><use href="${appIcon}#emblem"/></svg>`;
+const emblem = `<svg class="brand-mark" viewBox="0 0 512 512" role="img" aria-label="${C.title}"><use href="${appIcon}#emblem"/></svg>`;
 export class GameUI {
   account?:AccountClient;
   private districtMap?:DistrictMap;
@@ -197,7 +197,7 @@ export class GameUI {
     root.insertAdjacentHTML('beforeend', `
       <div id="sector-weather" aria-hidden="true"></div><div id="vignette" aria-hidden="true"></div><div id="holiday-glow" aria-hidden="true" hidden></div><div id="damage-flash" aria-hidden="true"></div><div id="shield-flash" aria-hidden="true"></div>
       <header class="topbar">
-        <div class="brand">${emblem}<div><b>${C.player.firstName.toUpperCase()}<span class="brand-slash"> / </span>ОПЕРАЦИЯ 67</b><span class="location" id="arena-name">${C.city.toUpperCase()} <span>—</span> ${C.sector.toUpperCase()}</span></div></div>
+        <div class="brand">${emblem}<div><b>${C.title}</b><span class="location" id="arena-name">${C.city.toUpperCase()} <span>—</span> ${C.sector.toUpperCase()}</span></div></div>
         <div id="crew-strip">
           <div id="crew-health" aria-label="Броня">${icon('shield')}<b id="crew-hp"></b><i></i></div>
           <div id="crew-stage"><small id="crew-label"></small><b id="crew-wave"></b></div>
@@ -358,7 +358,7 @@ export class GameUI {
     for(const e of events)if(e.type==='lastStand'){this.lastStandUntil=3;this.lastStandActor=e.actorId;this.el['last-stand'].textContent=e.text??'ВСЯ НАДЕЖДА НА ТЕБЯ!';}
     const awards = events.filter(e => e.type === 'achievement' && e.callout).sort((a, b) => CALLOUTS[b.callout!].priority - CALLOUTS[a.callout!].priority);
     if(awards.some(e=>!sim?.network||e.actorId===undefined||e.actorId===sim.localId))this.streakFlash=1;
-    if (awards[0]) { const e = awards[0]; this.achievementTime = 2.5; this.el['achievement-title'].textContent = e.text!; this.el.achievement.dataset.level = e.callout; this.el['achievement-sub'].textContent = e.callout === 'legend' ? 'РОМА И ЛЕВ' : e.callout === 'six' ? '6 ВРАГОВ · 7 СЕКУНД' : ''; this.el['achievement-kicker'].textContent = ['steel', 'unstoppable', 'master', 'legend'].includes(e.callout!) ? 'СЕРИЯ БРАТЬЕВ · БЕЗ УРОНА' : 'ОПЕРАЦИЯ 67'; }
+    if (awards[0]) { const e = awards[0]; this.achievementTime = 2.5; this.el['achievement-title'].textContent = e.text!; this.el.achievement.dataset.level = e.callout; this.el['achievement-sub'].textContent = e.callout === 'legend' ? 'РОМА И ЛЕВ' : e.callout === 'six' ? '6 ВРАГОВ · 7 СЕКУНД' : ''; this.el['achievement-kicker'].textContent = ['steel', 'unstoppable', 'master', 'legend'].includes(e.callout!) ? 'СЕРИЯ БРАТЬЕВ · БЕЗ УРОНА' : C.title; }
     const touch=document.body.classList.contains('touch-mode');
     for (const e of events) {
       if(touch){

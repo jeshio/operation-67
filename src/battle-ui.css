@@ -167,7 +167,7 @@
 @media(max-height:550px){.touch-mode .upgrade-copy b:before{content:'✓ ';color:var(--module-color)}}
 
 #battle-stack .boss-bar.siege.ground i::after{inset:0 35% 0 30%;border-left:2px solid #fff8cb;background:none}
-.intercept-mode.network-mode .brand b:after{content:'ОПЕРАЦИЯ 67 · ПЕРЕХВАТ'}
+.intercept-mode.network-mode .brand b:after{content:' · ПЕРЕХВАТ'}
 .pvp-mode:not(.race-mode) #power-panel,.pvp-mode:not(.race-mode) #touch-power,.pvp-mode .streak-stat,.pvp-mode .run-stats>div:first-child{display:none!important}
 .pvp-mode #time{display:block;padding-left:8px;font-size:13px;font-weight:700;white-space:nowrap}
 #net-switch-mode:not([hidden]){display:grid;gap:6px;margin-block:12px}#net-switch-mode button.secondary-button{width:100%;margin:0}
@@ -178,8 +178,8 @@
 
 #net-format{display:block;color:#e3f3f7;white-space:pre-line;margin-bottom:3px}
 
-.sector-mode.network-mode .brand b:after{content:"ОПЕРАЦИЯ 67 · ЦАРЬ СЕКТОРА"}
-.race-mode.network-mode .brand b:after{content:"ОПЕРАЦИЯ 67 · ГОНКА ТЕЛЕЖЕК"}
+.sector-mode.network-mode .brand b:after{content:" · ЦАРЬ СЕКТОРА"}
+.race-mode.network-mode .brand b:after{content:" · ГОНКА ТЕЛЕЖЕК"}
 .race-mode.network-mode .brand .location{font-size:10px}
 
 .touch-mode.race-mode{
@@ -307,7 +307,7 @@
   .network-mode #pause {min-width:68px;font-size:14px}
 }
 @media(max-width:999px){
-  .network-mode .brand b:after{font-size:12px}
+  .network-mode .brand b{font-size:12px}
   body:not(.touch-mode) .topbar{padding:16px 18px 0}
 }
 @media(max-width:820px) {

@@ -32,6 +32,11 @@ try {
     await page.screenshot({path:'test-artifacts/screen-'+browser.browserType().name()+'-'+name+'.png'});
   };
   await menu.waitFor();
+  const title = await page.title();
+  assert.equal(title,'СЕКТОР 67');
+  assert.equal(await page.locator('.hangar-logo strong').textContent(),title);
+  assert.equal(await page.locator('.hangar-logo .brand-mark').getAttribute('aria-label'),title);
+  assert.equal(await page.locator('.topbar .brand b').textContent(),title);
   assert.equal(await page.locator('link[rel=manifest]').getAttribute('href'),'/game.webmanifest');
   assert.equal(await page.locator('.screen-help').count(),0);
   if (!apple) {
@@ -87,6 +92,7 @@ try {
     const help = page.locator('.screen-help');
     await help.waitFor();
     assert.match(await help.innerText(),/Поделиться/);
+    assert.match(await help.innerText(),/«СЕКТОР 67»/);
     assert.match(await help.innerText(),/Гостевой прогресс/);
     await shot('help');
     assert.ok(await help.evaluate(el => el.scrollHeight <= el.clientHeight+1));
@@ -209,6 +215,7 @@ try {
     await tap('#menu-settings');
     await tap('#install-help');
     await page.locator('.screen-help').getByText(/Установить/).waitFor();
+    assert.match(await page.locator('.screen-help').innerText(),/«СЕКТОР 67»/);
     await tap('.screen-help button');
     await tap('#settings-close');
     await menu.tap();
@@ -218,8 +225,9 @@ try {
     await page.locator('#net-screen').waitFor();
     assert.equal(await page.locator('#net-screen').getAttribute('aria-label'),'Выйти из полноэкранного режима');
     await page.locator('#net-start').click();
-    // Slow software rendering can cause the game to offer resume after a reconnect.
     await page.locator('#pause').waitFor({timeout:30000});
+    // During recovery the overlay can close on its own. Wait for play or an actionable resume.
+    await page.locator('#net-overlay[hidden], #net-back:enabled:visible').waitFor({state:'attached'});
     if (await page.locator('#net-overlay').isHidden()) await tap('#pause');
     await page.locator('#net-back:enabled').waitFor();
     await shot('battle-menu');

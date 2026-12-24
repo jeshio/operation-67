@@ -10,6 +10,7 @@ import { rolePicker,bindRoles,paintRole } from './role-picker';
 import { available, PILOTS } from './roles';
 import { rescueProgress,SHOP } from './workshop';
 import { RESCUE } from './tactics';
+import { CONFIG } from './config';
 import { icon } from './ui-icons';
 import { BATTLE_MODES, isBattleMode, minPlayers } from './battle-mode';
 import { RACE, RACE_ROUTES, RACE_COLORS, raceClock, raceCategory, raceLaneName, raceProgress } from './race';
@@ -471,7 +472,7 @@ export class OnlineUI {
     // The roster, signals and observer controls stay live. Repaint the lobby
     // on both overlay transitions (including reconnects), and on battle end.
     if(compactCrew&&!overlayChanged&&mode==='coop'&&!pvp&&!night&&s.phase==='playing')return;
-    let heading=s.phase==='over'?(s.expedition?.won?'Победа · Операция 67':'Отряд вернулся на базу'):playing?'Бой продолжается':'Собираем отряд';
+    let heading=s.phase==='over'?(s.expedition?.won?`Победа · ${CONFIG.title}`:'Отряд вернулся на базу'):playing?'Бой продолжается':'Собираем отряд';
     this.card.classList.toggle('night-lobby',preparing);
     this.challenge.update(room,preparing);
     if(challenge||night)heading=preparing?'Затмение · Подготовка':s.phase==='over'?'Итоги Затмения':'Затмение';

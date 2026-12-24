@@ -109,7 +109,7 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   if(Number(process.versions.node.split('.')[0])<22)throw Error('Use a supported Node.js 22.12+ or Node.js 24 LTS.');
   if(process.env.NODE_ENV==='production'&&!/^[a-f0-9]{40}$/.test(release.commit))throw Error('Production requires an identified build.');
   const app=createGameServer({accounts:accountConfig(process.env),operatorSocket:'/tmp/operation67-diagnostics.sock'});
-  void app.listen(Number(process.env.PORT??5179),process.env.HOST??'127.0.0.1').then(()=>console.log('ОПЕРАЦИЯ 67 · сервер готов')).catch(()=>{console.error('Server startup failed.');process.exit(1);});
+  void app.listen(Number(process.env.PORT??5179),process.env.HOST??'127.0.0.1').then(()=>console.log('СЕКТОР 67 · сервер готов')).catch(()=>{console.error('Server startup failed.');process.exit(1);});
   let stopping=false;
   for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>{
     if(stopping)return;stopping=true;

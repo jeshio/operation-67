@@ -12,6 +12,7 @@ import { Simulation, type Input } from './simulation';
 import { GameRenderer } from './render';
 import { ArenaThread } from './arena-thread';
 import { SquadHudSchedule } from './phone-hud';
+import { CONFIG } from './config';
 import { Controls } from './input';
 import { GameAudio } from './audio';
 import { GameStorage } from './storage';
@@ -276,7 +277,7 @@ try {
   }
 } catch (error) {
   console.error(error);
-  app.innerHTML = '<section class="error-card"><span class="kicker">ОПЕРАЦИЯ 67</span><h1>Танку нужна 3D-графика</h1><p>Не удалось запустить WebGL 2. Открой игру в современном Safari или Chrome. На компьютере проверь, что аппаратное ускорение включено.</p><button class="primary-button">ПОПРОБОВАТЬ ЕЩЁ РАЗ</button></section>';
+  app.innerHTML = `<section class="error-card"><span class="kicker">${CONFIG.title}</span><h1>Танку нужна 3D-графика</h1><p>Не удалось запустить WebGL 2. Открой игру в современном Safari или Chrome. На компьютере проверь, что аппаратное ускорение включено.</p><button class="primary-button">ПОПРОБОВАТЬ ЕЩЁ РАЗ</button></section>`;
   app.querySelector('button')!.onclick=()=>location.reload();
 }
 }

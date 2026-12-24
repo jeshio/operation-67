@@ -1,6 +1,6 @@
 export const FINALE=67;
 export const CONFIG = {
-  title: 'Рома: операция 67', city: 'Ханты-Мансийск', sector: 'Сектор 67',
+  title: 'СЕКТОР 67', city: 'Ханты-Мансийск', sector: 'Сектор 67',
   player: { firstName: 'Рома', name: 'РОМА-67', hp: 100, damage: 25, cooldown: 0.3, speed: 7, radius: 0.64, color: 0x278bc4, accent: 0xffa53f },
   lev: { firstName: 'Лев', name: 'ЛЕВ-02', damage: 10, cooldown: 1, speed: 7.4, heal: 20, healThreshold: 60, healCooldown: 20, color: 0xf2c343 },
   arena: { halfWidth: 19, halfDepth: 15 },

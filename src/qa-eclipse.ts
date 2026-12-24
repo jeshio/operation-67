@@ -42,7 +42,7 @@ const dialog=document.createElement('dialog');
 dialog.id='practice';
 dialog.setAttribute('aria-labelledby','practice-title');
 dialog.innerHTML=`
-  <small>ОПЕРАЦИЯ 67　 /　 ТРЕНИРОВКА</small>
+  <small>${CONFIG.title}　 /　 ТРЕНИРОВКА</small>
   <h1 id="practice-title">Отряд и Затмение</h1>
   <p id="practice-info">Один игрок · В «Отряде» и осаде старт без модулей</p>
   <button id="practice-resume" hidden>Продолжить</button>
