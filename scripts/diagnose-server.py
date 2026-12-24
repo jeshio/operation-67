@@ -138,7 +138,7 @@ const cpu=()=>{const x=read('/sys/fs/cgroup/cpu.stat');return x?Object.fromEntri
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--ssh', help='Existing SSH destination, e.g. root@82.146.39.112')
+    parser.add_argument('--ssh', help='Existing SSH destination, e.g. root@95.170.97.95')
     parser.add_argument('--identity'); parser.add_argument('--known-hosts')
     parser.add_argument('--local', action='store_true')
     parser.add_argument('--container', default='operation67-game')

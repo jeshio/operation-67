@@ -15,7 +15,7 @@ import zipfile
 
 REPO = 'jeshio/operation-67'
 SSH = ['ssh', '-oBatchMode=yes', '-oStrictHostKeyChecking=yes', '-oConnectTimeout=10',
-       'root@82.146.39.112']
+       'root@95.170.97.95']
 ROOT = Path(__file__).resolve().parents[2]
 RUNTIME = 'roma67-vps.tar.gz'
 SHA = re.compile('[0-9a-f]{40}')

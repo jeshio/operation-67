@@ -6,10 +6,10 @@
 
 ## Одна команда
 
-Из корня репозитория на Mac, после поручения владельца проверить FirstVDS:
+После поручения владельца запустите проверку ЕленаХост из корня репозитория на Mac.
 
 ```sh
-python3 scripts/diagnose-server.py --ssh root@82.146.39.112 \
+python3 scripts/diagnose-server.py --ssh root@95.170.97.95 \
   --identity /Users/jeshio/.ssh/id_rsa \
   --known-hosts /Users/jeshio/.ssh/firstvds_known_hosts \
   --out /private/tmp/operation67-diagnosis.json
