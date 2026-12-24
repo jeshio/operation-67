@@ -59,7 +59,7 @@ def public_probe():
     fields = '%{http_code}\t%{time_namelookup}\t%{time_appconnect}\t%{time_starttransfer}\t%{time_total}\t%{ssl_verify_result}'
     try:
         value = run(['curl', '--silent', '--show-error', '--compressed', '--connect-timeout', '8', '--max-time', '12',
-                     '-o', '/dev/null', '-w', fields, 'https://67.jeshio.ru/health'], timeout=15).decode().split('\t')
+                     '-o', '/dev/null', '-w', fields, 'https://sector67.ru/health'], timeout=15).decode().split('\t')
         return {'status': int(value[0]), 'dnsMs': float(value[1])*1000, 'tlsMs': float(value[2])*1000,
                 'firstByteMs': float(value[3])*1000, 'totalMs': float(value[4])*1000, 'tlsVerified': int(value[5]) == 0}
     except (OSError, ValueError, subprocess.SubprocessError):

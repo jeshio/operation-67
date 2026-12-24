@@ -5,7 +5,7 @@ services:
       - ./accounts/database.env
       - ./accounts/providers.env
     environment:
-      ACCOUNT_ORIGIN: https://67.jeshio.ru
+      ACCOUNT_ORIGIN: https://sector67.ru
     networks:
       profiles: {}
 networks:

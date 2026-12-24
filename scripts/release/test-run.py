@@ -80,7 +80,7 @@ class TestRelease(unittest.TestCase):
         with patch.object(app,'api',return_value={'sha':head}), patch.object(app,'git',side_effect=['','tree','tree']), \
              patch.object(app.urllib.request,'urlopen') as connect, patch.object(app.sp,'check_output') as command:
             response=connect.return_value.__enter__.return_value
-            response.geturl.return_value='https://67.jeshio.ru/health'
+            response.geturl.return_value='https://sector67.ru/health'
             response.read.return_value=app.json.dumps(dict(ok=True,rooms=1,draining=False,release=dict(commit='a'*40,dirty=False)))
             with self.assertRaisesRegex(ValueError,'комнаты'):
                 app.deploy(head,checksum,None)

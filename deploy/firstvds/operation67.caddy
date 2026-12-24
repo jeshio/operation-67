@@ -1,4 +1,4 @@
-67.jeshio.ru {
+sector67.ru {
 	encode zstd gzip
 	header Strict-Transport-Security "max-age=31536000"
 	@save path /api/account/save
@@ -17,4 +17,10 @@
 		}
 		stream_close_delay 5m
 	}
+}
+
+67.jeshio.ru, www.sector67.ru {
+	@previousLogin path /api/account/callback/*
+	redir @previousLogin "https://sector67.ru/#login-error" 303
+	redir https://sector67.ru{uri} 308
 }

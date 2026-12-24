@@ -208,8 +208,8 @@ def deploy(sha, checksum, archive):
             'Локальные файлы или main изменились перед установкой.')
     # Restrict interpolated SSH arguments to validated hex IDs and a generated staging name.
     require(SHA.fullmatch(sha) and DIGEST.fullmatch(checksum),'Недопустимый идентификатор.')
-    with urllib.request.urlopen('https://67.jeshio.ru/health',timeout=10) as response:
-        require(response.geturl()=='https://67.jeshio.ru/health','Неожиданный адрес игры.')
+    with urllib.request.urlopen('https://sector67.ru/health',timeout=10) as response:
+        require(response.geturl()=='https://sector67.ru/health','Неожиданный адрес игры.')
         health=json.load(response)
     old=revision(health['release']['commit'])
     require(health['ok'] is True and health['release']['dirty'] is False and health['draining'] is False,
@@ -228,7 +228,7 @@ def deploy(sha, checksum, archive):
     require(script.count('# DOCKERFILE_RUNTIME')==1,'Некорректный сценарий переключения.')
     sp.run([*SSH,f'bash -se -- {sha} {checksum} {name} {old}'],check=True,text=True,
            input=script.replace('# DOCKERFILE_RUNTIME',recipe.rstrip()))
-    sp.run(['pnpm','smoke','https://67.jeshio.ru',sha],cwd=ROOT,check=True)
+    sp.run(['pnpm','smoke','https://sector67.ru',sha],cwd=ROOT,check=True)
 
 
 def main():
