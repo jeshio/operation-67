@@ -6,6 +6,16 @@
   const read = key => { try { return localStorage.getItem(key); } catch { return null; } };
   const write = (key, value) => { try { localStorage.setItem(key, value); } catch { /* Per-page only. */ } };
   let off = read('67-metrics-off') === '1';
+  let excluded = false;
+  function excludeOwner() {
+    excluded = true;
+    const choice = document.getElementById('statistics-choice');
+    if (!choice) return;
+    choice.checked = false;
+    choice.disabled = true;
+    choice.parentElement.lastChild.textContent = ' Визиты и бои владельца не учитываются';
+    choice.parentElement.nextElementSibling.hidden = true;
+  }
   function settings() {
     const card = document.querySelector('.settings-card');
     if (!card || card.querySelector('#statistics-choice')) return;
@@ -31,6 +41,7 @@
     label.style.display = details.style.display = 'block';
     label.style.marginTop = '14px';
     card.append(label, details);
+    if (excluded) excludeOwner();
   }
   document.addEventListener('sector-settings-ready', settings);
   if (off) return;
@@ -50,11 +61,13 @@
     campaign: invited ? '' : tag('campaign'), content: invited ? '' : tag('content')
   };
   function send(action, battle) {
-    if (off) return;
+    if (off || excluded) return;
     void fetch('/api/analytics/event', {
-      method: 'POST', credentials: 'omit', keepalive: true, referrerPolicy: 'no-referrer',
+      method: 'POST', credentials: 'same-origin', redirect: 'error', keepalive: true, referrerPolicy: 'no-referrer',
       headers: {'Content-Type':'application/json', 'X-67-Analytics':'1'},
       body: JSON.stringify({...tags, action, battle})
+    }).then(response => {
+      if (response.headers.get('X-67-Analytics-Excluded') === '1') excludeOwner();
     }).catch(() => {});
   }
   send('visit');
@@ -72,7 +85,7 @@
     hangar() { send('hangar'); },
     invite() { send('invite'); },
     play(round, wave) {
-      if (off || document.hidden) return;
+      if (off || excluded || document.hidden) return;
       const now = performance.now();
       if (current !== round) {
         stop();
