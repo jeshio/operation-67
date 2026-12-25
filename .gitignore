@@ -29,3 +29,5 @@ secrets*.json
 
 # Reviewed DDL only. Database dumps remain ignored.
 !/docs/production/migrations/001-accounts.sql
+
+!/docs/production/migrations/002-analytics.sql

@@ -136,12 +136,14 @@ export class OnlineUI {
     this.get('net-cancel-mode').onclick=()=>game.selectMode(game.room?.battleMode??'coop');
     const manualCopy=this.get('net-manual-copy'),invitation=this.get<HTMLInputElement>('net-invitation');
     invitation.onclick=()=>invitation.select();
+    invitation.oncopy=()=>window.sectorMetrics?.invite();
     const copy=async(text:string)=>{
       if(!text)return;
       manualCopy.hidden=true;
       this.copiedUntil=0;
       try{
         await navigator.clipboard.writeText(text);
+        window.sectorMetrics?.invite();
         this.copied='Скопировано';
         this.copiedUntil=performance.now()+5000;
       }catch{
