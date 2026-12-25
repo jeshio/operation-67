@@ -26,6 +26,11 @@ import { emptyInput } from './simulation';
 import { guardGameGestures, measureViewport } from './viewport';
 import { mountScreenControls } from './screen-controls';
 
+declare global {
+  interface Window {
+    sectorMetrics?: {stop():void;hangar():void;invite():void;play(round:string,wave:number):void;clear(round:string,wave:number):void};
+  }
+}
 const app = document.querySelector<HTMLElement>('#app')!;
 app.innerHTML = '<div id="arena"></div>';
 let backend: Storage | null = null;
@@ -157,7 +162,13 @@ try {
       if (simulation.phase!=='paused' && simulation.phase!=='over') renderer.captureMotion(simulation);
       simulation.update(1 / 60, { ...input, power: queuedPower, dash: queuedDash, firePressed: queuedFire }); queuedPower = false; queuedDash = false; queuedFire = false; accumulator -= 1 / 60;
     }
-    if(network)network.render(dt,accumulator*60);else recordSolo();
+    if(network)network.render(dt,accumulator*60);else {
+      recordSolo();
+      if(soloBattle&&window.sectorMetrics){
+        if(solo.phase==='playing')window.sectorMetrics.play(soloBattle,0);
+        else window.sectorMetrics.stop();
+      }
+    }
     const alive=simulation.player.hp>0;if(alive!==wasAlive){clearInput();wasAlive=alive;}
     if(network){const blocked=ui.settingsOpen||!!onlineUI?.blocked;if(blocked!==networkAudioBlocked){networkAudioBlocked=blocked;if(blocked)audio.pause();else audio.resume();}}
     const events = network?network.events.splice(0):simulation.drainEvents();
@@ -208,6 +219,11 @@ try {
     network=new NetworkGame(backend,guestKey);simulation=network.view;ui.reset();renderer.reset();renderer.resize();
     onlineUI=new OnlineUI(network,app,profile,onlineRecords,{gesture,clearInput,celebrate:()=>audio.roleUnlocked(simulation.elapsed),settings:()=>{clearInput();onlineUI?.toggle(true);audio.pause();ui.settings();}},entry);
     refreshScreenControls();
+    network.onSnapshot=(state,room)=>{
+      if(state.phase==='over')window.sectorMetrics?.stop();
+      else if(room.stage==='running'&&state.phase==='playing'&&window.sectorMetrics)
+        window.sectorMetrics.play(room.matchId+':'+room.round,room.battleMode==='coop'?state.wave:0);
+    };
     network.onCommit=commit=>{
       const mode=network?.room?.battleMode??'coop';
       if(mode==='eclipse'){
@@ -228,6 +244,7 @@ try {
         return;
       }
       if(network&&commit.clearedBy?.includes(network.id)){
+        window.sectorMetrics?.clear(commit.matchId+':'+commit.round,commit.state.wave);
         const role=onlineStorage.clearWave(commit.state.wave);
         if(role)network.unlockedRole=role;
       }
@@ -236,7 +253,7 @@ try {
     network.onControlReset=clearInput;
     network.onJoined=clearInvite;
     network.onConnectionLoss=()=>{clearInput();audio.pause();onlineUI?.toggle(true);frameReset=true;};
-    network.onLeave=(reason)=>{if(!network)return;if(reason){const notice=document.createElement('p');notice.className='network-exit-notice';notice.setAttribute('role','status');notice.textContent=reason;app.append(notice);setTimeout(()=>notice.remove(),12000);}onlineRecords.flush();void client.flush();clearInvite();ui.settings(false);onlineUI?.destroy();onlineUI=undefined;network?.stop();network=undefined;simulation=solo;simulation.phase='menu';ui.reset();document.body.classList.remove('network-mode');renderer.reset();renderer.resize();clearInput();audio.pause();audio.reset();guide.reset();refreshResumeButton();
+    network.onLeave=(reason)=>{if(!network)return;window.sectorMetrics?.stop();if(reason){const notice=document.createElement('p');notice.className='network-exit-notice';notice.setAttribute('role','status');notice.textContent=reason;app.append(notice);setTimeout(()=>notice.remove(),12000);}onlineRecords.flush();void client.flush();clearInvite();ui.settings(false);onlineUI?.destroy();onlineUI=undefined;network?.stop();network=undefined;simulation=solo;simulation.phase='menu';ui.reset();document.body.classList.remove('network-mode');renderer.reset();renderer.resize();clearInput();audio.pause();audio.reset();guide.reset();refreshResumeButton();
       requestAnimationFrame(()=>{
         if(network)return;
         (trigger instanceof HTMLButtonElement && !trigger.hidden ? trigger : onlineButton).focus({preventScroll:true});
@@ -264,6 +281,8 @@ try {
   window.addEventListener('storage',refreshResumeButton);
   window.addEventListener('pageshow',refreshResumeButton);
   refreshResumeButton();
+  document.dispatchEvent(new Event('sector-settings-ready'));
+  window.sectorMetrics?.hangar();
   if(query.has('room'))enterOnline();else if(!client.returned)showReward();
   // Only local development with an explicit query exposes controls for integration QA.
   if (import.meta.env.DEV && qaMode) {

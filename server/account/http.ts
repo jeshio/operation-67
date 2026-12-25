@@ -24,6 +24,7 @@ function keyOf(req:IncomingMessage,name:string){
   const value=values[0]?.slice(name.length+1);
   if(values.length===1&&/^[\w-]{43}$/.test(value))return digest(value);
 }
+export const accountSession=(req:IncomingMessage)=>keyOf(req,sessionCookie);
 const isProvider=(value:unknown):value is Provider=>typeof value==='string'&&Object.hasOwn(providers,value);
 
 export function accountRoutes(config:Config|undefined,origins:string[]){
@@ -43,7 +44,7 @@ export function accountRoutes(config:Config|undefined,origins:string[]){
     }
     const {store,clients,origin}=config;
     if(!hits.take(ip)||!total.take('all'))return send(429,{code:'RATE_LIMIT'});
-    const sid=keyOf(req,sessionCookie);
+    const sid=accountSession(req);
     const provider=(Object.keys(clients) as Provider[]).find(p=>path===callback(p));
     if(provider&&req.method==='GET'){
       const headers=[cookie(flowCookie,'',0)];
