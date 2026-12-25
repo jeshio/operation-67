@@ -13,7 +13,10 @@ test('analytics requires an explicit owner, active account session and same-orig
   assert.throws(()=>analyticsConfig({ANALYTICS_OWNER_ID:randomUUID()},undefined));
   const owner=randomUUID(),session=randomKey(),stored=[];
   let authorized=true;
-  const accounts={origin,clients:{},store:{async find(id){return {id:authorized&&id===digest(session)?owner:randomUUID()};}}};
+  const accounts={origin,clients:{},store:{
+    async find(id){return {id:authorized&&id===digest(session)?owner:randomUUID()};},
+    async hasSession(id,accountId){return authorized&&id===digest(session)&&accountId===owner;}
+  }};
   const store={
     async record(hit){stored.push(hit);},async cost(cost){stored.push(cost);},
     async live(){return {online:3};},async report(){return {rows:[]};}
@@ -69,13 +72,25 @@ test('analytics requires an explicit owner, active account session and same-orig
   assert.equal((await call('/api/analytics/report?from=2025-01-01&to=2025-01-31')).status,200);
   assert.equal(stored.length,0);
   assert.equal((await call(cost,expense)).status,204);
+  const event='/api/analytics/event',hit={action:'visit',visitor:randomUUID(),source:'vk',campaign:'a',content:''};
+  const battle=randomUUID();
+  for(const action of ['visit','hangar','invite','play','wave','boss','victory','stop']){
+    const body={...hit,action,...(!['visit','hangar','invite'].includes(action)&&{battle})};
+    const res=await call(event,body);
+    assert.equal(res.status,204);
+    assert.equal(res.headers['X-67-Analytics-Excluded'],'1');
+  }
+  assert.deepEqual(stored,[expense]);
+  const ordinary=await call(event,hit,{cookie:'__Host-67-session='+randomKey()});
+  assert.equal(ordinary.status,204);
+  assert.equal(ordinary.headers['X-67-Analytics-Excluded'],undefined);
+  assert.deepEqual(stored,[expense,hit]);
   authorized=false;
   assert.equal((await call(live)).status,403);
-  const event='/api/analytics/event',hit={action:'visit',visitor:randomUUID(),source:'vk',campaign:'a',content:''};
   for(const v of [{action:'play'},{battle:randomUUID()},{visitor:'name'},{name:'private'},{source:'a'.repeat(49)},{action:'other'}]){
     assert.equal((await call(event,{...hit,...v},{cookie:''})).status,400);
   }
   assert.equal((await call(event,hit,{cookie:''})).status,204);
-  assert.deepEqual(stored,[expense,hit]);
+  assert.deepEqual(stored,[expense,hit,hit]);
   assert.equal(dayAt(Date.parse('2026-01-01T21:00:00Z')),'2026-01-02');
 });

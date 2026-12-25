@@ -80,6 +80,7 @@ async function checkBrowser(store,sql){
   const profile={provider:'yandex',name:'Тест',suffix:'1234',save:localSave(null),revision:1,renameAfter:null};
   const otherId=randomUUID();
   const accounts={origin:'https://fixture.invalid',clients:{},store:{
+    async hasSession(key,id){return key===digest(session)&&id===owner;},
     async find(key){
       if(key===digest(session))return {...profile,id:owner};
       if(key===digest(other))return {...profile,id:otherId};
@@ -131,6 +132,26 @@ async function checkBrowser(store,sql){
       await page.getByRole('button',{name:'Скопировать позывной'}).waitFor();
       assert.equal(await analytics.count(),value===session?1:0);
     }
+    // A fresh owner browser must not enter the funnel even before account restore.
+    await page.evaluate(()=>localStorage.removeItem('67-audience-v1'));
+    const first=page.waitForResponse(r=>r.url().endsWith('/analytics/event')&&r.request().postDataJSON().action==='visit');
+    await page.reload();
+    assert.equal((await first).headers()['x-67-analytics-excluded'],'1');
+    await page.waitForSelector('#statistics-choice:disabled',{state:'attached'});
+    const visitor=await page.evaluate(()=>localStorage.getItem('67-audience-v1'));
+    assert.ok(visitor);
+    const count=async()=>Number((await sql`SELECT count(*) FROM audience WHERE visitor=${visitor}`)[0].count);
+    assert.equal(await count(),0);
+    // Even an open tab that keeps sending battle signals is filtered by the server.
+    const ignored=await page.evaluate(async visitor=>{
+      const reply=await fetch('/api/analytics/event',{method:'POST',headers:{'Content-Type':'application/json','X-67-Analytics':'1'},
+        body:JSON.stringify({visitor,source:'direct',campaign:'',content:'',action:'play',battle:crypto.randomUUID()})});
+      return reply.headers.get('X-67-Analytics-Excluded');
+    },visitor);
+    assert.equal(ignored,'1');
+    assert.equal(await count(),0);
+    await page.click('#account-open');
+    await analytics.waitFor();
     await page.screenshot({path:'test-artifacts/analytics-profile.png'});
     const [panel]=await Promise.all([ctx.waitForEvent('page'),analytics.click()]);
     await panel.waitForURL(origin+'/analytics');

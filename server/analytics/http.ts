@@ -50,7 +50,15 @@ export function analyticsRoutes(config:Config|undefined,accounts:Accounts){
           Object.keys(v).some(k=>!['visitor','source','campaign','content','battle','action'].includes(k)))return send(400);
         if(pending>=24)return send(503);
         pending++;
-        try{await store.record(v as Hit);}finally{pending--;}
+        try{
+          // The first visit can arrive before the game has restored its profile.
+          const session=accountSession(req);
+          if(session&&await accounts.store.hasSession(session,config.owner)){
+            res.setHeader('X-67-Analytics-Excluded','1');
+            return send(204);
+          }
+          await store.record(v as Hit);
+        }finally{pending--;}
         return send(204);
       }
       const session=accountSession(req);

@@ -7,6 +7,7 @@ export const sessionSeconds=30*24*3600;
 export interface AccountStore {
   login(provider:Provider,subject:string,digest:string,previous?:string):Promise<void>;
   find(digest:string):Promise<Account|null>;
+  hasSession(digest:string,accountId:string):Promise<boolean>;
   write(digest:string,id:string,revision:number,name:string,save:Save):Promise<Account>;
   logout(digest:string):Promise<void>;
   close():Promise<void>;
@@ -25,6 +26,12 @@ export function pgAccounts(url:string):AccountStore{
         await tx`INSERT INTO game_sessions (digest,account_id,expires_at)
           VALUES (${digest},${row.id},now()+${sessionSeconds} * interval '1 second')`;
       });
+    },
+    async hasSession(digest,accountId){
+      // Check only session membership. Analytics never needs the player's save.
+      const rows=await sql`SELECT 1 FROM game_sessions
+        WHERE digest=${digest} AND account_id=${accountId} AND expires_at>now()`;
+      return rows.length===1;
     },
     async find(digest){
       const [row]=await sql<Account[]>`

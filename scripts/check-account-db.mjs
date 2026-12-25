@@ -28,6 +28,9 @@ try{
     assert.equal(user.id,(await store.find(b)).id);
     assert.notEqual(user.id,other.id);
     assert.equal(user.save,null);
+    assert.equal(await store.hasSession(a,user.id),true);
+    assert.equal(await store.hasSession(b,user.id),true);
+    assert.equal(await store.hasSession(c,user.id),false);
     const save=localSave(null);
     save.career.xp=427;save.online.eclipseUnlocked=true;
     const updated=await store.write(a,user.id,0,'Рома',save);
@@ -44,10 +47,12 @@ try{
     assert.ok(Date.parse(changed.renameAfter)>Date.now());
     await assert.rejects(store.write(a,user.id,3,'Другой',save),/RENAME_LIMIT/);
     await store.logout(a);
+    assert.equal(await store.hasSession(a,user.id),false);
     assert.equal(await store.find(a),null);
     await assert.rejects(store.write(a,user.id,3,'Игрок',save),/SESSION/);
     await db`UPDATE game_sessions SET expires_at=now() WHERE digest=${b}`;
     assert.equal(await store.find(b),null);
+    assert.equal(await store.hasSession(b,user.id),false);
     await store.login('vk','1',a,c);
     assert.equal(await store.find(c),null);
     assert.equal((await store.find(a)).name,'Игрок');
