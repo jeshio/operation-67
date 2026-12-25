@@ -27,7 +27,7 @@ function keyOf(req:IncomingMessage,name:string){
 export const accountSession=(req:IncomingMessage)=>keyOf(req,sessionCookie);
 const isProvider=(value:unknown):value is Provider=>typeof value==='string'&&Object.hasOwn(providers,value);
 
-export function accountRoutes(config:Config|undefined,origins:string[]){
+export function accountRoutes(config:Config|undefined,origins:string[],analyticsOwner?:string){
   if(config&&(!config.origin.startsWith('https://')||!origins.includes(config.origin)))throw Error('ACCOUNT_ORIGIN requires an allowed HTTPS origin.');
   const flows=config&&new OAuth(config.origin,config.clients);
   const hits=new RateLimit(120,60000),starts=new RateLimit(10,60000),total=new RateLimit(1200,60000,1);
@@ -65,7 +65,8 @@ export function accountRoutes(config:Config|undefined,origins:string[]){
       if(req.method==='GET'&&path==='/api/account'){
         const account=sid?await store.find(sid):null;
         if(sid&&!account)res.setHeader('Set-Cookie',cookie(sessionCookie,'',0));
-        return send(200,{providers:Object.keys(clients),account});
+        const canViewAnalytics=!!analyticsOwner&&account?.id===analyticsOwner;
+        return send(200,{providers:Object.keys(clients),account,...(canViewAnalytics&&{canViewAnalytics:true})});
       }
       if(req.method!=='POST'||req.headers.origin!==origin)return send(403,{code:'FORBIDDEN'});
       const body=await readJsonBody(req,path==='/api/account/save'?32768:512);

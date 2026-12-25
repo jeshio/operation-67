@@ -20,7 +20,7 @@ export interface Account {
   save:Save|null;
   renameAfter:string|null;
 }
-export interface AccountInfo {providers:Provider[];account:Account|null}
+export interface AccountInfo {providers:Provider[];account:Account|null;canViewAnalytics?:true}
 export function localSave(storage:Pick<Storage,'getItem'|'setItem'>|null){
   return snapshot(new GameProfile(storage),new GameStorage(storage),new GameStorage(storage,'roma-online-v1'));
 }

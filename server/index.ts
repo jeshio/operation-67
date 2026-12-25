@@ -21,7 +21,7 @@ export function roomLimitFromEnvironment(env:NodeJS.ProcessEnv=process.env){
 export function createGameServer({analytics=undefined as ReturnType<typeof analyticsConfig>,accounts=undefined as ReturnType<typeof accountConfig>,root=resolve('dist'),origins=process.env.ALLOWED_ORIGINS?.split(',')??[],maxRooms=roomLimitFromEnvironment(),qa=process.env.GAME_QA==='1',production=process.env.NODE_ENV==='production',trustedProxies=configuredProxies(process.env.TRUSTED_PROXY_IPS??''),operatorSocket=undefined as string|undefined}={}){
   origins=configuredOrigins(origins,production);
   if(production&&qa)throw Error('QA is forbidden in production.');
-  const account=accountRoutes(accounts,origins);
+  const account=accountRoutes(accounts,origins,analytics?.owner);
   const insights=analyticsRoutes(analytics,accounts);
   const registry=new RoomRegistry(maxRooms);
   const lag=qa?monitorEventLoopDelay({resolution:10}):undefined;lag?.enable();

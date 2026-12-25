@@ -109,6 +109,10 @@ export function mountAccount(client:AccountClient,profile:GameProfile,guest:Stor
         action('Продолжить гостем',()=>dialog.close());
         return;
       }
+      if(client.info?.canViewAnalytics===true&&client.error!=='SESSION'){
+        const analytics=action('Аналитика',()=>window.open('/analytics','_blank','noopener,noreferrer'),'accent');
+        analytics.title='Открыть панель в новой вкладке';
+      }
       if(!user.save){
         const name=nameField(profile.nameConfirmed?profile.name:'');
         line('Гостевое сохранение останется на этом устройстве.');
