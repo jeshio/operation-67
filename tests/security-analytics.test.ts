@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {Readable} from 'node:stream';
 import {analyticsConfig,analyticsRoutes} from '../server/analytics/http';
+import {accountRoutes} from '../server/account/http';
 import {digest,randomKey} from '../server/account/oauth';
 import {dayAt} from '../server/analytics/store';
 
@@ -33,6 +34,20 @@ test('analytics requires an explicit owner, active account session and same-orig
   const live='/api/analytics/live',page='/analytics',cost='/api/analytics/cost';
   const expense={source:'telegram',campaign:'post',content:'movie',day:'2025-02-28',kopecks:299};
   assert.equal((await call(page)).status,404);
+  const profile=async (cookie:string)=>{
+    const res=await call('/api/account',undefined,{cookie,'x-67-account':'1'});
+    assert.equal(res.status,200);
+    return JSON.parse(res.body);
+  };
+  handler=accountRoutes(accounts,[origin]);
+  assert.equal((await profile(cookie)).canViewAnalytics,undefined);
+  handler=accountRoutes(accounts,[origin],owner);
+  assert.equal((await profile(cookie)).canViewAnalytics,true);
+  assert.equal((await profile('')).canViewAnalytics,undefined);
+  const other=await profile('__Host-67-session='+randomKey());
+  assert.ok(other.account);
+  assert.equal(other.canViewAnalytics,undefined);
+  assert.ok(!JSON.stringify(other).includes(owner));
   handler=analyticsRoutes({owner,store},accounts);
   for(const headers of [{cookie:''},{cookie:cookie+'; '+cookie},{cookie:'__Host-67-session='+randomKey()},{host:'another.test'}]){
     for(const [path,body] of [[live],[page],[cost,expense]]){

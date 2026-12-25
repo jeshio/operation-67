@@ -75,9 +75,16 @@ async function checkBrowser(store,sql){
   const port=probe.address().port;
   await new Promise(done=>probe.close(done));
   const origin='http://127.0.0.1:'+port;
-  const session=randomKey(),owner=randomUUID();
+  const {localSave}=await import('../src/account.ts');
+  const session=randomKey(),owner=randomUUID(),other=randomKey();
+  const profile={provider:'yandex',name:'Тест',suffix:'1234',save:localSave(null),revision:1,renameAfter:null};
+  const otherId=randomUUID();
   const accounts={origin:'https://fixture.invalid',clients:{},store:{
-    async find(key){return key===digest(session)?{id:owner}:null;},async close(){}
+    async find(key){
+      if(key===digest(session))return {...profile,id:owner};
+      if(key===digest(other))return {...profile,id:otherId};
+      return null;
+    },async close(){}
   }};
   const app=createGameServer({origins:[accounts.origin,origin],accounts,analytics:{owner,store},production:false,qa:false});
   accounts.origin=origin; // Only this in-memory fixture uses a loopback HTTP origin.
@@ -109,7 +116,29 @@ async function checkBrowser(store,sql){
     await playing;
     assert.ok(['visit','hangar','invite','play'].every(action=>events.some(e=>e.action===action)));
     assert.ok(events.every(e=>e.source==='telegram'&&e.content==='clip'&&!e.matchId&&!e.room));
-    await ctx.addCookies([{url:origin.replace('http:', 'https:')+'/',name:'__Host-67-session',value:session,secure:true,httpOnly:true,sameSite:'Lax'}]);
+    const signIn=value=>ctx.addCookies([{url:origin.replace('http:', 'https:')+'/',name:'__Host-67-session',value,secure:true,httpOnly:true,sameSite:'Lax'}]);
+    const analytics=page.getByRole('button',{name:'Аналитика',exact:true});
+    await page.goto(origin);
+    await page.click('#account-open');
+    await page.getByRole('button',{name:'Продолжить гостем'}).waitFor();
+    assert.equal(await analytics.count(),0);
+    await page.evaluate(()=>localStorage.setItem('67-account-enabled','1'));
+    await page.setViewportSize({width:390,height:844});
+    for(const value of [other,session]){
+      await signIn(value);
+      await page.reload();
+      await page.click('#account-open');
+      await page.getByRole('button',{name:'Скопировать позывной'}).waitFor();
+      assert.equal(await analytics.count(),value===session?1:0);
+    }
+    await page.screenshot({path:'test-artifacts/analytics-profile.png'});
+    const [panel]=await Promise.all([ctx.waitForEvent('page'),analytics.click()]);
+    await panel.waitForURL(origin+'/analytics');
+    await panel.locator('#stats b').first().waitFor();
+    assert.equal(await panel.evaluate(()=>window.opener===null),true);
+    assert.equal(page.url(),origin+'/');
+    await panel.close();
+    await page.setViewportSize({width:1240,height:844});
     assert.equal((await page.goto(origin+'/analytics')).status(),200);
     await page.locator('#stats b').first().waitFor();
     assert.equal(await page.locator('#stats b').nth(2).innerText(),'1');
